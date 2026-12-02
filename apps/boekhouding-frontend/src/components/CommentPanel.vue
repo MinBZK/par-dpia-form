@@ -3,20 +3,26 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useCollaborationStore } from '../stores/collaboration'
 import { getPlainTextWithoutDefinitions, useTaskNavigation, useTaskStore } from '@overheid-assessment/core'
 import type { CommentThread } from '../api'
+import CommentMessage from './CommentMessage.vue'
+import CommentThreadFrame from './CommentThreadFrame.vue'
+import { commentAnchors, pendingAnchor, setCommentAnchor } from '../composables/useCommentAnchors'
 import '@nldd/design-system/button'
 import '@nldd/design-system/inline-dialog'
-import '@nldd/design-system/card'
+import '@nldd/design-system/divider'
+import '@nldd/design-system/spacer'
 import '@nldd/design-system/top-title-bar'
 import '@nldd/design-system/toggle-button'
 import '@nldd/design-system/text'
 import '@nldd/design-system/container'
-import '@nldd/design-system/button-group'
 import '@nldd/design-system/multi-line-text-field'
 
 const props = defineProps<{
   role: string
   activeFieldId?: string | null
   formContainerRef?: HTMLElement | null
+  /** As a card at the question itself: that question only, without the title
+   *  bar, the filters and the question as a heading. */
+  embedded?: boolean
 }>()
 
 const emit = defineEmits<{ close: []; 'deactivate-field': [] }>()
@@ -190,7 +196,7 @@ function entriesForRoot(root: string): Entry[] {
 // badge in the header counts the whole assessment, so clicking a "3" and being
 // shown one comment reads as a bug; the button at a question is about that
 // question, so there the list opens on the step it belongs to.
-const showAll = ref(!props.activeFieldId)
+const showAll = ref(!props.activeFieldId && !props.embedded)
 
 // Clicking a question narrows the list back to the step that question is in.
 // Only on a field arriving, never on one leaving: cancelling a new comment
@@ -271,11 +277,6 @@ function scrollToField(fieldId: string) {
   label?.scrollIntoView({ behavior: 'smooth', block: 'center' })
 }
 
-function formatDate(iso: string): string {
-  const d = new Date(iso)
-  return d.toLocaleDateString('nl-NL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
-}
-
 function isOwnComment(authorId: string): boolean {
   return commentStore.currentUserId === authorId
 }
@@ -299,7 +300,11 @@ async function submitComment(fieldId: string) {
   const body = newCommentBody.value.trim()
   if (!body) return
 
-  if (await succeeded(() => commentStore.createComment(fieldId, body))) {
+  const pending = pendingAnchor.value?.fieldId === fieldId ? pendingAnchor.value.anchor : null
+  let created: CommentThread | undefined
+  if (await succeeded(async () => { created = await commentStore.createComment(fieldId, body) })) {
+    if (created && pending) setCommentAnchor(created.id, pending)
+    pendingAnchor.value = null
     newCommentBody.value = ''
   }
 }
@@ -367,22 +372,25 @@ async function handleReopen(commentId: string) {
 </script>
 
 <template>
-  <!-- A fragment, not a wrapper: these are the direct children of the
-       nldd-page inside the sheet, so the title bar reaches its `header` slot
-       and the list is the page's own scrolling content. The bar renders the
-       title as a real heading (the panel had none) and draws the close button
-       itself. -->
-  <nldd-top-title-bar slot="header" class="comment-panel__header" text="Opmerkingen"
-    dismiss-text="Sluiten" @dismiss="emit('close')"></nldd-top-title-bar>
+  <!-- A fragment, not a wrapper: in the sheet these are the direct children of
+       the nldd-page, so the title bar reaches its `header` slot and the list is
+       the page's own scrolling content. In the card at a question the popover
+       shows the bar on a small screen only, where it opens as a bottom sheet
+       and needs a way to close. -->
+  <nldd-top-title-bar :slot="embedded ? undefined : 'header'" class="comment-panel__header"
+    text="Opmerkingen"
+    :supporting-text="embedded && activeFieldId ? fieldLabels.get(activeFieldId) : undefined"
+    dismiss-text="Sluit" @dismiss="emit('close')"></nldd-top-title-bar>
 
-  <nldd-container class="comment-panel__body" ref="panelBodyRef"
-    role="complementary" aria-label="Opmerkingen">
+  <nldd-container class="comment-panel__body" ref="panelBodyRef" padding-inline="12" gap="12"
+    :role="embedded ? undefined : 'complementary'" :aria-label="embedded ? undefined : 'Opmerkingen'">
+    <template v-if="!embedded">
       <!-- Their own line under the title: beside it, even two short labels
            squeezed "Opmerkingen" down to "Opme...". Each button names the
            comments it brings into the list, so it reads as what you get rather
            than as a setting you operate. -->
       <nldd-container class="comment-panel__filters" layout="wrap" gap="4"
-        vertical-alignment="center">
+        padding-top="8" vertical-alignment="center">
         <!-- Always there once the list is narrowed to one question or one step:
              it is the only way back to the whole form, and hiding it would leave
              a reader stuck on what they clicked. -->
@@ -396,194 +404,135 @@ async function handleReopen(commentId: string) {
           :selected="showResolved || undefined"
           @change="handleResolvedToggle"></nldd-toggle-button>
       </nldd-container>
+      <nldd-divider></nldd-divider>
+    </template>
 
-      <!-- Empty state -->
-      <p v-if="commentStore.loading" class="comment-panel__empty" role="status">Laden...</p>
-      <nldd-inline-dialog v-else-if="entries.length === 0" class="comment-panel__empty"
-        icon="comment" icon-color="secondary"
-        text="Nog geen opmerkingen op deze pagina"
-        supporting-text="Klik op &quot;Opmerking&quot; bij een vraag om er een te plaatsen."></nldd-inline-dialog>
+    <!-- Empty state -->
+    <nldd-text v-if="commentStore.loading" class="comment-panel__empty" color="secondary"
+      role="status"><p>Laden...</p></nldd-text>
+    <nldd-inline-dialog v-else-if="entries.length === 0" class="comment-panel__empty"
+      icon="comment" icon-color="secondary"
+      text="Nog geen opmerkingen op deze pagina"
+      supporting-text="Klik op &quot;Opmerking&quot; bij een vraag om er een te plaatsen."></nldd-inline-dialog>
 
-      <!-- One group per question, in the order of the form. With the filter off
-           the list spans every step, so each gets its title above it; with one
-           step there is nothing to tell apart and the heading would be noise. -->
-      <template v-for="chapter in chapters" :key="chapter.id">
-      <button v-if="showAll" class="comment-chapter__title" @click="goToTask(chapter.id)">
-        {{ chapter.title }}
-      </button>
-      <div
+    <!-- One group per question, in the order of the form. With the filter off
+         the list spans every step, so each gets its title above it; with one
+         step there is nothing to tell apart and the heading would be noise. -->
+    <template v-for="chapter in chapters" :key="chapter.id">
+      <nldd-button v-if="showAll" class="comment-chapter__title" appearance="accent-transparent"
+        size="sm" horizontal-alignment="left" :text="chapter.title"
+        @click="goToTask(chapter.id)"></nldd-button>
+      <nldd-container
         v-for="entry in chapter.entries"
         :key="entry.fieldId"
         :data-field-group="entry.fieldId"
         class="comment-field-group"
-        :class="{ 'comment-field-group--active': activeFieldId === entry.fieldId }"
+        :gap="embedded ? undefined : '8'"
       >
         <!-- The question this belongs to, and the way back to it in the form. -->
-        <button
-          v-if="fieldLabels.get(entry.fieldId)"
+        <nldd-button
+          v-if="!embedded && fieldLabels.get(entry.fieldId)"
           class="comment-field-group__label"
-          @click="scrollToField(entry.fieldId)"
-        >{{ fieldLabels.get(entry.fieldId) }}</button>
+          :appearance="activeFieldId === entry.fieldId ? 'neutral-tinted' : 'neutral-transparent'"
+          size="xs" horizontal-alignment="left" :text="fieldLabels.get(entry.fieldId)"
+          @click="scrollToField(entry.fieldId)"></nldd-button>
 
-        <!-- Threads -->
-        <nldd-card
-          v-for="thread in entry.threads"
-          :key="thread.id"
-          class="comment-thread"
-          :class="{ 'comment-thread--resolved': thread.resolvedAt }"
-          :background="thread.resolvedAt ? 'tinted' : 'base'"
-        >
-          <nldd-container padding="12">
-          <p v-if="thread.resolvedAt && hasOpenInput(thread)" class="comment-thread__resolved-label" role="status">
-            Opgelost door {{ thread.resolvedByName || 'een collega' }} terwijl je hier aan het schrijven was.
-          </p>
-
-          <!-- Root comment -->
-          <div class="comment-item">
-            <div class="comment-item__header">
-              <nldd-text class="comment-item__author" size="sm" weight="bold"><span>{{ thread.authorName }}</span></nldd-text>
-              <nldd-text class="comment-item__time" size="xs" color="secondary">
-                <p><time :datetime="thread.createdAt">{{ formatDate(thread.createdAt) }}</time></p>
+        <template v-for="(thread, index) in entry.threads" :key="thread.id">
+          <nldd-divider v-if="embedded && index > 0"></nldd-divider>
+          <CommentThreadFrame class="comment-thread" :flat="embedded"
+            :background="thread.resolvedAt ? 'tinted' : 'base'">
+            <nldd-container gap="8">
+              <nldd-text v-if="thread.resolvedAt && hasOpenInput(thread)"
+                class="comment-thread__resolved-label" size="sm" color="secondary" role="status">
+                <p>Opgelost door {{ thread.resolvedByName || 'een collega' }} terwijl je hier aan het schrijven was.</p>
               </nldd-text>
-            </div>
 
-            <div v-if="editingId === thread.id" class="comment-item__edit">
-              <nldd-multi-line-text-field
-                accessible-label="Opmerking bewerken"
-                rows="2"
-                resize="auto"
-                :value="editBody"
-                @input="editBody = readFieldValue($event)"
-                @keydown.enter.meta="submitEdit"
-                @keydown.escape.stop="cancelEdit"
-              ></nldd-multi-line-text-field>
-              <nldd-button-group orientation="horizontal" class="comment-item__edit-actions" size="sm">
-                <nldd-button appearance="primary" text="Opslaan" @click="submitEdit"></nldd-button>
-                <nldd-button appearance="neutral-tinted" text="Annuleer" @click="cancelEdit"></nldd-button>
-              </nldd-button-group>
-            </div>
-            <p
-              v-else
-              class="comment-item__body"
-              :class="{ 'comment-item__body--editable': isOwnComment(thread.authorId) && canComment }"
-              :role="isOwnComment(thread.authorId) && canComment ? 'button' : undefined"
-              :tabindex="isOwnComment(thread.authorId) && canComment ? 0 : undefined"
-              :aria-label="isOwnComment(thread.authorId) && canComment ? 'Opmerking bewerken' : undefined"
-              @click="isOwnComment(thread.authorId) && canComment && startEdit(thread.id, thread.body)"
-              @keydown.enter="isOwnComment(thread.authorId) && canComment && startEdit(thread.id, thread.body)"
-            >{{ thread.body }}</p>
+              <nldd-text v-if="commentAnchors[thread.id]" class="comment-thread__quote"
+                size="sm" color="secondary"><p>“{{ commentAnchors[thread.id].quote }}”</p></nldd-text>
 
-            <div v-if="editingId !== thread.id" class="comment-item__footer">
-              <nldd-button
-                v-if="canComment && !thread.resolvedAt"
-                size="xs"
-                appearance="neutral-transparent"
-                start-icon="comment"
-                text="Reageren"
-                @click="startReply(thread.id)"
-              ></nldd-button>
-              <nldd-button
-                v-if="canDeleteComment(thread.authorId)"
-                size="xs"
-                appearance="critical-transparent"
-                start-icon="trash"
-                text="Verwijderen"
-                @click="handleDelete(thread.id)"
-              ></nldd-button>
-              <div class="comment-item__spacer"></div>
-              <nldd-button
-                v-if="canResolve && !thread.resolvedAt"
-                size="xs"
-                appearance="accent-transparent"
-                start-icon="check-mark"
-                text="Oplossen"
-                @click="handleResolve(thread.id)"
-              ></nldd-button>
-              <nldd-button
-                v-if="canResolve && thread.resolvedAt"
-                size="xs"
-                appearance="neutral-transparent"
-                start-icon="undo"
-                text="Heropenen"
-                @click="handleReopen(thread.id)"
-              ></nldd-button>
-            </div>
+              <CommentMessage kind="opmerking"
+                :author-name="thread.authorName" :created-at="thread.createdAt" :body="thread.body"
+                :can-edit="isOwnComment(thread.authorId) && canComment"
+                :can-delete="canDeleteComment(thread.authorId)"
+                :editing="editingId === thread.id" v-model:edit-body="editBody"
+                @edit="startEdit(thread.id, thread.body)" @delete="handleDelete(thread.id)"
+                @save="submitEdit" @cancel="cancelEdit" />
 
-          </div>
+              <nldd-container v-if="editingId !== thread.id" class="comment-item__footer"
+                layout="row" gap="4" vertical-alignment="center">
+                <nldd-button
+                  v-if="canComment && !thread.resolvedAt"
+                  size="xs"
+                  appearance="neutral-transparent"
+                  start-icon="comment"
+                  text="Reageren"
+                  @click="startReply(thread.id)"
+                ></nldd-button>
+                <nldd-spacer size="flexible" direction="horizontal"></nldd-spacer>
+                <nldd-button
+                  v-if="canResolve && !thread.resolvedAt"
+                  size="xs"
+                  appearance="accent-transparent"
+                  start-icon="check-mark"
+                  text="Los op"
+                  @click="handleResolve(thread.id)"
+                ></nldd-button>
+                <nldd-button
+                  v-if="canResolve && thread.resolvedAt"
+                  size="xs"
+                  appearance="neutral-transparent"
+                  start-icon="undo"
+                  text="Heropen"
+                  @click="handleReopen(thread.id)"
+                ></nldd-button>
+              </nldd-container>
 
-          <!-- Replies -->
-          <div v-if="thread.replies.length > 0" class="comment-replies">
-            <div v-for="reply in thread.replies" :key="reply.id" class="comment-item comment-item--reply">
-              <div class="comment-item__header">
-                <nldd-text class="comment-item__author" size="sm" weight="bold"><span>{{ reply.authorName }}</span></nldd-text>
-                <nldd-text class="comment-item__time" size="xs" color="secondary">
-                  <p><time :datetime="reply.createdAt">{{ formatDate(reply.createdAt) }}</time></p>
-                </nldd-text>
-              </div>
+              <nldd-container v-if="thread.replies.length > 0" class="comment-replies"
+                padding-left="12" gap="8">
+                <CommentMessage v-for="reply in thread.replies" :key="reply.id" kind="reactie"
+                  :author-name="reply.authorName" :created-at="reply.createdAt" :body="reply.body"
+                  :can-edit="isOwnComment(reply.authorId) && canComment"
+                  :can-delete="canComment && canDeleteComment(reply.authorId)"
+                  :editing="editingId === reply.id" v-model:edit-body="editBody"
+                  @edit="startEdit(reply.id, reply.body)" @delete="handleDelete(reply.id)"
+                  @save="submitEdit" @cancel="cancelEdit" />
+              </nldd-container>
 
-              <div v-if="editingId === reply.id" class="comment-item__edit">
+              <nldd-container v-if="replyingTo === thread.id" class="comment-reply-form"
+                padding-left="12" gap="8">
                 <nldd-multi-line-text-field
-                  accessible-label="Reactie bewerken"
+                  accessible-label="Reactie schrijven"
                   rows="2"
                   resize="auto"
-                  :value="editBody"
-                  @input="editBody = readFieldValue($event)"
-                  @keydown.enter.meta="submitEdit"
-                  @keydown.escape.stop="cancelEdit"
+                  placeholder="Schrijf een reactie..."
+                  :value="replyBody"
+                  @input="replyBody = readFieldValue($event)"
+                  @keydown.enter.meta="submitReply(thread.id, thread.fieldId)"
+                  @keydown.escape.stop="cancelReply"
                 ></nldd-multi-line-text-field>
-                <nldd-button-group orientation="horizontal" class="comment-item__edit-actions" size="sm">
-                  <nldd-button appearance="primary" text="Opslaan" @click="submitEdit"></nldd-button>
-                  <nldd-button appearance="neutral-tinted" text="Annuleer" @click="cancelEdit"></nldd-button>
-                </nldd-button-group>
-              </div>
-              <p
-                v-else
-                class="comment-item__body"
-                :class="{ 'comment-item__body--editable': isOwnComment(reply.authorId) && canComment }"
-                :role="isOwnComment(reply.authorId) && canComment ? 'button' : undefined"
-                :tabindex="isOwnComment(reply.authorId) && canComment ? 0 : undefined"
-                :aria-label="isOwnComment(reply.authorId) && canComment ? 'Reactie bewerken' : undefined"
-                @click="isOwnComment(reply.authorId) && canComment && startEdit(reply.id, reply.body)"
-                @keydown.enter="isOwnComment(reply.authorId) && canComment && startEdit(reply.id, reply.body)"
-              >{{ reply.body }}</p>
+                <!-- The way out at the far end: next to "Reageer" a misclick
+                     would cost what was typed. -->
+                <nldd-container layout="row" gap="8">
+                  <nldd-button appearance="primary" size="sm" text="Reageer"
+                    @click="submitReply(thread.id, thread.fieldId)"></nldd-button>
+                  <nldd-spacer size="flexible" direction="horizontal"></nldd-spacer>
+                  <nldd-button appearance="neutral-transparent" size="sm" text="Annuleer"
+                    @click="cancelReply"></nldd-button>
+                </nldd-container>
+              </nldd-container>
+            </nldd-container>
+          </CommentThreadFrame>
+        </template>
 
-              <div v-if="editingId !== reply.id && canComment" class="comment-item__footer">
-                <nldd-button
-                  v-if="canDeleteComment(reply.authorId)"
-                  size="xs"
-                  appearance="critical-transparent"
-                  start-icon="trash"
-                  text="Verwijderen"
-                  @click="handleDelete(reply.id)"
-                ></nldd-button>
-              </div>
-            </div>
-          </div>
-
-          <!-- Reply form -->
-          <div v-if="replyingTo === thread.id" class="comment-reply-form">
-            <nldd-multi-line-text-field
-              accessible-label="Reactie schrijven"
-              rows="2"
-              resize="auto"
-              placeholder="Schrijf een reactie..."
-              :value="replyBody"
-              @input="replyBody = readFieldValue($event)"
-              @keydown.enter.meta="submitReply(thread.id, thread.fieldId)"
-              @keydown.escape.stop="cancelReply"
-            ></nldd-multi-line-text-field>
-            <nldd-button-group orientation="horizontal" class="comment-reply-form__actions" size="sm">
-              <nldd-button appearance="primary" text="Reageer" @click="submitReply(thread.id, thread.fieldId)"></nldd-button>
-              <nldd-button appearance="neutral-tinted" text="Annuleer" @click="cancelReply"></nldd-button>
-            </nldd-button-group>
-          </div>
-          </nldd-container>
-        </nldd-card>
-
-        <!-- Inline new comment form (appears when this field is active) -->
-        <nldd-card v-if="activeFieldId === entry.fieldId && canComment"
-          class="comment-inline-form" background="tinted">
-          <nldd-container padding="12" gap="8">
+        <!-- New comment (appears when this field is active) -->
+        <nldd-divider v-if="embedded && entry.threads.length > 0
+          && activeFieldId === entry.fieldId && canComment"></nldd-divider>
+        <CommentThreadFrame v-if="activeFieldId === entry.fieldId && canComment"
+          class="comment-inline-form" :flat="embedded" background="tinted">
+          <nldd-container gap="8">
+            <nldd-text v-if="pendingAnchor?.fieldId === entry.fieldId" size="sm" color="secondary">
+              <p>“{{ pendingAnchor.anchor.quote }}”</p>
+            </nldd-text>
             <nldd-multi-line-text-field
               accessible-label="Nieuwe opmerking schrijven"
               rows="2"
@@ -594,24 +543,29 @@ async function handleReopen(commentId: string) {
               @keydown.enter.meta="submitComment(entry.fieldId)"
               @keydown.escape.stop="newCommentBody = ''; emit('deactivate-field')"
             ></nldd-multi-line-text-field>
-            <nldd-button-group orientation="horizontal" size="sm">
+            <nldd-container layout="row" gap="8">
               <nldd-button
                 appearance="primary"
-                text="Plaatsen"
+                size="sm"
+                text="Plaats"
                 :disabled="!newCommentBody.trim() || undefined"
                 @click="submitComment(entry.fieldId)"
               ></nldd-button>
-              <nldd-button
-                appearance="neutral-tinted"
-                text="Annuleer"
-                @click="newCommentBody = ''; emit('deactivate-field')"
-              ></nldd-button>
-            </nldd-button-group>
+              <!-- In the card Escape and a click beside it are the way out; the
+                   sheet stays open, so there the form needs one of its own. -->
+              <template v-if="!embedded">
+                <nldd-spacer size="flexible" direction="horizontal"></nldd-spacer>
+                <nldd-button
+                  appearance="neutral-transparent"
+                  size="sm"
+                  text="Annuleer"
+                  @click="newCommentBody = ''; emit('deactivate-field')"
+                ></nldd-button>
+              </template>
+            </nldd-container>
           </nldd-container>
-        </nldd-card>
-      </div>
-
-      </template>
-
+        </CommentThreadFrame>
+      </nldd-container>
+    </template>
   </nldd-container>
 </template>

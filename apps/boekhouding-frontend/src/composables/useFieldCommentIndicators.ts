@@ -1,5 +1,6 @@
 import { onUnmounted, watch, type Ref } from 'vue'
 import { useCollaborationStore } from '../stores/collaboration'
+import '@nldd/design-system/badge'
 import '@nldd/design-system/button'
 
 /**
@@ -10,7 +11,7 @@ import '@nldd/design-system/button'
  */
 export function useFieldCommentIndicators(
   containerRef: Ref<HTMLElement | null>,
-  onFieldClick: (fieldId: string) => void,
+  onFieldClick: (fieldId: string, button: HTMLElement) => void,
   canComment: Ref<boolean>,
 ) {
   const commentStore = useCollaborationStore()
@@ -18,30 +19,39 @@ export function useFieldCommentIndicators(
   let observer: MutationObserver | null = null
   let isInjecting = false
 
-  // In a toolbar the button is an icon-button like the ones beside it: same
-  // square footprint, same flat ground, so the row reads as one control strip
-  // rather than a text button parked next to a switch. Elsewhere it keeps its
-  // label, because there it stands alone under a question.
   function createButton(fieldId: string, count: number): HTMLElement {
     const btn = document.createElement('nldd-button')
-    btn.setAttribute('size', 'xs')
-    btn.setAttribute('variant', 'accent-transparent')
+    btn.setAttribute('size', 'sm')
     btn.setAttribute('start-icon', 'comment')
     btn.addEventListener('click', (e) => {
       e.preventDefault()
       e.stopPropagation()
-      onFieldClick(fieldId)
+      onFieldClick(fieldId, btn)
     })
     updateButton(btn, count)
     return btn
   }
 
+  // A question with comments has to stand out from one without at a glance: a
+  // tinted button with the count in a badge, against a quiet one that only
+  // offers to add the first.
   function updateButton(btn: HTMLElement, count: number) {
+    btn.replaceChildren()
     if (count > 0) {
-      btn.setAttribute('text', `Opmerking (${count})`)
+      const badge = document.createElement('nldd-badge')
+      badge.setAttribute('number', String(count))
+      badge.setAttribute('color', 'accent')
+      badge.setAttribute('decorative', '')
+      const text = document.createElement('span')
+      text.slot = 'text'
+      text.append(count > 1 ? 'Opmerkingen ' : 'Opmerking ', badge)
+      btn.append(text)
+      btn.removeAttribute('text')
+      btn.setAttribute('appearance', 'neutral-tinted')
       btn.setAttribute('accessible-label', `${count} opmerking${count > 1 ? 'en' : ''} bij deze vraag`)
     } else {
       btn.setAttribute('text', 'Opmerking')
+      btn.setAttribute('appearance', 'neutral-transparent')
       btn.setAttribute('accessible-label', 'Opmerking toevoegen bij deze vraag')
     }
   }
@@ -104,10 +114,9 @@ export function useFieldCommentIndicators(
         continue
       }
 
-      // One place for every question: on its own line under the field. The
-      // button used to sit in the label row, and in an open-text field's own
-      // toolbar — two placements, and in a task group the row of labels ended up
-      // carrying controls that belong to the answer below them.
+      // One place for every question: on its own line under the field. In the
+      // label row of a task group the labels would carry controls that belong
+      // to the answer below them.
       const labelContainer = label.closest('.form-field__label')
       btn = createButton(fieldId, count)
       btn.classList.add('comment-field-label__btn')
@@ -184,5 +193,5 @@ export function useFieldCommentIndicators(
     stopObserving()
   })
 
-  return { scanAndInject }
+  return { scanAndInject, buttonFor: (fieldId: string) => injectedElements.get(fieldId) }
 }
