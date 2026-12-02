@@ -82,6 +82,10 @@ function markerIcon(item: ReturnType<typeof items>[number]): string | undefined 
 function stateLabel(item: ReturnType<typeof items>[number]): string | undefined {
   return item.find('nldd-text-cell.toc-title').attributes('supporting-text')
 }
+
+function commentNote(item: ReturnType<typeof items>[number]) {
+  return item.find('[slot="supporting-text"]')
+}
 function markerText(item: ReturnType<typeof items>[number]): string | undefined {
   return item.find('nldd-step-cell').attributes('text')
 }
@@ -101,7 +105,7 @@ describe('ProgressTracker.vue', () => {
       seedRootTasks(taskStore, [flatTask({ id: '0', task: 'Inleiding' })])
 
       const wrapper = mountTracker()
-      expect(wrapper.find('.progress-tracker__title').text()).toBe('Inhoudsopgave')
+      expect(wrapper.find('nldd-text').text()).toBe('Inhoudsopgave')
       const list = wrapper.find('nldd-list')
       expect(list.exists()).toBe(true)
       expect(list.attributes('accessible-label')).toBe('Inhoudsopgave')
@@ -395,7 +399,7 @@ describe('ProgressTracker.vue', () => {
   })
 
   describe('opmerking-indicator', () => {
-    it('toont het opmerking-icoon + sr-only voor secties in commentedTaskIds', () => {
+    it('toont het opmerking-icoon onder de titel voor secties in commentedTaskIds', () => {
       seedRootTasks(taskStore, [
         flatTask({ id: '0', task: 'Inleiding' }),
         flatTask({ id: '1', task: 'Vragen' }),
@@ -405,16 +409,33 @@ describe('ProgressTracker.vue', () => {
       const withComment = items(wrapper)[1]
       const without = items(wrapper)[0]
 
-      expect(withComment.find('.toc-comment').exists()).toBe(true)
-      expect(withComment.findAll('.sr-only').some(s => s.text() === ', bevat opmerkingen')).toBe(true)
-      expect(without.find('.toc-comment').exists()).toBe(false)
+      const icon = commentNote(withComment).find('nldd-icon')
+      expect(icon.attributes('icon')).toBe('comment')
+      expect(icon.attributes('aria-label')).toBe('Open opmerkingen')
+      expect(icon.attributes('aria-hidden')).toBe('false')
+      expect(commentNote(without).exists()).toBe(false)
     })
 
-    it('toont geen opmerking-icoon zonder commentedTaskIds (default lege lijst)', () => {
+    it('zet open opmerkingen achter de voortgang van een begonnen sectie', () => {
+      seedRootTasks(taskStore, [
+        flatTask({ id: '0', task: 'Inleiding' }),
+        flatTask({ id: '1', task: 'Vragen' }),
+      ])
+      taskStore.currentRootTaskId[FormType.DPIA] = '0'
+      seedAnswers(taskStore, answerStore, { '1.1': 'iets ingevuld' })
+
+      const wrapper = mountTracker({ props: { navigable: true, commentedTaskIds: ['1'] } })
+
+      expect(commentNote(items(wrapper)[1]).text()).toBe('Mee bezig')
+      expect(commentNote(items(wrapper)[1]).find('nldd-icon').exists()).toBe(true)
+      expect(stateLabel(items(wrapper)[1])).toBeUndefined()
+    })
+
+    it('noemt geen opmerkingen zonder commentedTaskIds (default lege lijst)', () => {
       seedRootTasks(taskStore, [flatTask({ id: '0', task: 'Inleiding' })])
 
       const wrapper = mountTracker({ props: { navigable: true } })
-      expect(wrapper.findAll('.toc-comment')).toHaveLength(0)
+      expect(commentNote(items(wrapper)[0]).exists()).toBe(false)
     })
   })
 

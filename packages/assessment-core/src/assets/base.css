@@ -229,26 +229,6 @@ legend.task-fieldset__legend--sub {
    own hover, focus and current state; the chapter number rides along as the
    cell's overline and a check mark closes off a finished step. */
 
-/* The table of contents sits open in the sidebar column; drop the
-   sidebar-section's boxed surface and border so it reads as one list. */
-nldd-sidebar-section {
-  --components-sidebar-section-sidebar-box-background-color: transparent;
-  --components-sidebar-section-sidebar-box-highlight-border-color: transparent;
-}
-
-/* nldd-list-item reaches outward by this inset so its highlight frames the
-   row; without matching padding here it would push the sidebar into a
-   horizontal scroll. */
-.progress-tracker {
-  padding-inline: var(--semantics-list-items-indicator-inline-inset);
-}
-
-/* nldd-text carries the weight and colour; only the gap to the list is ours. */
-.progress-tracker__title {
-  display: block;
-  margin-block-end: var(--primitives-space-8, 0.5rem);
-}
-
 /* The design system's hover sits at 1.17:1 against the page: enough on a dense
    table, thin for a navigation column the pointer has to aim at. Borrow the
    selected step's own fill, one stop darker and theme-aware by the same token. */
@@ -259,8 +239,7 @@ nldd-sidebar-section {
   );
 }
 
-.toc-track-cell,
-.toc-comment {
+.toc-track-cell {
   flex-shrink: 0;
 }
 

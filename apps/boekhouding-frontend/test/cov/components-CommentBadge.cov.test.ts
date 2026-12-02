@@ -96,14 +96,14 @@ describe('CommentBadge', () => {
       expect(wrapper.get('nldd-button').attributes('accessible-label')).toBe('Opmerkingen, 2 onopgelost')
     })
 
-    it('inverts the badge color on the filled (open) button', async () => {
+    it('gives the badge the content color on the filled (open) button', async () => {
       const wrapper = mountBadge(true)
       const store = useCollaborationStore()
 
       store.threads = [thread('a', null)]
       await wrapper.vm.$nextTick()
 
-      expect(wrapper.get('nldd-badge').attributes('color')).toBe('inherit')
+      expect(wrapper.get('nldd-badge').attributes('color')).toBe('content')
     })
   })
 

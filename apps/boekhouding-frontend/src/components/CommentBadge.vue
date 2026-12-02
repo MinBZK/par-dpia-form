@@ -30,7 +30,7 @@ const accessibleLabel = computed(() => {
       <nldd-badge
         v-if="commentStore.totalUnresolvedCount > 0"
         :number="commentStore.totalUnresolvedCount"
-        :color="props.open ? 'inherit' : 'accent'"
+        :color="props.open ? 'content' : 'accent'"
         decorative
       ></nldd-badge>
     </span>

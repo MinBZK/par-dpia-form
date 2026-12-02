@@ -4,9 +4,11 @@ import { useTaskNavigation } from '../composables/useTaskNavigation'
 import { type FlatTask, useTaskStore, taskIsOfTaskType } from '../stores/tasks'
 import { useAnswerStore } from '../stores/answers'
 import { PERSISTENCE_KEY } from '../persistence'
-import '@nldd/design-system/icon-cell'
+import '@nldd/design-system/container'
+import '@nldd/design-system/icon'
 import '@nldd/design-system/list'
 import '@nldd/design-system/list-item'
+import '@nldd/design-system/spacer'
 import '@nldd/design-system/spacer-cell'
 import '@nldd/design-system/text'
 import '@nldd/design-system/text-cell'
@@ -82,7 +84,6 @@ interface Step {
   node: Node
   current: boolean
   done: boolean
-  comment: boolean
   // The marker always carries the chapter number; its fill carries the state
   // (done, current, started, untouched).
   markerText: string | null
@@ -94,6 +95,7 @@ interface Step {
   // is left is a chapter someone has begun. An untouched one says nothing:
   // "nog niet begonnen" under every other chapter is noise.
   stateLabel: string | undefined
+  comment: boolean
   // What the track draws in the dot: the same three values nldd-step-bar
   // uses. A started-but-unfinished step is 'future' with a filled core.
   status: 'past' | 'current' | 'future'
@@ -118,10 +120,10 @@ function describe(task: FlatTask): Step {
     node,
     current,
     done,
-    comment: props.commentedTaskIds.includes(task.id),
     markerText: num,
     markerIcon: done ? 'check-mark' : progress ? 'circle-filled-small' : undefined,
-    stateLabel: !done && !current && progress ? 'Mee bezig' : undefined,
+    stateLabel: progress ? 'Mee bezig' : undefined,
+    comment: props.commentedTaskIds.includes(task.id),
     // 'past' fills the marker from the track colour, which is what a finished
     // step should look like. It would normally darken the line above it too,
     // but line="none" on the cell keeps both halves pale, so the track stays
@@ -157,8 +159,11 @@ function positionOf(index: number): 'only' | 'first' | 'between' | 'last' {
 </script>
 
 <template>
-  <div class="progress-tracker">
-    <nldd-text class="progress-tracker__title" weight="bold"><p>Inhoudsopgave</p></nldd-text>
+  <!-- The padding keeps the rows clear of the sidebar's frame: a row reaches
+       outward for its highlight, and that would otherwise touch the edge. -->
+  <nldd-container padding="16" padding-bottom="8">
+    <nldd-text weight="bold"><p>Inhoudsopgave</p></nldd-text>
+    <nldd-spacer size="8"></nldd-spacer>
     <!-- nldd-list owns the row: hover, focus, the current marker and arrow-key
          navigation. dividers="never" keeps the timeline the only vertical line.
          The chapter number rides in the dot, so the title stands on its own. -->
@@ -189,16 +194,21 @@ function positionOf(index: number): 'only' | 'first' | 'between' | 'last' {
              decoded, and this reads the same for everyone. It replaces the
              screen-reader-only spans that used to say it. -->
         <nldd-text-cell class="toc-title" :text="step.label"
-          :supporting-text="step.stateLabel"></nldd-text-cell>
-        <nldd-icon-cell v-if="step.comment" class="toc-comment"
-          icon="comment" size="16" color="accent"></nldd-icon-cell>
+          :supporting-text="step.comment ? undefined : step.stateLabel">
+          <!-- Open comments go under the title too: an icon beside it would
+               cost a long title a line. -->
+          <p v-if="step.comment" slot="supporting-text">
+            <template v-if="step.stateLabel">{{ step.stateLabel }}&nbsp;</template>
+            <nldd-icon icon="comment" size="inherit" color="secondary" role="img"
+              aria-hidden="false" aria-label="Open opmerkingen"></nldd-icon>
+          </p>
+        </nldd-text-cell>
         <!-- What only a colour or an icon says on screen still has to be said
              out loud: this list is not a `navigation` parent, so nldd-list-item
              sets no aria-current either. -->
         <span v-if="step.current" class="sr-only">, huidige stap</span>
         <span v-if="step.done" class="sr-only">, voltooid</span>
-        <span v-if="step.comment" class="sr-only">, bevat opmerkingen</span>
       </nldd-list-item>
     </nldd-list>
-  </div>
+  </nldd-container>
 </template>
