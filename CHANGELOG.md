@@ -189,6 +189,10 @@ build) staan kort onder "Onder de motorkap".
 
 ### Onder de motorkap
 
+* Een bron bij een vraag moet een beschrijving hebben: die is de alt-tekst van
+  een bronafbeelding. Een bron zonder beschrijving wordt nu bij de
+  bronvalidatie afgekeurd
+  ([#555](https://github.com/MinBZK/par-dpia-form/issues/555)).
 * `@nldd/design-system` van 0.8.83 naar 0.30.0. De hernoemingen onderweg zijn
   meegenomen: `variant` heet `appearance`, `nldd-app-view` heet `nldd-shell`,
   `nldd-timeline-track-cell` heet `nldd-step-cell`, foutmeldingen lopen via
