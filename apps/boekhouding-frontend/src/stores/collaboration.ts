@@ -100,10 +100,6 @@ export const useCollaborationStore = defineStore('collaboration', () => {
     return map
   })
 
-  const totalUnresolvedCount = computed(() =>
-    threads.value.filter(t => !t.resolvedAt).length,
-  )
-
   // — Actions —
 
   async function load(id: string) {
@@ -389,7 +385,6 @@ export const useCollaborationStore = defineStore('collaboration', () => {
     // Computed
     threadsByField,
     unresolvedCountByField,
-    totalUnresolvedCount,
     // Actions
     load,
     startPolling,

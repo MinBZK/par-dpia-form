@@ -19,24 +19,25 @@ export function useFieldCommentIndicators(
   let observer: MutationObserver | null = null
   let isInjecting = false
 
-  function createButton(fieldId: string, count: number): HTMLElement {
+  function createButton(fieldId: string, open: number, resolved: number): HTMLElement {
     const btn = document.createElement('nldd-button')
     btn.setAttribute('size', 'sm')
-    btn.setAttribute('start-icon', 'comment')
     btn.addEventListener('click', (e) => {
       e.preventDefault()
       e.stopPropagation()
       onFieldClick(fieldId, btn)
     })
-    updateButton(btn, count)
+    updateButton(btn, open, resolved)
     return btn
   }
 
   // A question with comments has to stand out from one without at a glance: a
   // tinted button with the count in a badge, against a quiet one that only
-  // offers to add the first.
-  function updateButton(btn: HTMLElement, count: number) {
+  // offers to add the first. Resolved comments are only reachable through this
+  // button, so a question that has nothing but those says so.
+  function updateButton(btn: HTMLElement, count: number, resolved: number) {
     btn.replaceChildren()
+    btn.setAttribute('start-icon', count === 0 && resolved > 0 ? 'check-mark-circle' : 'comment')
     if (count > 0) {
       const badge = document.createElement('nldd-badge')
       badge.setAttribute('number', String(count))
@@ -49,6 +50,11 @@ export function useFieldCommentIndicators(
       btn.removeAttribute('text')
       btn.setAttribute('appearance', 'neutral-tinted')
       btn.setAttribute('accessible-label', `${count} opmerking${count > 1 ? 'en' : ''} bij deze vraag`)
+    } else if (resolved > 0) {
+      btn.setAttribute('text', resolved > 1 ? 'Opgeloste opmerkingen' : 'Opgeloste opmerking')
+      btn.setAttribute('appearance', 'neutral-transparent')
+      btn.setAttribute('accessible-label',
+        `${resolved} opgeloste opmerking${resolved > 1 ? 'en' : ''} bij deze vraag`)
     } else {
       btn.setAttribute('text', 'Opmerking')
       btn.setAttribute('appearance', 'neutral-transparent')
@@ -95,10 +101,12 @@ export function useFieldCommentIndicators(
       const fieldId = idParts.slice(1).join('-')
       seenFieldIds.add(fieldId)
 
+      const total = commentStore.threadsByField.get(fieldId)?.length ?? 0
       const count = commentStore.unresolvedCountByField.get(fieldId) || 0
+      const resolved = total - count
 
       // Don't show button if user can't comment and there are no comments
-      if (!canComment.value && count === 0) {
+      if (!canComment.value && total === 0) {
         const existing = injectedElements.get(fieldId)
         if (existing) {
           existing.remove()
@@ -110,7 +118,7 @@ export function useFieldCommentIndicators(
       // Update existing button
       let btn = injectedElements.get(fieldId)
       if (btn) {
-        updateButton(btn, count)
+        updateButton(btn, count, resolved)
         continue
       }
 
@@ -118,7 +126,7 @@ export function useFieldCommentIndicators(
       // label row of a task group the labels would carry controls that belong
       // to the answer below them.
       const labelContainer = label.closest('.form-field__label')
-      btn = createButton(fieldId, count)
+      btn = createButton(fieldId, count, resolved)
       btn.classList.add('comment-field-label__btn')
 
       const row = document.createElement('div')
@@ -177,7 +185,7 @@ export function useFieldCommentIndicators(
   }
 
   watch(
-    () => commentStore.unresolvedCountByField,
+    [() => commentStore.unresolvedCountByField, () => commentStore.threadsByField],
     () => scanAndInject(),
   )
 

@@ -105,7 +105,6 @@ const {
     syncFailing: false,
     commentActionError: null as { message: string; retryable: boolean } | null,
     unresolvedCountByField: new Map<string, number>(),
-    totalUnresolvedCount: 0,
     load: vi.fn().mockResolvedValue(undefined),
     startPolling: vi.fn(),
     reset: vi.fn(),
@@ -244,18 +243,11 @@ const stubs = {
     emits: ['resolve'],
     template: '<div class="conflict-stub" :data-active="active" @click="$emit(\'resolve\', new Map())" />',
   },
-  CommentBadge: {
-    name: 'CommentBadge',
-    props: ['open'],
-    emits: ['toggle'],
-    template: '<button class="comment-badge-stub" @click="$emit(\'toggle\')" />',
-  },
-  CommentPanel: {
-    name: 'CommentPanel',
-    props: { role: null, activeFieldId: null, formContainerRef: null, embedded: Boolean },
-    emits: ['close', 'deactivate-field'],
-    // Rendered twice: in the sheet, and with `embedded` in the card at a question.
-    template: '<aside class="comment-panel-stub" :data-role="role" :data-field="activeFieldId" :data-embedded="embedded || undefined" />',
+  CommentCard: {
+    name: 'CommentCard',
+    props: ['role', 'fieldId', 'question'],
+    emits: ['close'],
+    template: '<aside class="comment-card-stub" :data-role="role" :data-field="fieldId" :data-question="question" />',
   },
 }
 
@@ -348,8 +340,8 @@ beforeEach(async () => {
 
 afterEach(() => {
   vi.useRealTimers()
-  // The comment sheet and the comment card are teleported to the body, so an
-  // unmounted editor can still leave its nodes behind for the next test to find.
+  // The comment card is teleported to the body, so an unmounted editor can
+  // still leave its nodes behind for the next test to find.
   document.body.innerHTML = ''
 })
 
@@ -628,16 +620,6 @@ describe('AssessmentEditor — role-based access', () => {
     wrapper.unmount()
   })
 
-  it('passes a viewer role default to CommentPanel when role is missing', async () => {
-    assessmentsApi.get.mockResolvedValueOnce(makeAssessment({ role: undefined }))
-    schemaStore.isInitialized = true
-    const wrapper = await mountEditor()
-    await wrapper.find('.comment-badge-stub').trigger('click')
-    await nextTick()
-    expect(document.querySelector('.comment-panel-stub')?.getAttribute('data-role')).toBe('viewer')
-    wrapper.unmount()
-  })
-
   it.each([
     ['commenter', true],
     ['editor', true],
@@ -652,47 +634,10 @@ describe('AssessmentEditor — role-based access', () => {
   })
 })
 
-describe('AssessmentEditor — comment panel', () => {
-  // The panel lives in a sheet teleported to the body, so it is not inside the
-  // wrapper's tree; these read the document instead.
-  function panelStub() {
-    return document.querySelector('nldd-sheet .comment-panel-stub')
-  }
-
-  function sheetEl() {
-    return document.querySelector('nldd-sheet') as (HTMLElement & {
-      show?: () => void
-      hide?: () => void
-    }) | null
-  }
-
-  it('toggles the comment panel open and closed via the badge', async () => {
-    schemaStore.isInitialized = true
-    const wrapper = await mountEditor()
-    expect(panelStub()).toBeNull()
-
-    await wrapper.find('.comment-badge-stub').trigger('click')
-    await nextTick()
-    expect(panelStub()).not.toBeNull()
-
-    // A right-hand side panel with the overview of the whole form; reading a
-    // comment beside its answer is what the card at the question is for.
-    const sheet = sheetEl()!
-    expect(sheet.getAttribute('placement')).toBe('right')
-    expect(sheet.hasAttribute('modeless')).toBe(false)
-    expect(sheet.getAttribute('accessible-label')).toBe('Opmerkingen')
-    expect(panelStub()!.hasAttribute('data-embedded')).toBe(false)
-    expect(panelStub()!.hasAttribute('data-field')).toBe(false)
-
-    await wrapper.find('.comment-badge-stub').trigger('click')
-    await nextTick()
-    expect(panelStub()).toBeNull()
-    wrapper.unmount()
-  })
-
+describe('AssessmentEditor — table of contents', () => {
   // nldd-sidebar-section folds the contents into a sheet and leaves the trigger
-  // to us; this app hides the banner, so there is no toolbar to put it in and it
-  // goes next to the comment badge instead.
+  // to us; this app hides the banner, so it goes in the toolbar of the editor
+  // instead.
   it('offers a way back to the folded-away table of contents', async () => {
     schemaStore.isInitialized = true
     formStubState.tocCollapsed = false
@@ -715,133 +660,9 @@ describe('AssessmentEditor — comment panel', () => {
     wrapper.unmount()
   })
 
-  // Mirrored onto the element rather than mounted and unmounted, so the sheet
-  // keeps its slide-in.
-  it('drives show() and hide() on the upgraded sheet', async () => {
-    schemaStore.isInitialized = true
-    const wrapper = await mountEditor()
-
-    const sheet = sheetEl()!
-    sheet.show = vi.fn()
-    sheet.hide = vi.fn()
-
-    await wrapper.find('.comment-badge-stub').trigger('click')
-    await nextTick()
-    await nextTick()
-    expect(sheet.show).toHaveBeenCalledTimes(1)
-
-    await wrapper.find('.comment-badge-stub').trigger('click')
-    await nextTick()
-    expect(sheet.hide).toHaveBeenCalledTimes(1)
-    wrapper.unmount()
-  })
-
-  // The browser routes Escape to the sheet only while focus is inside it, so
-  // the editor listens on the document as well.
-  it('closes on Escape from anywhere on the page', async () => {
-    schemaStore.isInitialized = true
-    const wrapper = await mountEditor()
-
-    await wrapper.find('.comment-badge-stub').trigger('click')
-    await nextTick()
-    expect(panelStub()).not.toBeNull()
-
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
-    await nextTick()
-    expect(panelStub()).toBeNull()
-    wrapper.unmount()
-  })
-
-  it('leaves Escape to whatever is cancelling an edit', async () => {
-    schemaStore.isInitialized = true
-    const wrapper = await mountEditor()
-
-    await wrapper.find('.comment-badge-stub').trigger('click')
-    await nextTick()
-
-    // What @keydown.escape.stop does inside the panel: the event never reaches
-    // the document, so the panel stays open.
-    const held = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
-    document.addEventListener('keydown', (e) => e.stopImmediatePropagation(), { once: true, capture: true })
-    document.dispatchEvent(held)
-    await nextTick()
-    expect(panelStub()).not.toBeNull()
-
-    // Another key is not ours either.
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true }))
-    await nextTick()
-    expect(panelStub()).not.toBeNull()
-    wrapper.unmount()
-  })
-
-  it('ignores Escape while the panel is closed', async () => {
-    schemaStore.isInitialized = true
-    const wrapper = await mountEditor()
-
-    expect(() => document.dispatchEvent(
-      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
-    )).not.toThrow()
-    expect(panelStub()).toBeNull()
-    wrapper.unmount()
-  })
-
-  it('survives a sheet that has not been upgraded yet', async () => {
-    schemaStore.isInitialized = true
-    const wrapper = await mountEditor()
-
-    // jsdom upgrades no custom elements, so neither method exists; the optional
-    // calls have to swallow that rather than throw.
-    await wrapper.find('.comment-badge-stub').trigger('click')
-    await nextTick()
-    await nextTick()
-    expect(panelStub()).not.toBeNull()
-    wrapper.unmount()
-  })
-
-  // The sheet closes itself on Esc and on a click outside; routing that back
-  // through the state keeps the button in step.
-  it('closes the panel when the sheet closes itself', async () => {
-    schemaStore.isInitialized = true
-    const wrapper = await mountEditor()
-
-    await wrapper.find('.comment-badge-stub').trigger('click')
-    await nextTick()
-    expect(panelStub()).not.toBeNull()
-
-    sheetEl()!.dispatchEvent(new CustomEvent('close'))
-    await nextTick()
-    expect(panelStub()).toBeNull()
-    wrapper.unmount()
-  })
-
-  it('keeps the sheet open when its panel emits deactivate-field', async () => {
-    schemaStore.isInitialized = true
-    const wrapper = await mountEditor()
-    await wrapper.find('.comment-badge-stub').trigger('click')
-    await nextTick()
-
-    await wrapper.findComponent({ name: 'CommentPanel' }).vm.$emit('deactivate-field')
-    await nextTick()
-
-    expect(panelStub()).not.toBeNull()
-    expect(panelStub()!.hasAttribute('data-field')).toBe(false)
-    wrapper.unmount()
-  })
-
-  it('closes the panel and clears the field when CommentPanel emits close', async () => {
-    schemaStore.isInitialized = true
-    const wrapper = await mountEditor()
-    await wrapper.find('.comment-badge-stub').trigger('click')
-    await nextTick()
-    await wrapper.findComponent({ name: 'CommentPanel' }).vm.$emit('close')
-    await nextTick()
-    expect(document.querySelector('.comment-panel-stub')).toBeNull()
-    wrapper.unmount()
-  })
 })
 
-// The comments of one question open as a card at that question; the sheet
-// stays the overview.
+// The comments of one question open as a card at that question.
 describe('AssessmentEditor — comment card at a question', () => {
   type CardElement = HTMLElement & {
     show?: () => void
@@ -864,12 +685,8 @@ describe('AssessmentEditor — comment card at a question', () => {
     return document.querySelector('nldd-popover.comment-card') as CardElement | null
   }
 
-  function cardPanel() {
-    return document.querySelector('nldd-popover.comment-card .comment-panel-stub')
-  }
-
-  function sheetPanel() {
-    return document.querySelector('nldd-sheet .comment-panel-stub')
+  function cardStub() {
+    return document.querySelector('nldd-popover.comment-card .comment-card-stub')
   }
 
   function nextFrame(): Promise<void> {
@@ -908,26 +725,22 @@ describe('AssessmentEditor — comment card at a question', () => {
     expect(card.getAttribute('placement')).toBe('bottom-end')
     expect(card.getAttribute('accessible-label')).toBe('Opmerkingen')
     expect(card.anchorElement).toBeNull()
-    expect(cardPanel()).toBeNull()
+    expect(cardStub()).toBeNull()
     wrapper.unmount()
   })
 
-  it('opens the card at the button of the question, not the sheet', async () => {
+  it('opens the card at the button of the question', async () => {
     const { wrapper, card } = await mountWithCard()
 
     const button = await openCard('2.1')
 
-    const panel = cardPanel()!
-    expect(panel.getAttribute('data-field')).toBe('2.1')
-    expect(panel.hasAttribute('data-embedded')).toBe(true)
-    expect(panel.getAttribute('data-role')).toBe('owner')
+    const stub = cardStub()!
+    expect(stub.getAttribute('data-field')).toBe('2.1')
+    expect(stub.getAttribute('data-role')).toBe('owner')
     // anchorElement, not an `anchor` id: that would turn the button into a toggle.
     expect(card.anchorElement).toBe(button)
     expect(card.hasAttribute('anchor')).toBe(false)
     expect(card.show).toHaveBeenCalledTimes(1)
-
-    expect(sheetPanel()).toBeNull()
-    expect(wrapper.findComponent({ name: 'CommentBadge' }).props('open')).toBe(false)
     wrapper.unmount()
   })
 
@@ -938,7 +751,7 @@ describe('AssessmentEditor — comment card at a question', () => {
 
     await openCard('2.1')
 
-    expect(cardPanel()!.getAttribute('data-role')).toBe('viewer')
+    expect(cardStub()!.getAttribute('data-role')).toBe('viewer')
     wrapper.unmount()
   })
 
@@ -951,6 +764,7 @@ describe('AssessmentEditor — comment card at a question', () => {
     await openCard('2.1')
 
     expect(card.getAttribute('accessible-label')).toBe('Opmerkingen bij: Wat is het doel?')
+    expect(cardStub()!.getAttribute('data-question')).toBe('Wat is het doel?')
     wrapper.unmount()
   })
 
@@ -962,6 +776,7 @@ describe('AssessmentEditor — comment card at a question', () => {
     await openCard('9.9')
 
     expect(card.getAttribute('accessible-label')).toBe('Opmerkingen')
+    expect(cardStub()!.getAttribute('data-question')).toBe('')
     wrapper.unmount()
   })
 
@@ -975,7 +790,7 @@ describe('AssessmentEditor — comment card at a question', () => {
     expect(card.hide).toHaveBeenCalledTimes(2)
     expect(card.show).toHaveBeenCalledTimes(2)
     expect(card.anchorElement).toBe(second)
-    expect(cardPanel()!.getAttribute('data-field')).toBe('3.3')
+    expect(cardStub()!.getAttribute('data-field')).toBe('3.3')
     wrapper.unmount()
   })
 
@@ -1010,7 +825,7 @@ describe('AssessmentEditor — comment card at a question', () => {
 
     expect(selectionIn).not.toHaveBeenCalled()
     expect(pendingAnchor.value).toBeNull()
-    expect(cardPanel()!.getAttribute('data-role')).toBe('viewer')
+    expect(cardStub()!.getAttribute('data-role')).toBe('viewer')
     wrapper.unmount()
   })
 
@@ -1020,24 +835,24 @@ describe('AssessmentEditor — comment card at a question', () => {
 
     // jsdom upgrades no custom elements, so neither method exists.
     await openCard('2.1')
-    expect(cardPanel()).not.toBeNull()
+    expect(cardStub()).not.toBeNull()
 
-    await wrapper.findComponent({ name: 'CommentPanel' }).vm.$emit('close')
-    expect(cardPanel()).not.toBeNull()
+    await wrapper.findComponent({ name: 'CommentCard' }).vm.$emit('close')
+    expect(cardStub()).not.toBeNull()
     wrapper.unmount()
   })
 
-  it.each(['deactivate-field', 'close'])('hides the card when its panel emits %s', async (event) => {
+  it('hides the card when it asks to close', async () => {
     const { wrapper, card } = await mountWithCard()
     await openCard('3.3')
     expect(card.hide).toHaveBeenCalledTimes(1)
 
-    await wrapper.findComponent({ name: 'CommentPanel' }).vm.$emit(event)
+    await wrapper.findComponent({ name: 'CommentCard' }).vm.$emit('close')
     await nextTick()
 
     expect(card.hide).toHaveBeenCalledTimes(2)
     // The popover reports back with `close`; only that clears the field.
-    expect(cardPanel()!.getAttribute('data-field')).toBe('3.3')
+    expect(cardStub()!.getAttribute('data-field')).toBe('3.3')
     wrapper.unmount()
   })
 
@@ -1045,39 +860,21 @@ describe('AssessmentEditor — comment card at a question', () => {
     const { wrapper, card } = await mountWithCard()
     selectionIn.mockReturnValue({ start: 4, end: 17, quote: 'bewaartermijn' })
     await openCard('3.3')
-    expect(cardPanel()).not.toBeNull()
+    expect(cardStub()).not.toBeNull()
     expect(pendingAnchor.value).not.toBeNull()
 
     card.dispatchEvent(new CustomEvent('close'))
     await nextTick()
 
-    expect(cardPanel()).toBeNull()
+    expect(cardStub()).toBeNull()
     expect(pendingAnchor.value).toBeNull()
-    wrapper.unmount()
-  })
-
-  it('keeps the sheet open beside the card, each with its own panel', async () => {
-    const { wrapper, card } = await mountWithCard()
-    await wrapper.find('.comment-badge-stub').trigger('click')
-    await nextTick()
-    await openCard('3.3')
-
-    expect(document.querySelectorAll('.comment-panel-stub')).toHaveLength(2)
-    expect(sheetPanel()!.hasAttribute('data-embedded')).toBe(false)
-    expect(sheetPanel()!.hasAttribute('data-field')).toBe(false)
-    expect(cardPanel()!.getAttribute('data-field')).toBe('3.3')
-
-    card.dispatchEvent(new CustomEvent('close'))
-    await nextTick()
-    expect(cardPanel()).toBeNull()
-    expect(sheetPanel()).not.toBeNull()
     wrapper.unmount()
   })
 
   it('puts the cursor in the new-comment field once the card is open', async () => {
     const { wrapper, card } = await mountWithCard()
     await openCard('2.1')
-    // What the real panel renders for someone who may comment.
+    // What the real card renders for someone who may comment.
     const form = document.createElement('div')
     form.className = 'comment-inline-form'
     const field = document.createElement('nldd-multi-line-text-field')
@@ -1101,7 +898,7 @@ describe('AssessmentEditor — comment card at a question', () => {
     card.dispatchEvent(new CustomEvent('open'))
     await nextFrame()
 
-    expect(cardPanel()).not.toBeNull()
+    expect(cardStub()).not.toBeNull()
     wrapper.unmount()
   })
 
@@ -1116,7 +913,7 @@ describe('AssessmentEditor — comment card at a question', () => {
 
     expect(buttonFor).toHaveBeenCalledWith('2.1')
     expect(card.anchorElement).toBe(button)
-    expect(cardPanel()!.getAttribute('data-field')).toBe('2.1')
+    expect(cardStub()!.getAttribute('data-field')).toBe('2.1')
     expect(card.show).toHaveBeenCalledTimes(1)
     wrapper.unmount()
   })
@@ -1129,7 +926,7 @@ describe('AssessmentEditor — comment card at a question', () => {
     await nextTick()
     await nextTick()
 
-    expect(cardPanel()).toBeNull()
+    expect(cardStub()).toBeNull()
     expect(card.show).not.toHaveBeenCalled()
     wrapper.unmount()
   })
@@ -1306,27 +1103,6 @@ describe('AssessmentEditor — overflow menu', () => {
   function select(item: { element: Element }) {
     item.element.dispatchEvent(new CustomEvent('select', { bubbles: true }))
   }
-
-  // The badge shows the count as a badge; the overflow entry has no room for one
-  // and says it in words instead.
-  it('names the comment count in the overflow entry, and only when there is one', async () => {
-    schemaStore.isInitialized = true
-    let wrapper = await mountEditor()
-    expect(menuItem(wrapper, 'Opmerkingen')).toBeDefined()
-    wrapper.unmount()
-
-    collaborationStore.totalUnresolvedCount = 3
-    wrapper = await mountEditor()
-    expect(menuItem(wrapper, 'Opmerkingen (3)')).toBeDefined()
-
-    // And it opens the panel, like the badge does.
-    select(menuItem(wrapper, 'Opmerkingen (3)')!)
-    await nextTick()
-    expect(document.querySelector('.comment-panel-stub')).not.toBeNull()
-
-    collaborationStore.totalUnresolvedCount = 0
-    wrapper.unmount()
-  })
 
   it('names the toolbar that carries the assessment actions', async () => {
     schemaStore.isInitialized = true
