@@ -177,10 +177,6 @@ build) staan kort onder "Onder de motorkap".
 
 ### Opgelost
 
-* De pre-scan weegt de vragen over categorieën betrokkenen en basisregistraties
-  weer mee in de risicoscore. Die telden voor nul, ongeacht de aangevinkte
-  antwoorden; een pre-scan kan nu op "DPIA verplicht" uitkomen waar eerder geen
-  verplichting volgde.
 * Op een smal scherm klapte de inhoudsopgave weg zonder knop om haar terug te
   halen: je kon dan niet meer tussen de stappen navigeren. Er staat nu een
   knop "Stappen" die haar opent, en die verschijnt ook wanneer het
@@ -203,10 +199,11 @@ build) staan kort onder "Onder de motorkap".
 
 ### Onder de motorkap
 
-* `@nldd/design-system` van 0.8.83 naar 0.8.85. Die release haalt
-  `nldd-form-field-error-text` weg (foutmeldingen lopen nu via
-  `nldd-validation-list`) en hernoemt de varianten van
-  `nldd-timeline-track-cell`; beide zijn meegenomen.
+* `@nldd/design-system` van 0.8.83 naar 0.30.0. De hernoemingen onderweg zijn
+  meegenomen: `variant` heet `appearance`, `nldd-app-view` heet `nldd-shell`,
+  `nldd-timeline-track-cell` heet `nldd-step-cell`, foutmeldingen lopen via
+  `nldd-validation-list`, en de `--components-*`-variabelen waarmee we
+  componenten bijstuurden bestaan niet meer.
 * De RVO component library (`@nl-rvo/*`) is volledig vervangen door
   `@nldd/design-system` (Lit web components). De styling gebruikt nu de
   NLDD design-tokens; de Trusted-Types-CSP staat de `lit-html`-policy toe.
@@ -218,6 +215,63 @@ build) staan kort onder "Onder de motorkap".
 * De valkuilen van het design system die de NLDD-plugin niet dekt, staan nu
   in `.claude/rules/nldd-integration.md` (namen verifiëren tegen het
   package, foutmeldingen koppelen, eigen CSS verantwoorden).
+
+## [2026.11.25]
+
+### Toegevoegd
+
+* Een geüploade afbeelding kan je nu ook verwijderen, niet alleen vervangen.
+  Bij meerdere afbeeldingen in één groep blijft de knop per afbeelding zoals
+  die was.
+* In de IAMA kan je bij vraag 2.2B.4 (dataminimalisatie) en vraag 3.1.1 (het
+  proces rond het algoritme) optioneel afbeeldingen toevoegen, zoals een
+  procesplaat.
+* In de IAMA staat onder vraag 1.3.1 en 1.3.2 een optioneel veld om je keuze
+  toe te lichten ([#567](https://github.com/MinBZK/par-dpia-form/issues/567)).
+
+### Beveiliging
+
+* Bekende kwetsbaarheden in onderdelen van de server en de invulhulp zijn
+  verholpen door die onderdelen bij te werken (onder meer Fastify, dat
+  kwetsbaar was voor het omzeilen van aanmelding en validatie).
+
+### Opgelost
+
+* Open je na een assessment een tweede assessment van hetzelfde soort zonder de
+  pagina te herladen, dan worden de antwoorden van de eerste niet langer
+  overschreven met die van de tweede. Dit kon de antwoorden van een assessment
+  ongemerkt wissen. Een eerdere versie is via de versiegeschiedenis terug te
+  zetten.
+* Heb je een assessment met hetzelfde account in twee tabbladen of op twee
+  apparaten open, dan overschrijft een wijziging in het ene tabblad niet langer
+  het werk uit het andere.
+* Werk je tegelijk met een collega in een assessment, dan wordt je eigen
+  wijziging weer opgeslagen nadat die van je collega is overgenomen. Dat gold
+  ook voor een keuze voor je eigen versie in het conflictvenster. Zo'n
+  wijziging bleef liggen tot je opnieuw iets aanpaste, en ging verloren als je
+  het venster eerder sloot.
+* Een wijziging die je vlak voor het wisselen van sectie of het verlaten van
+  het assessment maakt, wordt nu direct opgeslagen. Typte je binnen een halve
+  seconde voor zo'n klik, dan bleef die wijziging liggen of ging ze verloren.
+* De pre-scan weegt de vragen over categorieën betrokkenen en basisregistraties
+  weer mee in de risicoscore. Die telden voor nul, ongeacht de aangevinkte
+  antwoorden; een pre-scan kan nu op "DPIA verplicht" uitkomen waar eerder geen
+  verplichting volgde.
+* De PDF- en Markdown-export van de IAMA tonen bij de inleiding, de
+  instructies en de inhoudsoverzichten per deel weer de tekst van dat onderdeel.
+  Daar stond "Vraag is niet ingevuld", terwijl er geen vraag te beantwoorden
+  valt ([#560](https://github.com/MinBZK/par-dpia-form/issues/560)).
+* De titelpagina van de PDF noemt de invulhulpen voor pre-scan, DPIA en IAMA,
+  in plaats van de oude naam "DPIA Rapportagemodel Editor".
+
+### Onder de motorkap
+
+* Een editor slaat alleen nog op zolang de gegevens in beeld bij zijn eigen
+  assessment horen. Dat is een extra vangnet tegen het overschrijven van een
+  ander assessment.
+* De boekhouding-frontend doorstaat de volledige type-check weer. Achttien
+  typefouten in de opslaglogica en de versiegeschiedenis zijn opgelost, zonder
+  gedragsverandering.
 
 ## [2026.8.25]
 
@@ -256,7 +310,6 @@ build) staan kort onder "Onder de motorkap".
   geschreven kan worden. Bij het bijwerken van beveiligingspatches werd nginx
   zelf vervangen door de Alpine-variant, die bij het opstarten een ander,
   onbereikbaar logpad probeerde te openen.
-
 
 ## [2026.8.24]
 
@@ -672,7 +725,8 @@ build) staan kort onder "Onder de motorkap".
 
 * Projectopzet en eerste dependency-configuratie.
 
-[Unreleased]: https://github.com/MinBZK/par-dpia-form/compare/v2026.8.25...HEAD
+[Unreleased]: https://github.com/MinBZK/par-dpia-form/compare/v2026.11.25...HEAD
+[2026.11.25]: https://github.com/MinBZK/par-dpia-form/releases/tag/v2026.11.25
 [2026.8.25]: https://github.com/MinBZK/par-dpia-form/releases/tag/v2026.8.25
 [2026.8.24]: https://github.com/MinBZK/par-dpia-form/releases/tag/v2026.8.24
 [2026.6.20]: https://github.com/MinBZK/par-dpia-form/releases/tag/v2026.6.20

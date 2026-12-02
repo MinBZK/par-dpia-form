@@ -23,7 +23,7 @@ import { rebuildRepeatableInstances } from '../utils/applyState'
 import { PERSISTENCE_KEY } from '../persistence'
 import { CONTENT_READONLY_KEY } from '../injectionKeys'
 import * as t from 'io-ts'
-import { computed, inject, onMounted, onBeforeUnmount, provide, ref, toRef, watch } from 'vue'
+import { computed, effectScope, inject, onMounted, onBeforeUnmount, provide, ref, toRef, watch } from 'vue'
 import '@nldd/design-system/button'
 import '@nldd/design-system/checkbox-field'
 import '@nldd/design-system/divider'
@@ -82,6 +82,13 @@ const hideReconcile = useConditionalHideReconcile()
 // Inject persistence provider
 const persistence = inject(PERSISTENCE_KEY)!
 
+// Code after the await in onMounted runs without an active component instance:
+// a lifecycle hook registered there is dropped and a watcher created there is
+// never stopped, so it would keep saving the next assessment's stores into this one.
+const persistenceScope = effectScope()
+let teardownPersistence: (() => void) | void
+let unmounted = false
+
 // Initialize tasks on component mount
 onMounted(async () => {
   try {
@@ -97,6 +104,7 @@ onMounted(async () => {
 
     // Step 2: Load saved state from persistence provider.
     const savedState = await persistence.loadAppState(props.namespace)
+    if (unmounted) return
 
     // Step 3: Initialize task structure.
     taskStore.init(props.validData.tasks)
@@ -134,8 +142,7 @@ onMounted(async () => {
     }
 
     // Step 7: Set up watchers for automatic saving (after snapshot).
-    const teardown = persistence.setupWatchers()
-    if (teardown) onBeforeUnmount(teardown)
+    teardownPersistence = persistenceScope.run(() => persistence.setupWatchers())
 
   } catch (e: unknown) {
     if (e instanceof Error) {
@@ -151,6 +158,9 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   formStarted.value = false
   if (persistence.flushSave) persistence.flushSave()
+  unmounted = true
+  persistenceScope.stop()
+  teardownPersistence?.()
 })
 
 // Sync instances whenever answers change

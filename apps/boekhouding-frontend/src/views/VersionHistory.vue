@@ -59,7 +59,10 @@ const canRestore = computed(() => role.value === 'owner')
 // Expandable diff state
 const expandedVersion = ref<number | null>(null)
 const diffLoading = ref(false)
-const diffFields = ref<Array<{ fieldId: string; label: string; groupLabel?: string; editType?: string; oldValue: string; newValue: string; rawOldValue?: unknown; oldTimestamp?: string; originVersion?: number; canRestore: boolean }>>([])
+type DiffField = { fieldId: string; label: string; groupLabel?: string; editType?: string; oldValue: string; newValue: string; rawOldValue?: unknown; oldTimestamp?: string; originVersion?: number; canRestore: boolean }
+type RestoreTarget = Pick<DiffField, 'fieldId' | 'label' | 'editType' | 'rawOldValue' | 'originVersion'>
+
+const diffFields = ref<DiffField[]>([])
 
 // show/hide are optional: they only exist once the custom element is upgraded
 // (not in jsdom unit tests).
@@ -78,9 +81,9 @@ function onDescInput(event: Event) {
 // Field-level restore
 const fieldRestoreDialogRef = ref<ModalDialogElement | null>(null)
 const fieldRestoreModalOpen = ref(false)
-const fieldRestoreTarget = ref<{ fieldId: string; label: string; rawOldValue?: unknown; originVersion?: number; editType?: string } | null>(null)
+const fieldRestoreTarget = ref<RestoreTarget | null>(null)
 
-function openFieldRestoreModal(field: { fieldId: string; label: string; rawOldValue?: unknown; originVersion?: number; editType?: string }) {
+function openFieldRestoreModal(field: RestoreTarget) {
   fieldRestoreTarget.value = field
   fieldRestoreModalOpen.value = true
 }
@@ -631,7 +634,7 @@ async function toggleDiff(version: number) {
 function mapEditsToDiffFields(
   edits: VersionEdit[],
   version: number,
-): Array<{ fieldId: string; label: string; oldValue: string; newValue: string; rawOldValue?: unknown; oldTimestamp?: string; originVersion?: number; canRestore: boolean }> {
+): DiffField[] {
   // During consolidation, multiple edits for the same field can exist within one version.
   // Collapse them to show only the net change: first oldValue → last newValue.
   // If the net result is no change, skip the field entirely.
@@ -658,7 +661,7 @@ function mapEditsToDiffFields(
     }
   }
 
-  const result: Array<{ fieldId: string; label: string; groupLabel?: string; editType?: string; oldValue: string; newValue: string; rawOldValue?: unknown; oldTimestamp?: string; originVersion?: number; canRestore: boolean }> = []
+  const result: DiffField[] = []
 
   for (const [dotId, edit] of collapsed) {
     // Instance added/removed: both values are null, so handle before the no-change check
