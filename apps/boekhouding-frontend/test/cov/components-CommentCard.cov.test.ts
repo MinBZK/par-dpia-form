@@ -597,7 +597,8 @@ describe('CommentCard', () => {
       const first = await openReply(wrapper)
       await setFieldValue(first.get('nldd-multi-line-text-field'), 'Voor de eerste')
 
-      await wrapper.findAll('.comment-item__footer nldd-button[text="Reageren"]')[1].trigger('click')
+      // The first thread's footer makes way for its reply form.
+      await wrapper.get('.comment-item__footer nldd-button[text="Reageren"]').trigger('click')
       await nextTick()
 
       const forms = wrapper.findAll('.comment-reply-form')

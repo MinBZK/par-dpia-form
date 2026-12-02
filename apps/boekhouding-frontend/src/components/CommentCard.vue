@@ -201,7 +201,21 @@ async function handleReopen(commentId: string) {
             @edit="startEdit(thread.id, thread.body)" @delete="handleDelete(thread.id)"
             @save="submitEdit" @cancel="cancelEdit" />
 
-          <nldd-container v-if="editingId !== thread.id" class="comment-item__footer"
+          <nldd-container v-if="thread.replies.length > 0" class="comment-replies"
+            padding-left="12" gap="8">
+            <CommentMessage v-for="reply in thread.replies" :key="reply.id" kind="reactie"
+              :author-name="reply.authorName" :created-at="reply.createdAt" :body="reply.body"
+              :can-edit="isOwnComment(reply.authorId) && canComment"
+              :can-delete="canComment && canDeleteComment(reply.authorId)"
+              :editing="editingId === reply.id" v-model:edit-body="editBody"
+              @edit="startEdit(reply.id, reply.body)" @delete="handleDelete(reply.id)"
+              @save="submitEdit" @cancel="cancelEdit" />
+          </nldd-container>
+
+          <!-- Under the last reply, where the next one lands: beside the first
+               comment "Los op" read as resolving that comment alone. -->
+          <nldd-container v-if="editingId !== thread.id && replyingTo !== thread.id"
+            class="comment-item__footer"
             layout="row" gap="4" vertical-alignment="center">
             <nldd-button
               v-if="canComment && !thread.resolvedAt"
@@ -228,17 +242,6 @@ async function handleReopen(commentId: string) {
               text="Heropen"
               @click="handleReopen(thread.id)"
             ></nldd-button>
-          </nldd-container>
-
-          <nldd-container v-if="thread.replies.length > 0" class="comment-replies"
-            padding-left="12" gap="8">
-            <CommentMessage v-for="reply in thread.replies" :key="reply.id" kind="reactie"
-              :author-name="reply.authorName" :created-at="reply.createdAt" :body="reply.body"
-              :can-edit="isOwnComment(reply.authorId) && canComment"
-              :can-delete="canComment && canDeleteComment(reply.authorId)"
-              :editing="editingId === reply.id" v-model:edit-body="editBody"
-              @edit="startEdit(reply.id, reply.body)" @delete="handleDelete(reply.id)"
-              @save="submitEdit" @cancel="cancelEdit" />
           </nldd-container>
 
           <nldd-container v-if="replyingTo === thread.id" class="comment-reply-form"
