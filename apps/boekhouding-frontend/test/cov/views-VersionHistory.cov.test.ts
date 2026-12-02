@@ -856,7 +856,7 @@ describe('VersionHistory — mapEditsToDiffFields branches', () => {
     ])
     expect(wrapper.find('.diff-list').exists()).toBe(true)
     expect(wrapper.find('.diff-field').text()).toContain('2.1.1. E-mailadres')
-    const values = wrapper.findAll('.diff-value__label').map((l) => l.text())
+    const values = wrapper.findAll('.diff-value__label').map((l) => l.attributes('text'))
     expect(values).toEqual(['Was', 'Wordt'])
     expect(wrapper.find('.diff-field__group').text()).toContain('Persoonsgegevens #1')
     expect(wrapper.text()).toContain('oud@example.com')

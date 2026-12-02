@@ -11,7 +11,7 @@ Getest tegen `@nldd/design-system` 0.8.83, Chrome 151, licht en donker thema.
 
 ## Ingediend
 
-- **[storybook#217](https://github.com/MinBZK/storybook/issues/217) —
+- **[design-system#217](https://github.com/NederlandseDigitaleDienst/design-system/issues/217) —
   `nldd-timeline-track-cell` in een gemarkeerde `nldd-list-item`.** De trackkleur
   en `--components-list-item-is-highlighted-background-color` wijzen naar
   dezelfde primitive, dus het spoor boven de marker verdwijnt in het vlak

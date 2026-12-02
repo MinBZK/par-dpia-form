@@ -50,13 +50,12 @@ build) staan kort onder "Onder de motorkap".
   toetsenbord bereiken, ze krijgen een zichtbare focusring en je kunt ze
   met ctrl- of cmd-klik in een nieuw tabblad openen. Ze lichten niet meer
   op bij hover; de muisaanwijzer wijst de link aan.
-* De sluitknop van het opmerkingenpaneel is nu overal groot genoeg om op
-  een aanraakscherm te raken.
 * De inhoudsopgave heeft haar tijdlijn terug: elke stap is een bolletje,
   verbonden door een doorlopende lijn. Een afgeronde stap krijgt een vinkje,
   een stap waar je mee bezig bent een gevuld rondje met "Mee bezig" eronder, en
   de stap waar je nu bent licht op. Het hoofdstuknummer staat weer voor de
-  titel.
+  titel. Staan er in een stap open opmerkingen, dan zie je dat aan een
+  pictogram onder de titel.
 * Open tekstvelden tonen de opmaak terwijl je typt: vet is vet, een kop is
   groter. De schakelaar tussen bewerken en lezen is daarmee overbodig en
   verdwenen — de tekst blijft gewoon markdown, dus de PDF-export verandert niet.
@@ -67,22 +66,21 @@ build) staan kort onder "Onder de motorkap".
   tekst, vet, cursief, doorhalen, een opsomming of genummerde lijst, een citaat
   en een link. Markdown intypen blijft werken. Op een smal scherm schuiven de
   minst gebruikte knoppen naar een "..."-menu.
-* Het opmerkingenpaneel is een zijpaneel geworden dat vanaf rechts inschuift.
-  Het formulier houdt zijn volle breedte en blijft bruikbaar terwijl het paneel
-  openstaat: je leest een opmerking en past het antwoord ernaast aan. Sluiten
-  kan met Escape — ook als je net in het formulier aan het typen was — of met
-  de sluitknop.
-* Opmerkingen staan niet langer op de hoogte van hun vraag te zweven, maar
-  onder elkaar in de volgorde van het formulier, met de vraag erboven als link
-  ernaartoe. Bij lange antwoorden of een klein scherm vielen ze voorheen buiten
-  beeld; dat kan nu niet meer.
-* Het paneel toont wat je aanklikt: vanuit de knop bij een vraag zie je die
-  vraag, vanuit het aantal in de kop zie je alle opmerkingen van het hele
-  assessment. Twee filters bovenin verbreden de lijst naar alle opmerkingen of
-  voegen de opgeloste toe.
+* Opmerkingen lees en schrijf je bij de vraag zelf: de knop "Opmerking" onder
+  een veld opent een kaartje met de opmerkingen van die vraag. Het
+  opmerkingenpaneel naast het formulier en de knop "Opmerkingen" in de
+  titelbalk zijn daarmee verdwenen. Het kaartje sluit je met Escape of met een
+  klik ernaast.
 * De knop "Opmerking" staat bij elke vraag op dezelfde plek: op een eigen regel
-  onder het veld, altijd zichtbaar en met het aantal erbij als er opmerkingen
-  zijn.
+  onder het veld, altijd zichtbaar. Zijn er open opmerkingen, dan valt de knop
+  op en staat het aantal erbij.
+* Opgeloste opmerkingen vind je terug in het kaartje van de vraag, achter de
+  schakelaar "Opgeloste opmerkingen". Daar kun je ze ook heropenen. Een vraag
+  met alleen opgeloste opmerkingen laat dat op haar knop zien.
+* In een open tekstveld kan een opmerking bij een stuk tekst horen: selecteer
+  de tekst en klik op "Opmerking". De tekst krijgt een markering; een klik
+  daarop opent de opmerking. De markering wordt voorlopig alleen in je eigen
+  browser bewaard.
 * De ledenlijst is een lijst geworden in plaats van een tabel: de naam
   staat boven het e-mailadres, de kolomkoppen zijn verdwenen en de rijen
   passen zich vanzelf aan smalle schermen aan.
@@ -92,8 +90,7 @@ build) staan kort onder "Onder de motorkap".
   breed.
 * De wijzigingen tussen twee versies staan nu per vraag als een paar
   "Was" en "Wordt", naast elkaar waar het past en onder elkaar waar het
-  niet past, met de vertrouwde rode en groene achtergrond en even hoge
-  vlakken.
+  niet past, met een rood en een groen label en even hoge vlakken.
 * In de ledenlijst staan de rolkeuzes onder elkaar uitgelijnd. De knop
   "Verwijderen" staat bij elk lid, maar is uitgeschakeld bij de laatste
   eigenaar, net als diens rolkeuze. Het formulier om iemand toe te voegen
@@ -138,7 +135,7 @@ build) staan kort onder "Onder de motorkap".
   ruimte boven dan onder een kopje, en geen extra lijnen meer in de kaart.
 * Onder aan een stap staat "Markeer als voltooid" op zijn eigen regel boven de
   knoppen, op elke schermbreedte hetzelfde.
-* De titelbalk van een assessment (naam, opmerkingen, menu) lijnt uit met de
+* De titelbalk van een assessment (naam, menu) lijnt uit met de
   inhoudsopgave en de vragen eronder, in plaats van met een eigen kolom.
 * De toelichting onder een startkeuze leest in de gewone tekstkleur.
 * De uitleg- en verklaringpagina's staan in het midden van het scherm, op een
@@ -156,9 +153,6 @@ build) staan kort onder "Onder de motorkap".
   pagina waar je aan het werk was, ook als je eerst nog een andere uitlegpagina
   opende.
 * Onder aan elke pagina staat nu ook wie de invulhulp uitgeeft.
-* In het opmerkingenpaneel is de sluitknop kleiner, staat de kop op één regel
-  met de knoppen, en lijnt het paneel uit met de inhoud ernaast. De knoppen
-  onder een nieuwe opmerking zijn beter aanklikbaar.
 * De datum onder de toegankelijkheidsverklaring leest als gewone (cursieve)
   tekst.
 * Als je alleen mag lezen of alleen mag reageren, kun je nog steeds door
@@ -179,12 +173,8 @@ build) staan kort onder "Onder de motorkap".
 
 * Op een smal scherm klapte de inhoudsopgave weg zonder knop om haar terug te
   halen: je kon dan niet meer tussen de stappen navigeren. Er staat nu een
-  knop "Stappen" die haar opent, en die verschijnt ook wanneer het
-  opmerkingenpaneel de inhoudsopgave op een breed scherm wegdrukt. Wordt de
-  balk te smal, dan schuiven "Stappen" en "Opmerkingen" mee het menu achter de
-  drie puntjes in, bij de andere assessmentacties.
-* Op een smal scherm gebeurde er niets als je op "Opmerkingen" klikte. Het
-  paneel opent daar nu als vensterlade over het scherm.
+  knop "Stappen" die haar opent. Wordt de balk te smal, dan schuift "Stappen"
+  mee het menu achter de drie puntjes in, bij de andere assessmentacties.
 * Op smalle schermen kon de pagina horizontaal meeschuiven; dat is
   verholpen, tot en met een schermbreedte van 320 pixels.
 * Wie een assessment alleen mag lezen of becommentariëren, kon de

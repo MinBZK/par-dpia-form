@@ -386,31 +386,12 @@ nldd-card p {
   word-break: break-word;
 }
 
-/* Was/wordt keep the familiar red/green reading. NLDD has no diff surface and
-   its critical box means "danger zone", so tint nldd-box through its own
-   component tokens rather than overriding what it paints. */
 /* nldd-box paints an inner div that does not fill the host, so two boxes side
    by side end up unequal. A grid host makes that inner div fill its cell.
    nldd-card does stretch by itself; box does not. */
 .diff-old,
 .diff-new {
   display: grid;
-}
-
-.diff-old {
-  --components-box-background-color: var(--primitives-color-critical-50);
-  --components-box-border-color: var(--primitives-color-critical-200);
-}
-
-.diff-new {
-  --components-box-background-color: var(--primitives-color-success-50);
-  --components-box-border-color: var(--primitives-color-success-200);
-}
-
-.diff-value__label {
-  font-size: var(--primitives-font-size-70, 0.8rem);
-  font-weight: 600;
-  color: var(--semantics-content-secondary-color);
 }
 
 .diff-old-footer {

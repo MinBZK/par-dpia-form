@@ -5,6 +5,7 @@ import { assessments as assessmentsApi, type AssessmentVersion, type VersionEdit
 import { useTaskStore, useAnswerStore, useSchemaStore, FormType, getPlainTextWithoutDefinitions, OUTPUT_SCHEMA_URL, isImageValue, parseFieldUrn, parseInstanceId } from '@overheid-assessment/core'
 import '@nldd/design-system/box'
 import '@nldd/design-system/simple-section'
+import '@nldd/design-system/tag'
 import '@nldd/design-system/button'
 import '@nldd/design-system/container'
 import '@nldd/design-system/form-field'
@@ -817,7 +818,7 @@ function mapEditsToDiffFields(
                 <nldd-container layout="grid" gap="8">
                   <nldd-box class="diff-old">
                     <nldd-container padding="8" gap="4" class="diff-value">
-                      <span class="diff-value__label">Was</span>
+                      <nldd-tag class="diff-value__label" size="sm" color="critical" text="Was"></nldd-tag>
                       <span v-html="field.oldValue.replace(/\n/g, '<br>')"></span>
                       <div v-if="field.canRestore" class="diff-old-footer">
                         <em class="diff-timestamp">
@@ -831,7 +832,7 @@ function mapEditsToDiffFields(
                   </nldd-box>
                   <nldd-box class="diff-new">
                     <nldd-container padding="8" gap="4" class="diff-value">
-                      <span class="diff-value__label">Wordt</span>
+                      <nldd-tag class="diff-value__label" size="sm" color="success" text="Wordt"></nldd-tag>
                       <span v-html="field.newValue.replace(/\n/g, '<br>')"></span>
                     </nldd-container>
                   </nldd-box>

@@ -5,7 +5,6 @@ import { previousPage } from '../router'
 import { getConfig } from '../config'
 import { loadVersion, type VersionInfo } from '../version'
 import { probe, TimeoutError } from '../probe'
-import '@nldd/design-system/activity-indicator'
 import '@nldd/design-system/button'
 import '@nldd/design-system/card'
 import '@nldd/design-system/collection'
@@ -59,8 +58,6 @@ const copyIcon = computed(() =>
 )
 
 function statusMeta(state: ProbeState): StatusMeta {
-  // The banner picks its own icon per variant; only the checking state needs
-  // one of its own (an activity indicator in the icon slot).
   if (state === 'ok') return { label: 'Alles werkt', variant: 'success' }
   if (state === 'timeout') return { label: 'Reageert traag', variant: 'warning' }
   if (state === 'error') return { label: 'Er werkt iets niet', variant: 'critical' }
@@ -156,13 +153,7 @@ onMounted(async () => {
                 :variant="statusMeta(backendState).variant"
                 :text="statusMeta(backendState).label"
                 data-test="backend-state"
-              >
-                <nldd-activity-indicator
-                  v-if="backendState === 'loading'"
-                  slot="icon"
-                  size="20"
-                ></nldd-activity-indicator>
-              </nldd-banner>
+              ></nldd-banner>
             </div>
           </nldd-container>
         </nldd-card>
@@ -189,13 +180,7 @@ onMounted(async () => {
                 :variant="statusMeta(keycloakState).variant"
                 :text="statusMeta(keycloakState).label"
                 data-test="keycloak-state"
-              >
-                <nldd-activity-indicator
-                  v-if="keycloakState === 'loading'"
-                  slot="icon"
-                  size="20"
-                ></nldd-activity-indicator>
-              </nldd-banner>
+              ></nldd-banner>
             </div>
           </nldd-container>
         </nldd-card>
