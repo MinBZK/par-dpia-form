@@ -14,6 +14,7 @@ import {
   PERSISTENCE_KEY,
   sanitizeAnswers,
   type NavigationFunctions,
+  getPlainTextWithoutDefinitions,
 } from '@overheid-assessment/core'
 import { assessments as assessmentsApi, type AssessmentInstance } from '../api'
 import { createApiPersistence } from '../ApiPersistence'
@@ -28,12 +29,14 @@ import '@nldd/design-system/spacer'
 import '@nldd/design-system/menu'
 import '@nldd/design-system/toolbar'
 import '@nldd/design-system/notification'
+import '@nldd/design-system/popover'
 import ConflictResolutionDialog from '../components/ConflictResolutionDialog.vue'
 import CommentBadge from '../components/CommentBadge.vue'
 import CommentPanel from '../components/CommentPanel.vue'
 import { useCollaborationStore } from '../stores/collaboration'
 import { useBackLink } from '../composables/useBackLink'
 import { useFieldCommentIndicators } from '../composables/useFieldCommentIndicators'
+import { pendingAnchor, useCommentAnchors } from '../composables/useCommentAnchors'
 
 const props = defineProps<{
   assessmentId: string
@@ -54,7 +57,6 @@ const isReadonly = computed(() => !canEdit.value)
 // Comment system
 const collaborationStore = useCollaborationStore()
 const commentPanelOpen = ref(false)
-const activeCommentFieldId = ref<string | null>(null)
 const formContainerRef = ref<HTMLElement | null>(null)
 
 const canComment = computed(() =>
@@ -76,10 +78,63 @@ const commentedRootTaskIds = computed(() => {
   return [...roots]
 })
 
-useFieldCommentIndicators(formContainerRef, (fieldId) => {
-  activeCommentFieldId.value = fieldId
-  commentPanelOpen.value = true
-}, canComment)
+// The comments of one question open as a card at that question, so what is
+// said and what it is about stay in one glance. The sheet is the overview of
+// the whole form, behind the button in the header.
+type PopoverElement = HTMLElement & { show?: () => void; hide?: () => void }
+
+const commentCard = ref<PopoverElement | null>(null)
+const cardFieldId = ref<string | null>(null)
+const cardAnchor = ref<HTMLElement | null>(null)
+const cardLabel = ref('Opmerkingen')
+
+// Every card names the question it belongs to, so two of them do not sound
+// alike to a screen reader.
+function questionOf(fieldId: string): string {
+  const label = formContainerRef.value?.querySelector<HTMLElement>(
+    `[id^="label-"][id$="-${CSS.escape(fieldId)}"]`,
+  )
+  return label ? getPlainTextWithoutDefinitions(label.innerHTML).replace(/\s+/g, ' ').trim() : ''
+}
+
+async function openCommentCard(fieldId: string, button: HTMLElement) {
+  commentCard.value?.hide?.()
+  cardFieldId.value = fieldId
+  cardAnchor.value = button
+  const question = questionOf(fieldId)
+  cardLabel.value = question ? `Opmerkingen bij: ${question}` : 'Opmerkingen'
+  const selection = canComment.value ? selectionIn(fieldId) : null
+  pendingAnchor.value = selection && { fieldId, anchor: selection }
+  await nextTick()
+  commentCard.value?.show?.()
+}
+
+function closeCommentCard() {
+  commentCard.value?.hide?.()
+}
+
+// Straight to writing, where the role allows it. A frame later, because an
+// editor that was just clicked out of takes focus back first.
+function onCommentCardOpen() {
+  requestAnimationFrame(() => {
+    commentCard.value
+      ?.querySelector<HTMLElement>('.comment-inline-form nldd-multi-line-text-field')
+      ?.focus()
+  })
+}
+
+function onCommentCardClose() {
+  cardFieldId.value = null
+  pendingAnchor.value = null
+}
+
+const { buttonFor } = useFieldCommentIndicators(formContainerRef, openCommentCard, canComment)
+
+// A click on a mark in the text opens the same card as the button under it.
+const { selectionIn } = useCommentAnchors(formContainerRef, (fieldId) => {
+  const button = buttonFor(fieldId)
+  if (button) openCommentCard(fieldId, button)
+})
 
 // nldd-sheet exposes show()/hide(); they exist once the custom element has
 // upgraded (not in jsdom), hence the optional calls. Mirroring the state onto
@@ -103,20 +158,16 @@ watch(commentPanelOpen, async (open) => {
 // the sheet is already closed.
 const onCommentSheetClose = () => {
   commentPanelOpen.value = false
-  activeCommentFieldId.value = null
 }
 
-// A modeless sheet is a non-modal dialog, so the browser only routes Escape to
-// it while focus is inside. That is the point of modeless — the form stays
-// usable — but it means clicking back into a question takes Escape away from
-// the panel. Listening on the document gives it back.
+// The browser routes Escape to the sheet only while focus is inside it.
+// Listening on the document closes it from anywhere.
 const onDocumentKeydown = (event: KeyboardEvent) => {
   if (event.key !== 'Escape' || !commentPanelOpen.value) return
   // Escape belongs to the innermost thing that can use it: cancelling an edit,
   // a reply or a new comment. Those handlers stop the event, so anything still
   // travelling up landed on nothing and closes the panel.
   commentPanelOpen.value = false
-  activeCommentFieldId.value = null
 }
 
 onMounted(() => document.addEventListener('keydown', onDocumentKeydown))
@@ -131,9 +182,6 @@ const commentOverflowText = computed(() => {
 
 function toggleCommentPanel() {
   commentPanelOpen.value = !commentPanelOpen.value
-  if (!commentPanelOpen.value) {
-    activeCommentFieldId.value = null
-  }
 }
 
 // Sync toast state. A plain notice leaves on the notification's own clock,
@@ -611,25 +659,41 @@ const confirmDelete = async () => {
 
     <!-- A side panel, the way the rest of the family does it: a right-hand
          sheet that slides in over the page. Teleported to the body because a
-         sheet must sit at the document root, and modeless so the form stays
-         usable with it open — you read a comment and edit the answer beside it.
-         The sheet owns Esc and the click outside; @close is the single way the
+         sheet must sit at the document root. It is the overview of the whole
+         form; reading a comment beside its answer is what the card at the
+         question is for. The sheet owns Esc and the click outside; @close is the single way the
          state comes back down. -->
     <Teleport to="body">
-      <nldd-sheet ref="commentSheet" placement="right" width="480px" modeless
+      <nldd-sheet ref="commentSheet" placement="right" width="480px"
         accessible-label="Opmerkingen" @close="onCommentSheetClose">
         <!-- sticky-header keeps the title bar in place while the list scrolls. -->
         <nldd-page sticky-header>
           <CommentPanel
             v-if="commentPanelOpen"
             :role="assessment.role || 'viewer'"
-            :activeFieldId="activeCommentFieldId"
             :formContainerRef="formContainerRef"
             @close="commentPanelOpen = false"
-            @deactivate-field="activeCommentFieldId = null"
           />
         </nldd-page>
       </nldd-sheet>
+    </Teleport>
+
+    <!-- anchorElement, not `anchor`: the element an `anchor` id names becomes a
+         toggle for the popover, which would close the card the button opens. -->
+    <Teleport to="body">
+      <nldd-popover ref="commentCard" class="comment-card" :anchorElement.prop="cardAnchor"
+        placement="bottom-end" width="400px" :accessible-label="cardLabel"
+        @open="onCommentCardOpen" @close="onCommentCardClose">
+        <CommentPanel
+          v-if="cardFieldId"
+          embedded
+          :role="assessment.role || 'viewer'"
+          :activeFieldId="cardFieldId"
+          :formContainerRef="formContainerRef"
+          @close="closeCommentCard"
+          @deactivate-field="closeCommentCard"
+        />
+      </nldd-popover>
     </Teleport>
   </template>
 

@@ -125,6 +125,15 @@ function makeLabel(opts: {
   return { container, label }
 }
 
+// The label of a button with comments: the text node in its text slot, without the badge.
+function slotText(btn: HTMLElement): string | null {
+  return btn.querySelector('[slot="text"]')!.firstChild!.textContent
+}
+
+function badgeNumber(btn: HTMLElement): string | null {
+  return btn.querySelector('[slot="text"] nldd-badge')!.getAttribute('number')
+}
+
 let pinia: ReturnType<typeof createPinia>
 
 beforeEach(() => {
@@ -140,10 +149,11 @@ afterEach(() => {
 
 describe('useFieldCommentIndicators', () => {
   describe('initial mount with null container', () => {
-    it('does nothing and exposes scanAndInject', () => {
+    it('does nothing and exposes scanAndInject and buttonFor', () => {
       const { api } = mountHarness({ container: null })
       expect(api.scanAndInject).toBeTypeOf('function')
       expect(() => api.scanAndInject()).not.toThrow()
+      expect(api.buttonFor('1.1')).toBeUndefined()
     })
   })
 
@@ -171,7 +181,7 @@ describe('useFieldCommentIndicators', () => {
       const btn = container.querySelector<HTMLElement>('nldd-button')!
       expect(btn).not.toBeNull()
       btn.click()
-      expect(onFieldClick).toHaveBeenCalledWith('2-1-3')
+      expect(onFieldClick).toHaveBeenCalledWith('2-1-3', btn)
       void label
     })
   })
@@ -191,10 +201,12 @@ describe('useFieldCommentIndicators', () => {
       // Always visible: one button per question, on its own row under the
       // field, whether or not it already carries a comment.
       expect(btn.classList.contains('comment-field-label__btn')).toBe(true)
-      expect(btn.getAttribute('size')).toBe('xs')
-      expect(btn.getAttribute('variant')).toBe('accent-transparent')
+      expect(btn.getAttribute('size')).toBe('sm')
+      expect(btn.getAttribute('appearance')).toBe('neutral-transparent')
+      expect(btn.hasAttribute('variant')).toBe(false)
       expect(btn.getAttribute('start-icon')).toBe('comment')
       expect(btn.getAttribute('text')).toBe('Opmerking')
+      expect(btn.querySelector('nldd-badge')).toBeNull()
       expect(btn.getAttribute('accessible-label')).toBe('Opmerking toevoegen bij deze vraag')
     })
 
@@ -208,7 +220,14 @@ describe('useFieldCommentIndicators', () => {
       mountHarness({ container })
 
       const btn = container.querySelector<HTMLElement>('nldd-button')!
-      expect(btn.getAttribute('text')).toBe('Opmerking (1)')
+      // Tinted, with the count in a badge inside the text slot.
+      expect(btn.getAttribute('appearance')).toBe('neutral-tinted')
+      expect(btn.hasAttribute('text')).toBe(false)
+      expect(slotText(btn)).toBe('Opmerking ')
+      const badge = btn.querySelector('[slot="text"] nldd-badge')!
+      expect(badge.getAttribute('number')).toBe('1')
+      expect(badge.getAttribute('color')).toBe('accent')
+      expect(badge.hasAttribute('decorative')).toBe(true)
       expect(btn.getAttribute('accessible-label')).toBe('1 opmerking bij deze vraag')
     })
 
@@ -225,7 +244,9 @@ describe('useFieldCommentIndicators', () => {
       mountHarness({ container })
 
       const btn = container.querySelector<HTMLElement>('nldd-button')!
-      expect(btn.getAttribute('text')).toBe('Opmerking (2)')
+      expect(btn.hasAttribute('text')).toBe(false)
+      expect(slotText(btn)).toBe('Opmerkingen ')
+      expect(badgeNumber(btn)).toBe('2')
       expect(btn.getAttribute('accessible-label')).toBe('2 opmerkingen bij deze vraag')
     })
   })
@@ -245,7 +266,7 @@ describe('useFieldCommentIndicators', () => {
 
       expect(preventSpy).toHaveBeenCalled()
       expect(stopSpy).toHaveBeenCalled()
-      expect(onFieldClick).toHaveBeenCalledWith('1.1')
+      expect(onFieldClick).toHaveBeenCalledWith('1.1', btn)
     })
   })
 
@@ -307,8 +328,42 @@ describe('useFieldCommentIndicators', () => {
       const buttons = container.querySelectorAll('nldd-button')
       expect(buttons.length).toBe(1)
       expect(buttons[0]).toBe(firstBtn)
-      expect(firstBtn.getAttribute('text')).toBe('Opmerking (2)')
+      // One text slot and one badge: the previous content is replaced, not added to.
+      expect(firstBtn.querySelectorAll('[slot="text"]').length).toBe(1)
+      expect(slotText(firstBtn)).toBe('Opmerkingen ')
+      expect(badgeNumber(firstBtn)).toBe('2')
       expect(firstBtn.classList.contains('comment-field-label__btn')).toBe(true)
+    })
+
+    it('returns to the quiet variant when the last comment is resolved', async () => {
+      const { container } = makeLabel({ id: 'label-x-1.1', withLabelContainer: true })
+      document.body.appendChild(container)
+      const store = useCollaborationStore()
+      store.threads = [thread({ fieldId: '1.1', id: 't1' })]
+      await nextTick()
+
+      const { api } = mountHarness({ container })
+      const btn = container.querySelector<HTMLElement>('nldd-button')!
+      expect(btn.getAttribute('appearance')).toBe('neutral-tinted')
+
+      store.threads = [thread({ fieldId: '1.1', id: 't1', resolvedAt: '2026-01-02T00:00:00Z' })]
+      api.scanAndInject()
+
+      expect(btn.getAttribute('appearance')).toBe('neutral-transparent')
+      expect(btn.getAttribute('text')).toBe('Opmerking')
+      expect(btn.querySelector('[slot="text"]')).toBeNull()
+    })
+  })
+
+  describe('buttonFor', () => {
+    it('returns the injected button of a field, and nothing for an unknown field', () => {
+      const { container } = makeLabel({ id: 'label-x-1.1', withLabelContainer: true })
+      document.body.appendChild(container)
+
+      const { api } = mountHarness({ container })
+
+      expect(api.buttonFor('1.1')).toBe(container.querySelector('nldd-button'))
+      expect(api.buttonFor('9.9')).toBeUndefined()
     })
   })
 
@@ -452,7 +507,8 @@ describe('useFieldCommentIndicators', () => {
       await nextTick()
 
       btn = container.querySelector<HTMLElement>('nldd-button')!
-      expect(btn.getAttribute('text')).toBe('Opmerking (1)')
+      expect(btn.hasAttribute('text')).toBe(false)
+      expect(badgeNumber(btn)).toBe('1')
     })
   })
 

@@ -7,6 +7,7 @@ import { mount, type DOMWrapper } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import CommentPanel from '../../src/components/CommentPanel.vue'
 import { useCollaborationStore } from '../../src/stores/collaboration'
+import { commentAnchors, pendingAnchor } from '../../src/composables/useCommentAnchors'
 import type { CommentThread, CommentReply } from '../../src/api'
 
 // The panel scopes its list to the chapter on screen and folds the rest away.
@@ -75,6 +76,10 @@ beforeEach(() => {
   taskStoreMock.currentRootTaskId.value = '1'
   taskStoreMock.rootTasks.value = defaultRootTasks
   taskStoreMock.goToTask.mockClear()
+  // Module-level state, shared by every panel.
+  localStorage.clear()
+  commentAnchors.value = {}
+  pendingAnchor.value = null
   for (const key of Object.keys(parentChain)) delete parentChain[key]
   observedTargets.length = 0
   lastResizeCallback = null
@@ -183,6 +188,7 @@ function mountPanel(opts: {
   threads?: CommentThread[]
   currentUserId?: string | null
   loading?: boolean
+  embedded?: boolean
 } = {}) {
   const store = useCollaborationStore()
   store.threads = opts.threads ?? []
@@ -204,6 +210,7 @@ function mountPanel(opts: {
       role: opts.role ?? 'owner',
       activeFieldId: opts.activeFieldId ?? null,
       formContainerRef: opts.formContainerRef ?? null,
+      embedded: opts.embedded,
     },
   })
   mountedWrappers.push(wrapper)
@@ -216,6 +223,21 @@ function mountPanel(opts: {
 function setFieldValue(field: DOMWrapper<Element>, value: string): Promise<void> {
   field.element.dispatchEvent(new CustomEvent('input', { detail: { value } }))
   return nextTick()
+}
+
+// Edit and delete sit behind the ellipsis menu of a comment or reply; a menu
+// item reports its activation as `select`.
+type Scope = { findAll: (s: string) => DOMWrapper<Element>[] }
+
+function menuItem(scope: Scope, text: string): DOMWrapper<Element> | undefined {
+  return scope.findAll('nldd-menu-item').find((i) => i.attributes('text') === text)
+}
+
+async function selectMenuItem(scope: Scope, text: string): Promise<void> {
+  menuItem(scope, text)!.element.dispatchEvent(new CustomEvent('select'))
+  // startEdit awaits a tick before it focuses the field.
+  await nextTick()
+  await nextTick()
 }
 
 // Run pending requestAnimationFrame callbacks (onMounted schedules one).
@@ -243,7 +265,7 @@ describe('CommentPanel', () => {
       // nldd-top-title-bar draws that button itself and reports it as `dismiss`.
       const bar = wrapper.get('.comment-panel__header')
       expect(bar.attributes('text')).toBe('Opmerkingen')
-      expect(bar.attributes('dismiss-text')).toBe('Sluiten')
+      expect(bar.attributes('dismiss-text')).toBe('Sluit')
 
       bar.element.dispatchEvent(new CustomEvent('dismiss'))
       await wrapper.vm.$nextTick()
@@ -405,9 +427,7 @@ describe('CommentPanel', () => {
       await flushRaf()
       await nextTick()
 
-      await wrapper.get('.comment-item--reply .comment-item__body').trigger('click')
-      await nextTick()
-      await nextTick()
+      await selectMenuItem(wrapper.get('.comment-item--reply'), 'Bewerk')
       expect(wrapper.find('.comment-item__edit').exists()).toBe(true)
 
       store.threads[0].resolvedAt = '2026-04-12T15:00:00Z'
@@ -447,7 +467,8 @@ describe('CommentPanel', () => {
 
       const group = wrapper.get('.comment-field-group')
       expect(group.attributes('data-field-group')).toBe('1.1')
-      expect(group.get('.comment-field-group__label').text()).toBe('Naam van veld')
+      // A button: the question is its text, and the way back to it in the form.
+      expect(group.get('nldd-button.comment-field-group__label').attributes('text')).toBe('Naam van veld')
       // No inline offset any more: the group sits where the list puts it.
       expect(group.attributes('style')).toBeUndefined()
     })
@@ -467,7 +488,7 @@ describe('CommentPanel', () => {
       await nextTick()
 
       // The term stays part of the question; only its tooltip text is dropped.
-      expect(wrapper.get('.comment-field-group__label').text()).toBe('Wat is een algoritme')
+      expect(wrapper.get('.comment-field-group__label').attributes('text')).toBe('Wat is een algoritme')
     })
 
     it('falls back to the field id when the label carries no text', async () => {
@@ -483,7 +504,7 @@ describe('CommentPanel', () => {
       await flushRaf()
       await nextTick()
 
-      expect(wrapper.get('.comment-field-group__label').text()).toBe('1.1')
+      expect(wrapper.get('.comment-field-group__label').attributes('text')).toBe('1.1')
     })
 
     it('renders a group without a label button when the field is not in the form', async () => {
@@ -682,7 +703,7 @@ describe('CommentPanel', () => {
       // Every step now, each under its own title, all in the one list.
       expect(wrapper.findAll('.comment-field-group').map(g => g.attributes('data-field-group')))
         .toEqual(['1.1', '2.1', '3.4'])
-      expect(wrapper.findAll('.comment-chapter__title').map(t => t.text()))
+      expect(wrapper.findAll('nldd-button.comment-chapter__title').map(t => t.attributes('text')))
         .toEqual(['Deel 1 – Waarom?', 'Deel 2 – Wat?', 'Deel 3 – Hoe?'])
     })
 
@@ -810,7 +831,7 @@ describe('CommentPanel', () => {
       await flushRaf()
       await nextTick()
 
-      expect(wrapper.get('.comment-field-group__label').text()).toBe('Veld')
+      expect(wrapper.get('.comment-field-group__label').attributes('text')).toBe('Veld')
     })
 
 
@@ -879,7 +900,7 @@ describe('CommentPanel', () => {
       vi.useRealTimers()
       await nextTick()
 
-      expect(wrapper.get('.comment-field-group__label').text()).toBe('Later toegevoegd')
+      expect(wrapper.get('.comment-field-group__label').attributes('text')).toBe('Later toegevoegd')
     })
 
     it('reacts to mutation observer callbacks via schedulePositionUpdate', async () => {
@@ -1016,7 +1037,7 @@ describe('CommentPanel', () => {
   })
 
   describe('footer actions: reply, delete, resolve, reopen', () => {
-    it('renders reply/delete/resolve buttons for an owner on an unresolved own thread', async () => {
+    it('renders reply and resolve in the footer and delete in the menu for an owner on an unresolved own thread', async () => {
       const form = buildFormContainer([{ id: 'label-dpia-1.1', fieldLabel: 'Veld' }])
       const t = thread({ id: 'a', fieldId: '1.1', authorId: 'user-1' })
       const { wrapper, spies } = mountPanel({
@@ -1033,14 +1054,26 @@ describe('CommentPanel', () => {
         .map((b) => [b.attributes('text'), b.attributes('start-icon'), b.attributes('appearance'), b.attributes('size')])
       expect(footerButtons).toEqual([
         ['Reageren', 'comment', 'neutral-transparent', 'xs'],
-        ['Verwijderen', 'trash', 'critical-transparent', 'xs'],
-        ['Oplossen', 'check-mark', 'accent-transparent', 'xs'],
+        ['Los op', 'check-mark', 'accent-transparent', 'xs'],
       ])
+      // "Los op" sits at the far end, after the spacer.
+      expect(Array.from(wrapper.get('.comment-item__footer').element.children).map((c) => c.localName))
+        .toEqual(['nldd-button', 'nldd-spacer', 'nldd-button'])
 
-      await wrapper.get('nldd-button[appearance="critical-transparent"]').trigger('click')
+      // Deleting cannot be undone, so it sits behind the menu of the comment.
+      const menuButton = wrapper.get('.comment-item nldd-icon-button')
+      expect(menuButton.attributes('icon')).toBe('ellipsis')
+      expect(menuButton.attributes('accessible-label')).toBe('Meer acties voor de opmerking van Sam')
+      expect(menuButton.find('nldd-menu[slot="popup"]').exists()).toBe(true)
+      expect(menuButton.findAll('nldd-menu-item').map((i) => i.attributes('text')))
+        .toEqual(['Bewerk', 'Verwijder'])
+      expect(menuItem(wrapper, 'Verwijder')!.attributes('destructive')).toBeDefined()
+      expect(menuItem(wrapper, 'Bewerk')!.attributes('destructive')).toBeUndefined()
+
+      await selectMenuItem(wrapper, 'Verwijder')
       expect(spies.deleteComment).toHaveBeenCalledWith('a')
 
-      await wrapper.get('nldd-button[appearance="accent-transparent"]').trigger('click')
+      await wrapper.get('.comment-item__footer nldd-button[text="Los op"]').trigger('click')
       expect(spies.resolveThread).toHaveBeenCalledWith('a')
     })
 
@@ -1060,9 +1093,9 @@ describe('CommentPanel', () => {
       await nextTick()
 
       const footerButtons = wrapper.findAll('.comment-item__footer nldd-button')
-      expect(footerButtons.map((b) => b.attributes('text'))).toEqual(['Verwijderen', 'Heropenen'])
+      expect(footerButtons.map((b) => b.attributes('text'))).toEqual(['Heropen'])
 
-      const reopenBtn = footerButtons[1]
+      const reopenBtn = footerButtons[0]
       expect(reopenBtn.attributes('start-icon')).toBe('undo')
       expect(reopenBtn.attributes('appearance')).toBe('neutral-transparent')
       await reopenBtn.trigger('click')
@@ -1081,9 +1114,11 @@ describe('CommentPanel', () => {
       await flushRaf()
       await nextTick()
 
-      expect(wrapper.find('nldd-button[appearance="critical-transparent"]').exists()).toBe(false)
+      // Nothing to edit and nothing to delete: no menu at all.
+      expect(menuItem(wrapper, 'Verwijder')).toBeUndefined()
+      expect(wrapper.find('.comment-item nldd-icon-button').exists()).toBe(false)
       const texts = wrapper.findAll('.comment-item__footer nldd-button').map((b) => b.attributes('text'))
-      expect(texts).toEqual(['Reageren', 'Oplossen'])
+      expect(texts).toEqual(['Reageren', 'Los op'])
     })
 
     it('does not render resolve/reply controls for a commenter (canResolve false)', async () => {
@@ -1100,7 +1135,7 @@ describe('CommentPanel', () => {
 
       const texts = wrapper.findAll('.comment-item__footer nldd-button').map((b) => b.attributes('text'))
       expect(texts).toEqual(['Reageren'])
-      expect(wrapper.find('nldd-button[appearance="critical-transparent"]').exists()).toBe(false)
+      expect(menuItem(wrapper, 'Verwijder')).toBeUndefined()
     })
   })
 
@@ -1157,6 +1192,14 @@ describe('CommentPanel', () => {
       await replyBtn.trigger('click')
       await nextTick()
       const cancel = wrapper.findAll('.comment-reply-form nldd-button').find((b) => b.attributes('text') === 'Annuleer')!
+      // The way out at the far end of the row, away from "Reageer".
+      expect(cancel.attributes('appearance')).toBe('neutral-transparent')
+      const row = cancel.element.parentElement!
+      expect(row.localName).toBe('nldd-container')
+      expect(row.getAttribute('layout')).toBe('row')
+      expect(Array.from(row.children).map((c) => c.getAttribute('text') ?? c.localName))
+        .toEqual(['Reageer', 'nldd-spacer', 'Annuleer'])
+      expect(wrapper.find('nldd-button-group').exists()).toBe(false)
       await cancel.trigger('click')
       await nextTick()
       expect(wrapper.find('.comment-reply-form').exists()).toBe(false)
@@ -1196,7 +1239,7 @@ describe('CommentPanel', () => {
   })
 
   describe('inline new comment flow', () => {
-    it('submits a new comment via the Plaatsen button', async () => {
+    it('submits a new comment via the Plaats button', async () => {
       const form = buildFormContainer([{ id: 'label-dpia-1.1', fieldLabel: 'Veld' }])
       const { wrapper, spies } = mountPanel({
         role: 'owner',
@@ -1211,7 +1254,7 @@ describe('CommentPanel', () => {
       await setFieldValue(inline.get('nldd-multi-line-text-field'), 'Een nieuwe opmerking')
 
       const submit = inline.get('nldd-button[appearance="primary"]')
-      expect(submit.attributes('text')).toBe('Plaatsen')
+      expect(submit.attributes('text')).toBe('Plaats')
       expect(submit.attributes('disabled')).toBeUndefined()
       await submit.trigger('click')
       expect(spies.createComment).toHaveBeenCalledWith('1.1', 'Een nieuwe opmerking')
@@ -1265,7 +1308,7 @@ describe('CommentPanel', () => {
         .toBe('Mijn reactie')
     })
 
-    it('disables the Plaatsen button while the body is empty', async () => {
+    it('disables the Plaats button while the body is empty', async () => {
       const form = buildFormContainer([{ id: 'label-dpia-1.1', fieldLabel: 'Veld' }])
       const { wrapper, spies } = mountPanel({
         role: 'owner',
@@ -1331,13 +1374,15 @@ describe('CommentPanel', () => {
 
       const inline = wrapper.get('.comment-inline-form')
       const cancel = inline.findAll('nldd-button').find((b) => b.attributes('text') === 'Annuleer')!
+      expect(cancel.attributes('appearance')).toBe('neutral-transparent')
+      expect(cancel.element.previousElementSibling?.localName).toBe('nldd-spacer')
       await cancel.trigger('click')
       expect(wrapper.emitted('deactivate-field')).toHaveLength(1)
     })
   })
 
   describe('edit flow (own comment)', () => {
-    it('starts editing on body click and submits the edit', async () => {
+    it('starts editing from the menu and submits the edit', async () => {
       const form = buildFormContainer([{ id: 'label-dpia-1.1', fieldLabel: 'Veld' }])
       const t = thread({ id: 'a', fieldId: '1.1', authorId: 'user-1', body: 'origineel' })
       const { wrapper, spies } = mountPanel({
@@ -1349,19 +1394,29 @@ describe('CommentPanel', () => {
       await flushRaf()
       await nextTick()
 
+      // The body is plain text: editing starts from the menu, not from a click on it.
       const body = wrapper.get('.comment-item__body')
-      expect(body.classes()).toContain('comment-item__body--editable')
-      expect(body.attributes('role')).toBe('button')
+      expect(body.attributes('role')).toBeUndefined()
+      expect(body.attributes('tabindex')).toBeUndefined()
       await body.trigger('click')
       await nextTick()
-      await nextTick()
+      expect(wrapper.find('.comment-item__edit').exists()).toBe(false)
 
-      const editBox = wrapper.get('.comment-item__edit')
+      await selectMenuItem(wrapper, 'Bewerk')
+
+      const editBox = wrapper.get('nldd-container.comment-item__edit')
       const field = editBox.get('nldd-multi-line-text-field')
       expect(field.attributes('value')).toBe('origineel')
+      expect(field.attributes('accessible-label')).toBe('Opmerking bewerken')
+      // The form replaces the body, the menu and the thread footer.
+      expect(wrapper.find('.comment-item__body').exists()).toBe(false)
+      expect(wrapper.find('.comment-item nldd-icon-button').exists()).toBe(false)
+      expect(wrapper.find('.comment-item__footer').exists()).toBe(false)
       await setFieldValue(field, 'aangepast')
 
-      await editBox.get('nldd-button[appearance="primary"]').trigger('click')
+      const save = editBox.get('nldd-button[appearance="primary"]')
+      expect(save.attributes('text')).toBe('Bewaar')
+      await save.trigger('click')
       expect(spies.updateComment).toHaveBeenCalledWith('a', 'aangepast')
       await nextTick()
       expect(wrapper.find('.comment-item__edit').exists()).toBe(false)
@@ -1379,9 +1434,7 @@ describe('CommentPanel', () => {
       await flushRaf()
       await nextTick()
 
-      await wrapper.get('.comment-item__body').trigger('click')
-      await nextTick()
-      await nextTick()
+      await selectMenuItem(wrapper, 'Bewerk')
 
       spies.updateComment.mockRejectedValueOnce(new Error('netwerkfout'))
 
@@ -1396,24 +1449,6 @@ describe('CommentPanel', () => {
         .toBe('aangepast')
     })
 
-    it('starts editing via the enter key on the body', async () => {
-      const form = buildFormContainer([{ id: 'label-dpia-1.1', fieldLabel: 'Veld' }])
-      const t = thread({ id: 'a', fieldId: '1.1', authorId: 'user-1', body: 'origineel' })
-      const { wrapper } = mountPanel({
-        role: 'owner',
-        currentUserId: 'user-1',
-        formContainerRef: form,
-        threads: [t],
-      })
-      await flushRaf()
-      await nextTick()
-
-      await wrapper.get('.comment-item__body').trigger('keydown.enter')
-      await nextTick()
-      await nextTick()
-      expect(wrapper.find('.comment-item__edit').exists()).toBe(true)
-    })
-
     it('does not submit the edit when the body is empty', async () => {
       const form = buildFormContainer([{ id: 'label-dpia-1.1', fieldLabel: 'Veld' }])
       const t = thread({ id: 'a', fieldId: '1.1', authorId: 'user-1', body: 'origineel' })
@@ -1426,9 +1461,7 @@ describe('CommentPanel', () => {
       await flushRaf()
       await nextTick()
 
-      await wrapper.get('.comment-item__body').trigger('click')
-      await nextTick()
-      await nextTick()
+      await selectMenuItem(wrapper, 'Bewerk')
 
       const editBox = wrapper.get('.comment-item__edit')
       await setFieldValue(editBox.get('nldd-multi-line-text-field'), '   ')
@@ -1448,11 +1481,12 @@ describe('CommentPanel', () => {
       await flushRaf()
       await nextTick()
 
-      await wrapper.get('.comment-item__body').trigger('click')
-      await nextTick()
-      await nextTick()
+      await selectMenuItem(wrapper, 'Bewerk')
 
       const cancel = wrapper.findAll('.comment-item__edit nldd-button').find((b) => b.attributes('text') === 'Annuleer')!
+      expect(cancel.attributes('appearance')).toBe('neutral-transparent')
+      expect(cancel.element.parentElement!.getAttribute('layout')).toBe('row')
+      expect(cancel.element.previousElementSibling?.localName).toBe('nldd-spacer')
       await cancel.trigger('click')
       await nextTick()
       expect(wrapper.find('.comment-item__edit').exists()).toBe(false)
@@ -1470,9 +1504,7 @@ describe('CommentPanel', () => {
       await flushRaf()
       await nextTick()
 
-      await wrapper.get('.comment-item__body').trigger('click')
-      await nextTick()
-      await nextTick()
+      await selectMenuItem(wrapper, 'Bewerk')
 
       const field = wrapper.get('.comment-item__edit nldd-multi-line-text-field')
       await setFieldValue(field, 'via meta enter')
@@ -1480,15 +1512,13 @@ describe('CommentPanel', () => {
       expect(spies.updateComment).toHaveBeenCalledWith('a', 'via meta enter')
 
       await nextTick()
-      await wrapper.get('.comment-item__body').trigger('click')
-      await nextTick()
-      await nextTick()
+      await selectMenuItem(wrapper, 'Bewerk')
       await wrapper.get('.comment-item__edit nldd-multi-line-text-field').trigger('keydown.escape')
       await nextTick()
       expect(wrapper.find('.comment-item__edit').exists()).toBe(false)
     })
 
-    it('does not allow editing a foreign comment (non-editable body)', async () => {
+    it('does not allow editing a foreign comment (no "Bewerk" in its menu)', async () => {
       const form = buildFormContainer([{ id: 'label-dpia-1.1', fieldLabel: 'Veld' }])
       const t = thread({ id: 'a', fieldId: '1.1', authorId: 'someone-else' })
       const { wrapper, spies } = mountPanel({
@@ -1500,13 +1530,9 @@ describe('CommentPanel', () => {
       await flushRaf()
       await nextTick()
 
-      const body = wrapper.get('.comment-item__body')
-      expect(body.classes()).not.toContain('comment-item__body--editable')
-      expect(body.attributes('role')).toBeUndefined()
-      expect(body.attributes('tabindex')).toBeUndefined()
-      await body.trigger('click')
-      await body.trigger('keydown.enter')
-      await nextTick()
+      // An owner may still delete it, so the menu is there with that one item.
+      expect(wrapper.findAll('.comment-item nldd-menu-item').map((i) => i.attributes('text')))
+        .toEqual(['Verwijder'])
       expect(wrapper.find('.comment-item__edit').exists()).toBe(false)
       expect(spies.updateComment).not.toHaveBeenCalled()
     })
@@ -1530,15 +1556,18 @@ describe('CommentPanel', () => {
       expect(replies).toHaveLength(1)
       expect(replies[0].text()).toContain('reactie r1')
 
-      const replyBody = replies[0].get('.comment-item__body')
-      expect(replyBody.classes()).toContain('comment-item__body--editable')
+      // A reply has no footer; its actions are in its own menu.
+      expect(replies[0].find('.comment-item__footer').exists()).toBe(false)
+      expect(replies[0].get('nldd-icon-button').attributes('accessible-label'))
+        .toBe('Meer acties voor de reactie van Sam')
+      expect(replies[0].findAll('nldd-menu-item').map((i) => i.attributes('text')))
+        .toEqual(['Bewerk', 'Verwijder'])
 
-      const del = replies[0].findAll('nldd-button[appearance="critical-transparent"]')[0]
-      await del.trigger('click')
+      await selectMenuItem(replies[0], 'Verwijder')
       expect(spies.deleteComment).toHaveBeenCalledWith('r1')
     })
 
-    it('edits a reply via clicking its body', async () => {
+    it('edits a reply from its menu', async () => {
       const form = buildFormContainer([{ id: 'label-dpia-1.1', fieldLabel: 'Veld' }])
       const r = reply('r1', 'user-1', 'Sam')
       const t = thread({ id: 'root', fieldId: '1.1', replies: [r] })
@@ -1551,36 +1580,19 @@ describe('CommentPanel', () => {
       await flushRaf()
       await nextTick()
 
-      await wrapper.get('.comment-item--reply .comment-item__body').trigger('click')
-      await nextTick()
-      await nextTick()
+      await selectMenuItem(wrapper.get('.comment-item--reply'), 'Bewerk')
 
       const editBox = wrapper.get('.comment-item--reply .comment-item__edit')
+      expect(editBox.get('nldd-multi-line-text-field').attributes('accessible-label'))
+        .toBe('Reactie bewerken')
+      // Editing a reply leaves the footer of its thread in place.
+      expect(wrapper.find('.comment-item__footer').exists()).toBe(true)
       await setFieldValue(editBox.get('nldd-multi-line-text-field'), 'reactie aangepast')
       await editBox.get('nldd-button[appearance="primary"]').trigger('click')
       expect(spies.updateComment).toHaveBeenCalledWith('r1', 'reactie aangepast')
     })
 
-    it('edits a reply via the enter key on its body', async () => {
-      const form = buildFormContainer([{ id: 'label-dpia-1.1', fieldLabel: 'Veld' }])
-      const r = reply('r1', 'user-1', 'Sam')
-      const t = thread({ id: 'root', fieldId: '1.1', replies: [r] })
-      const { wrapper } = mountPanel({
-        role: 'editor',
-        currentUserId: 'user-1',
-        formContainerRef: form,
-        threads: [t],
-      })
-      await flushRaf()
-      await nextTick()
-
-      await wrapper.get('.comment-item--reply .comment-item__body').trigger('keydown.enter')
-      await nextTick()
-      await nextTick()
-      expect(wrapper.find('.comment-item--reply .comment-item__edit').exists()).toBe(true)
-    })
-
-    it('does not render a reply footer when the user cannot comment', async () => {
+    it('gives a reply no actions when the user cannot comment', async () => {
       const form = buildFormContainer([{ id: 'label-dpia-1.1', fieldLabel: 'Veld' }])
       const r = reply('r1', 'user-1', 'Sam')
       const t = thread({ id: 'root', fieldId: '1.1', replies: [r], resolvedAt: '2026-04-13T00:00:00Z' })
@@ -1599,6 +1611,8 @@ describe('CommentPanel', () => {
 
       const replyItem = wrapper.get('.comment-item--reply')
       expect(replyItem.find('.comment-item__footer').exists()).toBe(false)
+      // Own reply, but a viewer: neither "Bewerk" nor "Verwijder", so no menu.
+      expect(replyItem.find('nldd-icon-button').exists()).toBe(false)
     })
 
     it('does not allow editing a foreign reply', async () => {
@@ -1614,12 +1628,290 @@ describe('CommentPanel', () => {
       await flushRaf()
       await nextTick()
 
-      const replyBody = wrapper.get('.comment-item--reply .comment-item__body')
-      expect(replyBody.classes()).not.toContain('comment-item__body--editable')
-      await replyBody.trigger('click')
-      await replyBody.trigger('keydown.enter')
-      await nextTick()
+      const replyItem = wrapper.get('.comment-item--reply')
+      expect(menuItem(replyItem, 'Bewerk')).toBeUndefined()
       expect(wrapper.find('.comment-item--reply .comment-item__edit').exists()).toBe(false)
+    })
+
+    it('lets an owner delete a foreign reply but not edit it', async () => {
+      const form = buildFormContainer([{ id: 'label-dpia-1.1', fieldLabel: 'Veld' }])
+      const r = reply('r1', 'other-user', 'Iemand')
+      const t = thread({ id: 'root', fieldId: '1.1', replies: [r] })
+      const { wrapper, spies } = mountPanel({
+        role: 'owner',
+        currentUserId: 'user-1',
+        formContainerRef: form,
+        threads: [t],
+      })
+      await flushRaf()
+      await nextTick()
+
+      const replyItem = wrapper.get('.comment-item--reply')
+      expect(replyItem.findAll('nldd-menu-item').map((i) => i.attributes('text')))
+        .toEqual(['Verwijder'])
+
+      await selectMenuItem(replyItem, 'Verwijder')
+      expect(spies.deleteComment).toHaveBeenCalledWith('r1')
+    })
+  })
+
+  describe('thread frame', () => {
+    it('gives each thread in the sheet a card of its own, tinted once resolved', async () => {
+      const form = buildFormContainer([{ id: 'label-dpia-1.1', fieldLabel: 'Veld' }])
+      const { wrapper } = mountPanel({
+        formContainerRef: form,
+        threads: [
+          thread({ id: 'a', fieldId: '1.1' }),
+          thread({ id: 'b', fieldId: '1.1', resolvedAt: '2026-04-13T00:00:00Z' }),
+        ],
+      })
+      await flushRaf()
+      await nextTick()
+      toggleResolved(wrapper)
+      await nextTick()
+
+      const cards = wrapper.findAll('nldd-card.comment-thread')
+      expect(cards.map((c) => c.attributes('background'))).toEqual(['base', 'tinted'])
+      // The sheet separates threads by their cards, not by dividers.
+      expect(wrapper.find('.comment-field-group nldd-divider').exists()).toBe(false)
+    })
+
+    it('puts the new-comment form on a tinted card in the sheet', async () => {
+      const form = buildFormContainer([{ id: 'label-dpia-1.1', fieldLabel: 'Veld' }])
+      const { wrapper } = mountPanel({ formContainerRef: form, activeFieldId: '1.1' })
+      await flushRaf()
+      await nextTick()
+
+      const inline = wrapper.get('.comment-inline-form')
+      expect(inline.element.localName).toBe('nldd-card')
+      expect(inline.attributes('background')).toBe('tinted')
+    })
+  })
+
+  // The card at a question: that question only, the popover is the frame.
+  describe('embedded', () => {
+    async function mountEmbedded(opts: Parameters<typeof mountPanel>[0] = {}) {
+      const form = buildFormContainer([{ id: 'label-dpia-1.1', fieldLabel: 'Naam van veld' }])
+      const mounted = mountPanel({
+        formContainerRef: form,
+        activeFieldId: '1.1',
+        embedded: true,
+        ...opts,
+      })
+      await flushRaf()
+      await nextTick()
+      return mounted
+    }
+
+    it('leaves out the filters, the question label and the landmark', async () => {
+      const { wrapper } = await mountEmbedded({
+        threads: [thread({ id: 'a', fieldId: '1.1' }), thread({ id: 'c', fieldId: '1.2' })],
+      })
+
+      expect(wrapper.find('.comment-panel__filters').exists()).toBe(false)
+      expect(wrapper.find('.comment-panel__filter').exists()).toBe(false)
+      expect(wrapper.find('.comment-panel__show-all').exists()).toBe(false)
+      expect(wrapper.find('.comment-field-group__label').exists()).toBe(false)
+      expect(wrapper.find('.comment-chapter__title').exists()).toBe(false)
+
+      const body = wrapper.get('.comment-panel__body')
+      expect(body.attributes('role')).toBeUndefined()
+      expect(body.attributes('aria-label')).toBeUndefined()
+
+      // That question only.
+      const groups = wrapper.findAll('.comment-field-group')
+      expect(groups.map((g) => g.attributes('data-field-group'))).toEqual(['1.1'])
+      expect(groups[0].attributes('gap')).toBeUndefined()
+    })
+
+    it('names the question in the title bar instead', async () => {
+      const { wrapper } = await mountEmbedded()
+
+      const bar = wrapper.get('.comment-panel__header')
+      expect(bar.attributes('slot')).toBeUndefined()
+      expect(bar.attributes('supporting-text')).toBe('Naam van veld')
+
+      bar.element.dispatchEvent(new CustomEvent('dismiss'))
+      await nextTick()
+      expect(wrapper.emitted('close')).toHaveLength(1)
+    })
+
+    it('keeps the title bar in the header slot, without the question, in the sheet', async () => {
+      const form = buildFormContainer([{ id: 'label-dpia-1.1', fieldLabel: 'Naam van veld' }])
+      const { wrapper } = mountPanel({ formContainerRef: form, activeFieldId: '1.1' })
+      await flushRaf()
+      await nextTick()
+
+      const bar = wrapper.get('.comment-panel__header')
+      expect(bar.attributes('slot')).toBe('header')
+      expect(bar.attributes('supporting-text')).toBeUndefined()
+      const body = wrapper.get('.comment-panel__body')
+      expect(body.attributes('role')).toBe('complementary')
+      expect(body.attributes('aria-label')).toBe('Opmerkingen')
+      expect(wrapper.get('.comment-field-group').attributes('gap')).toBe('8')
+    })
+
+    it('has no question to name while no field is set', async () => {
+      const { wrapper } = await mountEmbedded({
+        activeFieldId: null,
+        threads: [thread({ id: 'a', fieldId: '1.1' })],
+      })
+
+      expect(wrapper.get('.comment-panel__header').attributes('supporting-text')).toBeUndefined()
+      // Narrowed to the step on screen, never the whole form.
+      expect(wrapper.find('.comment-chapter__title').exists()).toBe(false)
+      expect(wrapper.find('.comment-inline-form').exists()).toBe(false)
+      expect(wrapper.find('.comment-field-group nldd-divider').exists()).toBe(false)
+    })
+
+    it('lays the threads flat, with a divider between them and before the form', async () => {
+      const { wrapper } = await mountEmbedded({
+        threads: [thread({ id: 'a', fieldId: '1.1' }), thread({ id: 'b', fieldId: '1.1' })],
+      })
+
+      expect(wrapper.find('nldd-card').exists()).toBe(false)
+      const frames = wrapper.findAll('.comment-thread')
+      expect(frames).toHaveLength(2)
+      expect(frames.every((f) => f.element.localName === 'nldd-container')).toBe(true)
+      expect(frames[0].attributes('padding-block')).toBe('12')
+
+      expect(Array.from(wrapper.get('.comment-field-group').element.children).map((c) =>
+        c.localName === 'nldd-divider' ? 'divider' : c.className))
+        .toEqual(['comment-thread', 'divider', 'comment-thread', 'divider', 'comment-inline-form'])
+    })
+
+    it('starts with the form alone when the question has no comments yet', async () => {
+      const { wrapper } = await mountEmbedded()
+
+      const inline = wrapper.get('.comment-inline-form')
+      expect(inline.element.localName).toBe('nldd-container')
+      expect(wrapper.find('.comment-field-group nldd-divider').exists()).toBe(false)
+    })
+
+    it('shows a reader the thread without a form or a divider for one', async () => {
+      const { wrapper } = await mountEmbedded({
+        role: 'viewer',
+        threads: [thread({ id: 'a', fieldId: '1.1' })],
+      })
+
+      expect(wrapper.findAll('.comment-thread')).toHaveLength(1)
+      expect(wrapper.find('.comment-inline-form').exists()).toBe(false)
+      expect(wrapper.find('.comment-field-group nldd-divider').exists()).toBe(false)
+    })
+
+    it('offers no "Annuleer" on the new-comment form: Escape is the way out', async () => {
+      const { wrapper, spies } = await mountEmbedded()
+
+      const inline = wrapper.get('.comment-inline-form')
+      expect(inline.findAll('nldd-button').map((b) => b.attributes('text'))).toEqual(['Plaats'])
+      expect(inline.find('nldd-spacer').exists()).toBe(false)
+
+      const field = inline.get('nldd-multi-line-text-field')
+      await setFieldValue(field, 'Vanuit de kaart')
+      await inline.get('nldd-button[appearance="primary"]').trigger('click')
+      expect(spies.createComment).toHaveBeenCalledWith('1.1', 'Vanuit de kaart')
+
+      await field.trigger('keydown.escape')
+      expect(wrapper.emitted('deactivate-field')).toHaveLength(1)
+    })
+  })
+
+  describe('quotes', () => {
+    const anchor = { start: 4, end: 16, quote: 'bewaartermijn' }
+
+    async function mountActive(opts: Parameters<typeof mountPanel>[0] = {}) {
+      const form = buildFormContainer([{ id: 'label-dpia-1.1', fieldLabel: 'Veld' }])
+      const mounted = mountPanel({ formContainerRef: form, activeFieldId: '1.1', ...opts })
+      await flushRaf()
+      await nextTick()
+      return mounted
+    }
+
+    async function place(wrapper: ReturnType<typeof mountPanel>['wrapper'], body: string) {
+      const inline = wrapper.get('.comment-inline-form')
+      await setFieldValue(inline.get('nldd-multi-line-text-field'), body)
+      await inline.get('nldd-button[appearance="primary"]').trigger('click')
+      await nextTick()
+    }
+
+    it('shows the text a comment points at above it', async () => {
+      commentAnchors.value = { a: anchor }
+      const { wrapper } = await mountActive({
+        threads: [thread({ id: 'a', fieldId: '1.1' }), thread({ id: 'b', fieldId: '1.1' })],
+      })
+
+      const quotes = wrapper.findAll('.comment-thread__quote')
+      expect(quotes).toHaveLength(1)
+      expect(quotes[0].text()).toBe('“bewaartermijn”')
+      expect(wrapper.findAll('.comment-thread')[0].find('.comment-thread__quote').exists()).toBe(true)
+    })
+
+    it('shows the selection a new comment will point at in its form', async () => {
+      pendingAnchor.value = { fieldId: '1.1', anchor }
+      const { wrapper } = await mountActive()
+
+      expect(wrapper.get('.comment-inline-form nldd-text').text()).toBe('“bewaartermijn”')
+    })
+
+    it('leaves a selection in another field out of the form', async () => {
+      pendingAnchor.value = { fieldId: '1.2', anchor }
+      const { wrapper } = await mountActive()
+
+      expect(wrapper.find('.comment-inline-form nldd-text').exists()).toBe(false)
+    })
+
+    it('stores the pending selection under the id of the created comment', async () => {
+      pendingAnchor.value = { fieldId: '1.1', anchor }
+      const { wrapper, spies } = await mountActive()
+      spies.createComment.mockResolvedValueOnce(thread({ id: 'nieuw', fieldId: '1.1' }))
+
+      await place(wrapper, 'Hoe lang is dat?')
+
+      expect(commentAnchors.value).toEqual({ nieuw: anchor })
+      expect(JSON.parse(localStorage.getItem('comment-anchors')!)).toEqual({ nieuw: anchor })
+      expect(pendingAnchor.value).toBeNull()
+      expect(wrapper.get('.comment-inline-form nldd-multi-line-text-field').attributes('value')).toBe('')
+    })
+
+    it('stores nothing for a comment placed without a selection', async () => {
+      const { wrapper, spies } = await mountActive()
+      spies.createComment.mockResolvedValueOnce(thread({ id: 'nieuw', fieldId: '1.1' }))
+
+      await place(wrapper, 'Zonder citaat')
+
+      expect(commentAnchors.value).toEqual({})
+    })
+
+    it('does not tie a selection in another field to this comment', async () => {
+      pendingAnchor.value = { fieldId: '1.2', anchor }
+      const { wrapper, spies } = await mountActive()
+      spies.createComment.mockResolvedValueOnce(thread({ id: 'nieuw', fieldId: '1.1' }))
+
+      await place(wrapper, 'Bij een andere vraag')
+
+      expect(commentAnchors.value).toEqual({})
+    })
+
+    it('stores nothing when the store hands back no comment', async () => {
+      pendingAnchor.value = { fieldId: '1.1', anchor }
+      const { wrapper } = await mountActive()
+
+      await place(wrapper, 'Geen antwoord terug')
+
+      expect(commentAnchors.value).toEqual({})
+      expect(pendingAnchor.value).toBeNull()
+    })
+
+    it('keeps the selection when placing the comment fails', async () => {
+      pendingAnchor.value = { fieldId: '1.1', anchor }
+      const { wrapper, spies } = await mountActive()
+      spies.createComment.mockRejectedValueOnce(new Error('netwerkfout'))
+
+      await place(wrapper, 'Kostbare tekst')
+
+      expect(commentAnchors.value).toEqual({})
+      expect(pendingAnchor.value).toEqual({ fieldId: '1.1', anchor })
+      expect(wrapper.get('.comment-inline-form nldd-text').text()).toBe('“bewaartermijn”')
     })
   })
 
