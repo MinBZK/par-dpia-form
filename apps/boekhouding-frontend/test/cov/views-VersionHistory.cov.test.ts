@@ -158,7 +158,7 @@ function setNlddValue(field: DOMWrapper<Element>, value: string) {
 }
 
 async function fieldRestoreDialogConfirm(wrapper: ReturnType<typeof mountView>) {
-  await menuItem(wrapper, 'Herstel dit antwoord')!.trigger('click')
+  await menuItem(wrapper, 'Herstel dit antwoord')!.trigger('select')
   await flushPromises()
   await dialogButton(dialogByTitle(wrapper, 'Antwoord herstellen'), 'Herstellen').trigger('click')
   await flushPromises()
@@ -499,7 +499,7 @@ describe('VersionHistory — description modal', () => {
     await flushPromises()
     expect(host.show).toHaveBeenCalledTimes(1)
 
-    await dialogButton(dialogByTitle(wrapper, 'Beschrijving versie'), 'Annuleren').trigger('click')
+    await dialogButton(dialogByTitle(wrapper, 'Beschrijving versie'), 'Annuleer').trigger('click')
     await flushPromises()
     expect(host.hide).toHaveBeenCalledTimes(1)
   })
@@ -569,7 +569,7 @@ describe('VersionHistory — description modal', () => {
 
     await wrapper.find('.desc-edit-btn').trigger('click')
     await flushPromises()
-    await dialogButton(dialogByTitle(wrapper, 'Beschrijving versie'), 'Annuleren').trigger('click')
+    await dialogButton(dialogByTitle(wrapper, 'Beschrijving versie'), 'Annuleer').trigger('click')
     await flushPromises()
     expect(apiUpdateVersionDescription).not.toHaveBeenCalled()
     expect((wrapper.vm as any).descModalOpen).toBe(false)
@@ -583,7 +583,7 @@ describe('VersionHistory — description modal', () => {
     const wrapper = mountView()
     await flushPromises()
 
-    await menuItem(wrapper, 'Beschrijving bewerken')!.trigger('click')
+    await menuItem(wrapper, 'Beschrijving bewerken')!.trigger('select')
     await flushPromises()
     expect((wrapper.vm as any).descModalOpen).toBe(true)
     expect(dialogByTitle(wrapper, 'Beschrijving versie 2 bewerken').exists()).toBe(true)
@@ -602,7 +602,7 @@ describe('VersionHistory — restore modal & handleRestore', () => {
   async function openRestoreFor(_version: number) {
     const wrapper = mountView()
     await flushPromises()
-    await menuItem(wrapper, 'Herstellen naar deze versie')!.trigger('click')
+    await menuItem(wrapper, 'Herstellen naar deze versie')!.trigger('select')
     await flushPromises()
     return wrapper
   }
@@ -634,11 +634,11 @@ describe('VersionHistory — restore modal & handleRestore', () => {
     host.show = vi.fn()
     host.hide = vi.fn()
 
-    await menuItem(wrapper, 'Herstellen naar deze versie')!.trigger('click')
+    await menuItem(wrapper, 'Herstellen naar deze versie')!.trigger('select')
     await flushPromises()
     expect(host.show).toHaveBeenCalledTimes(1)
 
-    await dialogButton(dialogByTitle(wrapper, 'Versie herstellen'), 'Annuleren').trigger('click')
+    await dialogButton(dialogByTitle(wrapper, 'Versie herstellen'), 'Annuleer').trigger('click')
     await flushPromises()
     expect(host.hide).toHaveBeenCalledTimes(1)
   })
@@ -728,7 +728,7 @@ describe('VersionHistory — restore modal & handleRestore', () => {
     const wrapper = await openRestoreFor(3)
     setNlddValue(restoreInput(wrapper), 'partial')
     await flushPromises()
-    await dialogButton(dialogByTitle(wrapper, 'Versie herstellen'), 'Annuleren').trigger('click')
+    await dialogButton(dialogByTitle(wrapper, 'Versie herstellen'), 'Annuleer').trigger('click')
     await flushPromises()
     expect((wrapper.vm as any).restoreConfirmText).toBe('')
   })
@@ -1426,7 +1426,7 @@ describe('VersionHistory — field-level restore', () => {
   }
 
   async function openFieldRestore(wrapper: ReturnType<typeof mountView>) {
-    await menuItem(wrapper, 'Herstel dit antwoord')!.trigger('click')
+    await menuItem(wrapper, 'Herstel dit antwoord')!.trigger('select')
     await flushPromises()
   }
 
@@ -1885,7 +1885,7 @@ describe('VersionHistory — field-level restore', () => {
     }, { [FormType.DPIA]: { '1.1': { id: '1.1', task: 'Naam' } }, [FormType.PRE_SCAN]: {} })
     await openFieldRestore(wrapper)
     apiUpdate.mockClear()
-    await dialogButton(fieldRestoreDialog(wrapper), 'Annuleren').trigger('click')
+    await dialogButton(fieldRestoreDialog(wrapper), 'Annuleer').trigger('click')
     await flushPromises()
     expect(apiUpdate).not.toHaveBeenCalled()
     expect((wrapper.vm as any).fieldRestoreModalOpen).toBe(false)
@@ -1906,7 +1906,7 @@ describe('VersionHistory — field-level restore', () => {
     await openFieldRestore(wrapper)
     expect(host.show).toHaveBeenCalledTimes(1)
 
-    await dialogButton(fieldRestoreDialog(wrapper), 'Annuleren').trigger('click')
+    await dialogButton(fieldRestoreDialog(wrapper), 'Annuleer').trigger('click')
     await flushPromises()
     expect(host.hide).toHaveBeenCalledTimes(1)
   })

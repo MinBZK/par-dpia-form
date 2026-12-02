@@ -64,13 +64,12 @@ function isNonEmpty(value: unknown): boolean {
 }
 
 // Root task ids that already have at least one non-empty answer somewhere in
-// their subtree. Answer keys are "<rootId>.<...>", so the first segment is the
-// root task id (repeatable instance keys share that prefix).
+// their subtree.
 const answeredRoots = computed(() => {
   const map = answerStore.answers[taskStore.activeNamespace]
   const roots = new Set<string>()
   for (const key in map) {
-    if (isNonEmpty(map[key].value)) roots.add(key.split('.')[0])
+    if (isNonEmpty(map[key].value)) roots.add(taskStore.getRootTaskId(key))
   }
   return roots
 })

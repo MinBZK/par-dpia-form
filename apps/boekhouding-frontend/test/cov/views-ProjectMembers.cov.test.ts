@@ -215,7 +215,9 @@ describe('ProjectMembers', () => {
       expect(membersAdd).not.toHaveBeenCalled()
       const field = wrapper.find('[input-id="inviteEmail"]')
       expect(field.attributes('invalid')).toBe('true')
-      expect(wrapper.find('nldd-validation-item').text()).toBe('Vul een e-mailadres in.')
+      expect(field.attributes('unmet')).toBe('invite-email-error')
+      expect(wrapper.find('form').attributes('novalidate')).toBeDefined()
+      expect(wrapper.find('nldd-validation-item#invite-email-error').text()).toBe('Vul een e-mailadres in.')
     })
 
     it('rejects an address that is not shaped like an email', async () => {
@@ -242,6 +244,7 @@ describe('ProjectMembers', () => {
       // the field takes it away rather than leaving an empty one behind.
       expect(wrapper.find('nldd-validation-item').exists()).toBe(false)
       expect(wrapper.find('[input-id="inviteEmail"]').attributes('invalid')).toBeUndefined()
+      expect(wrapper.find('[input-id="inviteEmail"]').attributes('unmet')).toBeUndefined()
     })
 
     it('trims surrounding whitespace before validating and sending', async () => {

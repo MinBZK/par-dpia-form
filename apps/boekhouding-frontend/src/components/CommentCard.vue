@@ -220,7 +220,7 @@ async function handleReopen(commentId: string) {
             <nldd-button
               v-if="canComment && !thread.resolvedAt"
               size="xs"
-              appearance="neutral-transparent"
+              appearance="accent-transparent"
               start-icon="comment"
               text="Reageren"
               @click="startReply(thread.id)"
@@ -237,7 +237,7 @@ async function handleReopen(commentId: string) {
             <nldd-button
               v-if="canResolve && thread.resolvedAt"
               size="xs"
-              appearance="neutral-transparent"
+              appearance="accent-transparent"
               start-icon="undo"
               text="Heropen"
               @click="handleReopen(thread.id)"
@@ -262,7 +262,7 @@ async function handleReopen(commentId: string) {
               <nldd-button appearance="primary" size="sm" text="Reageer"
                 @click="submitReply(thread.id)"></nldd-button>
               <nldd-spacer size="flexible" direction="horizontal"></nldd-spacer>
-              <nldd-button appearance="neutral-transparent" size="sm" text="Annuleer"
+              <nldd-button appearance="accent-transparent" size="sm" text="Annuleer"
                 @click="cancelReply"></nldd-button>
             </nldd-container>
           </nldd-container>

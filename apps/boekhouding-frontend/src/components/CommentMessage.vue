@@ -54,7 +54,7 @@ function readFieldValue(event: Event): string {
       <!-- Behind a menu, away from "Reageren" and "Los op": deleting cannot be
            undone, so it should not sit where a quick click lands. -->
       <nldd-icon-button v-if="(canEdit || canDelete) && !editing" size="xs"
-        appearance="neutral-transparent" icon="ellipsis" expandable popup-type="menu"
+        appearance="neutral-transparent" icon="ellipsis" popup-type="menu"
         :accessible-label="`Meer acties voor de ${kind} van ${authorName}`">
         <nldd-menu slot="popup">
           <nldd-menu-item v-if="canEdit" text="Bewerk" icon="pencil"
@@ -73,10 +73,10 @@ function readFieldValue(event: Event): string {
         @keydown.enter.meta="emit('save')"
         @keydown.escape.stop="emit('cancel')"></nldd-multi-line-text-field>
       <nldd-container layout="row" gap="8">
-        <nldd-button appearance="primary" size="sm" text="Bewaar"
+        <nldd-button appearance="primary" size="sm" text="Opslaan"
           @click="emit('save')"></nldd-button>
         <nldd-spacer size="flexible" direction="horizontal"></nldd-spacer>
-        <nldd-button appearance="neutral-transparent" size="sm" text="Annuleer"
+        <nldd-button appearance="accent-transparent" size="sm" text="Annuleer"
           @click="emit('cancel')"></nldd-button>
       </nldd-container>
     </nldd-container>

@@ -15,7 +15,8 @@ import { getPlainTextWithoutDefinitions } from '../../utils/stripHtml'
 import { tidyDescriptionHtml } from '../../utils/descriptionHtml'
 import { useTaskDependencies } from '../../composables/useTaskDependencies'
 import { type FlatTask, taskIsOfTaskType, useTaskStore } from '../../stores/tasks'
-import { computed } from 'vue'
+import { computed, inject, ref } from 'vue'
+import { CONTENT_READONLY_KEY } from '../../injectionKeys'
 import risicoMatrixImage from '../../../../../sources/assets/risico_matrix.png'
 import stroomschemaIamaV2Image from '../../../../../sources/assets/stroomschema_iama_v2.png'
 
@@ -24,6 +25,8 @@ const props = defineProps<{
 }>()
 
 const taskStore = useTaskStore()
+// Read-only role: adding an item would leave an empty one the reader cannot remove.
+const readonly = inject(CONTENT_READONLY_KEY, ref(false))
 
 const { shouldShowTask, canUserCreateInstances, hasSourceTaskValues, getDependencySourceTaskId } = useTaskDependencies()
 
@@ -308,7 +311,7 @@ function shouldSkipTask(taskId: string): boolean {
 
             <nldd-box v-if="isRepeatable(group.id) && canUserCreateInstances(group.id)">
               <nldd-container padding="16">
-                <nldd-button appearance="secondary" start-icon="plus"
+                <nldd-button :inert="readonly || undefined" appearance="secondary" start-icon="plus"
                   :text="`Voeg extra ${taskStore.taskById(group.id).item_name || getPlainTextWithoutDefinitions(taskStore.taskById(group.id).task.toLowerCase())} toe`"
                   @click="handleAddRepeatableTask(group.id)"></nldd-button>
               </nldd-container>

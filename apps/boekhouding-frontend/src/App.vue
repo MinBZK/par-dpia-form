@@ -21,10 +21,13 @@ const { isAuthenticated, user, login, logout } = useAuth()
 // menu (the place to change it) has rendered.
 useTheme()
 
-// Views declare their back link; a route change clears it before the next
-// view mounts and sets its own.
+// Views declare their back link; a change of page clears it before the next
+// view mounts and sets its own. A jump within the page (the skip link) keeps
+// the view, so it must keep the link too.
 const { backLink, set: setBackLink } = useBackLink()
-router.afterEach(() => setBackLink(null))
+router.afterEach((to, from) => {
+  if (to.path !== from.path) setBackLink(null)
+})
 const goBack = () => {
   const link = backLink.value
   if (!link) return

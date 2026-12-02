@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, provide, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, onUnmounted, provide, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   Form,
@@ -61,16 +61,11 @@ const canComment = computed(() =>
 )
 
 // Root task ids that have unresolved comments, so the table of contents can
-// flag them. Comment field ids are instance ids ("2.1.3", "2.1.3[0]") or
-// section-completion ids ("completed.2"); the root section is the first
-// dot-segment.
+// flag them.
 const commentedRootTaskIds = computed(() => {
   const roots = new Set<string>()
   for (const [fieldId, count] of collaborationStore.unresolvedCountByField) {
-    if (count > 0) {
-      const base = fieldId.startsWith('completed.') ? fieldId.slice('completed.'.length) : fieldId
-      roots.add(base.split('.')[0])
-    }
+    if (count > 0) roots.add(taskStore.getRootTaskId(fieldId))
   }
   return [...roots]
 })
@@ -142,7 +137,11 @@ interface SyncToast {
   actionLabel?: string
   kind?: 'failure'
 }
+let unmounted = false
 const syncToast = ref<SyncToast | null>(null)
+// nldd-notification moves itself to a shared area outside this view, where
+// unmounting the view no longer reaches it.
+const syncToastEl = ref<HTMLElement | null>(null)
 
 function showSyncToast(message: string, action?: () => void, options: Omit<SyncToast, 'message' | 'action'> = {}) {
   syncToast.value = { message, action, ...options }
@@ -298,6 +297,9 @@ onMounted(async () => {
     calculationStore.reset()
 
     assessment.value = await assessmentsApi.get(props.assessmentId)
+    // By now the reader may have left for another page, which must not get
+    // this view's back link or its polling.
+    if (unmounted) return
     // The back target is only known once the assessment (and its projectId) loads.
     useBackLink().set({ text: 'Project', to: `/project/${assessment.value.projectId}` })
 
@@ -338,6 +340,7 @@ onMounted(async () => {
     }
     // Load comments and sync state
     await collaborationStore.load(props.assessmentId)
+    if (unmounted) return
     // Now that knownVersion is populated, it's safe to enable the remote-change watcher
     syncReady.value = true
     collaborationStore.startPolling()
@@ -393,7 +396,11 @@ function handleBeforeUnload(event: BeforeUnloadEvent) {
 }
 window.addEventListener('beforeunload', handleBeforeUnload)
 
+// Before unmount: by the time it has happened the template ref is empty.
+onBeforeUnmount(() => syncToastEl.value?.remove())
+
 onUnmounted(() => {
+  unmounted = true
   window.removeEventListener('beforeunload', handleBeforeUnload)
   collaborationStore.reset()
 })
@@ -653,8 +660,11 @@ const confirmDelete = async () => {
 
   <!-- Sync toast: the notification places itself in the shared region. A
        failure keeps its own duration of 0, so it stays until the state clears. -->
+  <!-- Keyed on the message, so a new notice starts its own clock. -->
   <nldd-notification
     v-if="syncToast"
+    ref="syncToastEl"
+    :key="syncToast.message"
     :variant="syncToast.kind === 'failure' ? 'critical' : 'accent'"
     :duration="syncToast.action || syncToast.kind ? 0 : 3000"
     :text="syncToast.message"

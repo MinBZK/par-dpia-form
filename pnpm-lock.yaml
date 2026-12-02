@@ -220,18 +220,6 @@ importers:
 
   packages/assessment-core:
     dependencies:
-      '@codemirror/language':
-        specifier: ^6.12.4
-        version: 6.13.1
-      '@codemirror/state':
-        specifier: ^6.7.0
-        version: 6.7.6
-      '@codemirror/view':
-        specifier: ^6.43.4
-        version: 6.44.2
-      '@lezer/common':
-        specifier: ^1.5.2
-        version: 1.5.7
       '@nldd/design-system':
         specifier: 0.30.0
         version: 0.30.0
@@ -266,12 +254,6 @@ importers:
         specifier: ^3.5.45
         version: 3.5.45(typescript@5.9.3)
     devDependencies:
-      '@codemirror/lang-markdown':
-        specifier: ^6.5.0
-        version: 6.5.3
-      '@lezer/markdown':
-        specifier: ^1.6.0
-        version: 1.8.3
       '@types/jexl':
         specifier: ^2.3.4
         version: 2.3.4

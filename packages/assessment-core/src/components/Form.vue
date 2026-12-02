@@ -453,7 +453,7 @@ const completeAnnouncement = computed(() => {
   <nldd-modal-dialog ref="resetDialog" variant="alert"
     :text="`Nieuwe ${resetLabel} beginnen?`" :supporting-text="resetSupportingText"
     @close="onResetClose">
-    <nldd-button slot="actions" appearance="primary" text="Annuleren"
+    <nldd-button slot="actions" appearance="primary" text="Annuleer"
       @click="resetOpen = false"></nldd-button>
     <nldd-button slot="actions" appearance="destructive" :text="`Ja, begin nieuwe ${resetLabel}`"
       @click="handleReset"></nldd-button>

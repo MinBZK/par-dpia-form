@@ -220,7 +220,9 @@ const whoLabel = (member: Member) =>
       <nldd-form novalidate>
         <!-- Own <form> as direct child: that is the framework-friendly mode, so
              the component mirrors attributes instead of migrating Vue's nodes. -->
-        <form @submit.prevent="handleInvite">
+        <!-- novalidate: the browser would stop an empty or malformed address
+             without a message; handleInvite says what is wrong. -->
+        <form novalidate @submit.prevent="handleInvite">
         <nldd-form-field label="E-mailadres">
           <nldd-text-field
             input-id="inviteEmail"
@@ -228,14 +230,13 @@ const whoLabel = (member: Member) =>
             required
             :value="inviteEmail"
             :invalid="inviteEmailError ? true : undefined"
+            :unmet="inviteEmailError ? 'invite-email-error' : undefined"
             @input="inviteEmail = fieldValue($event); inviteEmailError = ''"
           ></nldd-text-field>
-          <!-- 0.8.85 replaced nldd-form-field-error-text (and the field's
-               error-message id wiring) with a validation list. Inside an
-               nldd-form-field it needs no `for`: the field hands its own
-               control over. -->
+          <!-- An item without a rule only shows once the field names its id in
+               `unmet`. Inside an nldd-form-field the list needs no `for`. -->
           <nldd-validation-list v-if="inviteEmailError">
-            <nldd-validation-item>{{ inviteEmailError }}</nldd-validation-item>
+            <nldd-validation-item id="invite-email-error">{{ inviteEmailError }}</nldd-validation-item>
           </nldd-validation-list>
         </nldd-form-field>
         <nldd-form-field label="Rol">

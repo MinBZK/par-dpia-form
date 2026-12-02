@@ -10,10 +10,6 @@
     "./*": "./src/*"
   },
   "dependencies": {
-    "@codemirror/language": "^6.12.4",
-    "@codemirror/state": "^6.7.0",
-    "@codemirror/view": "^6.43.4",
-    "@lezer/common": "^1.5.2",
     "@nldd/design-system": "0.30.0",
     "@pdfme/pdf-lib": "^6.2.8",
     "dompurify": "^3.4.18",
@@ -31,8 +27,6 @@
     "test:coverage": "vitest run --coverage"
   },
   "devDependencies": {
-    "@codemirror/lang-markdown": "^6.5.0",
-    "@lezer/markdown": "^1.6.0",
     "@types/jexl": "^2.3.4",
     "@types/pdfmake": "^0.3.3",
     "@vitejs/plugin-vue": "^6.0.11",

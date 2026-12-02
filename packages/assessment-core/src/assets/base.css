@@ -363,11 +363,11 @@ legend.task-fieldset__legend--sub {
     var(--semantics-input-fields-border-color);
 }
 
-/* variant="simple" is flush by design — the composition owns the chrome — so
+/* `embedded` is flush by design — the composition owns the chrome — so
    the padding the input-field variant would have added comes from here, in the
    same token. The toolbar carries the same inline padding, so the first button
    lines up with the first character. */
-.open-text-field > assessment-text-editor {
+.open-text-field > nldd-text-editor {
   padding: var(--semantics-controls-md-inline-padding);
   padding-block-end: 0;
 }

@@ -142,7 +142,7 @@ const menuItem = (wrapper: VueWrapper, text: string) =>
   wrapper.findAll('nldd-menu-item').find((i) => i.attributes('text') === text)
 
 async function openDeleteDialog(wrapper: VueWrapper) {
-  await menuItem(wrapper, 'Project verwijderen')!.trigger('click')
+  await menuItem(wrapper, 'Project verwijderen')!.trigger('select')
   await flushPromises()
 }
 
@@ -213,9 +213,9 @@ describe('ProjectDetail', () => {
       expect(wrapper.find('nldd-icon-button[popup-type="menu"]').exists()).toBe(false)
     })
 
-    it('navigates to the members page when "Leden beheren" is clicked', async () => {
+    it('navigates to the members page when "Leden beheren" is chosen', async () => {
       const wrapper = await mountDetail({ project: makeProject({ role: 'owner' }) })
-      await menuItem(wrapper, 'Leden beheren')!.trigger('click')
+      await menuItem(wrapper, 'Leden beheren')!.trigger('select')
       expect(routerPush).toHaveBeenCalledWith('/project/p1/leden')
     })
   })
@@ -229,7 +229,7 @@ describe('ProjectDetail', () => {
       expect(menuItem(wrapper, 'Leden beheren')!.attributes('destructive')).toBeUndefined()
     })
 
-    it('opens the delete modal (show()) when the menu item is clicked', async () => {
+    it('opens the delete modal (show()) when the menu item is chosen', async () => {
       const wrapper = await mountDetail({ project: makeProject({ role: 'owner' }) })
       const modal = stubModal(wrapper, 'nldd-modal-dialog[data-test="delete-project-dialog"]')
       await openDeleteDialog(wrapper)

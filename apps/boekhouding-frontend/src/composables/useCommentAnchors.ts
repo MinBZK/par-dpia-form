@@ -26,7 +26,7 @@ type TextEditorElement = HTMLElement & {
 }
 
 const STORAGE_KEY = 'comment-anchors'
-const EDITOR_SELECTOR = 'assessment-text-editor, nldd-text-editor'
+const EDITOR_SELECTOR = 'nldd-text-editor'
 
 function load(): Record<string, CommentAnchor> {
   try {

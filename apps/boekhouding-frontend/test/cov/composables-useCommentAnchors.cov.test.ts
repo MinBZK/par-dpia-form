@@ -57,8 +57,8 @@ function anchor(quote: string, start = 0): CommentAnchor {
 
 // An editor as FormField renders it: the input-id follows the convention of
 // the label id, `field-<taskId>-<fieldId>`.
-function makeEditor(inputId: string | null, tag = 'nldd-text-editor'): EditorElement {
-  const editor = document.createElement(tag) as EditorElement
+function makeEditor(inputId: string | null): EditorElement {
+  const editor = document.createElement('nldd-text-editor') as EditorElement
   if (inputId !== null) editor.setAttribute('input-id', inputId)
   return editor
 }
@@ -158,7 +158,7 @@ describe('useCommentAnchors', () => {
   describe('marking the text', () => {
     it('hands each editor the ranges of the open comments on its field', async () => {
       const editor = makeEditor('field-dpia-1.1')
-      const other = makeEditor('field-dpia-1.2', 'assessment-text-editor')
+      const other = makeEditor('field-dpia-1.2')
       const container = makeContainer(editor, other)
       const store = useCollaborationStore()
       store.threads = [

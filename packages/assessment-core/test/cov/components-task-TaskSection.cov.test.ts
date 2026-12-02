@@ -1,12 +1,13 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { nextTick } from 'vue'
+import { nextTick, ref } from 'vue'
 
 import TaskSection from '../../src/components/task/TaskSection.vue'
 import { useTaskStore } from '../../src/stores/tasks'
 import { useAnswerStore } from '../../src/stores/answers'
 import { FormType, type Task } from '../../src/models/dpia'
+import { CONTENT_READONLY_KEY } from '../../src/injectionKeys'
 
 // Real Pinia stores are used (not mocked) so the task-dependency composables
 // resolve against genuine task trees / answers.
@@ -32,10 +33,13 @@ const STUBS = {
   },
 }
 
-function mountSection(taskId: string) {
+function mountSection(taskId: string, readonly?: boolean) {
   return mount(TaskSection, {
     props: { taskId },
-    global: { stubs: STUBS },
+    global: {
+      stubs: STUBS,
+      provide: readonly === undefined ? {} : { [CONTENT_READONLY_KEY as symbol]: ref(readonly) },
+    },
   })
 }
 
@@ -424,6 +428,20 @@ describe('TaskSection repeatable add-button', () => {
     await button.trigger('click')
 
     expect(taskStore.getInstanceIdsForTask('2.1')).toEqual(['2.1[0]', '2.1[1]'])
+  })
+
+  it('makes the add button inert for a read-only role', () => {
+    taskStore.init(repeatableTree('persoonsgegeven'), true)
+
+    const wrapper = mountSection('2', true)
+    expect(wrapper.find('nldd-button').attributes('inert')).toBeDefined()
+  })
+
+  it('leaves the add button interactive for an editor and without a provided role', () => {
+    taskStore.init(repeatableTree('persoonsgegeven'), true)
+
+    expect(mountSection('2', false).find('nldd-button').attributes('inert')).toBeUndefined()
+    expect(mountSection('2').find('nldd-button').attributes('inert')).toBeUndefined()
   })
 
   it('falls back to the task name (lowercased, stripped) when item_name is absent', () => {

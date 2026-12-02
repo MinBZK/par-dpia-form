@@ -784,14 +784,14 @@ function mapEditsToDiffFields(
               <KebabMenu :label="`Acties voor versie ${version.version}`">
                 <nldd-menu-item
                   :text="version.changeDescription ? 'Beschrijving bewerken' : 'Beschrijving toevoegen'"
-                  @click="openDescModal(version.version, version.changeDescription)"
+                  @select="openDescModal(version.version, version.changeDescription)"
                 ></nldd-menu-item>
                 <template v-if="canRestore">
                   <nldd-menu-divider></nldd-menu-divider>
                   <nldd-menu-item
                     text="Herstellen naar deze versie"
                     destructive
-                    @click="openRestoreModal(version.version)"
+                    @select="openRestoreModal(version.version)"
                   ></nldd-menu-item>
                 </template>
               </KebabMenu>
@@ -825,7 +825,7 @@ function mapEditsToDiffFields(
                           <template v-if="field.oldTimestamp">{{ field.oldTimestamp }} · </template>versie {{ field.originVersion ?? (expandedVersion! - 1) }}
                         </em>
                         <KebabMenu v-if="canRestore" class="diff-kebab" label="Acties voor dit antwoord">
-                          <nldd-menu-item text="Herstel dit antwoord" @click="openFieldRestoreModal(field)"></nldd-menu-item>
+                          <nldd-menu-item text="Herstel dit antwoord" @select="openFieldRestoreModal(field)"></nldd-menu-item>
                         </KebabMenu>
                       </div>
                     </nldd-container>
@@ -872,7 +872,7 @@ function mapEditsToDiffFields(
         ></nldd-multi-line-text-field>
       </nldd-form-field>
       <nldd-button slot="actions" appearance="primary" text="Opslaan" @click="saveDescription"></nldd-button>
-      <nldd-button slot="actions" appearance="secondary" text="Annuleren" @click="descModalOpen = false"></nldd-button>
+      <nldd-button slot="actions" appearance="secondary" text="Annuleer" @click="descModalOpen = false"></nldd-button>
     </nldd-modal-dialog>
 
     <!-- Restore confirmation modal -->
@@ -897,7 +897,7 @@ function mapEditsToDiffFields(
 
       <!-- The safe way out is the primary action; the destructive action is the
            secondary one (NLDD design guideline). -->
-      <nldd-button slot="actions" appearance="primary" text="Annuleren"
+      <nldd-button slot="actions" appearance="primary" text="Annuleer"
         @click="restoreModalOpen = false; restoreConfirmText = ''"></nldd-button>
       <nldd-button slot="actions" appearance="destructive" text="Herstellen"
         :disabled="!restoreConfirmed || undefined"
@@ -915,7 +915,7 @@ function mapEditsToDiffFields(
         wilt herstellen naar de waarde uit versie {{ fieldRestoreTarget?.originVersion ?? (expandedVersion! - 1) }}?
       </p>
       <nldd-button slot="actions" appearance="primary" text="Herstellen" @click="handleFieldRestore"></nldd-button>
-      <nldd-button slot="actions" appearance="secondary" text="Annuleren" @click="fieldRestoreModalOpen = false"></nldd-button>
+      <nldd-button slot="actions" appearance="secondary" text="Annuleer" @click="fieldRestoreModalOpen = false"></nldd-button>
     </nldd-modal-dialog>
   </nldd-simple-section>
 </template>

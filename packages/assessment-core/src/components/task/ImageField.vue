@@ -189,7 +189,7 @@ function triggerFileSelect() {
 
       <nldd-container layout="wrap" gap="8" class="image-field__block">
         <nldd-button appearance="secondary" text="Vervang afbeelding" @click="triggerFileSelect"></nldd-button>
-        <nldd-button v-if="canRemove" appearance="neutral-transparent" start-icon="trash"
+        <nldd-button v-if="canRemove" appearance="destructive" start-icon="trash"
           text="Verwijder afbeelding" @click="removeImage"></nldd-button>
       </nldd-container>
 

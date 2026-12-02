@@ -756,7 +756,7 @@ describe('Form.vue handleReset', () => {
     expect(wrapper.find('nldd-modal-dialog').attributes('supporting-text'))
       .toContain('De opgeslagen DPIA wordt definitief gewist')
 
-    await buttonByText(wrapper, 'Annuleren')!.trigger('click')
+    await buttonByText(wrapper, 'Annuleer')!.trigger('click')
     await wrapper.vm.$nextTick()
 
     expect(persistence.clearSavedState).not.toHaveBeenCalled()
@@ -923,7 +923,7 @@ describe('Form.vue reset confirmation dialog', () => {
     await wrapper.vm.$nextTick()
     expect(host.show).toHaveBeenCalledTimes(1)
 
-    await buttonByText(wrapper, 'Annuleren')!.trigger('click')
+    await buttonByText(wrapper, 'Annuleer')!.trigger('click')
     await wrapper.vm.$nextTick()
     expect(host.hide).toHaveBeenCalledTimes(1)
   })

@@ -325,7 +325,7 @@ async function downloadOfflineApp() {
     <template v-if="freshTargetCard">
       <!-- The safe way out is the primary action; the destructive action is the
            secondary one (NLDD design guideline). -->
-      <nldd-button slot="actions" appearance="primary" text="Annuleren" @click="cancelFresh"></nldd-button>
+      <nldd-button slot="actions" appearance="primary" text="Annuleer" @click="cancelFresh"></nldd-button>
       <nldd-button slot="actions" appearance="destructive" :text="`Ja, start nieuwe ${freshTargetCard.title}`"
         @click="confirmFresh"></nldd-button>
     </template>
@@ -339,7 +339,7 @@ async function downloadOfflineApp() {
     :supporting-text="clearAllSupportingText"
     @close="onClearAllClose"
   >
-    <nldd-button slot="actions" appearance="primary" text="Annuleren"
+    <nldd-button slot="actions" appearance="primary" text="Annuleer"
       @click="clearAllOpen = false"></nldd-button>
     <nldd-button slot="actions" appearance="destructive" text="Ja, wis alles"
       @click="confirmClearAll"></nldd-button>

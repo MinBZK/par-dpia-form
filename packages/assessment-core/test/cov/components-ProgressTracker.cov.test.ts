@@ -341,6 +341,21 @@ describe('ProgressTracker.vue', () => {
       expect(stateLabel(partial)).toBe('Mee bezig')
     })
 
+    it('toont een root "1.0" met een antwoord op "1.1" als progress', () => {
+      seedRootTasks(taskStore, [
+        flatTask({ id: '0', task: 'Inleiding' }),
+        flatTask({ id: '1.0', task: 'Deel 1', childrenIds: ['1.1'] }),
+      ])
+      taskStore.flatTasks[taskStore.activeNamespace]['1.1'] = flatTask({ id: '1.1', parentId: '1.0', type: ['text_input'] })
+      taskStore.currentRootTaskId[FormType.DPIA] = '0'
+      seedAnswers(taskStore, answerStore, { '1.1': 'iets ingevuld' })
+
+      const wrapper = mountTracker({ props: { navigable: true } })
+
+      expect(nodeKind(items(wrapper)[1])).toBe('progress')
+      expect(stateLabel(items(wrapper)[1])).toBe('Mee bezig')
+    })
+
     it('laat done en current voorgaan op progress', () => {
       seedRootTasks(taskStore, [
         flatTask({ id: '0', task: 'Inleiding' }),

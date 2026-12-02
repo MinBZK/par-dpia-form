@@ -158,12 +158,22 @@ describe('App.vue', () => {
       expect(routerPush).not.toHaveBeenCalled()
       expect(routerBack).not.toHaveBeenCalled()
 
-      // App registers an afterEach hook that clears the link between routes.
+      // App registers an afterEach hook that clears the link between pages.
       useBackLink().set({ text: 'Terug' })
-      const afterEach = routerAfterEach.mock.calls.at(-1)![0] as () => void
-      afterEach()
+      const afterEach = routerAfterEach.mock.calls.at(-1)![0] as (to: { path: string }, from: { path: string }) => void
+      afterEach({ path: '/projecten' }, { path: '/project/p1' })
       await wrapper.vm.$nextTick()
       expect(wrapper.find('.app-banner-stub').attributes('data-back-text')).toBeUndefined()
+    })
+
+    it('keeps the link on a jump within the page', async () => {
+      const wrapper = mountApp()
+      const { useBackLink } = await import('../../src/composables/useBackLink')
+      useBackLink().set({ text: 'Terug' })
+      const afterEach = routerAfterEach.mock.calls.at(-1)![0] as (to: { path: string }, from: { path: string }) => void
+      afterEach({ path: '/project/p1' }, { path: '/project/p1' })
+      await wrapper.vm.$nextTick()
+      expect(wrapper.find('.app-banner-stub').attributes('data-back-text')).toBe('Terug')
     })
   })
 

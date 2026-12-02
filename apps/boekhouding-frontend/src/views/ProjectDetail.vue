@@ -382,9 +382,9 @@ const formatDate = (dateStr: string) =>
             <nldd-menu-item
               text="Leden beheren"
               icon="users"
-              @click="router.push(`/project/${projectId}/leden`)"
+              @select="router.push(`/project/${projectId}/leden`)"
             ></nldd-menu-item>
-            <nldd-menu-item text="Project verwijderen" icon="trash" destructive @click="deleteProjectModalOpen = true"></nldd-menu-item>
+            <nldd-menu-item text="Project verwijderen" icon="trash" destructive @select="deleteProjectModalOpen = true"></nldd-menu-item>
           </KebabMenu>
         </div>
       </div>

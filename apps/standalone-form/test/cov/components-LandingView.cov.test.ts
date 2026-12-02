@@ -207,7 +207,7 @@ describe('LandingView cached-session choice (#322)', () => {
     await clickButtonByText(wrapper, 'Start nieuwe pre-scan')
     expect(findModal(wrapper).attributes('text')).toBe('Nieuwe Pre-scan starten?')
 
-    await clickButtonByText(wrapper, 'Annuleren')
+    await clickButtonByText(wrapper, 'Annuleer')
 
     expect(wrapper.emitted('startFresh')).toBeUndefined()
     expect(findModal(wrapper).attributes('text')).toBe('')
@@ -420,7 +420,7 @@ describe('LandingView wis alle opgeslagen gegevens', () => {
     await clickButtonByText(wrapper, 'Wis alle opgeslagen gegevens')
     expect(host.show).toHaveBeenCalledTimes(1)
 
-    await clickButtonByText(wrapper, 'Annuleren')
+    await clickButtonByText(wrapper, 'Annuleer')
 
     expect(wrapper.emitted('clearAll')).toBeUndefined()
     expect(host.hide).toHaveBeenCalledTimes(1)

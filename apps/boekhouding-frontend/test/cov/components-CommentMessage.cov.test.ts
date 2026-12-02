@@ -137,7 +137,7 @@ describe('CommentMessage', () => {
       return mountMessage({ editing: true, editBody: 'origineel', ...overrides })
     }
 
-    it('replaces the body with the field and a row of "Bewaar" and "Annuleer"', () => {
+    it('replaces the body with the field and a row of "Opslaan" and "Annuleer"', () => {
       const wrapper = mountEditing()
 
       expect(wrapper.find('.comment-item__body').exists()).toBe(false)
@@ -150,9 +150,9 @@ describe('CommentMessage', () => {
       expect(Array.from(row.element.children).map((c) =>
         [c.localName, c.getAttribute('text'), c.getAttribute('appearance')]))
         .toEqual([
-          ['nldd-button', 'Bewaar', 'primary'],
+          ['nldd-button', 'Opslaan', 'primary'],
           ['nldd-spacer', null, null],
-          ['nldd-button', 'Annuleer', 'neutral-transparent'],
+          ['nldd-button', 'Annuleer', 'accent-transparent'],
         ])
     })
 
@@ -185,7 +185,7 @@ describe('CommentMessage', () => {
     it('emits save from the button and from meta+enter', async () => {
       const wrapper = mountEditing()
 
-      await wrapper.get('nldd-button[text="Bewaar"]').trigger('click')
+      await wrapper.get('nldd-button[text="Opslaan"]').trigger('click')
       await wrapper.get('nldd-multi-line-text-field').trigger('keydown.enter.meta')
 
       expect(wrapper.emitted('save')).toHaveLength(2)

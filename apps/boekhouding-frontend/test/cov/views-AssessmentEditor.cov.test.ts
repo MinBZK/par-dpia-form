@@ -53,6 +53,7 @@ const {
     reset: vi.fn(),
     setActiveNamespace: vi.fn((ns: string) => { taskStore.activeNamespace = ns }),
     init: vi.fn(),
+    getRootTaskId: vi.fn(),
   })
   const answerStore: any = reactive({
     answers: {} as Record<string, unknown>,
@@ -310,6 +311,7 @@ beforeEach(async () => {
   taskStore.activeNamespace = FormTypeMock.DPIA
   taskStore.currentRootTaskId = { dpia: '0', prescan: '0' }
   taskStore.isInitialized = { dpia: false, prescan: false }
+  taskStore.getRootTaskId.mockImplementation((id: string) => id)
   answerStore.answers = {}
   conflictState.active = false
   conflictState.fields = []
@@ -408,6 +410,36 @@ describe('AssessmentEditor — onMounted initialization', () => {
     const wrapper = await mountEditor()
     expect(backLinkSet).toHaveBeenCalledWith({ text: 'Project', to: '/project/p1' })
     wrapper.unmount()
+  })
+
+  it('sets no back link and starts no polling when the editor is left before the assessment loads', async () => {
+    schemaStore.isInitialized = true
+    let resolveGet!: (assessment: ReturnType<typeof makeAssessment>) => void
+    assessmentsApi.get.mockReturnValueOnce(new Promise((resolve) => { resolveGet = resolve }))
+    const wrapper = mount(AssessmentEditor, { props: { assessmentId: 'a1' }, global: { stubs } })
+    await flushPromises()
+
+    wrapper.unmount()
+    resolveGet(makeAssessment())
+    await flushPromises()
+
+    expect(backLinkSet).not.toHaveBeenCalled()
+    expect(collaborationStore.load).not.toHaveBeenCalled()
+    expect(collaborationStore.startPolling).not.toHaveBeenCalled()
+  })
+
+  it('starts no polling when the editor is left while the comments load', async () => {
+    schemaStore.isInitialized = true
+    let resolveLoad!: () => void
+    collaborationStore.load.mockReturnValueOnce(new Promise<void>((resolve) => { resolveLoad = resolve }))
+    const wrapper = mount(AssessmentEditor, { props: { assessmentId: 'a1' }, global: { stubs } })
+    await flushPromises()
+
+    wrapper.unmount()
+    resolveLoad()
+    await flushPromises()
+
+    expect(collaborationStore.startPolling).not.toHaveBeenCalled()
   })
 
   it('does not declare a back link when loading the assessment fails', async () => {
@@ -1379,6 +1411,33 @@ describe('AssessmentEditor — sync toast helpers', () => {
     wrapper.unmount()
   })
 
+  it('gives each message its own notification element', async () => {
+    schemaStore.isInitialized = true
+    const wrapper = await mountEditor()
+    const vm = wrapper.vm as unknown as { showSyncToast: (m: string, a?: () => void) => void }
+    vm.showSyncToast('Eerste')
+    await nextTick()
+    const first = wrapper.find('nldd-notification').element
+    vm.showSyncToast('Tweede')
+    await nextTick()
+    expect(wrapper.find('nldd-notification').element).not.toBe(first)
+    wrapper.unmount()
+  })
+
+  it('takes a notification that moved out of the view along when it unmounts', async () => {
+    schemaStore.isInitialized = true
+    const wrapper = await mountEditor()
+    const vm = wrapper.vm as unknown as { showSyncToast: (m: string) => void }
+    vm.showSyncToast('Geen verbinding')
+    await nextTick()
+    const toast = wrapper.find('nldd-notification').element
+    document.body.append(toast)
+
+    wrapper.unmount()
+
+    expect(toast.isConnected).toBe(false)
+  })
+
   it('dismissSyncToast clears the toast', async () => {
     schemaStore.isInitialized = true
     const wrapper = await mountEditor()
@@ -1453,17 +1512,25 @@ describe('AssessmentEditor — navigation functions', () => {
 
   it('passes the root sections with unresolved comments to Form', async () => {
     schemaStore.isInitialized = true
-    // Regular field, section-completion, repeatable instance, and a resolved
-    // (count 0) entry that must be ignored.
+    // The task store resolves each field id to its root; two fields in one
+    // section count once, and a resolved (count 0) entry is ignored.
+    const roots: Record<string, string> = {
+      '1.1': '1.0',
+      '1.2[0]': '1.0',
+      'completed.5': '5',
+      '9.9': '9',
+    }
+    taskStore.getRootTaskId.mockImplementation((id: string) => roots[id])
     collaborationStore.unresolvedCountByField = new Map<string, number>([
-      ['2.1.3', 1],
+      ['1.1', 1],
+      ['1.2[0]', 3],
       ['completed.5', 2],
-      ['0.1[0]', 3],
       ['9.9', 0],
     ])
     const wrapper = await mountEditor()
     const commented = wrapper.findComponent({ name: 'Form' }).props('commentedRootTaskIds') as string[]
-    expect([...commented].sort()).toEqual(['0', '2', '5'])
+    expect([...commented].sort()).toEqual(['1.0', '5'])
+    expect(taskStore.getRootTaskId).not.toHaveBeenCalledWith('9.9')
     wrapper.unmount()
   })
 })

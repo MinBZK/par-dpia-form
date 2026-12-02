@@ -14,7 +14,7 @@ import { CONTENT_READONLY_KEY } from '../../injectionKeys'
 import { computed, inject, ref } from 'vue'
 import '@nldd/design-system/container'
 import '@nldd/design-system/text-field'
-import './editor/AssessmentTextEditor'
+import '@nldd/design-system/text-editor'
 import '@nldd/design-system/dropdown'
 import '@nldd/design-system/date-field'
 import '@nldd/design-system/icon'
@@ -184,6 +184,14 @@ const handleRadioButtonChange = (event: Event, value: unknown) => {
 // nldd-checkbox-field reports the new state in the change detail; the inner
 // nldd-checkbox re-emits through the shadow boundary, so setting the state from
 // the payload (rather than toggling) keeps the duplicate harmless.
+// A click on the label text reaches nldd-checkbox as a click on the host, which
+// it does not act on (nldd-radio-button does). A click on the box itself comes
+// from inside its shadow root and is already handled there.
+const forwardLabelClick = (event: MouseEvent) => {
+  const checkbox = event.currentTarget as HTMLElement & { toggle?: () => void }
+  if (event.composedPath()[0] === checkbox) checkbox.toggle?.()
+}
+
 const handleCheckboxFieldChange = (event: Event, value: string) => {
   const checked = (event as CustomEvent<{ checked?: boolean }>).detail?.checked
   if (checked === undefined) return
@@ -251,16 +259,16 @@ const handleRadioGroupChange = (event: Event) => {
          input-field tokens, so it stays in step with every other field and with
          both themes. -->
     <!-- nldd-text-editor shows the markdown formatted while you type — bold
-         reads as bold, a heading is larger — with the syntax markers still
-         there, only dimmed. That leaves nothing to preview, so there is no
+         reads as bold, a heading is larger — and hides the syntax markers away
+         from the caret. That leaves nothing to preview, so there is no
          read/edit switch and no second rendering of the same text: the value
          stays plain markdown, which is what the PDF export reads. -->
-    <assessment-text-editor ref="textEditor" embedded
+    <nldd-text-editor ref="textEditor" embedded
       :inert="readonly || undefined"
       :input-id="`field-${task.id}-${instanceId}`" dir="auto"
       :accessible-label="accessibleLabel" rows="5" resize="auto"
       :value="safeString(currentValue as string | boolean | null)"
-      @input="handleTextInput"></assessment-text-editor>
+      @input="handleTextInput"></nldd-text-editor>
     <!-- Inside the frame, under the text: the buttons act on what you are
          looking at. Not while read-only — there is nothing to format. -->
     <OpenTextToolbar v-if="!readonly" :editor="textEditor"
@@ -344,6 +352,7 @@ const handleRadioGroupChange = (event: Event) => {
             :name="`group-${task.id}-${instanceId}`"
             :accessible-label="getPlainTextWithoutDefinitions(optionLabel(option))"
             :checked="Array.isArray(currentValue) && (currentValue as string[]).includes(safeString(option.value)) || undefined"
+            @click="forwardLabelClick"
             @change="handleCheckboxFieldChange($event, safeString(option.value))"></nldd-checkbox>
           <span v-html="optionLabel(option)"></span>
         </label>

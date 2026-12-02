@@ -200,10 +200,14 @@ describe('scroll behaviour', () => {
     ) => unknown
 
   it('opens a new page at the top', () => {
-    expect(scroll()({}, {}, null)).toEqual({ top: 0 })
+    expect(scroll()({ path: '/projecten' }, { path: '/' }, null)).toEqual({ top: 0 })
+  })
+
+  it('leaves a jump within the page to the browser', () => {
+    expect(scroll()({ path: '/projecten', hash: '#main' }, { path: '/projecten' }, null)).toBe(false)
   })
 
   it('restores the reader\u2019s place on back and forward', () => {
-    expect(scroll()({}, {}, { left: 0, top: 640 })).toEqual({ left: 0, top: 640 })
+    expect(scroll()({ path: '/projecten' }, { path: '/' }, { left: 0, top: 640 })).toEqual({ left: 0, top: 640 })
   })
 })

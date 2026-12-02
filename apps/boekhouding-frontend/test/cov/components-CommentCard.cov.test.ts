@@ -432,7 +432,7 @@ describe('CommentCard', () => {
         .findAll('.comment-item__footer nldd-button')
         .map((b) => [b.attributes('text'), b.attributes('start-icon'), b.attributes('appearance'), b.attributes('size')])
       expect(footerButtons).toEqual([
-        ['Reageren', 'comment', 'neutral-transparent', 'xs'],
+        ['Reageren', 'comment', 'accent-transparent', 'xs'],
         ['Los op', 'check-mark', 'accent-transparent', 'xs'],
       ])
       // "Los op" sits at the far end, after the spacer.
@@ -464,7 +464,7 @@ describe('CommentCard', () => {
 
       const reopenBtn = footerButtons[0]
       expect(reopenBtn.attributes('start-icon')).toBe('undo')
-      expect(reopenBtn.attributes('appearance')).toBe('neutral-transparent')
+      expect(reopenBtn.attributes('appearance')).toBe('accent-transparent')
       await reopenBtn.trigger('click')
       expect(spies.reopenThread).toHaveBeenCalledWith('a')
     })
@@ -561,7 +561,7 @@ describe('CommentCard', () => {
       await openReply(wrapper)
       const cancel = wrapper.get('.comment-reply-form nldd-button[text="Annuleer"]')
       // The way out at the far end of the row, away from "Reageer".
-      expect(cancel.attributes('appearance')).toBe('neutral-transparent')
+      expect(cancel.attributes('appearance')).toBe('accent-transparent')
       const row = cancel.element.parentElement!
       expect(row.localName).toBe('nldd-container')
       expect(row.getAttribute('layout')).toBe('row')
@@ -712,7 +712,7 @@ describe('CommentCard', () => {
       await setFieldValue(field, ' aangepast ')
 
       const save = editBox.get('nldd-button[appearance="primary"]')
-      expect(save.attributes('text')).toBe('Bewaar')
+      expect(save.attributes('text')).toBe('Opslaan')
       await save.trigger('click')
       expect(spies.updateComment).toHaveBeenCalledWith('a', 'aangepast')
       await nextTick()
@@ -752,7 +752,7 @@ describe('CommentCard', () => {
       await selectMenuItem(wrapper, 'Bewerk')
 
       const cancel = wrapper.get('.comment-item__edit nldd-button[text="Annuleer"]')
-      expect(cancel.attributes('appearance')).toBe('neutral-transparent')
+      expect(cancel.attributes('appearance')).toBe('accent-transparent')
       expect(cancel.element.parentElement!.getAttribute('layout')).toBe('row')
       expect(cancel.element.previousElementSibling?.localName).toBe('nldd-spacer')
       await cancel.trigger('click')

@@ -133,11 +133,11 @@ describe('ConfirmDeleteDialog content', () => {
 })
 
 describe('ConfirmDeleteDialog action buttons', () => {
-  it('emits cancel when the "Annuleren" button is clicked', async () => {
+  it('emits cancel when the "Annuleer" button is clicked', async () => {
     const wrapper = mountDialog({ open: true })
     const cancelBtn = wrapper
       .findAll('nldd-button')
-      .find((b) => b.attributes('text') === 'Annuleren')!
+      .find((b) => b.attributes('text') === 'Annuleer')!
     await cancelBtn.trigger('click')
     expect(wrapper.emitted('cancel')).toHaveLength(1)
     expect(wrapper.emitted('confirm')).toBeUndefined()
@@ -156,7 +156,7 @@ describe('ConfirmDeleteDialog action buttons', () => {
   it('renders the safe action as primary and the destructive action as destructive with a trash icon', () => {
     const wrapper = mountDialog()
     const buttons = wrapper.findAll('nldd-button')
-    const cancel = buttons.find((b) => b.attributes('text') === 'Annuleren')!
+    const cancel = buttons.find((b) => b.attributes('text') === 'Annuleer')!
     const confirm = buttons.find((b) => b.attributes('text') === 'Ja, ga door met verwijderen')!
 
     expect(cancel.attributes('appearance')).toBe('primary')
