@@ -71,8 +71,8 @@ function handleResolve() {
       <nldd-form-section
         v-for="field in fields"
         :key="field.fieldId"
-        :text="field.label"
       >
+        <nldd-title slot="header" heading-level="3" :text="field.label"></nldd-title>
         <!-- One wrapper per section: form-section migrates every direct child
              into its fieldset, so Vue keeps patching inside a node it owns. -->
         <div class="conflict-choices">
@@ -111,6 +111,6 @@ function handleResolve() {
         </div>
       </nldd-form-section>
     </div>
-    <nldd-button slot="actions" variant="primary" text="Toepassen" @click="handleResolve"></nldd-button>
+    <nldd-button slot="actions" appearance="primary" text="Toepassen" @click="handleResolve"></nldd-button>
   </nldd-modal-dialog>
 </template>

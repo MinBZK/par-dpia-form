@@ -441,9 +441,9 @@ async function handleReopen(commentId: string) {
           <!-- Root comment -->
           <div class="comment-item">
             <div class="comment-item__header">
-              <nldd-text class="comment-item__author" size="sm" weight="bold">{{ thread.authorName }}</nldd-text>
+              <nldd-text class="comment-item__author" size="sm" weight="bold"><span>{{ thread.authorName }}</span></nldd-text>
               <nldd-text class="comment-item__time" size="xs" color="secondary">
-                <time :datetime="thread.createdAt">{{ formatDate(thread.createdAt) }}</time>
+                <p><time :datetime="thread.createdAt">{{ formatDate(thread.createdAt) }}</time></p>
               </nldd-text>
             </div>
 
@@ -457,9 +457,9 @@ async function handleReopen(commentId: string) {
                 @keydown.enter.meta="submitEdit"
                 @keydown.escape.stop="cancelEdit"
               ></nldd-multi-line-text-field>
-              <nldd-button-group orientation="horizontal" class="comment-item__edit-actions" size="xs">
-                <nldd-button variant="primary" text="Opslaan" @click="submitEdit"></nldd-button>
-                <nldd-button variant="neutral-tinted" text="Annuleer" @click="cancelEdit"></nldd-button>
+              <nldd-button-group orientation="horizontal" class="comment-item__edit-actions" size="sm">
+                <nldd-button appearance="primary" text="Opslaan" @click="submitEdit"></nldd-button>
+                <nldd-button appearance="neutral-tinted" text="Annuleer" @click="cancelEdit"></nldd-button>
               </nldd-button-group>
             </div>
             <p
@@ -477,7 +477,7 @@ async function handleReopen(commentId: string) {
               <nldd-button
                 v-if="canComment && !thread.resolvedAt"
                 size="xs"
-                variant="neutral-transparent"
+                appearance="neutral-transparent"
                 start-icon="comment"
                 text="Reageren"
                 @click="startReply(thread.id)"
@@ -485,7 +485,7 @@ async function handleReopen(commentId: string) {
               <nldd-button
                 v-if="canDeleteComment(thread.authorId)"
                 size="xs"
-                variant="critical-transparent"
+                appearance="critical-transparent"
                 start-icon="trash"
                 text="Verwijderen"
                 @click="handleDelete(thread.id)"
@@ -494,7 +494,7 @@ async function handleReopen(commentId: string) {
               <nldd-button
                 v-if="canResolve && !thread.resolvedAt"
                 size="xs"
-                variant="accent-transparent"
+                appearance="accent-transparent"
                 start-icon="check-mark"
                 text="Oplossen"
                 @click="handleResolve(thread.id)"
@@ -502,7 +502,7 @@ async function handleReopen(commentId: string) {
               <nldd-button
                 v-if="canResolve && thread.resolvedAt"
                 size="xs"
-                variant="neutral-transparent"
+                appearance="neutral-transparent"
                 start-icon="undo"
                 text="Heropenen"
                 @click="handleReopen(thread.id)"
@@ -515,9 +515,9 @@ async function handleReopen(commentId: string) {
           <div v-if="thread.replies.length > 0" class="comment-replies">
             <div v-for="reply in thread.replies" :key="reply.id" class="comment-item comment-item--reply">
               <div class="comment-item__header">
-                <nldd-text class="comment-item__author" size="sm" weight="bold">{{ reply.authorName }}</nldd-text>
+                <nldd-text class="comment-item__author" size="sm" weight="bold"><span>{{ reply.authorName }}</span></nldd-text>
                 <nldd-text class="comment-item__time" size="xs" color="secondary">
-                  <time :datetime="reply.createdAt">{{ formatDate(reply.createdAt) }}</time>
+                  <p><time :datetime="reply.createdAt">{{ formatDate(reply.createdAt) }}</time></p>
                 </nldd-text>
               </div>
 
@@ -531,9 +531,9 @@ async function handleReopen(commentId: string) {
                   @keydown.enter.meta="submitEdit"
                   @keydown.escape.stop="cancelEdit"
                 ></nldd-multi-line-text-field>
-                <nldd-button-group orientation="horizontal" class="comment-item__edit-actions" size="xs">
-                  <nldd-button variant="primary" text="Opslaan" @click="submitEdit"></nldd-button>
-                  <nldd-button variant="neutral-tinted" text="Annuleer" @click="cancelEdit"></nldd-button>
+                <nldd-button-group orientation="horizontal" class="comment-item__edit-actions" size="sm">
+                  <nldd-button appearance="primary" text="Opslaan" @click="submitEdit"></nldd-button>
+                  <nldd-button appearance="neutral-tinted" text="Annuleer" @click="cancelEdit"></nldd-button>
                 </nldd-button-group>
               </div>
               <p
@@ -551,7 +551,7 @@ async function handleReopen(commentId: string) {
                 <nldd-button
                   v-if="canDeleteComment(reply.authorId)"
                   size="xs"
-                  variant="critical-transparent"
+                  appearance="critical-transparent"
                   start-icon="trash"
                   text="Verwijderen"
                   @click="handleDelete(reply.id)"
@@ -572,9 +572,9 @@ async function handleReopen(commentId: string) {
               @keydown.enter.meta="submitReply(thread.id, thread.fieldId)"
               @keydown.escape.stop="cancelReply"
             ></nldd-multi-line-text-field>
-            <nldd-button-group orientation="horizontal" class="comment-reply-form__actions" size="xs">
-              <nldd-button variant="primary" text="Reageer" @click="submitReply(thread.id, thread.fieldId)"></nldd-button>
-              <nldd-button variant="neutral-tinted" text="Annuleer" @click="cancelReply"></nldd-button>
+            <nldd-button-group orientation="horizontal" class="comment-reply-form__actions" size="sm">
+              <nldd-button appearance="primary" text="Reageer" @click="submitReply(thread.id, thread.fieldId)"></nldd-button>
+              <nldd-button appearance="neutral-tinted" text="Annuleer" @click="cancelReply"></nldd-button>
             </nldd-button-group>
           </div>
           </nldd-container>
@@ -594,15 +594,15 @@ async function handleReopen(commentId: string) {
               @keydown.enter.meta="submitComment(entry.fieldId)"
               @keydown.escape.stop="newCommentBody = ''; emit('deactivate-field')"
             ></nldd-multi-line-text-field>
-            <nldd-button-group orientation="horizontal" size="xs">
+            <nldd-button-group orientation="horizontal" size="sm">
               <nldd-button
-                variant="primary"
+                appearance="primary"
                 text="Plaatsen"
                 :disabled="!newCommentBody.trim() || undefined"
                 @click="submitComment(entry.fieldId)"
               ></nldd-button>
               <nldd-button
-                variant="neutral-tinted"
+                appearance="neutral-tinted"
                 text="Annuleer"
                 @click="newCommentBody = ''; emit('deactivate-field')"
               ></nldd-button>

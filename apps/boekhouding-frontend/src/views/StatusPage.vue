@@ -120,27 +120,31 @@ onMounted(async () => {
   <nldd-simple-section width="60rem" padding-top="24">
     <nldd-container gap="32">
       <nldd-container gap="16">
-        <nldd-title size="3"><h1>Status van Invulhulpen</h1></nldd-title>
+        <nldd-title size="display-3"><h1>Status van Invulhulpen</h1></nldd-title>
         <nldd-text>
-          Op deze pagina zie je in één oogopslag of Invulhulpen goed werkt. Werkt er iets niet, dan
-          zie je dat hieronder, met een korte uitleg.
+          <p>
+            Op deze pagina zie je in één oogopslag of Invulhulpen goed werkt. Werkt er iets niet, dan
+            zie je dat hieronder, met een korte uitleg.
+          </p>
         </nldd-text>
       </nldd-container>
 
     <section aria-labelledby="status-onderdelen">
       <nldd-container gap="16">
-      <nldd-title size="4"><h2 id="status-onderdelen">Onderdelen die Invulhulpen nodig heeft</h2></nldd-title>
-      <nldd-collection layout="grid" item-width="380px" gap="16px">
+      <nldd-title size="display-4"><h2 id="status-onderdelen">Onderdelen die Invulhulpen nodig heeft</h2></nldd-title>
+      <nldd-collection layout="grid" item-min-width="380px" gap="16">
 
         <nldd-card>
           <nldd-container padding="16" gap="8">
             <h3 class="status-card__title">
-              <nldd-icon name="rack-server" size="20"></nldd-icon>
+              <nldd-icon icon="rack-server" size="20"></nldd-icon>
               De achterkant
             </h3>
             <nldd-text size="xs">
-              Dit onderdeel bewaart je antwoorden en haalt ze weer op. Is de achterkant niet
-              bereikbaar, dan kun je tijdelijk niets openen of opslaan.
+              <p>
+                Dit onderdeel bewaart je antwoorden en haalt ze weer op. Is de achterkant niet
+                bereikbaar, dan kun je tijdelijk niets openen of opslaan.
+              </p>
             </nldd-text>
           </nldd-container>
           <nldd-container slot="footer" padding="16" padding-top="0">
@@ -166,12 +170,14 @@ onMounted(async () => {
         <nldd-card>
           <nldd-container padding="16" gap="8">
             <h3 class="status-card__title">
-              <nldd-icon name="key" size="20"></nldd-icon>
+              <nldd-icon icon="key" size="20"></nldd-icon>
               De aanmeldvoorziening
             </h3>
             <nldd-text size="xs">
-              Hiermee log je veilig in. Werkt dit onderdeel niet, dan lukt het mogelijk niet om
-              in te loggen of ingelogd te blijven.
+              <p>
+                Hiermee log je veilig in. Werkt dit onderdeel niet, dan lukt het mogelijk niet om
+                in te loggen of ingelogd te blijven.
+              </p>
             </nldd-text>
           </nldd-container>
           <nldd-container slot="footer" padding="16" padding-top="0">
@@ -200,17 +206,19 @@ onMounted(async () => {
 
     <section aria-labelledby="status-versie">
       <nldd-container gap="16">
-      <nldd-title size="4"><h2 id="status-versie">Welke versie draait er?</h2></nldd-title>
+      <nldd-title size="display-4"><h2 id="status-versie">Welke versie draait er?</h2></nldd-title>
       <nldd-text>
-        Handig om mee te sturen als je een probleem meldt. Je kunt de versie kopiëren of de
-        broncode op GitHub bekijken.
+        <p>
+          Handig om mee te sturen als je een probleem meldt. Je kunt de versie kopiëren of de
+          broncode op GitHub bekijken.
+        </p>
       </nldd-text>
       <nldd-card>
         <nldd-container padding="16" gap="16">
           <p class="version-card__line"><template v-if="frontend.version === 'dev'">Ontwikkelversie<template v-if="hasCommit"> op commit <span data-test="build">{{ frontend.commit }}</span></template></template><template v-else>Versie <span data-test="version">{{ displayVersion }}</span></template></p>
           <nldd-container layout="wrap" gap="8" class="version-card__actions">
             <nldd-button
-              variant="secondary"
+              appearance="secondary"
               size="md"
               :start-icon="copyIcon"
               :text="copyLabel"
@@ -218,7 +226,7 @@ onMounted(async () => {
               @click="copyVersion"
             ></nldd-button>
             <nldd-button
-              variant="secondary"
+              appearance="secondary"
               size="md"
               :href="githubUrl"
               target="_blank"

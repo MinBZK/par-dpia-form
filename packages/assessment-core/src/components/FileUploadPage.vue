@@ -134,11 +134,11 @@ const formTypeArticle = computed(() => {
            below, which is meant for a stack of sections sharing their lines --
            a single one between other content just adds two stray rules. -->
       <div>
-        <nldd-title size="5">
+        <nldd-title size="display-5">
           <h2>{{ uploadText }}</h2>
         </nldd-title>
         <nldd-spacer size="8"></nldd-spacer>
-        <nldd-text>{{ uploadHint }}</nldd-text>
+        <nldd-text><p>{{ uploadHint }}</p></nldd-text>
         <nldd-spacer size="12"></nldd-spacer>
         <nldd-file-field accept=".json,.pdf"
           accessible-label="Eerder opgeslagen PDF- of JSON-bestand"
@@ -148,7 +148,7 @@ const formTypeArticle = computed(() => {
       </div>
 
       <nldd-container layout="wrap" gap="16">
-        <nldd-button variant="primary" :start-icon="isProcessing ? 'arrow-clockwise' : undefined"
+        <nldd-button appearance="primary" :start-icon="isProcessing ? 'arrow-clockwise' : undefined"
           :text="isProcessing ? 'Bezig met laden...' : `Beginnen met ${formTypeArticle} ${formTypeLabel}`"
           :disabled="isProcessing || undefined" @click="startDpia"></nldd-button>
       </nldd-container>

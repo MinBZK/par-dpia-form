@@ -271,7 +271,7 @@ function shouldSkipTask(taskId: string): boolean {
             <UiAccordion v-for="childId in group.ids" :key="childId"
               :open="isInformationalTask && childId === firstAccordionChildId">
               <template #title>
-                <nldd-title size="5">
+                <nldd-title size="display-5">
                   <h3>{{ taskStore.taskById(childId).task }}</h3>
                 </nldd-title>
               </template>
@@ -308,7 +308,7 @@ function shouldSkipTask(taskId: string): boolean {
 
             <nldd-box v-if="isRepeatable(group.id) && canUserCreateInstances(group.id)">
               <nldd-container padding="16">
-                <nldd-button variant="secondary" start-icon="plus"
+                <nldd-button appearance="secondary" start-icon="plus"
                   :text="`Voeg extra ${taskStore.taskById(group.id).item_name || getPlainTextWithoutDefinitions(taskStore.taskById(group.id).task.toLowerCase())} toe`"
                   @click="handleAddRepeatableTask(group.id)"></nldd-button>
               </nldd-container>

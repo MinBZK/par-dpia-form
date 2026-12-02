@@ -1007,7 +1007,7 @@ describe('AssessmentEditor — overflow menu', () => {
     const wrapper = await mountEditor()
     // The toolbar draws its own ellipsis button, so the row no longer needs a
     // kebab of its own; the name sits on the toolbar.
-    expect(wrapper.find('nldd-toolbar').attributes('label')).toBe('Assessmentacties')
+    expect(wrapper.find('nldd-toolbar').attributes('accessible-label')).toBe('Assessmentacties')
     wrapper.unmount()
   })
 
@@ -1086,7 +1086,7 @@ describe('AssessmentEditor — delete flow', () => {
     await openDeleteModal(wrapper)
 
     const deleteBtn = dialogButton(wrapper, 'Assessment verwijderen')
-    expect(deleteBtn.attributes('variant')).toBe('destructive')
+    expect(deleteBtn.attributes('appearance')).toBe('destructive')
     expect(deleteBtn.attributes('disabled')).toBeDefined()
 
     setConfirmValue(wrapper, 'VERWIJDEREN')

@@ -64,8 +64,8 @@ describe('ConflictResolutionDialog', () => {
 
     const found = sections(wrapper)
     expect(found).toHaveLength(2)
-    expect(found[0].attributes('text')).toBe('Veld A')
-    expect(found[1].attributes('text')).toBe('Veld B')
+    expect(found[0].get('nldd-title[slot=\"header\"]').attributes('text')).toBe('Veld A')
+    expect(found[1].get('nldd-title[slot=\"header\"]').attributes('text')).toBe('Veld B')
     expect(found[0].html()).toContain('<strong>mijn</strong>')
     expect(found[0].html()).toContain('<em>hun</em>')
     expect(options(wrapper)[0].text()).toContain('Jouw waarde')
@@ -164,7 +164,7 @@ describe('ConflictResolutionDialog', () => {
 
     const found = sections(wrapper)
     expect(found).toHaveLength(1)
-    expect(found[0].attributes('text')).toBe('Nieuw veld')
+    expect(found[0].get('nldd-title[slot=\"header\"]').attributes('text')).toBe('Nieuw veld')
 
     await resolveButton(wrapper).trigger('click')
     const resolved = wrapper.emitted('resolve')![0][0] as Map<string, string>
