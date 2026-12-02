@@ -478,20 +478,15 @@ nldd-card p {
    Comment system
    ─────────────────────────────────────────────── */
 
-/* The comment panel is a sheet over the page, so the form keeps the full width
-   to itself: align the column (ToC + task content) with the header above it,
-   both in one centred column (--editor-col). It stays wide enough that the
-   sidebar-section keeps the ToC expanded (its sheet kicks in below 1008px). */
+/* Align the column (ToC + task content) with the header above it, both in one
+   centred column (--editor-col). It stays wide enough that the sidebar-section
+   keeps the ToC expanded (its sheet kicks in below 1008px). */
 .assessment-editor__form {
   min-width: 0;
   max-width: var(--editor-col);
   margin-inline: auto;
 }
 
-/* Comment panel (Google Docs style — scrolls with form, no own scroll).
-   The inspector pane sizes and places the panel; what stays is the column
-   itself: the threads are absolutely positioned against this box, so it has to
-   be the containing block and fill the pane's height. */
 /* Field comment buttons (injected by useFieldCommentIndicators): only the
    layout hooks that place the nldd-button in core's light-DOM label row. */
 

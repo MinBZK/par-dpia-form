@@ -249,6 +249,44 @@ describe('useFieldCommentIndicators', () => {
       expect(badgeNumber(btn)).toBe('2')
       expect(btn.getAttribute('accessible-label')).toBe('2 opmerkingen bij deze vraag')
     })
+
+    it('names the resolved comments in the plural when there is more than one', async () => {
+      const { container } = makeLabel({ id: 'label-x-1.1', withLabelContainer: true })
+      document.body.appendChild(container)
+      const store = useCollaborationStore()
+      store.threads = [
+        thread({ fieldId: '1.1', id: 't1', resolvedAt: '2026-01-02T00:00:00Z' }),
+        thread({ fieldId: '1.1', id: 't2', resolvedAt: '2026-01-02T00:00:00Z' }),
+      ]
+      await nextTick()
+
+      mountHarness({ container })
+
+      const btn = container.querySelector<HTMLElement>('nldd-button')!
+      expect(btn.getAttribute('start-icon')).toBe('check-mark-circle')
+      expect(btn.getAttribute('appearance')).toBe('neutral-transparent')
+      expect(btn.getAttribute('text')).toBe('Opgeloste opmerkingen')
+      expect(btn.querySelector('nldd-badge')).toBeNull()
+      expect(btn.getAttribute('accessible-label')).toBe('2 opgeloste opmerkingen bij deze vraag')
+    })
+
+    it('counts only the open comments while there are any', async () => {
+      const { container } = makeLabel({ id: 'label-x-1.1', withLabelContainer: true })
+      document.body.appendChild(container)
+      const store = useCollaborationStore()
+      store.threads = [
+        thread({ fieldId: '1.1', id: 't1' }),
+        thread({ fieldId: '1.1', id: 't2', resolvedAt: '2026-01-02T00:00:00Z' }),
+      ]
+      await nextTick()
+
+      mountHarness({ container })
+
+      const btn = container.querySelector<HTMLElement>('nldd-button')!
+      expect(btn.getAttribute('start-icon')).toBe('comment')
+      expect(badgeNumber(btn)).toBe('1')
+      expect(btn.getAttribute('accessible-label')).toBe('1 opmerking bij deze vraag')
+    })
   })
 
   describe('button click handler', () => {
@@ -280,7 +318,20 @@ describe('useFieldCommentIndicators', () => {
       expect(container.querySelector('nldd-button')).toBeNull()
     })
 
-    it('removes an existing button when user can no longer comment and count drops to 0', async () => {
+    it('keeps the button for a reader when only resolved comments are left', async () => {
+      const { container } = makeLabel({ id: 'label-x-1.1', withLabelContainer: true })
+      document.body.appendChild(container)
+      const store = useCollaborationStore()
+      store.threads = [thread({ fieldId: '1.1', id: 't1', resolvedAt: '2026-01-02T00:00:00Z' })]
+      await nextTick()
+
+      mountHarness({ container, canComment: false })
+
+      const btn = container.querySelector<HTMLElement>('nldd-button')!
+      expect(btn.getAttribute('text')).toBe('Opgeloste opmerking')
+    })
+
+    it('removes an existing button when user can no longer comment and the last comment is gone', async () => {
       const { container } = makeLabel({ id: 'label-x-1.1', withLabelContainer: true })
       document.body.appendChild(container)
       const store = useCollaborationStore()
@@ -290,7 +341,7 @@ describe('useFieldCommentIndicators', () => {
       const { canComment, api } = mountHarness({ container, canComment: true })
       expect(container.querySelector('nldd-button')).not.toBeNull()
 
-      store.threads = [thread({ fieldId: '1.1', id: 't1', resolvedAt: '2026-01-02T00:00:00Z' })]
+      store.threads = []
       canComment.value = false
       api.scanAndInject()
 
@@ -335,7 +386,7 @@ describe('useFieldCommentIndicators', () => {
       expect(firstBtn.classList.contains('comment-field-label__btn')).toBe(true)
     })
 
-    it('returns to the quiet variant when the last comment is resolved', async () => {
+    it('says so when the last open comment is resolved', async () => {
       const { container } = makeLabel({ id: 'label-x-1.1', withLabelContainer: true })
       document.body.appendChild(container)
       const store = useCollaborationStore()
@@ -350,8 +401,29 @@ describe('useFieldCommentIndicators', () => {
       api.scanAndInject()
 
       expect(btn.getAttribute('appearance')).toBe('neutral-transparent')
-      expect(btn.getAttribute('text')).toBe('Opmerking')
+      expect(btn.getAttribute('start-icon')).toBe('check-mark-circle')
+      expect(btn.getAttribute('text')).toBe('Opgeloste opmerking')
+      expect(btn.getAttribute('accessible-label')).toBe('1 opgeloste opmerking bij deze vraag')
       expect(btn.querySelector('[slot="text"]')).toBeNull()
+    })
+
+    it('returns to the quiet variant when the last comment is deleted', async () => {
+      const { container } = makeLabel({ id: 'label-x-1.1', withLabelContainer: true })
+      document.body.appendChild(container)
+      const store = useCollaborationStore()
+      store.threads = [thread({ fieldId: '1.1', id: 't1', resolvedAt: '2026-01-02T00:00:00Z' })]
+      await nextTick()
+
+      const { api } = mountHarness({ container })
+      const btn = container.querySelector<HTMLElement>('nldd-button')!
+      expect(btn.getAttribute('start-icon')).toBe('check-mark-circle')
+
+      store.threads = []
+      api.scanAndInject()
+
+      expect(btn.getAttribute('start-icon')).toBe('comment')
+      expect(btn.getAttribute('text')).toBe('Opmerking')
+      expect(btn.getAttribute('accessible-label')).toBe('Opmerking toevoegen bij deze vraag')
     })
   })
 
@@ -494,7 +566,7 @@ describe('useFieldCommentIndicators', () => {
   })
 
   describe('store watcher', () => {
-    it('re-scans when unresolvedCountByField changes', async () => {
+    it('re-scans when the comments change', async () => {
       const { container } = makeLabel({ id: 'label-x-1.1', withLabelContainer: true })
       document.body.appendChild(container)
       const store = useCollaborationStore()
