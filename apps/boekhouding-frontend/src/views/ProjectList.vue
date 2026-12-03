@@ -39,6 +39,7 @@ watch(showCreateForm, (open) => {
 const newProjectName = ref('')
 const newProjectNameError = ref('')
 const newProjectDescription = ref('')
+const createError = ref<string | null>(null)
 
 onMounted(async () => {
   try {
@@ -66,8 +67,13 @@ const handleCreate = async () => {
     newProjectNameError.value = 'Vul een naam in.'
     return
   }
-  const project = await projectsApi.create(name, newProjectDescription.value)
-  router.push(`/project/${project.id}`)
+  createError.value = null
+  try {
+    const project = await projectsApi.create(name, newProjectDescription.value)
+    router.push(`/project/${project.id}`)
+  } catch {
+    createError.value = 'Het project is niet aangemaakt. Probeer het opnieuw.'
+  }
 }
 
 </script>
@@ -77,7 +83,7 @@ const handleCreate = async () => {
     <nldd-container gap="24">
     <nldd-title size="display-3"><h1>Projecten</h1></nldd-title>
 
-    <div v-if="loading">
+    <div v-if="loading" role="status">
       <p>Projecten laden...</p>
     </div>
 
@@ -166,6 +172,7 @@ const handleCreate = async () => {
       </nldd-form-field>
       </form>
     </nldd-form>
+    <nldd-banner v-if="createError" variant="critical" :text="createError"></nldd-banner>
     <nldd-button slot="actions" appearance="primary" text="Project toevoegen"
       @click="handleCreate"></nldd-button>
     <nldd-button slot="actions" appearance="secondary" text="Annuleer"

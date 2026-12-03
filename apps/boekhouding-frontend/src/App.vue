@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { AppBanner, ThemeMenuItems, useTheme } from '@overheid-assessment/core'
 import { useAuth } from './composables/useAuth'
@@ -23,10 +23,16 @@ useTheme()
 
 // Views declare their back link; a change of page clears it before the next
 // view mounts and sets its own. A jump within the page (the skip link) keeps
-// the view, so it must keep the link too.
+// the view, so it must keep the link and the focus too.
 const { backLink, set: setBackLink } = useBackLink()
-router.afterEach((to, from) => {
-  if (to.path !== from.path) setBackLink(null)
+const mainRef = ref<HTMLElement | null>(null)
+router.afterEach((to, from, failure) => {
+  if (failure || to.path === from.path) return
+  setBackLink(null)
+  // The element that had focus is gone with the previous page. The first load
+  // has no previous page and leaves focus to the browser.
+  if (from.matched.length === 0) return
+  nextTick(() => mainRef.value?.focus({ preventScroll: true }))
 })
 const goBack = () => {
   const link = backLink.value
@@ -50,8 +56,8 @@ const displayName = computed(() => user.value?.displayName || 'Account')
           <template #utility>
             <nldd-menu-bar slot="utility" accessible-label="Account">
               <nldd-menu-bar-item v-if="isAuthenticated" icon="user" :text="displayName"
-                expandable accessible-label="Accountmenu">
-                <nldd-menu>
+                expandable>
+                <nldd-menu accessible-label="Accountmenu">
                   <nldd-menu-group text="Weergave">
                     <ThemeMenuItems />
                   </nldd-menu-group>
@@ -66,7 +72,7 @@ const displayName = computed(() => user.value?.displayName || 'Account')
         </AppBanner>
       </div>
 
-      <main id="main-content" tabindex="-1" class="app-main">
+      <main id="main-content" ref="mainRef" tabindex="-1" class="app-main">
         <router-view :key="$route.path" />
         <SessionExpiredDialog />
       </main>

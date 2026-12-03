@@ -3,16 +3,30 @@ import { useCollaborationStore } from '../stores/collaboration'
 import '@nldd/design-system/badge'
 import '@nldd/design-system/button'
 
+// Long enough to tell two questions apart, short enough to hear out on every
+// button of the page.
+const MAX_QUESTION_LENGTH = 60
+
+function shortQuestion(question: string): string {
+  if (question.length <= MAX_QUESTION_LENGTH) return question
+  const cut = question.slice(0, MAX_QUESTION_LENGTH)
+  const lastSpace = cut.lastIndexOf(' ')
+  return `${(lastSpace > 0 ? cut.slice(0, lastSpace) : cut).trimEnd()}…`
+}
+
 /**
  * Observes the DOM for field labels and injects comment buttons.
  *
  * The label container gets flex styling so the button sits at the right of the
- * label row, before the description.
+ * label row, before the description. Every button names its question, given
+ * `questionOf`, so a list of them on the page does not read as one name over
+ * and over.
  */
 export function useFieldCommentIndicators(
   containerRef: Ref<HTMLElement | null>,
   onFieldClick: (fieldId: string, button: HTMLElement) => void,
   canComment: Ref<boolean>,
+  questionOf?: (fieldId: string) => string,
 ) {
   const commentStore = useCollaborationStore()
   const injectedElements = new Map<string, HTMLElement>()
@@ -27,15 +41,21 @@ export function useFieldCommentIndicators(
       e.stopPropagation()
       onFieldClick(fieldId, btn)
     })
-    updateButton(btn, open, resolved)
+    updateButton(btn, fieldId, open, resolved)
     return btn
+  }
+
+  function aboutQuestion(fieldId: string): string {
+    const question = questionOf?.(fieldId)
+    return question ? `bij: ${shortQuestion(question)}` : 'bij deze vraag'
   }
 
   // A question with comments has to stand out from one without at a glance: a
   // tinted button with the count in a badge, against a quiet one that only
   // offers to add the first. Resolved comments are only reachable through this
   // button, so a question that has nothing but those says so.
-  function updateButton(btn: HTMLElement, count: number, resolved: number) {
+  function updateButton(btn: HTMLElement, fieldId: string, count: number, resolved: number) {
+    const about = aboutQuestion(fieldId)
     btn.replaceChildren()
     btn.setAttribute('start-icon', count === 0 && resolved > 0 ? 'check-mark-circle' : 'comment')
     if (count > 0) {
@@ -49,16 +69,16 @@ export function useFieldCommentIndicators(
       btn.append(text)
       btn.removeAttribute('text')
       btn.setAttribute('appearance', 'neutral-tinted')
-      btn.setAttribute('accessible-label', `${count} opmerking${count > 1 ? 'en' : ''} bij deze vraag`)
+      btn.setAttribute('accessible-label', `${count} opmerking${count > 1 ? 'en' : ''} ${about}`)
     } else if (resolved > 0) {
       btn.setAttribute('text', resolved > 1 ? 'Opgeloste opmerkingen' : 'Opgeloste opmerking')
       btn.setAttribute('appearance', 'neutral-transparent')
       btn.setAttribute('accessible-label',
-        `${resolved} opgeloste opmerking${resolved > 1 ? 'en' : ''} bij deze vraag`)
+        `${resolved} opgeloste opmerking${resolved > 1 ? 'en' : ''} ${about}`)
     } else {
       btn.setAttribute('text', 'Opmerking')
       btn.setAttribute('appearance', 'neutral-transparent')
-      btn.setAttribute('accessible-label', 'Opmerking toevoegen bij deze vraag')
+      btn.setAttribute('accessible-label', `Opmerking toevoegen ${about}`)
     }
   }
 
@@ -118,7 +138,7 @@ export function useFieldCommentIndicators(
       // Update existing button
       let btn = injectedElements.get(fieldId)
       if (btn) {
-        updateButton(btn, count, resolved)
+        updateButton(btn, fieldId, count, resolved)
         continue
       }
 

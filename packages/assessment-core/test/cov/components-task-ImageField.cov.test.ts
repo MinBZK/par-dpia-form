@@ -84,6 +84,12 @@ describe('ImageField.vue', () => {
       expect(input.attributes('aria-label')).toBeUndefined()
       expect(wrapper.find('.image-dropzone').attributes('aria-describedby')).toBe(`label-${task.id}-img-1`)
     })
+
+    it('adds the question description to the dropzone description', () => {
+      const wrapper = mountField({ label: 'Mijn afbeelding', description: 'Uitleg' })
+      expect(wrapper.find('.image-dropzone').attributes('aria-describedby'))
+        .toBe(`label-${task.id}-img-1 description-${task.id}-img-1`)
+    })
   })
 
   describe('legacy string value', () => {
@@ -231,7 +237,14 @@ describe('ImageField.vue', () => {
       await fileInput.trigger('change')
       await nextTick()
       expect(wrapper.find('[role="status"]').text()).toBe('Bezig met verwerken...')
-      expect(wrapper.find('.image-dropzone').exists()).toBe(false)
+      // The dropzone stays, so keyboard focus is not dropped while processing.
+      const dropzone = wrapper.find('.image-dropzone')
+      expect(dropzone.attributes('aria-disabled')).toBe('true')
+      const clickSpy = vi.spyOn(el, 'click').mockImplementation(() => {})
+      await dropzone.trigger('click')
+      expect(clickSpy).not.toHaveBeenCalled()
+      await dropzone.trigger('drop', { dataTransfer: { files: [makeFile()] } })
+      expect(resizeMock).toHaveBeenCalledTimes(1)
       resolve(RASTER_DATA_URI)
       await flushPromises()
       await nextTick()
@@ -466,12 +479,103 @@ describe('ImageField.vue', () => {
   })
 
   describe('read-only role', () => {
-    it('makes the upload controls inert', () => {
-      expect(mountField({}, true).find('.field-group').attributes('inert')).toBeDefined()
+    it('keeps the image and its texts readable, without the controls', () => {
+      setImageAnswer(store, 'img-1', { data: RASTER_DATA_URI, title: 'Procesplaat', description: 'Stappen', source: 'Intranet' })
+      const wrapper = mountField({}, true)
+      expect(wrapper.find('.field-group').attributes('inert')).toBeUndefined()
+      expect(wrapper.find('img.image-preview').attributes('alt')).toBe('Procesplaat')
+      expect(wrapper.find('input[type="file"]').exists()).toBe(false)
+      expect(wrapper.find('nldd-button').exists()).toBe(false)
+      const fields = wrapper.findAll('nldd-text-field, nldd-multi-line-text-field')
+      expect(fields).toHaveLength(3)
+      for (const field of fields) expect(field.attributes('readonly')).toBeDefined()
+      for (const formField of wrapper.findAll('nldd-form-field')) {
+        expect(formField.attributes('optional')).toBeUndefined()
+      }
     })
 
-    it('leaves them interactive for an editor', () => {
-      expect(mountField().find('.field-group').attributes('inert')).toBeUndefined()
+    it('leaves out the texts that were never filled in', () => {
+      setImageAnswer(store, 'img-1', { data: RASTER_DATA_URI, title: 'Procesplaat' })
+      const wrapper = mountField({}, true)
+      expect(wrapper.findAll('nldd-form-field').map((f) => f.attributes('label'))).toEqual(['Titel'])
+    })
+
+    it('says so when there is no image, instead of offering an upload', () => {
+      const wrapper = mountField({}, true)
+      expect(wrapper.find('.image-dropzone').exists()).toBe(false)
+      expect(wrapper.text()).toContain('Geen afbeelding toegevoegd.')
+    })
+
+    it('shows a legacy reference without the call to upload', () => {
+      store.setAnswer('img-1', 'Zie bijlage 3')
+      const wrapper = mountField({}, true)
+      expect(wrapper.text()).toContain('Zie bijlage 3')
+      expect(wrapper.text()).not.toContain('Upload een afbeelding')
+      expect(wrapper.text()).not.toContain('Geen afbeelding toegevoegd.')
+    })
+
+    it('ignores a dropped file and a metadata change', async () => {
+      setImageAnswer(store, 'img-1', { data: RASTER_DATA_URI, title: 'Procesplaat' })
+      const wrapper = mountField({}, true)
+      const preview = wrapper.find('.image-field__block')
+      await preview.trigger('dragover')
+      expect(wrapper.find('.image-replace-overlay').exists()).toBe(false)
+      await preview.trigger('drop', { dataTransfer: { files: [makeFile()] } })
+      dispatchNlddChange(wrapper.find('nldd-text-field').element, 'Anders')
+      await flushPromises()
+      expect(resizeMock).not.toHaveBeenCalled()
+      expect(store.getAnswer('img-1')).toEqual({ data: RASTER_DATA_URI, title: 'Procesplaat' })
+    })
+
+    it('leaves the fields editable for an editor', () => {
+      setImageAnswer(store, 'img-1', { data: RASTER_DATA_URI })
+      const wrapper = mountField()
+      expect(wrapper.findAll('nldd-form-field')).toHaveLength(3)
+      expect(wrapper.find('nldd-text-field').attributes('readonly')).toBeUndefined()
+      expect(wrapper.find('nldd-form-field').attributes('optional')).toBeDefined()
+      expect(wrapper.text()).not.toContain('Geen afbeelding toegevoegd.')
+    })
+  })
+
+  describe('focus after the used control disappears', () => {
+    function mountAttached() {
+      const wrapper = mount(ImageField, { props: { task, instanceId: 'img-1' }, attachTo: document.body })
+      return wrapper
+    }
+
+    it('moves focus to the dropzone after the image is removed', async () => {
+      setImageAnswer(store, 'img-1', { data: RASTER_DATA_URI })
+      const wrapper = mountAttached()
+      const button = wrapper.findAll('nldd-button').find((b) => b.attributes('text') === 'Verwijder afbeelding')
+      await button!.trigger('click')
+      await flushPromises()
+      expect(document.activeElement).toBe(wrapper.find('.image-dropzone').element)
+      wrapper.unmount()
+    })
+
+    it('moves focus to the replace button after an upload from the focused dropzone', async () => {
+      const wrapper = mountAttached()
+      const focusSpy = vi.spyOn(HTMLElement.prototype, 'focus')
+      ;(wrapper.find('.image-dropzone').element as HTMLElement).focus()
+      focusSpy.mockClear()
+      const fileInput = wrapper.find('input[type="file"]')
+      Object.defineProperty(fileInput.element, 'files', { value: [makeFile()], configurable: true })
+      await fileInput.trigger('change')
+      await flushPromises()
+      expect(focusSpy.mock.contexts).toEqual([wrapper.find('nldd-button[text="Vervang afbeelding"]').element])
+      focusSpy.mockRestore()
+      wrapper.unmount()
+    })
+
+    it('leaves focus alone when the upload did not start from the dropzone', async () => {
+      const wrapper = mountAttached()
+      const focusSpy = vi.spyOn(HTMLElement.prototype, 'focus')
+      await wrapper.find('.image-dropzone').trigger('drop', { dataTransfer: { files: [makeFile()] } })
+      await flushPromises()
+      expect(wrapper.find('img.image-preview').exists()).toBe(true)
+      expect(focusSpy).not.toHaveBeenCalled()
+      focusSpy.mockRestore()
+      wrapper.unmount()
     })
   })
 

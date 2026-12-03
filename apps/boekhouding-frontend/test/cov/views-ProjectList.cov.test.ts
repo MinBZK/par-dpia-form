@@ -81,7 +81,7 @@ describe('ProjectList', () => {
       // Never-resolving promise keeps loading.value true.
       listMock.mockReturnValue(new Promise<Project[]>(() => {}))
       const wrapper = mountList()
-      expect(wrapper.text()).toContain('Projecten laden...')
+      expect(wrapper.find('[role="status"]').text()).toBe('Projecten laden...')
     })
 
     it('renders the empty-state message when the API returns no projects', async () => {
@@ -391,6 +391,29 @@ describe('ProjectList', () => {
 
       expect(createMock).toHaveBeenCalledWith('Alleen naam', '')
       expect(routerPush).toHaveBeenCalledWith('/project/x')
+    })
+
+    it('says so in the dialog when creating fails, and clears it on the next try', async () => {
+      listMock.mockResolvedValue([])
+      createMock.mockRejectedValueOnce(new Error('netwerk'))
+      createMock.mockResolvedValueOnce(makeProject({ id: 'y', name: 'Tweede poging' }))
+      const wrapper = mountList()
+      await flushPromises()
+
+      await openCreateForm(wrapper)
+      dispatchFieldInput(wrapper, '[input-id="projectName"]', 'Tweede poging')
+      await wrapper.find('form').trigger('submit.prevent')
+      await flushPromises()
+
+      const banner = wrapper.find('[data-test="create-project-dialog"] nldd-banner')
+      expect(banner.attributes('variant')).toBe('critical')
+      expect(banner.attributes('text')).toBe('Het project is niet aangemaakt. Probeer het opnieuw.')
+      expect(routerPush).not.toHaveBeenCalled()
+
+      await wrapper.find('form').trigger('submit.prevent')
+      await flushPromises()
+      expect(wrapper.find('[data-test="create-project-dialog"] nldd-banner').exists()).toBe(false)
+      expect(routerPush).toHaveBeenCalledWith('/project/y')
     })
   })
 })

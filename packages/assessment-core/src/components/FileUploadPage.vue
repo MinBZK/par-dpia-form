@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, inject } from 'vue'
 import ExportPdfInfo from './ExportPdfInfo.vue'
 import '@nldd/design-system/banner'
 import '@nldd/design-system/button'
@@ -15,6 +15,8 @@ import { importFromPdf } from '../utils/pdfImport'
 import { assertImportMatchesNamespace } from '../utils/importDetect'
 import { useTaskStore } from '../stores/tasks'
 import { FormType } from '../models/dpia'
+import { HEADING_LEVEL_KEY } from '../injectionKeys'
+import { STEP_HEADING_ID } from '../composables/useTaskNavigation'
 
 const emit = defineEmits<{
   (e: 'start', fileData?: AssessmentState): void
@@ -24,6 +26,7 @@ const uploadedFile = ref<File | null>(null)
 const fileUploadError = ref<string | null>(null)
 const isProcessing = ref(false)
 const taskStore = useTaskStore()
+const headingLevel = inject(HEADING_LEVEL_KEY, ref<1 | 2>(1))
 
 const introText = computed(() => {
   if (taskStore.activeNamespace === FormType.DPIA) {
@@ -108,7 +111,9 @@ const formTypeArticle = computed(() => {
 
 <template>
   <div class="task-section">
-    <h1>Start {{ formTypeArticle }} {{ formTypeLabel }}</h1>
+    <component :is="`h${headingLevel}`" :id="STEP_HEADING_ID" class="task-section__title">
+      Start {{ formTypeArticle }} {{ formTypeLabel }}
+    </component>
 
     <nldd-container gap="32">
       <div class="task-section__description" id="file-upload-helper">
@@ -135,7 +140,7 @@ const formTypeArticle = computed(() => {
            a single one between other content just adds two stray rules. -->
       <div>
         <nldd-title size="display-5">
-          <h2>{{ uploadText }}</h2>
+          <component :is="`h${headingLevel + 1}`">{{ uploadText }}</component>
         </nldd-title>
         <nldd-spacer size="8"></nldd-spacer>
         <nldd-text><p>{{ uploadHint }}</p></nldd-text>

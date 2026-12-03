@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { watch } from 'vue'
+import { inject, watch } from 'vue'
 
 const exportToJsonMock = vi.fn()
 const exportToPdfMock = vi.fn<() => Promise<void>>()
@@ -24,6 +24,7 @@ vi.mock('../../src/utils/applyState', () => ({
 
 import Form from '../../src/components/Form.vue'
 import { PERSISTENCE_KEY, type PersistenceProvider } from '../../src/persistence'
+import { HEADING_LEVEL_KEY } from '../../src/injectionKeys'
 import { FormType, type DPIA } from '../../src/models/dpia'
 import type { AssessmentState } from '../../src/models/assessmentState'
 import type { NavigationFunctions } from '../../src/models/navigation'
@@ -131,6 +132,7 @@ interface MountOptions {
   showFileActions?: boolean
   autoStart?: boolean
   contentInert?: boolean
+  headingLevel?: 1 | 2
   persistence?: PersistenceProvider
 }
 
@@ -147,6 +149,7 @@ async function mountForm(opts: MountOptions = {}) {
       ...(opts.showFileActions !== undefined ? { showFileActions: opts.showFileActions } : {}),
       ...(opts.autoStart !== undefined ? { autoStart: opts.autoStart } : {}),
       ...(opts.contentInert !== undefined ? { contentInert: opts.contentInert } : {}),
+      ...(opts.headingLevel !== undefined ? { headingLevel: opts.headingLevel } : {}),
     },
     global: {
       provide: { [PERSISTENCE_KEY as symbol]: persistence },
@@ -236,7 +239,36 @@ describe('Form.vue onMounted initialization', () => {
       const button = buttonByText(wrapper, 'Stappen')
       expect(button).toBeDefined()
       expect(button!.attributes('start-icon')).toBe('bullet-list')
-      expect(button!.attributes('aria-haspopup')).toBe('dialog')
+      expect(button!.attributes('popup-type')).toBe('dialog')
+      expect(button!.attributes('aria-haspopup')).toBeUndefined()
+    })
+
+    it('meldt op de knop of de sheet open staat', async () => {
+      const { wrapper } = await mountForm({ autoStart: true })
+      const section = wrapper.find('nldd-sidebar-section')
+      section.element.dispatchEvent(new CustomEvent('collapse-change', { detail: { collapsed: true } }))
+      await wrapper.vm.$nextTick()
+      expect(buttonByText(wrapper, 'Stappen')!.attributes('expanded')).toBeUndefined()
+
+      section.element.dispatchEvent(new CustomEvent('open'))
+      await wrapper.vm.$nextTick()
+      expect(buttonByText(wrapper, 'Stappen')!.attributes('expanded')).toBeDefined()
+
+      section.element.dispatchEvent(new CustomEvent('close'))
+      await wrapper.vm.$nextTick()
+      expect(buttonByText(wrapper, 'Stappen')!.attributes('expanded')).toBeUndefined()
+    })
+
+    it('negeert open en close van een overlay binnen de sectie', async () => {
+      const { wrapper } = await mountForm({ autoStart: true })
+      const section = wrapper.find('nldd-sidebar-section')
+      section.element.dispatchEvent(new CustomEvent('collapse-change', { detail: { collapsed: true } }))
+      await wrapper.vm.$nextTick()
+
+      wrapper.find('.stub-tasksection').element.dispatchEvent(new CustomEvent('open', { bubbles: true }))
+      await wrapper.vm.$nextTick()
+
+      expect(buttonByText(wrapper, 'Stappen')!.attributes('expanded')).toBeUndefined()
     })
 
     it('verbergt de knop weer zodra de inhoudsopgave terugkomt', async () => {
@@ -335,8 +367,8 @@ describe('Form.vue onMounted initialization', () => {
   it('sets an error message and stops loading when validData is null', async () => {
     const { wrapper, persistence } = await mountForm({ validData: null })
 
-    expect(wrapper.find('[role="alert"]').exists()).toBe(true)
-    expect(wrapper.text()).toContain('Foutmelding')
+    expect(wrapper.find('[role="alert"] nldd-title h1').text()).toBe('Foutmelding')
+    expect(wrapper.find('[role="alert"] nldd-title').attributes('size')).toBe('display-2')
     expect(wrapper.text()).toContain('Er is iets mis gegaan bij het inlezen van de vragen.')
     expect(wrapper.find('pre').text()).toContain('Geen geldige schemadata beschikbaar voor dpia')
     expect(persistence.loadAppState).not.toHaveBeenCalled()
@@ -670,6 +702,57 @@ describe('Form.vue export handlers', () => {
     expect(consoleSpy).toHaveBeenCalledWith('Failed to export pdf:', expect.any(Error))
   })
 
+  it('tells the user when an export fails, until they dismiss it or try again', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    exportToPdfMock.mockRejectedValueOnce(new Error('pdf failed'))
+    exportToJsonMock.mockImplementationOnce(() => {
+      throw new Error('json failed')
+    })
+    exportToMarkdownMock.mockRejectedValueOnce(new Error('markdown failed'))
+
+    const { wrapper } = await mountForm({ autoStart: true })
+    expect(wrapper.find('nldd-notification').exists()).toBe(false)
+
+    await wrapper.findAll('.em-pdf')[0].trigger('click')
+    await flushPromises()
+    const notification = wrapper.find('nldd-notification')
+    expect(notification.attributes('variant')).toBe('critical')
+    expect(notification.attributes('text')).toBe('Exporteren als PDF is niet gelukt')
+    expect(notification.attributes('supporting-text')).toBe('Probeer het opnieuw.')
+
+    await notification.trigger('dismiss')
+    expect(wrapper.find('nldd-notification').exists()).toBe(false)
+
+    await wrapper.findAll('.em-json')[0].trigger('click')
+    await flushPromises()
+    expect(wrapper.find('nldd-notification').attributes('text')).toBe('Exporteren als JSON is niet gelukt')
+
+    await wrapper.findAll('.em-markdown')[0].trigger('click')
+    await flushPromises()
+    expect(wrapper.find('nldd-notification').attributes('text')).toBe('Exporteren als Markdown is niet gelukt')
+
+    // A next attempt that works takes the failure away.
+    await wrapper.findAll('.em-pdf')[0].trigger('click')
+    await flushPromises()
+    expect(wrapper.find('nldd-notification').exists()).toBe(false)
+  })
+
+  it('takes a failure notification along when the form unmounts', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    exportToPdfMock.mockRejectedValueOnce(new Error('pdf failed'))
+    const { wrapper } = await mountForm({ autoStart: true })
+    await wrapper.findAll('.em-pdf')[0].trigger('click')
+    await flushPromises()
+
+    // The upgraded element moves itself out of the component.
+    const notification = wrapper.find('nldd-notification').element
+    document.body.appendChild(notification)
+
+    wrapper.unmount()
+
+    expect(notification.isConnected).toBe(false)
+  })
+
   it('exports to JSON via the ExportMenu', async () => {
     const { wrapper } = await mountForm({ autoStart: true })
 
@@ -930,14 +1013,140 @@ describe('Form.vue reset confirmation dialog', () => {
 })
 
 describe('Form.vue read-only role', () => {
-  it('makes the completion checkbox inert and leaves the rest of the page alone', async () => {
+  it('disables the completion checkbox, keeps it perceivable and leaves the rest of the page alone', async () => {
     const { wrapper } = await mountForm({ autoStart: true, contentInert: true })
-    expect(wrapper.find('nldd-checkbox-field.step-complete').attributes('inert')).toBeDefined()
+    const checkbox = wrapper.find('nldd-checkbox-field.step-complete')
+    expect(checkbox.attributes('disabled')).toBeDefined()
+    expect(checkbox.attributes('inert')).toBeUndefined()
     expect(wrapper.find('div[role="form"]').attributes('inert')).toBeUndefined()
   })
 
   it('leaves the completion checkbox interactive for an editor', async () => {
     const { wrapper } = await mountForm({ autoStart: true })
     expect(wrapper.find('nldd-checkbox-field.step-complete').attributes('inert')).toBeUndefined()
+  })
+})
+
+describe('Form.vue heading level', () => {
+  const HeadingProbe = {
+    name: 'TaskSection',
+    setup: () => ({ level: inject(HEADING_LEVEL_KEY) }),
+    template: '<div class="heading-probe" :data-level="level" />',
+  }
+
+  const mountWithProbe = (headingLevel?: 1 | 2) => {
+    const props = { navigation: makeNavigation(), namespace: FormType.DPIA, validData: makeValidData(), autoStart: true }
+    return mount(Form, {
+      props: headingLevel === undefined ? props : { ...props, headingLevel },
+      global: {
+        provide: { [PERSISTENCE_KEY as symbol]: makePersistence() },
+        stubs: { ...stubs, TaskSection: HeadingProbe },
+      },
+    })
+  }
+
+  it('hands level 1 down by default and the level of the host page when given', async () => {
+    const standalone = mountWithProbe()
+    await flushPromises()
+    expect(standalone.find('.heading-probe').attributes('data-level')).toBe('1')
+
+    const embedded = mountWithProbe(2)
+    await flushPromises()
+    expect(embedded.find('.heading-probe').attributes('data-level')).toBe('2')
+  })
+
+  it('renders the error heading at the level of the host page', async () => {
+    const { wrapper } = await mountForm({ validData: null, headingLevel: 2 })
+
+    expect(wrapper.find('[role="alert"] h2').text()).toBe('Foutmelding')
+    expect(wrapper.find('h1').exists()).toBe(false)
+  })
+})
+
+describe('Form.vue focus on the step heading', () => {
+  let heading: HTMLElement
+
+  beforeEach(() => {
+    heading = document.createElement('h1')
+    heading.id = 'current-section-heading'
+    heading.tabIndex = -1
+    document.body.appendChild(heading)
+  })
+
+  afterEach(() => heading.remove())
+
+  it('closes the sheet after a step is chosen in it and then focuses the step', async () => {
+    const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => { cb(0); return 0 })
+    const { wrapper } = await mountForm({ autoStart: true })
+    const section = wrapper.find('nldd-sidebar-section').element as HTMLElement & { hide?: () => void }
+    section.hide = vi.fn()
+    section.dispatchEvent(new CustomEvent('open'))
+    await wrapper.vm.$nextTick()
+
+    useTaskStore().currentRootTaskId[FormType.DPIA] = '1'
+    await wrapper.vm.$nextTick()
+    expect(section.hide).toHaveBeenCalledTimes(1)
+
+    section.dispatchEvent(new CustomEvent('close'))
+    await flushPromises()
+    expect(document.activeElement).toBe(heading)
+    raf.mockRestore()
+  })
+
+  it('leaves the sheet and the focus alone on a step change while the sheet is shut', async () => {
+    const { wrapper } = await mountForm({ autoStart: true })
+    const section = wrapper.find('nldd-sidebar-section').element as HTMLElement & { hide?: () => void }
+    section.hide = vi.fn()
+
+    useTaskStore().currentRootTaskId[FormType.DPIA] = '1'
+    await wrapper.vm.$nextTick()
+    section.dispatchEvent(new CustomEvent('close'))
+    await flushPromises()
+
+    expect(section.hide).not.toHaveBeenCalled()
+    expect(document.activeElement).not.toBe(heading)
+  })
+
+  it('reports that it started, from the start page and with autoStart', async () => {
+    const { wrapper } = await mountForm()
+    expect(wrapper.emitted('started')).toBeUndefined()
+    await wrapper.find('.fu-start').trigger('click')
+    expect(wrapper.emitted('started')).toHaveLength(1)
+
+    const auto = await mountForm({ autoStart: true })
+    expect(auto.wrapper.emitted('started')).toHaveLength(1)
+  })
+
+  it('names the form region after the heading on the start page and on every step', async () => {
+    const { wrapper } = await mountForm()
+    expect(wrapper.find('[role="form"]').attributes('aria-labelledby')).toBe('current-section-heading')
+
+    await wrapper.find('.fu-start').trigger('click')
+    expect(wrapper.find('[role="form"]').attributes('aria-labelledby')).toBe('current-section-heading')
+  })
+
+  it('leaves focus alone on the initial render, also with autoStart', async () => {
+    await mountForm({ autoStart: true })
+
+    expect(document.activeElement).toBe(document.body)
+  })
+
+  it('moves focus to the step heading after starting the form', async () => {
+    const { wrapper } = await mountForm()
+
+    await wrapper.find('.fu-start').trigger('click')
+    await flushPromises()
+
+    expect(document.activeElement).toBe(heading)
+  })
+
+  it('moves focus to the step heading when the next-step button disappears on the last step', async () => {
+    const { wrapper } = await mountForm({ autoStart: true })
+
+    await buttonByText(wrapper, 'Volgende stap')!.trigger('click')
+    await flushPromises()
+
+    expect(buttonByText(wrapper, 'Volgende stap')).toBeUndefined()
+    expect(document.activeElement).toBe(heading)
   })
 })

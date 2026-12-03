@@ -16,7 +16,8 @@ import { tidyDescriptionHtml } from '../../utils/descriptionHtml'
 import { useTaskDependencies } from '../../composables/useTaskDependencies'
 import { type FlatTask, taskIsOfTaskType, useTaskStore } from '../../stores/tasks'
 import { computed, inject, ref } from 'vue'
-import { CONTENT_READONLY_KEY } from '../../injectionKeys'
+import { CONTENT_READONLY_KEY, HEADING_LEVEL_KEY } from '../../injectionKeys'
+import { STEP_HEADING_ID } from '../../composables/useTaskNavigation'
 import risicoMatrixImage from '../../../../../sources/assets/risico_matrix.png'
 import stroomschemaIamaV2Image from '../../../../../sources/assets/stroomschema_iama_v2.png'
 
@@ -27,6 +28,7 @@ const props = defineProps<{
 const taskStore = useTaskStore()
 // Read-only role: adding an item would leave an empty one the reader cannot remove.
 const readonly = inject(CONTENT_READONLY_KEY, ref(false))
+const headingLevel = inject(HEADING_LEVEL_KEY, ref<1 | 2>(1))
 
 const { shouldShowTask, canUserCreateInstances, hasSourceTaskValues, getDependencySourceTaskId } = useTaskDependencies()
 
@@ -229,7 +231,10 @@ function shouldSkipTask(taskId: string): boolean {
 <template>
   <div class="task-section">
     <!-- Task header -->
-    <h1>{{ taskDisplayTitle(task) }}</h1>
+    <!-- tabindex: focus lands here after a step change. -->
+    <component :is="`h${headingLevel}`" :id="STEP_HEADING_ID" class="task-section__title" tabindex="-1">
+      {{ taskDisplayTitle(task) }}
+    </component>
 
     <nldd-container v-if="isSigningTask" gap="32">
       <div v-if="task.description" class="task-section__description">
@@ -275,7 +280,7 @@ function shouldSkipTask(taskId: string): boolean {
               :open="isInformationalTask && childId === firstAccordionChildId">
               <template #title>
                 <nldd-title size="display-5">
-                  <h3>{{ taskStore.taskById(childId).task }}</h3>
+                  <component :is="`h${headingLevel + 1}`">{{ taskStore.taskById(childId).task }}</component>
                 </nldd-title>
               </template>
               <div class="preserve-whitespace" v-html="tidyDescriptionHtml(taskStore.taskById(childId).description)"></div>
@@ -309,9 +314,9 @@ function shouldSkipTask(taskId: string): boolean {
               </template>
             </template>
 
-            <nldd-box v-if="isRepeatable(group.id) && canUserCreateInstances(group.id)">
+            <nldd-box v-if="!readonly && isRepeatable(group.id) && canUserCreateInstances(group.id)">
               <nldd-container padding="16">
-                <nldd-button :inert="readonly || undefined" appearance="secondary" start-icon="plus"
+                <nldd-button appearance="secondary" start-icon="plus"
                   :text="`Voeg extra ${taskStore.taskById(group.id).item_name || getPlainTextWithoutDefinitions(taskStore.taskById(group.id).task.toLowerCase())} toe`"
                   @click="handleAddRepeatableTask(group.id)"></nldd-button>
               </nldd-container>

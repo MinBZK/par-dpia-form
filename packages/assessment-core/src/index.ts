@@ -19,7 +19,7 @@ export type { CalculationStoreType } from './stores/calculations'
 
 // Composables
 export { useTaskDependencies } from './composables/useTaskDependencies'
-export { useTaskNavigation } from './composables/useTaskNavigation'
+export { STEP_HEADING_ID, useTaskNavigation } from './composables/useTaskNavigation'
 export { usePreScanReferences } from './composables/usePreScanReferences'
 export type { PreScanReference } from './composables/usePreScanReferences'
 export { useReferences } from './composables/useReferences'
@@ -68,6 +68,7 @@ export { default as ExportMenu } from './components/ExportMenu.vue'
 
 // Image utils
 export { resizeImageToDataUri } from './utils/imageResize'
+export { focusWhenReady } from './utils/focus'
 export type { ImageResizeOptions } from './utils/imageResize'
 
 // Markdown

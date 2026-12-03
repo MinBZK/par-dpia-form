@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /* One comment or reply: who, when, what, and the actions on it. */
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
+import { focusWhenReady } from '@overheid-assessment/core'
 import '@nldd/design-system/button'
 import '@nldd/design-system/container'
 import '@nldd/design-system/icon-button'
@@ -30,6 +31,12 @@ const emit = defineEmits<{
 
 const lines = computed(() => props.body.split('\n'))
 
+const actionsButton = ref<HTMLElement | null>(null)
+
+// The card puts focus back here once an edit or a delete prompt is done with:
+// it knows whether that ended well, this message does not.
+defineExpose({ focusActions: () => focusWhenReady(actionsButton.value) })
+
 const formattedDate = computed(() =>
   new Date(props.createdAt).toLocaleDateString('nl-NL', {
     day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
@@ -53,7 +60,7 @@ function readFieldValue(event: Event): string {
       <nldd-spacer size="flexible" direction="horizontal"></nldd-spacer>
       <!-- Behind a menu, away from "Reageren" and "Los op": deleting cannot be
            undone, so it should not sit where a quick click lands. -->
-      <nldd-icon-button v-if="(canEdit || canDelete) && !editing" size="xs"
+      <nldd-icon-button v-if="(canEdit || canDelete) && !editing" ref="actionsButton" size="xs"
         appearance="neutral-transparent" icon="ellipsis" popup-type="menu"
         :accessible-label="`Meer acties voor de ${kind} van ${authorName}`">
         <nldd-menu slot="popup">

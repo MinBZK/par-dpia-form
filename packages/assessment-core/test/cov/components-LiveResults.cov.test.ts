@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { ref } from 'vue'
 import { mount } from '@vue/test-utils'
+import { HEADING_LEVEL_KEY } from '../../src/injectionKeys'
 import type { AssessmentResult } from '../../src/stores/calculations'
 
 const init = vi.fn()
@@ -63,7 +64,7 @@ describe('LiveResults.vue', () => {
       expect(card.find('nldd-container').attributes('padding')).toBe('16')
       const title = card.find('nldd-title')
       expect(title.attributes('size')).toBe('display-3')
-      expect(title.find('h3').text()).toBe('Tussenresultaten pre-scan')
+      expect(title.find('h2').text()).toBe('Tussenresultaten pre-scan')
       expect(title.find('p[slot="supporting-text"]').text()).toBe(
         'Op basis van de huidige antwoorden zijn er geen assessments vereist.',
       )
@@ -77,7 +78,7 @@ describe('LiveResults.vue', () => {
       const accordion = wrapper.find('nldd-card.assessment-results details.ui-accordion')
       expect(accordion.exists()).toBe(true)
       expect((accordion.element as HTMLDetailsElement).open).toBe(true)
-      expect(accordion.find('.ui-accordion__title nldd-title h3').text()).toBe('Tussenresultaten pre-scan')
+      expect(accordion.find('.ui-accordion__title nldd-title h2').text()).toBe('Tussenresultaten pre-scan')
       expect(accordion.find('.ui-accordion__title p[slot="supporting-text"]').text()).toBe(
         'Op basis van de huidige antwoorden zijn er verplichte/aangeraden assessments.',
       )
@@ -99,7 +100,7 @@ describe('LiveResults.vue', () => {
 
       const wrapper = mount(LiveResults)
 
-      expect(wrapper.find('.ui-accordion__content').text()).toContain('Berekenen...')
+      expect(wrapper.find('.ui-accordion__content [role="status"]').text()).toBe('Berekenen...')
     })
 
     it('shows results (not the placeholder) when not calculating', () => {
@@ -265,7 +266,7 @@ describe('LiveResults.vue', () => {
       const wrapper = mount(LiveResults)
 
       // Each assessment is a real heading, one step under the card title.
-      const headings = wrapper.findAll('nldd-rich-text h4').map((h) => h.text())
+      const headings = wrapper.findAll('nldd-rich-text h3').map((h) => h.text())
       expect(headings).toContain('DPIA')
       expect(headings).not.toContain('KIA')
     })
@@ -293,5 +294,26 @@ describe('LiveResults.vue', () => {
 
       expect(wrapper.text()).not.toContain('Er zijn fouten opgetreden tijdens de berekening:')
     })
+  })
+})
+
+describe('LiveResults.vue heading level', () => {
+  const mountUnderH2 = () =>
+    mount(LiveResults, { global: { provide: { [HEADING_LEVEL_KEY as symbol]: ref<1 | 2>(2) } } })
+
+  it('puts the card title one level under a step title that is an h2', () => {
+    const wrapper = mountUnderH2()
+
+    expect(wrapper.find('nldd-title h3').text()).toBe('Tussenresultaten pre-scan')
+  })
+
+  it('continues from there for the assessments and the calculation errors', () => {
+    assessmentResults.value = [result({ id: 'DPIA', required: true })]
+    calculationErrors.value = ['Fout 1']
+
+    const wrapper = mountUnderH2()
+
+    expect(wrapper.find('nldd-title h3').text()).toBe('Tussenresultaten pre-scan')
+    expect(wrapper.findAll('nldd-rich-text h4').map((h) => h.text())).toEqual(['DPIA', 'Fouten tijdens de berekening'])
   })
 })

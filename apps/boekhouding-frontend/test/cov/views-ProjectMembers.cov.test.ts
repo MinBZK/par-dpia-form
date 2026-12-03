@@ -58,6 +58,8 @@ const mountPage = async (projectId = 'p1') => {
 
 type MountedPage = Awaited<ReturnType<typeof mountPage>>
 
+const SOLE_OWNER = 'owner@example.com · Enige eigenaar. Maak eerst iemand anders eigenaar om deze rol te wijzigen of dit lid te verwijderen.'
+
 // The nldd-modal-dialog custom element is not registered in jsdom; its
 // imperative show()/hide() API is stubbed per test on the host element.
 function stubModal(wrapper: MountedPage) {
@@ -119,7 +121,13 @@ describe('ProjectMembers', () => {
     it('loads members and renders one row per member', async () => {
       const wrapper = await mountPage()
       expect(wrapper.findAll('.member-row')).toHaveLength(2)
-      expect(whoCells(wrapper)).toContainEqual(['Owner One', 'owner@example.com'])
+      expect(whoCells(wrapper)).toContainEqual(['Owner One', SOLE_OWNER])
+    })
+
+    it('marks the loading text as a status message', () => {
+      membersList.mockReturnValue(new Promise(() => {}))
+      const wrapper = mount(ProjectMembers, { props: { projectId: 'p1' } })
+      expect(wrapper.find('[role="status"]').text()).toBe('Laden...')
     })
 
     it('declares the back link to the project in the top bar', async () => {
@@ -182,8 +190,17 @@ describe('ProjectMembers', () => {
       expect(deleteButtons[0].attributes('text')).toBe('Verwijderen')
       // The sole owner keeps the button but cannot use it.
       expect(deleteButtons[0].attributes('disabled')).toBeDefined()
-      expect(deleteButtons[0].attributes('accessible-label')).toContain('enige eigenaar')
+      expect(deleteButtons[0].attributes('accessible-label')).toBe('Owner One (owner@example.com) verwijderen uit dit project')
       expect(deleteButtons[1].attributes('disabled')).toBeUndefined()
+
+      // The reason is on the row for everyone, not only in a label of a
+      // control nobody can reach.
+      expect(whoCells(wrapper)).toEqual([['Owner One', SOLE_OWNER], ['Editor One', 'ed@example.com']])
+
+      // The narrow-screen menu holds the same controls, switched off the same way.
+      const menus = wrapper.findAll('.member-col--menu')
+      expect(menus[0].findAll('nldd-menu-item').every((i) => i.attributes('disabled') !== undefined)).toBe(true)
+      expect(menus[1].findAll('nldd-menu-item').every((i) => i.attributes('disabled') === undefined)).toBe(true)
     })
 
     it('enables owner controls when there is more than one owner', async () => {
@@ -197,6 +214,7 @@ describe('ProjectMembers', () => {
       const buttons = wrapper.findAll('nldd-button.member-delete')
       expect(buttons).toHaveLength(2)
       expect(buttons.every((b) => b.attributes('disabled') === undefined)).toBe(true)
+      expect(whoCells(wrapper)).toEqual([['Owner One', 'owner@example.com'], ['Owner Two', 'owner2@example.com']])
     })
 
     it('treats a non-owner with a single owner present as not the only owner', async () => {
@@ -322,28 +340,101 @@ describe('ProjectMembers', () => {
     })
   })
 
-  describe('handleRoleChange()', () => {
-    it('updates the role and refreshes the list on success', async () => {
+  describe('role change', () => {
+    const saveButton = (wrapper: MountedPage) => wrapper.find('nldd-button.member-role-save')
+
+    it('holds a chosen role until it is saved with the button', async () => {
       const wrapper = await mountPage()
-      membersList.mockClear()
-      const selects = wrapper.findAll('select.member-select')
-      await selects[1].setValue('viewer')
+      expect(saveButton(wrapper).exists()).toBe(false)
+
+      const select = wrapper.findAll('select.member-select')[1]
+      await select.setValue('owner')
+      await select.setValue('viewer')
       await flushPromises()
-      expect(membersUpdate).toHaveBeenCalledWith('p1', 'ed1', 'viewer')
-      expect(membersList).toHaveBeenCalledWith('p1', 1, 100)
+      expect(membersUpdate).not.toHaveBeenCalled()
+      expect(saveButton(wrapper).attributes('accessible-label')).toBe('Rol van Editor One (ed@example.com) opslaan')
+
+      // Back to the current role: nothing to save.
+      await select.setValue('editor')
+      expect(saveButton(wrapper).exists()).toBe(false)
     })
 
-    it('shows the error message when update() rejects (catch branch)', async () => {
+    it('saves, refreshes, confirms in a status banner and returns focus to the select', async () => {
+      const wrapper = mount(ProjectMembers, { props: { projectId: 'p1' }, attachTo: document.body })
+      await flushPromises()
+      membersList.mockClear()
+      membersList.mockResolvedValue([owner, { ...editor, role: 'viewer' }])
+      const select = wrapper.findAll('select.member-select')[1]
+      await select.setValue('viewer')
+      await saveButton(wrapper).trigger('click')
+      await flushPromises()
+
+      expect(membersUpdate).toHaveBeenCalledWith('p1', 'ed1', 'viewer')
+      expect(membersList).toHaveBeenCalledWith('p1', 1, 100)
+      expect(wrapper.find('nldd-banner[variant="success"]').attributes('text'))
+        .toBe('De rol van Editor One (ed@example.com) is nu Lezer.')
+      expect(saveButton(wrapper).exists()).toBe(false)
+      expect(document.activeElement).toBe(wrapper.findAll('select.member-select')[1].element)
+      wrapper.unmount()
+    })
+
+    it('shows the error message and keeps the choice when update() rejects', async () => {
       const wrapper = await mountPage()
       membersUpdate.mockRejectedValueOnce(new Error('Rol kan niet gewijzigd'))
-      const selects = wrapper.findAll('select.member-select')
-      await selects[1].setValue('commenter')
+      await wrapper.findAll('select.member-select')[1].setValue('commenter')
+      await saveButton(wrapper).trigger('click')
       await flushPromises()
       expect(wrapper.find('nldd-banner').attributes('text')).toBe('Rol kan niet gewijzigd')
+      expect(wrapper.find('nldd-banner[variant="success"]').exists()).toBe(false)
+      expect(saveButton(wrapper).exists()).toBe(true)
+    })
+
+    it('saves a role chosen in the narrow-screen menu', async () => {
+      const wrapper = await mountPage()
+      const menu = wrapper.findAll('.member-col--menu')[1]
+      expect(menu.attributes('hide-above')).toBe('sm')
+      expect(menu.find('nldd-icon-button').attributes('text')).toBe('Acties voor Editor One (ed@example.com)')
+      expect(menu.find('nldd-menu-group').attributes('text')).toBe('Rol')
+
+      const items = menu.findAll('nldd-menu-group nldd-menu-item')
+      expect(items.map((i) => i.attributes('text'))).toEqual(['Project eigenaar', 'Bewerker', 'Commentator', 'Lezer'])
+      expect(items.every((i) => i.attributes('type') === 'radio')).toBe(true)
+      expect(items.map((i) => i.attributes('selected') !== undefined)).toEqual([false, true, false, false])
+
+      await items[2].trigger('select')
+      await flushPromises()
+      expect(membersUpdate).toHaveBeenCalledWith('p1', 'ed1', 'commenter')
+    })
+
+    it('does not save the role the member already has', async () => {
+      const wrapper = await mountPage()
+      await wrapper.findAll('.member-col--menu')[1].findAll('nldd-menu-group nldd-menu-item')[1].trigger('select')
+      await flushPromises()
+      expect(membersUpdate).not.toHaveBeenCalled()
+    })
+
+    it('hides the in-row controls on a narrow list and the menu on a wide one', async () => {
+      const wrapper = await mountPage()
+      const row = wrapper.findAll('.member-row')[0]
+      expect(row.find('.member-col--role').attributes('hide-below')).toBe('md')
+      expect(row.find('nldd-spacer-cell').attributes('hide-below')).toBe('md')
+      expect(row.find('.member-col--action').attributes('hide-below')).toBe('md')
+      expect(row.find('.member-col--menu').attributes('hide-above')).toBe('sm')
     })
   })
 
   describe('delete modal (watch + open/close + confirmRemove)', () => {
+    it('opens the dialog from the narrow-screen menu too', async () => {
+      const wrapper = await mountPage()
+      const host = stubModal(wrapper)
+      const remove = wrapper.findAll('.member-col--menu')[1].find('nldd-menu-item[text="Verwijder"]')
+      expect(remove.attributes('destructive')).toBeDefined()
+      await remove.trigger('select')
+      await flushPromises()
+      expect(host.show).toHaveBeenCalledTimes(1)
+      expect(wrapper.find('nldd-modal-dialog strong').text()).toBe('Editor One (ed@example.com)')
+    })
+
     it('opens the dialog via show() when the delete button is clicked', async () => {
       const wrapper = await mountPage()
       const host = stubModal(wrapper)
@@ -429,7 +520,26 @@ describe('ProjectMembers', () => {
 
       expect(membersRemove).toHaveBeenCalledWith('p1', 'ed1')
       expect(whoCells(wrapper)).not.toContainEqual(['Editor One', 'ed@example.com'])
-      expect(whoCells(wrapper)).toContainEqual(['Owner One', 'owner@example.com'])
+      expect(whoCells(wrapper)).toContainEqual(['Owner One', SOLE_OWNER])
+      expect(wrapper.find('nldd-banner[variant="success"]').attributes('text'))
+        .toBe('Editor One (ed@example.com) is verwijderd uit dit project.')
+    })
+
+    it('moves focus to the list once the removed row is gone', async () => {
+      const wrapper = mount(ProjectMembers, { props: { projectId: 'p1' }, attachTo: document.body })
+      await flushPromises()
+      stubModal(wrapper)
+      membersList.mockResolvedValueOnce([owner])
+      const list = wrapper.find('nldd-list').element as HTMLElement
+      expect(list.getAttribute('type')).toBe('form')
+      expect(list.getAttribute('tabindex')).toBe('-1')
+
+      await deleteAction(wrapper, 1).trigger('click')
+      await modalButton(wrapper, 'Verwijderen').trigger('click')
+      await flushPromises()
+
+      expect(document.activeElement).toBe(list)
+      wrapper.unmount()
     })
 
     it('shows the error message and still closes when remove() rejects (catch + finally)', async () => {

@@ -1,7 +1,9 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import { ref } from 'vue'
 import FileUploadPage from '../../src/components/FileUploadPage.vue'
+import { HEADING_LEVEL_KEY } from '../../src/injectionKeys'
 import { useTaskStore } from '../../src/stores/tasks'
 import { FormType } from '../../src/models/dpia'
 import type { AssessmentState } from '../../src/models/assessmentState'
@@ -16,9 +18,10 @@ vi.mock('../../src/utils/pdfImport', () => ({
   importFromPdf: (...args: unknown[]) => importFromPdf(...args),
 }))
 
-function mountPage(onStart?: (fileData?: AssessmentState) => void) {
+function mountPage(onStart?: (fileData?: AssessmentState) => void, headingLevel?: 1 | 2) {
   return mount(FileUploadPage, {
     attrs: onStart ? { onStart } : {},
+    global: headingLevel ? { provide: { [HEADING_LEVEL_KEY as symbol]: ref(headingLevel) } } : {},
   })
 }
 
@@ -330,6 +333,22 @@ describe('FileUploadPage.vue', () => {
       expect(button.attributes('text')).toBe('Bezig met laden...')
       expect(button.attributes('start-icon')).toBe('arrow-clockwise')
       expect(button.attributes('disabled')).toBeDefined()
+    })
+  })
+
+  describe('heading level', () => {
+    it('titles the start page with an h1 that names the form region', () => {
+      const wrapper = mountPage()
+      const heading = wrapper.get('h1')
+      expect(heading.attributes('id')).toBe('current-section-heading')
+      expect(heading.classes()).toContain('task-section__title')
+    })
+
+    it('moves both headings one level down under a host page with its own h1', () => {
+      const wrapper = mountPage(undefined, 2)
+      expect(wrapper.find('h1').exists()).toBe(false)
+      expect(wrapper.get('h2').attributes('id')).toBe('current-section-heading')
+      expect(wrapper.find('nldd-title h3').exists()).toBe(true)
     })
   })
 })

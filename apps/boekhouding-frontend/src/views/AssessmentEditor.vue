@@ -15,10 +15,12 @@ import {
   sanitizeAnswers,
   type NavigationFunctions,
   getPlainTextWithoutDefinitions,
+  focusWhenReady,
 } from '@overheid-assessment/core'
 import { assessments as assessmentsApi, type AssessmentInstance } from '../api'
 import { createApiPersistence } from '../ApiPersistence'
 import '@nldd/design-system/button'
+import '@nldd/design-system/icon-button'
 import '@nldd/design-system/page'
 import '@nldd/design-system/simple-section'
 import '@nldd/design-system/text-field'
@@ -33,6 +35,7 @@ import ConflictResolutionDialog from '../components/ConflictResolutionDialog.vue
 import CommentCard from '../components/CommentCard.vue'
 import { useCollaborationStore } from '../stores/collaboration'
 import { useBackLink } from '../composables/useBackLink'
+import { usePageTitle } from '../composables/usePageTitle'
 import { useFieldCommentIndicators } from '../composables/useFieldCommentIndicators'
 import { pendingAnchor, useCommentAnchors } from '../composables/useCommentAnchors'
 
@@ -120,7 +123,7 @@ function onCommentCardClose() {
   pendingAnchor.value = null
 }
 
-const { buttonFor } = useFieldCommentIndicators(formContainerRef, openCommentCard, canComment)
+const { buttonFor } = useFieldCommentIndicators(formContainerRef, openCommentCard, canComment, questionOf)
 
 // A click on a mark in the text opens the same card as the button under it.
 const { selectionIn } = useCommentAnchors(formContainerRef, (fieldId) => {
@@ -140,7 +143,7 @@ interface SyncToast {
 let unmounted = false
 const syncToast = ref<SyncToast | null>(null)
 // nldd-notification moves itself to a shared area outside this view, where
-// unmounting the view no longer reaches it.
+// unmounting the view does not reach it.
 const syncToastEl = ref<HTMLElement | null>(null)
 
 function showSyncToast(message: string, action?: () => void, options: Omit<SyncToast, 'message' | 'action'> = {}) {
@@ -177,6 +180,8 @@ const editName = ref('')
 // focus() on the host delegates to the inner input (public NLDD API); select()
 // has no host equivalent, so it reaches into the shadow root defensively.
 const nameInput = ref<HTMLElement | null>(null)
+const editNameButton = ref<HTMLElement | null>(null)
+const NAME_SAVE_FAILED = 'De naam is niet opgeslagen. Probeer het opnieuw.'
 
 function onEditNameInput(event: Event) {
   editName.value = (event as CustomEvent).detail?.value ?? (event.target as HTMLInputElement).value
@@ -424,6 +429,8 @@ const displayName = computed(() => {
   return `${label}: ${name}`
 })
 
+usePageTitle(displayName)
+
 // Name editing
 // Extract the custom part of the name (without type prefix)
 const customNamePart = computed(() => {
@@ -439,29 +446,41 @@ const customNamePart = computed(() => {
 })
 
 const startEditName = async () => {
-  if (!canEdit.value) return
   editName.value = customNamePart.value
   editingName.value = true
   await nextTick()
-  nameInput.value?.focus()
+  await focusWhenReady(nameInput.value)
   nameInput.value?.shadowRoot?.querySelector('input')?.select()
 }
 
-const cancelName = () => {
+// The button that started the edit is gone while editing, so focus goes back
+// to it once it returns.
+async function stopEditName() {
   editingName.value = false
+  if (syncToast.value?.message === NAME_SAVE_FAILED) dismissSyncToast()
+  await nextTick()
+  await focusWhenReady(editNameButton.value)
 }
+
+const cancelName = () => stopEditName()
 
 const saveName = async () => {
   const trimmed = editName.value.trim()
   // Build full name: type label + optional custom part
   const newName = trimmed ? `${assessmentTypeLabel.value}: ${trimmed}` : assessmentTypeLabel.value
   if (newName === assessment.value!.name) {
-    editingName.value = false
+    await stopEditName()
     return
   }
-  const updated = await assessmentsApi.rename(props.assessmentId, newName)
-  assessment.value = { ...assessment.value!, ...updated }
-  editingName.value = false
+  try {
+    const updated = await assessmentsApi.rename(props.assessmentId, newName)
+    assessment.value = { ...assessment.value!, ...updated }
+  } catch {
+    // The field stays open with what was typed, so saving again is one press away.
+    showSyncToast(NAME_SAVE_FAILED, undefined, { kind: 'failure' })
+    return
+  }
+  await stopEditName()
 }
 
 // Overflow-menu actions (nldd-menu closes itself on item activation)
@@ -498,11 +517,11 @@ const confirmDelete = async () => {
 <template>
   <div class="assessment-editor">
   <nldd-simple-section v-if="loading">
-    <p>Assessment laden...</p>
+    <p role="status">Assessment laden...</p>
   </nldd-simple-section>
 
   <nldd-simple-section v-else-if="error"  role="alert">
-    <h2>Foutmelding</h2>
+    <h1>Foutmelding</h1>
     <p>{{ error }}</p>
     <nldd-button
       appearance="accent-transparent"
@@ -514,8 +533,7 @@ const confirmDelete = async () => {
   </nldd-simple-section>
 
   <template v-else-if="assessment">
-    <div ref="formContainerRef" class="assessment-editor__form"
-      :class="{ 'form-readonly': isReadonly }">
+    <div ref="formContainerRef" class="assessment-editor__form">
         <Form
           :navigation="navigationFunctions"
           :contentInert="isReadonly"
@@ -526,21 +544,24 @@ const confirmDelete = async () => {
           :showFileActions="false"
           :autoStart="true"
           :commentedRootTaskIds="commentedRootTaskIds"
+          :headingLevel="2"
         >
-          <template #header="{ tocCollapsed, toggleToc }">
+          <template #header="{ tocCollapsed, tocOpen, toggleToc }">
           <!-- Form name + versiegeschiedenis + download -->
           <div class="form-header form-subheader">
             <div class="form-subheader__left">
-              <h1
-                v-if="!editingName"
-                class="form-name"
-                :class="{ 'form-name--editable': canEdit }"
-                :role="canEdit ? 'button' : undefined"
-                :tabindex="canEdit ? 0 : undefined"
-                :aria-label="canEdit ? 'Klik om naam te bewerken' : undefined"
-                @click="startEditName"
-                @keydown.enter="startEditName"
-              >{{ displayName }}</h1>
+              <div v-if="!editingName" class="form-name-row">
+                <h1 class="form-name">{{ displayName }}</h1>
+                <nldd-icon-button
+                  v-if="canEdit"
+                  ref="editNameButton"
+                  size="sm"
+                  appearance="neutral-transparent"
+                  icon="pencil"
+                  text="Naam bewerken"
+                  @click="startEditName"
+                ></nldd-icon-button>
+              </div>
               <div v-else class="form-name-edit">
                 <span class="form-name-prefix">{{ assessmentTypeLabel }}:</span>
                 <nldd-text-field
@@ -575,7 +596,8 @@ const confirmDelete = async () => {
                   size="sm"
                   start-icon="bullet-list"
                   text="Stappen"
-                  aria-haspopup="dialog"
+                  popup-type="dialog"
+                  :expanded="tocOpen || undefined"
                   @click="toggleToc"
                 ></nldd-button>
                 <nldd-menu-item slot="overflow" icon="bullet-list" text="Stappen"

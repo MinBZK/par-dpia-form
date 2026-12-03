@@ -171,6 +171,45 @@ build) staan kort onder "Onder de motorkap".
 
 ### Opgelost
 
+* Wie alleen mag lezen of becommentariëren, hoort met een schermlezer nu ook
+  de antwoorden. De velden stonden helemaal op slot, waardoor een
+  schermlezer alleen de vragen voorlas; nu zijn ze alleen-lezen en kun je de
+  tekst selecteren en kopiëren. Het formulier wordt voor hen ook niet meer
+  lichter weergegeven, zodat tekst en links goed leesbaar blijven.
+* Na "Volgende stap", "Vorige stap" of een klik in de inhoudsopgave staat de
+  focus op de kop van de nieuwe stap, zodat een schermlezer meldt waar je
+  bent. Op een smal scherm sluit de inhoudsopgave daarbij vanzelf. Ook na het
+  wisselen van pagina begint de focus bij de inhoud.
+* Elke pagina heeft een eigen titel in het tabblad, zoals "Projecten –
+  Invulhulpen" of de naam van het assessment.
+* De koppen volgen een vaste volgorde: één hoofdkop per pagina en geen
+  overgeslagen niveaus.
+* De naam en beschrijving van een project of assessment worden weer gewoon
+  voorgelezen. Bewerken doe je met de potloodknop ernaast.
+* Selectievakjes worden samen met hun vraag voorgelezen, en de toelichting
+  onder een vraag hoort nu bij het veld. Klikken op de tekst van een optie
+  vinkt die aan.
+* De uitleg bij een begrip sluit je met Escape, en is ook in de uitkomst van
+  de pre-scan met het toetsenbord te openen.
+* Een opmerking verwijderen vraagt eerst om bevestiging.
+* Na oplossen, heropenen, reageren of verwijderen in het kaartje met
+  opmerkingen blijft de focus in het kaartje, en een schermlezer meldt wat
+  er gebeurd is.
+* De knoppen voor opmerkingen noemen de vraag waar ze bij horen.
+* De ledenlijst past op een smal scherm: rol en verwijderen staan dan in een
+  menu. Een andere rol kiezen sla je op met "Opslaan", en de lijst zegt
+  waarom de enige eigenaar niet te wijzigen is.
+* De versiegeschiedenis wordt als tabel voorgelezen, en meldt het als laden
+  mislukt.
+* In het conflictvenster wordt bij elke keuze de waarde voorgelezen.
+* Links die in een nieuw tabblad openen, zeggen dat ook. De link "hier" in de
+  inleiding van de DPIA heeft een beschrijvende tekst, en twee links in IAMA
+  vraag 4.2.2 die niets deden zijn weg.
+* De alt-tekst van de risicomatrix beschrijft nu de matrix; de toelichting
+  erbij staat als gewone tekst boven de afbeelding.
+* De zelfstandige invulhulp is als Nederlandstalig gemarkeerd en heeft een
+  link om de navigatie over te slaan.
+* Een mislukte export of een mislukt opgeslagen naam wordt gemeld.
 * Op een smal scherm klapte de inhoudsopgave weg zonder knop om haar terug te
   halen: je kon dan niet meer tussen de stappen navigeren. Er staat nu een
   knop "Stappen" die haar opent. Wordt de balk te smal, dan schuift "Stappen"

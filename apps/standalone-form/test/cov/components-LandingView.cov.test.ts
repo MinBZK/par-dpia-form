@@ -60,6 +60,21 @@ describe('LandingView rendering', () => {
     expect(wrapper.findComponent({ name: 'AppBanner' }).exists()).toBe(true)
   })
 
+  it('marks its h1 as the skip link target, past the banner', () => {
+    const wrapper = mountLanding()
+    expect(wrapper.find('h1').attributes('id')).toBe('main-content')
+  })
+
+  it('says of every link that opens a new tab that it does', () => {
+    const wrapper = mountLanding()
+
+    const links = wrapper.findAll('a[target="_blank"]')
+    expect(links.length).toBeGreaterThan(0)
+    for (const link of links) {
+      expect(link.find('.sr-only').text()).toBe('(opent in nieuw tabblad)')
+    }
+  })
+
   it('shows the "Invulhulpen" wordmark on the top navigation bar', () => {
     const wrapper = mountLanding()
     expect(wrapper.find('nldd-top-navigation-bar').attributes('logo-title')).toBe('Invulhulpen')

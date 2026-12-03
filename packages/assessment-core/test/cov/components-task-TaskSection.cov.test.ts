@@ -7,7 +7,7 @@ import TaskSection from '../../src/components/task/TaskSection.vue'
 import { useTaskStore } from '../../src/stores/tasks'
 import { useAnswerStore } from '../../src/stores/answers'
 import { FormType, type Task } from '../../src/models/dpia'
-import { CONTENT_READONLY_KEY } from '../../src/injectionKeys'
+import { CONTENT_READONLY_KEY, HEADING_LEVEL_KEY } from '../../src/injectionKeys'
 
 // Real Pinia stores are used (not mocked) so the task-dependency composables
 // resolve against genuine task trees / answers.
@@ -33,12 +33,15 @@ const STUBS = {
   },
 }
 
-function mountSection(taskId: string, readonly?: boolean) {
+function mountSection(taskId: string, readonly?: boolean, headingLevel?: 1 | 2) {
   return mount(TaskSection, {
     props: { taskId },
     global: {
       stubs: STUBS,
-      provide: readonly === undefined ? {} : { [CONTENT_READONLY_KEY as symbol]: ref(readonly) },
+      provide: {
+        ...(readonly === undefined ? {} : { [CONTENT_READONLY_KEY as symbol]: ref(readonly) }),
+        ...(headingLevel === undefined ? {} : { [HEADING_LEVEL_KEY as symbol]: ref(headingLevel) }),
+      },
     },
   })
 }
@@ -430,18 +433,17 @@ describe('TaskSection repeatable add-button', () => {
     expect(taskStore.getInstanceIdsForTask('2.1')).toEqual(['2.1[0]', '2.1[1]'])
   })
 
-  it('makes the add button inert for a read-only role', () => {
+  it('offers no add button to a read-only role', () => {
     taskStore.init(repeatableTree('persoonsgegeven'), true)
 
-    const wrapper = mountSection('2', true)
-    expect(wrapper.find('nldd-button').attributes('inert')).toBeDefined()
+    expect(mountSection('2', true).find('nldd-button').exists()).toBe(false)
   })
 
-  it('leaves the add button interactive for an editor and without a provided role', () => {
+  it('offers the add button to an editor and without a provided role', () => {
     taskStore.init(repeatableTree('persoonsgegeven'), true)
 
-    expect(mountSection('2', false).find('nldd-button').attributes('inert')).toBeUndefined()
-    expect(mountSection('2').find('nldd-button').attributes('inert')).toBeUndefined()
+    expect(mountSection('2', false).find('nldd-button').exists()).toBe(true)
+    expect(mountSection('2').find('nldd-button').exists()).toBe(true)
   })
 
   it('falls back to the task name (lowercased, stripped) when item_name is absent', () => {
@@ -1171,8 +1173,8 @@ describe('TaskSection accordion grouping of info-only children', () => {
     // First accordion group holds the two leading info-only children.
     const firstItems = accordions[0].findAll('details.ui-accordion')
     expect(firstItems).toHaveLength(2)
-    expect(firstItems[0].find('.ui-accordion__title h3').text()).toBe('Toelichting A')
-    expect(firstItems[1].find('.ui-accordion__title h3').text()).toBe('Toelichting B')
+    expect(firstItems[0].find('.ui-accordion__title h2').text()).toBe('Toelichting A')
+    expect(firstItems[1].find('.ui-accordion__title h2').text()).toBe('Toelichting B')
 
     // The normal child (4.3, a leaf field) renders as a single TaskItem between
     // the two accordion runs.
@@ -1249,5 +1251,40 @@ describe('TaskSection action-points summary', () => {
 
     const wrapper = mountSection('4')
     expect(wrapper.findComponent({ name: 'ActionPointsOverview' }).exists()).toBe(true)
+  })
+})
+
+describe('TaskSection heading levels', () => {
+  const tree: Task[] = [
+    {
+      id: '0',
+      task: 'Inleiding',
+      type: ['task_group', 'informational'],
+      tasks: [{ id: '0.1', task: 'Toelichting A', type: ['task_group'], description: 'Tekst A', tasks: [] }],
+    },
+  ]
+
+  beforeEach(() => {
+    taskStore.setActiveNamespace(FormType.IAMA)
+    answerStore.setActiveNamespace(FormType.IAMA)
+    taskStore.init(tree, true)
+  })
+
+  it('renders the step title as a focusable h1 that names the form region, with group titles one level below', () => {
+    const wrapper = mountSection('0')
+
+    const title = wrapper.find('.task-section__title')
+    expect(title.element.tagName).toBe('H1')
+    expect(title.attributes('id')).toBe('current-section-heading')
+    expect(title.attributes('tabindex')).toBe('-1')
+    expect(wrapper.find('.ui-accordion__title h2').text()).toBe('Toelichting A')
+  })
+
+  it('moves every heading one level down under a host page with its own h1', () => {
+    const wrapper = mountSection('0', undefined, 2)
+
+    expect(wrapper.find('h1').exists()).toBe(false)
+    expect(wrapper.find('h2.task-section__title').attributes('id')).toBe('current-section-heading')
+    expect(wrapper.find('.ui-accordion__title h3').text()).toBe('Toelichting A')
   })
 })

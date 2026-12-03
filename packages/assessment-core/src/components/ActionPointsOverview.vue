@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { useTaskStore } from '../stores/tasks'
 import { useAnswerStore } from '../stores/answers'
-import { computed } from 'vue'
+import { computed, inject, ref } from 'vue'
+import { HEADING_LEVEL_KEY } from '../injectionKeys'
 import '@nldd/design-system/inline-dialog'
 
 const taskStore = useTaskStore()
 const answerStore = useAnswerStore()
+const headingLevel = inject(HEADING_LEVEL_KEY, ref<1 | 2>(1))
 
 interface ActionPointGroup {
   deelLabel: string
@@ -65,7 +67,7 @@ const hasAnyActionPoints = computed(() =>
       <template v-else>
         <div v-for="group in actionPointGroups" :key="group.deelLabel">
           <template v-if="group.items.length > 0">
-            <h3>{{ group.deelLabel }}</h3>
+            <component :is="`h${headingLevel + 1}`">{{ group.deelLabel }}</component>
             <ul>
               <li
                 v-for="(item, index) in group.items"

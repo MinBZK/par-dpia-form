@@ -72,6 +72,26 @@ describe('ConflictResolutionDialog', () => {
     expect(options(wrapper)[1].text()).toContain('Andere waarde')
   })
 
+  it('groups the two choices per field and describes each by its value', () => {
+    const fields = [
+      makeField({ fieldId: 'a', label: 'Veld A', myFormatted: 'Ja', theirFormatted: 'Nee' }),
+      makeField({ fieldId: 'b', label: 'Veld B', myFormatted: 'Rood', theirFormatted: 'Blauw' }),
+    ]
+    const wrapper = mount(ConflictResolutionDialog, {
+      props: { active: false, fields },
+      attachTo: document.body,
+    })
+
+    const groups = wrapper.findAll('[role="radiogroup"]')
+    expect(groups.map((g) => g.attributes('aria-label'))).toEqual(['Veld A', 'Veld B'])
+    const described = groups[1].findAll('nldd-radio-button').map((radio) => {
+      const id = radio.attributes('accessible-described-by')!
+      return [radio.attributes('accessible-label'), document.getElementById(id)!.textContent]
+    })
+    expect(described).toEqual([['Jouw waarde', 'Rood'], ['Andere waarde', 'Blauw']])
+    wrapper.unmount()
+  })
+
   it('opens the modal and defaults every field to "mine" when active becomes true', async () => {
     const fields = [makeField({ fieldId: 'a' }), makeField({ fieldId: 'b' })]
     const wrapper = mount(ConflictResolutionDialog, {

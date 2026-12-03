@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { members as membersApi, type Member } from '../api'
 import { usePaginatedList } from '../composables/usePaginatedList'
 import { useBackLink } from '../composables/useBackLink'
+import KebabMenu from '../components/KebabMenu.vue'
 import '@nldd/design-system/banner'
 import '@nldd/design-system/simple-section'
 import '@nldd/design-system/button'
@@ -15,6 +16,7 @@ import '@nldd/design-system/form-actions'
 import '@nldd/design-system/form-field'
 import '@nldd/design-system/list'
 import '@nldd/design-system/list-item'
+import '@nldd/design-system/menu'
 import '@nldd/design-system/modal-dialog'
 import '@nldd/design-system/spacer-cell'
 import '@nldd/design-system/text-cell'
@@ -36,6 +38,28 @@ const inviteEmail = ref('')
 const inviteEmailError = ref('')
 const inviteRole = ref<'owner' | 'editor' | 'commenter' | 'viewer'>('editor')
 const error = ref<string | null>(null)
+const notice = ref<string | null>(null)
+const listRef = ref<HTMLElement | null>(null)
+
+const ROLE_LABELS: Record<string, string> = {
+  owner: 'Project eigenaar',
+  editor: 'Bewerker',
+  commenter: 'Commentator',
+  viewer: 'Lezer',
+}
+const ROLES = Object.entries(ROLE_LABELS).map(([value, label]) => ({ value, label }))
+
+// A closed select on Windows fires `change` on every arrow key, so the choice is
+// only held here until it is saved with the button.
+const pendingRoles = ref<Record<string, string>>({})
+const pendingRole = (member: Member) => pendingRoles.value[member.userId]
+const hasPendingRole = (member: Member) => {
+  const pending = pendingRole(member)
+  return pending !== undefined && pending !== member.role
+}
+const onRoleInput = (member: Member, event: Event) => {
+  pendingRoles.value = { ...pendingRoles.value, [member.userId]: (event.target as HTMLSelectElement).value }
+}
 
 const ownerCount = computed(() => memberList.value.filter(m => m.role === 'owner').length)
 
@@ -62,6 +86,7 @@ const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 const handleInvite = async () => {
   error.value = null
+  notice.value = null
   const address = inviteEmail.value.trim()
   if (!address) {
     inviteEmailError.value = 'Vul een e-mailadres in.'
@@ -82,14 +107,27 @@ const handleInvite = async () => {
   }
 }
 
-const handleRoleChange = async (member: Member, newRole: string) => {
+const saveRole = async (member: Member, newRole: string) => {
   error.value = null
+  notice.value = null
+  if (newRole === member.role) return
   try {
     await membersApi.update(props.projectId, member.userId, newRole)
+    const rest = { ...pendingRoles.value }
+    delete rest[member.userId]
+    pendingRoles.value = rest
     await loadFirst()
+    notice.value = `De rol van ${whoLabel(member)} is nu ${ROLE_LABELS[newRole]}.`
   } catch (e: any) {
     error.value = e.message
   }
+}
+
+// The save button goes once the role is saved; focus goes back to the select.
+const savePendingRole = async (member: Member) => {
+  await saveRole(member, pendingRole(member)!)
+  await nextTick()
+  listRef.value?.querySelector<HTMLSelectElement>(`select[data-member="${member.userId}"]`)?.focus()
 }
 
 // Delete confirmation modal. show/hide are optional: they only exist once the
@@ -129,15 +167,22 @@ onBeforeUnmount(() => {
 const confirmRemove = async () => {
   if (!memberToDelete.value) return
 
+  const removed = memberToDelete.value
   error.value = null
+  notice.value = null
   try {
-    await membersApi.remove(props.projectId, memberToDelete.value.userId)
+    await membersApi.remove(props.projectId, removed.userId)
     await loadFirst()
+    notice.value = `${whoLabel(removed)} is verwijderd uit dit project.`
   } catch (e: any) {
     error.value = e.message
+    return
   } finally {
     closeDeleteModal()
   }
+  // The row and its button are gone; the list is where the reader was.
+  await nextTick()
+  listRef.value?.focus()
 }
 
 // An invited member has no display name until they first sign in; the API fills
@@ -146,6 +191,13 @@ const isPlaceholderName = (member: Member) => member.displayName === member.emai
 
 const whoLabel = (member: Member) =>
   isPlaceholderName(member) ? member.email : `${member.displayName} (${member.email})`
+
+const SOLE_OWNER_NOTE = 'Enige eigenaar. Maak eerst iemand anders eigenaar om deze rol te wijzigen of dit lid te verwijderen.'
+
+const supportingText = (member: Member) => {
+  const lines = [isPlaceholderName(member) ? '' : member.email, isOnlyOwner(member) ? SOLE_OWNER_NOTE : '']
+  return lines.filter(Boolean).join(' · ') || undefined
+}
 </script>
 
 <template>
@@ -153,51 +205,85 @@ const whoLabel = (member: Member) =>
   <nldd-simple-section width="52rem" padding-top="24">
     <nldd-title size="display-3"><h1>Leden beheren</h1></nldd-title>
 
-    <div v-if="loading"><p>Laden...</p></div>
+    <div v-if="loading" role="status"><p>Laden...</p></div>
 
     <template v-else>
       <nldd-banner v-if="error" variant="critical" :text="error"></nldd-banner>
+      <nldd-banner v-if="notice" variant="success" :text="notice"></nldd-banner>
 
-      <nldd-list class="member-list" accessible-label="Projectleden">
+      <!-- type="form": the rows are not actions, the controls in them are, so
+           Tab reaches every row's controls instead of one stop for the list.
+           tabindex: focus lands here after a member is removed. -->
+      <nldd-list ref="listRef" type="form" tabindex="-1" class="member-list" accessible-label="Projectleden">
         <nldd-list-item v-for="member in memberList" :key="member.userId" class="member-row">
           <nldd-text-cell
             class="member-col--who"
             :text="isPlaceholderName(member) ? member.email : member.displayName"
-            :supporting-text="isPlaceholderName(member) ? undefined : member.email"
+            :supporting-text="supportingText(member)"
           ></nldd-text-cell>
-          <!-- Fixed width so the dropdowns line up: a fit-content cell would size
-               to its own label and "Project eigenaar" is wider than "Bewerker". -->
-          <nldd-cell class="member-col--role" width="12.5rem">
-            <nldd-dropdown :disabled="isOnlyOwner(member) || undefined">
-              <select
-                :value="member.role"
-                :disabled="isOnlyOwner(member)"
-                :aria-label="`Rol van ${whoLabel(member)}`"
-                class="member-select"
-                @change="handleRoleChange(member, ($event.target as HTMLSelectElement).value)"
-              >
-                <option value="owner">Project eigenaar</option>
-                <option value="editor">Bewerker</option>
-                <option value="commenter">Commentator</option>
-                <option value="viewer">Lezer</option>
-              </select>
-            </nldd-dropdown>
+          <!-- From md up the role and remove controls sit in the row; below that
+               they do not fit beside a name and move into one menu. -->
+          <!-- Fixed width so the dropdowns line up: "Project eigenaar" is wider
+               than "Bewerker". A pending change puts "Opslaan" under it. -->
+          <nldd-cell class="member-col--role" width="12.5rem" hide-below="md">
+            <nldd-container gap="8">
+              <nldd-dropdown :disabled="isOnlyOwner(member) || undefined">
+                <select
+                  :value="pendingRole(member) ?? member.role"
+                  :disabled="isOnlyOwner(member)"
+                  :aria-label="`Rol van ${whoLabel(member)}`"
+                  class="member-select"
+                  :data-member="member.userId"
+                  @change="onRoleInput(member, $event)"
+                >
+                  <option v-for="role in ROLES" :key="role.value" :value="role.value">{{ role.label }}</option>
+                </select>
+              </nldd-dropdown>
+              <nldd-button
+                v-if="hasPendingRole(member)"
+                appearance="primary"
+                size="sm"
+                text="Opslaan"
+                class="member-role-save"
+                :accessible-label="`Rol van ${whoLabel(member)} opslaan`"
+                @click="savePendingRole(member)"
+              ></nldd-button>
+            </nldd-container>
           </nldd-cell>
-          <nldd-spacer-cell size="8"></nldd-spacer-cell>
-          <!-- Fixed width so the role dropdowns line up down the list. The
-               sole owner cannot be removed: the button is disabled rather than
-               hidden, the same way their role select is. -->
-          <nldd-cell class="member-col--action" width="8.5rem" horizontal-alignment="right">
+          <nldd-spacer-cell size="8" hide-below="md"></nldd-spacer-cell>
+          <!-- The sole owner cannot be removed: the button is disabled rather than
+               hidden, the same way their role select is; the row says why. -->
+          <nldd-cell class="member-col--action" width="8.5rem" horizontal-alignment="right" hide-below="md">
             <nldd-button
               appearance="destructive"
               text="Verwijderen"
               class="member-delete"
               :disabled="isOnlyOwner(member) || undefined"
-              :accessible-label="isOnlyOwner(member)
-                ? `${whoLabel(member)} is de enige eigenaar en kan niet worden verwijderd`
-                : `${whoLabel(member)} verwijderen uit dit project`"
+              :accessible-label="`${whoLabel(member)} verwijderen uit dit project`"
               @click="openDeleteModal(member)"
             ></nldd-button>
+          </nldd-cell>
+          <nldd-cell class="member-col--menu" hide-above="sm">
+            <KebabMenu :label="`Acties voor ${whoLabel(member)}`">
+              <nldd-menu-group text="Rol">
+                <nldd-menu-item
+                  v-for="role in ROLES"
+                  :key="role.value"
+                  type="radio"
+                  :text="role.label"
+                  :selected="member.role === role.value || undefined"
+                  :disabled="isOnlyOwner(member) || undefined"
+                  @select="saveRole(member, role.value)"
+                ></nldd-menu-item>
+              </nldd-menu-group>
+              <nldd-menu-item
+                text="Verwijder"
+                icon="trash"
+                destructive
+                :disabled="isOnlyOwner(member) || undefined"
+                @select="openDeleteModal(member)"
+              ></nldd-menu-item>
+            </KebabMenu>
           </nldd-cell>
         </nldd-list-item>
       </nldd-list>

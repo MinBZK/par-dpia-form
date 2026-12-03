@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { ref, onMounted, computed, watch } from 'vue'
+import { ref, onMounted, computed, inject, watch } from 'vue'
 import { FormType } from '../models/dpia'
+import { HEADING_LEVEL_KEY } from '../injectionKeys'
 import { usePreScanReferences, type PreScanReference } from '../composables/usePreScanReferences'
 import { useAnswerStore, type AnswerValue } from '../stores/answers'
 import { useTaskStore } from '../stores/tasks'
@@ -13,6 +14,7 @@ const props = defineProps<{
 
 const answerStore = useAnswerStore()
 const taskStore = useTaskStore()
+const headingLevel = inject(HEADING_LEVEL_KEY, ref<1 | 2>(1))
 
 interface PreScanDataItem {
   taskId: string;
@@ -60,7 +62,7 @@ const formatAnswer = (answer: AnswerValue): string => {
   <UiAccordion v-if="hasPreScanData" open>
     <template #title>
       <nldd-title size="display-5">
-        <h3>Informatie uit pre-scan</h3>
+        <component :is="`h${headingLevel + 1}`">Informatie uit pre-scan</component>
         <p slot="supporting-text">Je hebt in de pre-scan informatie ingevuld die mogelijk relevant is.</p>
       </nldd-title>
     </template>

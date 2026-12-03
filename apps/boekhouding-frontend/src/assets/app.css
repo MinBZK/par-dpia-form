@@ -96,22 +96,6 @@ nldd-card p {
 /* App layout: sticky footer inside the nldd-page scroll container (percentage
    resolves against the scroller, so 100% here equals the old 100dvh). */
 /* ProjectDetail */
-.editable-field {
-  cursor: pointer;
-  border-radius: 4px;
-  padding: 2px 4px;
-  margin-left: -4px;
-}
-
-.editable-field:hover {
-  background-color: var(--semantics-surfaces-tinted-background-color);
-}
-
-.editable-field:focus-visible {
-  outline: var(--semantics-focus-ring-outline);
-  outline-offset: var(--semantics-focus-ring-outline-offset);
-}
-
 /* The button sits where the description would be; only the pull-left is ours. */
 .description-add {
   margin-inline-start: -4px;
@@ -130,10 +114,8 @@ nldd-card p {
   font-weight: 700;
 }
 
-.start-dialog__fieldset {
-  border: none;
-  padding: 0;
-  margin: 0 0 1.5rem;
+.start-dialog__options {
+  margin-block-end: 1rem;
 }
 
 .start-dialog__option {
@@ -157,7 +139,7 @@ nldd-card p {
 }
 
 .start-dialog__sub-options {
-  margin-left: 1.5rem;
+  margin: 0 0 1rem 1.5rem;
   padding: 0.5rem 0;
   border-left: 2px solid var(--semantics-dividers-color);
   padding-left: 1rem;
@@ -208,20 +190,10 @@ nldd-card p {
   font-size: var(--primitives-font-size-300, 1.5rem);
 }
 
-.form-name--editable {
-  cursor: pointer;
-  border-radius: 4px;
-  padding: 2px 4px;
-  margin-left: -4px;
-}
-
-.form-name--editable:hover {
-  background-color: var(--semantics-surfaces-tinted-background-color);
-}
-
-.form-name--editable:focus-visible {
-  outline: var(--semantics-focus-ring-outline);
-  outline-offset: var(--semantics-focus-ring-outline-offset);
+.form-name-row {
+  display: flex;
+  align-items: center;
+  gap: var(--primitives-space-4, 0.25rem);
 }
 
 .form-name-edit {
@@ -240,10 +212,6 @@ nldd-card p {
   font-size: var(--primitives-font-size-300, 1.5rem);
   font-weight: 700;
   flex: 1;
-}
-
-.form-readonly {
-  opacity: 0.85;
 }
 
 /* VersionHistory */

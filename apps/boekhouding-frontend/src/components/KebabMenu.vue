@@ -14,7 +14,7 @@ defineProps<{
        take its focus ring and tooltip along. -->
   <nldd-icon-button :text="label" appearance="neutral-transparent" size="sm" popup-type="menu">
     <nldd-icon slot="icon" icon="ellipsis" class="kebab-menu__icon"></nldd-icon>
-    <nldd-menu slot="popup">
+    <nldd-menu slot="popup" :accessible-label="label">
       <slot />
     </nldd-menu>
   </nldd-icon-button>

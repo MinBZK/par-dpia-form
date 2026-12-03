@@ -63,8 +63,19 @@ beforeEach(async () => {
   App = (await import('../../src/App.vue')).default
 })
 
+type AfterEach = (
+  to: { path: string },
+  from: { path: string; matched: unknown[] },
+  failure?: Error,
+) => void
+const afterEachHook = () => routerAfterEach.mock.calls.at(-1)![0] as AfterEach
+
 function mountApp() {
-  return mount(App, {
+  return mount(App, mountOptions())
+}
+
+function mountOptions() {
+  return {
     global: {
       mocks: {
         $route: route,
@@ -78,7 +89,7 @@ function mountApp() {
         },
       },
     },
-  })
+  }
 }
 
 function menuBarItem(wrapper: ReturnType<typeof mountApp>, text: string) {
@@ -160,20 +171,71 @@ describe('App.vue', () => {
 
       // App registers an afterEach hook that clears the link between pages.
       useBackLink().set({ text: 'Terug' })
-      const afterEach = routerAfterEach.mock.calls.at(-1)![0] as (to: { path: string }, from: { path: string }) => void
-      afterEach({ path: '/projecten' }, { path: '/project/p1' })
+      afterEachHook()({ path: '/projecten' }, { path: '/project/p1', matched: [{}] })
       await wrapper.vm.$nextTick()
       expect(wrapper.find('.app-banner-stub').attributes('data-back-text')).toBeUndefined()
+    })
+
+    it('keeps the link when the navigation failed', async () => {
+      const wrapper = mountApp()
+      const { useBackLink } = await import('../../src/composables/useBackLink')
+      useBackLink().set({ text: 'Terug' })
+      afterEachHook()({ path: '/projecten' }, { path: '/project/p1', matched: [{}] }, new Error('aborted'))
+      await wrapper.vm.$nextTick()
+      expect(wrapper.find('.app-banner-stub').attributes('data-back-text')).toBe('Terug')
     })
 
     it('keeps the link on a jump within the page', async () => {
       const wrapper = mountApp()
       const { useBackLink } = await import('../../src/composables/useBackLink')
       useBackLink().set({ text: 'Terug' })
-      const afterEach = routerAfterEach.mock.calls.at(-1)![0] as (to: { path: string }, from: { path: string }) => void
-      afterEach({ path: '/project/p1' }, { path: '/project/p1' })
+      afterEachHook()({ path: '/project/p1' }, { path: '/project/p1', matched: [{}] })
       await wrapper.vm.$nextTick()
       expect(wrapper.find('.app-banner-stub').attributes('data-back-text')).toBe('Terug')
+    })
+  })
+
+  describe('focus after navigation', () => {
+    const mountAttached = () => {
+      const wrapper = mount(App, { ...mountOptions(), attachTo: document.body })
+      const main = wrapper.find('main#main-content').element as HTMLElement
+      return { wrapper, main }
+    }
+
+    it('moves focus to the main content on a change of page, without scrolling', async () => {
+      const { wrapper, main } = mountAttached()
+      const focus = vi.spyOn(main, 'focus')
+      afterEachHook()({ path: '/projecten' }, { path: '/project/p1', matched: [{}] })
+      await wrapper.vm.$nextTick()
+      expect(focus).toHaveBeenCalledWith({ preventScroll: true })
+      expect(document.activeElement).toBe(main)
+      wrapper.unmount()
+    })
+
+    it('leaves focus alone on the first load', async () => {
+      const { wrapper, main } = mountAttached()
+      afterEachHook()({ path: '/projecten' }, { path: '/', matched: [] })
+      await wrapper.vm.$nextTick()
+      expect(document.activeElement).not.toBe(main)
+      wrapper.unmount()
+    })
+
+    it('leaves focus alone on a jump within the page and on a failed navigation', async () => {
+      const { wrapper, main } = mountAttached()
+      afterEachHook()({ path: '/project/p1' }, { path: '/project/p1', matched: [{}] })
+      afterEachHook()({ path: '/projecten' }, { path: '/project/p1', matched: [{}] }, new Error('aborted'))
+      await wrapper.vm.$nextTick()
+      expect(document.activeElement).not.toBe(main)
+      wrapper.unmount()
+    })
+
+    it('does nothing when the app is gone before the focus moves', async () => {
+      const { wrapper, main } = mountAttached()
+      const focus = vi.spyOn(main, 'focus')
+      afterEachHook()({ path: '/projecten' }, { path: '/project/p1', matched: [{}] })
+      wrapper.unmount()
+      await Promise.resolve()
+      expect(focus).not.toHaveBeenCalled()
     })
   })
 
@@ -280,6 +342,9 @@ describe('App.vue', () => {
       expect(account).toBeDefined()
       expect(account!.attributes('icon')).toBe('user')
       expect(account!.attributes('expandable')).toBe('')
+      // The accessible name is the visible name; the menu carries its own.
+      expect(account!.attributes('accessible-label')).toBeUndefined()
+      expect(account!.find('nldd-menu').attributes('accessible-label')).toBe('Accountmenu')
       expect(menuBarItem(wrapper, 'Inloggen')).toBeUndefined()
 
       const uitloggen = wrapper.find('nldd-menu-item[text="Uitloggen"]')

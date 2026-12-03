@@ -1,70 +1,71 @@
 import { ref } from 'vue'
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import { useAuth } from './composables/useAuth'
+import { setPageTitle } from './composables/usePageTitle'
 
 const routes: RouteRecordRaw[] = [
   {
     path: '/',
     name: 'home',
-    meta: { backLabel: 'Startpagina', public: true },
+    meta: { title: 'Startpagina', backLabel: 'Startpagina', public: true },
     component: () => import('./views/LandingPage.vue'),
   },
   {
     path: '/projecten',
     name: 'projects',
-    meta: { backLabel: 'Projecten' },
+    meta: { title: 'Projecten', backLabel: 'Projecten' },
     component: () => import('./views/ProjectList.vue'),
   },
   {
     path: '/project/:projectId',
     name: 'project',
-    meta: { backLabel: 'Project' },
+    meta: { title: 'Project', backLabel: 'Project' },
     component: () => import('./views/ProjectDetail.vue'),
     props: true,
   },
   {
     path: '/project/:projectId/leden',
     name: 'members',
-    meta: { backLabel: 'Projectleden' },
+    meta: { title: 'Leden beheren', backLabel: 'Projectleden' },
     component: () => import('./views/ProjectMembers.vue'),
     props: true,
   },
   {
     path: '/assessment/:assessmentId',
     name: 'assessment-editor',
-    meta: { backLabel: 'Assessment' },
+    meta: { title: 'Assessment', backLabel: 'Assessment' },
     component: () => import('./views/AssessmentEditor.vue'),
     props: true,
   },
   {
     path: '/assessment/:assessmentId/versies',
     name: 'version-history',
-    meta: { backLabel: 'Versiegeschiedenis' },
+    meta: { title: 'Versiegeschiedenis', backLabel: 'Versiegeschiedenis' },
     component: () => import('./views/VersionHistory.vue'),
     props: true,
   },
   {
     path: '/privacy',
     name: 'privacy',
-    meta: { informational: true, backLabel: 'Privacyverklaring', public: true },
+    meta: { title: 'Privacyverklaring', informational: true, backLabel: 'Privacyverklaring', public: true },
     component: () => import('./views/PrivacyStatement.vue'),
   },
   {
     path: '/toegankelijkheid',
     name: 'accessibility',
-    meta: { informational: true, backLabel: 'Toegankelijkheid', public: true },
+    meta: { title: 'Toegankelijkheidsverklaring', informational: true, backLabel: 'Toegankelijkheid', public: true },
     component: () => import('./views/AccessibilityStatement.vue'),
   },
   {
     path: '/over',
     name: 'about',
-    meta: { informational: true, backLabel: 'Over Invulhulpen', public: true },
+    meta: { title: 'Over Invulhulpen', informational: true, backLabel: 'Over Invulhulpen', public: true },
     component: () => import('./views/AboutAssessments.vue'),
   },
   {
     path: '/status',
     name: 'status',
-    meta: { informational: true, backLabel: 'Status', public: true },
+    meta: { title: 'Status', informational: true, backLabel: 'Status', public: true },
     component: () => import('./views/StatusPage.vue'),
   },
   {
@@ -73,7 +74,7 @@ const routes: RouteRecordRaw[] = [
     path: '/:pathMatch(.*)*',
     name: 'not-found',
     component: () => import('./views/NotFound.vue'),
-    meta: { public: true },
+    meta: { title: 'Pagina niet gevonden', public: true },
   },
 ]
 
@@ -108,4 +109,8 @@ router.beforeEach(async (to, from) => {
   }
 
   return true
+})
+
+router.afterEach((to, _from, failure) => {
+  if (!failure) setPageTitle(to.meta.title as string | undefined)
 })

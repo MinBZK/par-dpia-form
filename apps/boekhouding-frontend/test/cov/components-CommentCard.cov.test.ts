@@ -3,7 +3,7 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
-import { mount, type DOMWrapper } from '@vue/test-utils'
+import { flushPromises, mount, type DOMWrapper } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import CommentCard from '../../src/components/CommentCard.vue'
 import { useCollaborationStore } from '../../src/stores/collaboration'
@@ -137,10 +137,28 @@ async function toggleResolved(wrapper: Card, selected: boolean) {
   await nextTick()
 }
 
-// What sits in the body of the card, top to bottom.
+// What sits in the body of the card, top to bottom. The status line is left
+// out: it is always there, and empty until an action reports back.
 function bodyLayout(wrapper: Card) {
-  return Array.from(wrapper.get('.comment-card__body').element.children).map((c) =>
-    c.localName === 'nldd-divider' ? 'divider' : c.className)
+  return Array.from(wrapper.get('.comment-card__body').element.children)
+    .filter((c) => !c.classList.contains('comment-card__status'))
+    .map((c) => c.localName === 'nldd-divider' ? 'divider' : c.className)
+}
+
+function statusLine(wrapper: Card) {
+  return wrapper.get('.comment-card__status')
+}
+
+function deleteDialog(wrapper: Card) {
+  return wrapper.get('nldd-modal-dialog')
+}
+
+// Deleting asks first; the dialog's own close event is what hands focus back.
+async function confirmDelete(scope: Scope, wrapper: Card): Promise<void> {
+  await selectMenuItem(scope, 'Verwijder')
+  await deleteDialog(wrapper).get('nldd-button[appearance="destructive"]').trigger('click')
+  deleteDialog(wrapper).element.dispatchEvent(new Event('close'))
+  await flushPromises()
 }
 
 describe('CommentCard', () => {
@@ -171,7 +189,7 @@ describe('CommentCard', () => {
   describe('loading', () => {
     it('shows the loading state instead of the threads and the form', () => {
       const { wrapper } = mountCard({ loading: true, threads: [thread({ id: 'a' })] })
-      const status = wrapper.get('.comment-card__body [role="status"]')
+      const status = wrapper.get('.comment-card__body [role="status"]:not(.comment-card__status)')
       expect(status.text()).toBe('Laden...')
       expect(wrapper.find('.comment-thread').exists()).toBe(false)
       expect(wrapper.find('.comment-inline-form').exists()).toBe(false)
@@ -449,7 +467,7 @@ describe('CommentCard', () => {
       expect(menuItem(wrapper, 'Verwijder')!.attributes('destructive')).toBeDefined()
       expect(menuItem(wrapper, 'Bewerk')!.attributes('destructive')).toBeUndefined()
 
-      await selectMenuItem(wrapper, 'Verwijder')
+      await confirmDelete(wrapper, wrapper)
       expect(spies.deleteComment).toHaveBeenCalledWith('a')
 
       await wrapper.get('.comment-item__footer nldd-button[text="Los op"]').trigger('click')
@@ -491,7 +509,7 @@ describe('CommentCard', () => {
     })
 
     it.each([
-      ['deleting', 'deleteComment', (w: Card) => selectMenuItem(w, 'Verwijder')],
+      ['deleting', 'deleteComment', (w: Card) => confirmDelete(w, w)],
       ['resolving', 'resolveThread', (w: Card) =>
         w.get('.comment-item__footer nldd-button[text="Los op"]').trigger('click')],
     ] as const)('leaves the thread in place when %s fails', async (_name, action, act) => {
@@ -815,7 +833,7 @@ describe('CommentCard', () => {
       expect(replies[0].findAll('nldd-menu-item').map((i) => i.attributes('text')))
         .toEqual(['Bewerk', 'Verwijder'])
 
-      await selectMenuItem(replies[0], 'Verwijder')
+      await confirmDelete(replies[0], wrapper)
       expect(spies.deleteComment).toHaveBeenCalledWith('r1')
     })
 
@@ -869,7 +887,7 @@ describe('CommentCard', () => {
       expect(replyItem.findAll('nldd-menu-item').map((i) => i.attributes('text')))
         .toEqual(['Verwijder'])
 
-      await selectMenuItem(replyItem, 'Verwijder')
+      await confirmDelete(replyItem, wrapper)
       expect(spies.deleteComment).toHaveBeenCalledWith('r1')
     })
   })
@@ -960,6 +978,315 @@ describe('CommentCard', () => {
       expect(commentAnchors.value).toEqual({})
       expect(pendingAnchor.value).toEqual({ fieldId: '1.1', anchor })
       expect(wrapper.get('.comment-inline-form nldd-text').text()).toBe('“bewaartermijn”')
+    })
+  })
+
+  describe('deleting asks first', () => {
+    function stubDialog(wrapper: Card) {
+      const host = deleteDialog(wrapper).element as HTMLElement & { show?: () => void; hide?: () => void }
+      host.show = vi.fn()
+      host.hide = vi.fn()
+      return host
+    }
+
+    it('opens an alert dialog with the safe way out first and deletes nothing yet', async () => {
+      const { wrapper, spies } = mountCard({ threads: [thread({ id: 'a' })] })
+      const dialog = stubDialog(wrapper)
+
+      await selectMenuItem(wrapper, 'Verwijder')
+
+      expect(dialog.show).toHaveBeenCalled()
+      expect(spies.deleteComment).not.toHaveBeenCalled()
+      const modal = deleteDialog(wrapper)
+      expect(modal.attributes('variant')).toBe('alert')
+      expect(modal.attributes('text')).toBe('Weet je zeker dat je deze opmerking wilt verwijderen?')
+      expect(modal.attributes('supporting-text')).toBe('Dit kun je niet ongedaan maken.')
+      expect(modal.findAll('nldd-button').map((b) => [b.attributes('text'), b.attributes('appearance')]))
+        .toEqual([['Annuleer', 'primary'], ['Verwijder opmerking', 'destructive']])
+    })
+
+    it('says that the replies go too', async () => {
+      const { wrapper } = mountCard({ threads: [thread({ id: 'a', replies: [reply('r1')] })] })
+
+      await selectMenuItem(wrapper.get('.comment-item:not(.comment-item--reply)'), 'Verwijder')
+
+      expect(deleteDialog(wrapper).attributes('supporting-text'))
+        .toBe('De reacties eronder worden ook verwijderd. Dit kun je niet ongedaan maken.')
+    })
+
+    it('names a reply as a reply', async () => {
+      const { wrapper } = mountCard({ threads: [thread({ id: 'a', replies: [reply('r1', 'user-1', 'Sam')] })] })
+
+      await selectMenuItem(wrapper.get('.comment-item--reply'), 'Verwijder')
+
+      expect(deleteDialog(wrapper).attributes('text')).toBe('Weet je zeker dat je deze reactie wilt verwijderen?')
+      expect(deleteDialog(wrapper).get('nldd-button[appearance="destructive"]').attributes('text'))
+        .toBe('Verwijder reactie')
+    })
+
+    it('keeps the comment on "Annuleer" and returns focus to its menu once the dialog has closed', async () => {
+      const { wrapper, spies } = mountCard({ threads: [thread({ id: 'a' })] })
+      const dialog = stubDialog(wrapper)
+      await selectMenuItem(wrapper, 'Verwijder')
+      const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+
+      await deleteDialog(wrapper).get('nldd-button[text="Annuleer"]').trigger('click')
+      expect(dialog.hide).toHaveBeenCalled()
+      expect(focus).not.toHaveBeenCalled()
+      dialog.dispatchEvent(new Event('close'))
+      await flushPromises()
+
+      expect(spies.deleteComment).not.toHaveBeenCalled()
+      expect(focus.mock.contexts).toContain(wrapper.get('.comment-item nldd-icon-button').element)
+    })
+
+    it('takes Escape for "Annuleer" while the dialog is open, so the card stays', async () => {
+      const { wrapper } = mountCard({ threads: [thread({ id: 'a' })] })
+      const dialog = stubDialog(wrapper)
+      await selectMenuItem(wrapper, 'Verwijder')
+
+      const other = new KeyboardEvent('keydown', { key: 'Enter', cancelable: true })
+      window.dispatchEvent(other)
+      expect(other.defaultPrevented).toBe(false)
+
+      const escape = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true })
+      window.dispatchEvent(escape)
+      expect(escape.defaultPrevented).toBe(true)
+      expect(dialog.hide).toHaveBeenCalledTimes(1)
+
+      dialog.dispatchEvent(new Event('close'))
+      const after = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true })
+      window.dispatchEvent(after)
+      expect(after.defaultPrevented).toBe(false)
+    })
+
+    it('deletes once, however often the button is pressed', async () => {
+      const { wrapper, spies } = mountCard({ threads: [thread({ id: 'a' })] })
+      await selectMenuItem(wrapper, 'Verwijder')
+      const destructive = deleteDialog(wrapper).get('nldd-button[appearance="destructive"]')
+
+      await destructive.trigger('click')
+      await destructive.trigger('click')
+      await flushPromises()
+
+      expect(spies.deleteComment).toHaveBeenCalledTimes(1)
+    })
+
+    it('does nothing when there is nothing to delete', async () => {
+      const { wrapper, spies } = mountCard({ threads: [thread({ id: 'a' })] })
+      await deleteDialog(wrapper).get('nldd-button[appearance="destructive"]').trigger('click')
+      deleteDialog(wrapper).element.dispatchEvent(new Event('close'))
+      expect(spies.deleteComment).not.toHaveBeenCalled()
+    })
+
+    // The store takes a deleted comment out of its list; the spies stand in for that.
+    function removeOnDelete(store: ReturnType<typeof useCollaborationStore>, spy: ReturnType<typeof vi.fn>) {
+      spy.mockImplementation(async (id: string) => {
+        store.threads = store.threads
+          .filter((t) => t.id !== id)
+          .map((t) => ({ ...t, replies: t.replies.filter((r) => r.id !== id) }))
+      })
+    }
+
+    it('moves focus to the next thread and reports the deletion', async () => {
+      const { wrapper, store, spies } = mountCard({ threads: [thread({ id: 'a' }), thread({ id: 'b' })] })
+      removeOnDelete(store, spies.deleteComment)
+      const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+
+      await confirmDelete(wrapper.get('.comment-thread'), wrapper)
+
+      const next = wrapper.get('.comment-thread[data-thread-id="b"] nldd-icon-button').element
+      expect(focus.mock.contexts).toContain(next)
+      expect(statusLine(wrapper).attributes('role')).toBe('status')
+      expect(statusLine(wrapper).text()).toBe('Opmerking verwijderd')
+    })
+
+    it('moves focus to the thread above when the last one goes', async () => {
+      const { wrapper, store, spies } = mountCard({ threads: [thread({ id: 'a' }), thread({ id: 'b' })] })
+      removeOnDelete(store, spies.deleteComment)
+      const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+
+      await confirmDelete(wrapper.findAll('.comment-thread')[1], wrapper)
+
+      expect(focus.mock.contexts)
+        .toContain(wrapper.get('.comment-thread[data-thread-id="a"] nldd-icon-button').element)
+    })
+
+    it('moves focus to the new-comment field when no thread is left', async () => {
+      const { wrapper, store, spies } = mountCard({ threads: [thread({ id: 'a' })] })
+      removeOnDelete(store, spies.deleteComment)
+      const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+
+      await confirmDelete(wrapper, wrapper)
+
+      expect(focus.mock.contexts)
+        .toContain(wrapper.get('.comment-inline-form nldd-multi-line-text-field').element)
+    })
+
+    it('waits for the dialog to close when the deletion is quicker', async () => {
+      const { wrapper, store, spies } = mountCard({ threads: [thread({ id: 'a', replies: [reply('r1', 'user-1', 'Sam')] })] })
+      removeOnDelete(store, spies.deleteComment)
+      await selectMenuItem(wrapper.get('.comment-item--reply'), 'Verwijder')
+      const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+
+      await deleteDialog(wrapper).get('nldd-button[appearance="destructive"]').trigger('click')
+      await flushPromises()
+      expect(focus).not.toHaveBeenCalled()
+      expect(statusLine(wrapper).text()).toBe('Reactie verwijderd')
+
+      deleteDialog(wrapper).element.dispatchEvent(new Event('close'))
+      await flushPromises()
+      // A deleted reply leaves its thread: focus stays in that thread.
+      expect(focus.mock.contexts)
+        .toContain(wrapper.get('.comment-thread[data-thread-id="a"] nldd-icon-button').element)
+    })
+
+    it('returns focus to the menu when deleting fails', async () => {
+      const { wrapper, spies } = mountCard({ threads: [thread({ id: 'a' })] })
+      spies.deleteComment.mockRejectedValueOnce(new Error('netwerkfout'))
+      const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+
+      await confirmDelete(wrapper, wrapper)
+
+      expect(focus.mock.contexts).toContain(wrapper.get('.comment-item nldd-icon-button').element)
+      expect(statusLine(wrapper).text()).toBe('')
+    })
+  })
+
+  describe('focus follows what you do', () => {
+    it('moves into the reply field and back to "Reageren" on cancel', async () => {
+      const { wrapper } = mountCard({ threads: [thread({ id: 'a' })] })
+      const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+
+      const form = await openReply(wrapper)
+      expect(focus.mock.contexts).toContain(form.get('nldd-multi-line-text-field').element)
+
+      await form.get('nldd-button[text="Annuleer"]').trigger('click')
+      await nextTick()
+      expect(focus.mock.contexts).toContain(wrapper.get('.comment-thread__reply').element)
+    })
+
+    it('returns to "Reageren" after a reply is placed', async () => {
+      const { wrapper } = mountCard({ threads: [thread({ id: 'a' })] })
+      const form = await openReply(wrapper)
+      await setFieldValue(form.get('nldd-multi-line-text-field'), 'Eens')
+      const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+
+      await form.get('nldd-button[text="Reageer"]').trigger('click')
+      await flushPromises()
+
+      expect(focus.mock.contexts).toContain(wrapper.get('.comment-thread__reply').element)
+    })
+
+    it('falls back to the new-comment field when the thread is gone after the reply', async () => {
+      const { wrapper, store } = mountCard({ threads: [thread({ id: 'a' })] })
+      const form = await openReply(wrapper)
+      // A colleague resolves the thread while the reply is being written.
+      store.threads = [thread({ id: 'a', resolvedAt: RESOLVED })]
+      await nextTick()
+      const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+
+      await form.get('nldd-multi-line-text-field').trigger('keydown.escape')
+      await flushPromises()
+
+      expect(wrapper.find('.comment-thread').exists()).toBe(false)
+      expect(focus.mock.contexts)
+        .toContain(wrapper.get('.comment-inline-form nldd-multi-line-text-field').element)
+    })
+
+    it('falls back to the new-comment field when the thread is left with no control', async () => {
+      const { wrapper, store } = mountCard({
+        role: 'commenter',
+        threads: [thread({ id: 'a', authorId: 'someone-else' }), thread({ id: 'b', resolvedAt: RESOLVED })],
+      })
+      await toggleResolved(wrapper, true)
+      const form = await openReply(wrapper)
+      store.threads = [thread({ id: 'a', authorId: 'someone-else', resolvedAt: RESOLVED }), store.threads[1]]
+      await nextTick()
+      const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+
+      await form.get('nldd-multi-line-text-field').trigger('keydown.escape')
+      await flushPromises()
+
+      // Still in view, but a commenter can neither reopen nor act on someone else's comment.
+      expect(wrapper.find('.comment-thread[data-thread-id="a"] nldd-button').exists()).toBe(false)
+      expect(focus.mock.contexts)
+        .toContain(wrapper.get('.comment-inline-form nldd-multi-line-text-field').element)
+    })
+
+    it.each([
+      ['saving', 'Opslaan'],
+      ['cancelling', 'Annuleer'],
+    ])('returns to the message menu after %s an edit', async (_name, buttonText) => {
+      const { wrapper } = mountCard({ threads: [thread({ id: 'a', body: 'origineel' })] })
+      await selectMenuItem(wrapper, 'Bewerk')
+      const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+
+      await wrapper.get(`.comment-item__edit nldd-button[text="${buttonText}"]`).trigger('click')
+      await flushPromises()
+
+      expect(focus.mock.contexts).toContain(wrapper.get('.comment-item nldd-icon-button').element)
+    })
+
+    it('resolving moves focus to the thread that takes its place and says so', async () => {
+      const { wrapper, store, spies } = mountCard({ threads: [thread({ id: 'a' }), thread({ id: 'b' })] })
+      spies.resolveThread.mockImplementation(async (id: string) => {
+        store.threads = store.threads.map((t) => t.id === id ? { ...t, resolvedAt: RESOLVED } : t)
+      })
+      const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+
+      await wrapper.get('.comment-thread__resolve').trigger('click')
+      await flushPromises()
+
+      expect(wrapper.find('.comment-thread[data-thread-id="a"]').exists()).toBe(false)
+      expect(focus.mock.contexts)
+        .toContain(wrapper.get('.comment-thread[data-thread-id="b"] nldd-icon-button').element)
+      expect(statusLine(wrapper).text()).toBe('Opmerking opgelost')
+    })
+
+    it('resolving with resolved comments in view moves focus to "Heropen"', async () => {
+      const { wrapper, store, spies } = mountCard({
+        threads: [thread({ id: 'a' }), thread({ id: 'b', resolvedAt: RESOLVED })],
+      })
+      await toggleResolved(wrapper, true)
+      spies.resolveThread.mockImplementation(async (id: string) => {
+        store.threads = store.threads.map((t) => t.id === id ? { ...t, resolvedAt: RESOLVED } : t)
+      })
+      const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+
+      await wrapper.get('.comment-thread[data-thread-id="a"] .comment-thread__resolve').trigger('click')
+      await flushPromises()
+
+      expect(focus.mock.contexts)
+        .toContain(wrapper.get('.comment-thread[data-thread-id="a"] .comment-thread__reopen').element)
+    })
+
+    it('moves no focus when the card has closed before the action finished', async () => {
+      const { wrapper, spies } = mountCard({ threads: [thread({ id: 'a' })] })
+      let finish!: () => void
+      spies.resolveThread.mockReturnValueOnce(new Promise<void>((r) => { finish = r }) as never)
+      await wrapper.get('.comment-thread__resolve').trigger('click')
+      wrapper.unmount()
+      const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+
+      finish()
+      await flushPromises()
+
+      expect(focus).not.toHaveBeenCalled()
+    })
+
+    it('reopening moves focus to "Los op" and says so', async () => {
+      const { wrapper, store, spies } = mountCard({ threads: [thread({ id: 'a', resolvedAt: RESOLVED })] })
+      spies.reopenThread.mockImplementation(async (id: string) => {
+        store.threads = store.threads.map((t) => t.id === id ? { ...t, resolvedAt: null } : t)
+      })
+      const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+
+      await wrapper.get('.comment-thread__reopen').trigger('click')
+      await flushPromises()
+
+      expect(focus.mock.contexts).toContain(wrapper.get('.comment-thread__resolve').element)
+      expect(statusLine(wrapper).text()).toBe('Opmerking heropend')
     })
   })
 })

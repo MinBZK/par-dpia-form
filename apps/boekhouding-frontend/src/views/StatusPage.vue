@@ -146,15 +146,17 @@ onMounted(async () => {
           </nldd-container>
           <nldd-container slot="footer" padding="16" padding-top="0">
             <!-- The state is what this card is for, so it fills the footer as a
-                 banner instead of hiding in a small tag. -->
-            <div role="status" aria-live="polite">
-              <span class="sr-only">Status van de achterkant: </span>
-              <nldd-banner
-                :variant="statusMeta(backendState).variant"
-                :text="statusMeta(backendState).label"
-                data-test="backend-state"
-              ></nldd-banner>
-            </div>
+                 banner instead of hiding in a small tag. The banner is a live
+                 region of its own whose role changes with its variant, and it
+                 cannot say which service it is about; one stable region does
+                 the announcing instead. -->
+            <p class="sr-only" role="status" aria-atomic="true" data-test="backend-state-status">Status van de achterkant: {{ statusMeta(backendState).label }}</p>
+            <nldd-banner
+              aria-hidden="true"
+              :variant="statusMeta(backendState).variant"
+              :text="statusMeta(backendState).label"
+              data-test="backend-state"
+            ></nldd-banner>
           </nldd-container>
         </nldd-card>
 
@@ -173,15 +175,17 @@ onMounted(async () => {
           </nldd-container>
           <nldd-container slot="footer" padding="16" padding-top="0">
             <!-- The state is what this card is for, so it fills the footer as a
-                 banner instead of hiding in a small tag. -->
-            <div role="status" aria-live="polite">
-              <span class="sr-only">Status van de aanmeldvoorziening: </span>
-              <nldd-banner
-                :variant="statusMeta(keycloakState).variant"
-                :text="statusMeta(keycloakState).label"
-                data-test="keycloak-state"
-              ></nldd-banner>
-            </div>
+                 banner instead of hiding in a small tag. The banner is a live
+                 region of its own whose role changes with its variant, and it
+                 cannot say which service it is about; one stable region does
+                 the announcing instead. -->
+            <p class="sr-only" role="status" aria-atomic="true" data-test="keycloak-state-status">Status van de aanmeldvoorziening: {{ statusMeta(keycloakState).label }}</p>
+            <nldd-banner
+              aria-hidden="true"
+              :variant="statusMeta(keycloakState).variant"
+              :text="statusMeta(keycloakState).label"
+              data-test="keycloak-state"
+            ></nldd-banner>
           </nldd-container>
         </nldd-card>
 

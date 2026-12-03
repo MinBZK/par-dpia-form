@@ -1,13 +1,15 @@
 <script setup lang="ts">
-import { provide, ref } from 'vue'
+import { computed, provide, ref, watchEffect } from 'vue'
 import {
   FormType,
+  getPlainTextWithoutDefinitions,
   ViewState,
   Form,
   useTaskStore,
   useAnswerStore,
   useSchemaStore,
   PERSISTENCE_KEY,
+  STEP_HEADING_ID,
   type NavigationFunctions,
 } from '@overheid-assessment/core'
 import LandingView from './components/LandingView.vue'
@@ -16,6 +18,7 @@ import { createLocalPersistence } from './LocalPersistence'
 import '@nldd/design-system/styles'
 import '@nldd/design-system/shell'
 import '@nldd/design-system/page'
+import '@nldd/design-system/skip-link'
 
 // Provide persistence (localStorage) to Form.vue
 const persistence = createLocalPersistence()
@@ -37,8 +40,12 @@ const refreshCachedTypes = () => {
 }
 refreshCachedTypes()
 
+// Until the form is started it shows its start page, not a step.
+const formStarted = ref(false)
+
 const navigateTo = (view: ViewState) => {
   if (view === ViewState.Landing) refreshCachedTypes()
+  formStarted.value = false
   currentView.value = view
 }
 
@@ -85,11 +92,43 @@ const clearAll = () => {
 // shows the intro/upload page. clearSavedState() runs before navigation, so
 // this reflects the right intent at mount time.
 const isResume = (type: FormType) => persistence.hasSavedState(type)
+
+const SITE_NAME = 'Invulhulpen'
+const VIEW_NAMES: Record<ViewState, string> = {
+  [ViewState.Landing]: 'Overzicht',
+  [ViewState.PreScanDPIA]: 'Pre-scan',
+  [ViewState.DPIA]: 'DPIA',
+  [ViewState.IAMA]: 'IAMA',
+}
+
+const currentStepTitle = computed(() => {
+  const namespace = taskStore.activeNamespace
+  const task = taskStore.flatTasks[namespace][taskStore.currentRootTaskId[namespace]]
+  return task ? getPlainTextWithoutDefinitions(task.task).trim() : ''
+})
+
+// Page name first, site name last: a tab strip and a screen reader's window
+// list cut the end off.
+const pageTitle = computed(() => {
+  const step = formStarted.value ? currentStepTitle.value : ''
+  return [step, VIEW_NAMES[currentView.value], SITE_NAME].filter(Boolean).join(' – ')
+})
+watchEffect(() => {
+  document.title = pageTitle.value
+})
+
+// The banner sits inside each view, so the skip link aims past it: at the
+// landing page's h1, or at the heading of the form's start page or step.
+const skipTarget = computed(() =>
+  currentView.value === ViewState.Landing ? '#main-content' : `#${STEP_HEADING_ID}`)
 </script>
 
 <template>
   <nldd-shell>
+    <!-- nldd-page renders the main landmark itself, around its default slot. -->
     <nldd-page>
+      <nldd-skip-link slot="header" text="Naar hoofdinhoud" :href="skipTarget"></nldd-skip-link>
+
       <!-- Landing page -->
       <LandingView
         v-if="currentView === ViewState.Landing"
@@ -107,6 +146,7 @@ const isResume = (type: FormType) => persistence.hasSavedState(type)
         :validData="schemaStore.getSchema(FormType.DPIA)"
         :autoStart="isResume(FormType.DPIA)"
         bannerTitle="Invulhulpen"
+        @started="formStarted = true"
       />
 
       <!-- Pre Scan DPIA Form -->
@@ -117,6 +157,7 @@ const isResume = (type: FormType) => persistence.hasSavedState(type)
         :validData="schemaStore.getSchema(FormType.PRE_SCAN)"
         :autoStart="isResume(FormType.PRE_SCAN)"
         bannerTitle="Invulhulpen"
+        @started="formStarted = true"
       />
 
       <!-- IAMA Form -->
@@ -127,6 +168,7 @@ const isResume = (type: FormType) => persistence.hasSavedState(type)
         :validData="schemaStore.getSchema(FormType.IAMA)"
         :autoStart="isResume(FormType.IAMA)"
         bannerTitle="Invulhulpen"
+        @started="formStarted = true"
       />
     </nldd-page>
   </nldd-shell>

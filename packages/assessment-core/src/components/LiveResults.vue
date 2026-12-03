@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { useCalculationStore } from '../stores/calculations'
 import type { AssessmentResult, CriterionResult } from '../stores/calculations'
-import { computed, onMounted } from 'vue'
+import { computed, inject, onMounted, ref } from 'vue'
+import { HEADING_LEVEL_KEY } from '../injectionKeys'
 import UiAccordion from './ui/UiAccordion.vue'
 import '@nldd/design-system/card'
 import '@nldd/design-system/rich-text'
@@ -9,6 +10,7 @@ import '@nldd/design-system/container'
 import '@nldd/design-system/title'
 
 const calculationStore = useCalculationStore()
+const headingLevel = inject(HEADING_LEVEL_KEY, ref<1 | 2>(1))
 
 onMounted(() => {
   calculationStore.init()
@@ -64,7 +66,7 @@ const renderAssessmentExplanation = (assessment: AssessmentResult): ExplanationR
   <nldd-card v-if="!hasRequiredOrRecommendedAssessments" class="assessment-results">
     <nldd-container padding="16">
       <nldd-title size="display-3">
-        <h3>Tussenresultaten pre-scan</h3>
+        <component :is="`h${headingLevel + 1}`">Tussenresultaten pre-scan</component>
         <p slot="supporting-text">Op basis van de huidige antwoorden zijn er geen assessments vereist.</p>
       </nldd-title>
     </nldd-container>
@@ -76,11 +78,11 @@ const renderAssessmentExplanation = (assessment: AssessmentResult): ExplanationR
       <UiAccordion open>
         <template #title>
           <nldd-title size="display-3">
-            <h3>Tussenresultaten pre-scan</h3>
+            <component :is="`h${headingLevel + 1}`">Tussenresultaten pre-scan</component>
             <p slot="supporting-text">Op basis van de huidige antwoorden zijn er verplichte/aangeraden assessments.</p>
           </nldd-title>
         </template>
-        <div v-if="calculationStore.isCalculating">
+        <div v-if="calculationStore.isCalculating" role="status">
           Berekenen...
         </div>
 
@@ -90,7 +92,7 @@ const renderAssessmentExplanation = (assessment: AssessmentResult): ExplanationR
         <nldd-rich-text v-else>
           <template v-for="assessment in calculationStore.assessmentResults.filter(r => r.required)"
             :key="assessment.id">
-            <h4>{{ assessment.id }}</h4>
+            <component :is="`h${headingLevel + 2}`">{{ assessment.id }}</component>
 
             <template v-if="renderAssessmentExplanation(assessment).hasCriteria">
               <p>{{ renderAssessmentExplanation(assessment).intro }}</p>
@@ -104,7 +106,7 @@ const renderAssessmentExplanation = (assessment: AssessmentResult): ExplanationR
           </template>
 
           <template v-if="calculationStore.calculationErrors.length > 0">
-            <h4>Fouten tijdens de berekening</h4>
+            <component :is="`h${headingLevel + 2}`">Fouten tijdens de berekening</component>
             <ul>
               <li v-for="(error, index) in calculationStore.calculationErrors" :key="index">
                 {{ error }}

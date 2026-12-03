@@ -1,7 +1,9 @@
 import { describe, it, expect, afterEach } from 'vitest'
 import { mount } from '@vue/test-utils'
-import { defineComponent } from 'vue'
+import { defineComponent, nextTick } from 'vue'
 import {
+  DISMISSED_ATTR,
+  describeDefinitionTerms,
   positionDefinitionPanel,
   useDefinitionTooltips,
 } from '../../src/composables/useDefinitionTooltips'
@@ -125,5 +127,127 @@ describe('useDefinitionTooltips', () => {
     expect(() => document.dispatchEvent(new Event('pointerover'))).not.toThrow()
 
     wrapper.unmount()
+  })
+})
+
+describe('describeDefinitionTerms', () => {
+  it('points each term at its own panel with a unique id', () => {
+    const first = makeTerm({ left: 0, right: 10 })
+    const second = makeTerm({ left: 0, right: 10 })
+
+    describeDefinitionTerms(document.body)
+
+    expect(first.getAttribute('aria-describedby')).toBe(panelOf(first).id)
+    expect(second.getAttribute('aria-describedby')).toBe(panelOf(second).id)
+    expect(panelOf(first).id).not.toBe(panelOf(second).id)
+  })
+
+  it('leaves a term that is already described, and keeps an id the panel has', () => {
+    const described = makeTerm({ left: 0, right: 10 })
+    described.setAttribute('aria-describedby', 'eigen')
+    const withId = makeTerm({ left: 0, right: 10 })
+    panelOf(withId).id = 'paneel'
+
+    describeDefinitionTerms(document.body)
+
+    expect(described.getAttribute('aria-describedby')).toBe('eigen')
+    expect(withId.getAttribute('aria-describedby')).toBe('paneel')
+  })
+
+  it('skips a term without a panel', () => {
+    const term = makeTerm(null)
+
+    describeDefinitionTerms(document.body)
+
+    expect(term.hasAttribute('aria-describedby')).toBe(false)
+  })
+})
+
+describe('useDefinitionTooltips wiring and Escape', () => {
+  const Host = defineComponent({
+    setup() {
+      useDefinitionTooltips()
+      return () => null
+    },
+  })
+
+  function pressEscape(key = 'Escape') {
+    document.dispatchEvent(new KeyboardEvent('keydown', { key }))
+  }
+
+  it('describes terms on the page and terms that arrive later', async () => {
+    const present = makeTerm({ left: 0, right: 10 })
+    const wrapper = mount(Host)
+    expect(present.hasAttribute('aria-describedby')).toBe(true)
+
+    const later = makeTerm({ left: 0, right: 10 })
+    await nextTick()
+    await new Promise((resolve) => setTimeout(resolve))
+
+    expect(later.getAttribute('aria-describedby')).toBe(panelOf(later).id)
+    wrapper.unmount()
+  })
+
+  it('closes the panel of the focused term on Escape and opens it on the next focus', () => {
+    const wrapper = mount(Host)
+    const term = makeTerm({ left: 0, right: 10 })
+    term.tabIndex = 0
+    term.focus()
+
+    pressEscape()
+    expect(term.hasAttribute(DISMISSED_ATTR)).toBe(true)
+
+    term.dispatchEvent(new FocusEvent('focusin', { bubbles: true, relatedTarget: document.body }))
+    expect(term.hasAttribute(DISMISSED_ATTR)).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('closes the panel under the pointer on Escape, and keeps it closed inside the term', () => {
+    const wrapper = mount(Host)
+    const term = makeTerm({ left: 0, right: 10 })
+    term.dispatchEvent(new Event('pointerover', { bubbles: true }))
+
+    pressEscape()
+    expect(term.hasAttribute(DISMISSED_ATTR)).toBe(true)
+
+    // From the term onto its own panel: still the same visit.
+    const within = new Event('pointerover', { bubbles: true })
+    Object.defineProperty(within, 'relatedTarget', { value: term })
+    panelOf(term).dispatchEvent(within)
+    expect(term.hasAttribute(DISMISSED_ATTR)).toBe(true)
+
+    // Away and back: a new visit, so the panel may show again.
+    document.body.dispatchEvent(new Event('pointerover', { bubbles: true }))
+    term.dispatchEvent(new Event('pointerover', { bubbles: true }))
+    expect(term.hasAttribute(DISMISSED_ATTR)).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('ignores other keys, and Escape with no term in play', () => {
+    const wrapper = mount(Host)
+    const term = makeTerm({ left: 0, right: 10 })
+    term.dispatchEvent(new Event('pointerover', { bubbles: true }))
+
+    pressEscape('Enter')
+    expect(term.hasAttribute(DISMISSED_ATTR)).toBe(false)
+
+    document.body.dispatchEvent(new Event('pointerover', { bubbles: true }))
+    expect(() => pressEscape()).not.toThrow()
+    expect(term.hasAttribute(DISMISSED_ATTR)).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('stops handling Escape and watching the page once unmounted', async () => {
+    const wrapper = mount(Host)
+    const term = makeTerm({ left: 0, right: 10 })
+    term.dispatchEvent(new Event('pointerover', { bubbles: true }))
+    wrapper.unmount()
+
+    pressEscape()
+    const later = makeTerm({ left: 0, right: 10 })
+    await new Promise((resolve) => setTimeout(resolve))
+
+    expect(term.hasAttribute(DISMISSED_ATTR)).toBe(false)
+    expect(later.hasAttribute('aria-describedby')).toBe(false)
   })
 })

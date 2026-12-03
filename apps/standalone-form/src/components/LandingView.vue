@@ -178,7 +178,8 @@ async function downloadOfflineApp() {
   <AppBanner title="Invulhulpen" />
   <nldd-simple-section class="landing-view" width="60rem" padding-bottom="0">
     <nldd-container gap="24">
-    <h1>Invulhulpen voor pre-scan, DPIA en IAMA</h1>
+    <!-- The skip link's target (App.vue): the banner above is part of this view. -->
+    <h1 id="main-content">Invulhulpen voor pre-scan, DPIA en IAMA</h1>
 
     <nldd-collection layout="grid" item-min-width="380px" gap="16">
       <nldd-card v-for="card in cards" :key="card.type">
@@ -212,7 +213,7 @@ async function downloadOfflineApp() {
       </p>
       <h3>Bronnen</h3>
       <ul>
-        <li><a href="https://modellen.jenvgegevens.nl/dpia/#IntroPre-scanDPIA" target="_blank" rel="noopener noreferrer">Informatiemodellen voor de DPIA en pre-scan DPIA</a></li>
+        <li><a href="https://modellen.jenvgegevens.nl/dpia/#IntroPre-scanDPIA" target="_blank" rel="noopener noreferrer">Informatiemodellen voor de DPIA en pre-scan DPIA<span class="sr-only"> (opent in nieuw tabblad)</span></a></li>
       </ul>
     </nldd-rich-text>
 
@@ -240,8 +241,8 @@ async function downloadOfflineApp() {
       </p>
       <h3>Bronnen</h3>
       <ul>
-        <li><a href="https://www.kcbr.nl/sites/default/files/2023-08/Rapportagemodel%20DPIA%20Rijksdienst%20v3.0.docx" target="_blank" rel="noopener noreferrer">Rapportagemodel DPIA Rijksdienst</a></li>
-        <li><a href="https://www.kcbr.nl/ontwikkelen-beleid-en-regelgeving/beleidskompas/verplichte-kwaliteitseisen/data-protection-impact-assessment" target="_blank" rel="noopener noreferrer">Data Protection Impact Assessment - Kenniscentrum voor beleid en regelgeving</a></li>
+        <li><a href="https://www.kcbr.nl/sites/default/files/2023-08/Rapportagemodel%20DPIA%20Rijksdienst%20v3.0.docx" target="_blank" rel="noopener noreferrer">Rapportagemodel DPIA Rijksdienst<span class="sr-only"> (opent in nieuw tabblad)</span></a></li>
+        <li><a href="https://www.kcbr.nl/ontwikkelen-beleid-en-regelgeving/beleidskompas/verplichte-kwaliteitseisen/data-protection-impact-assessment" target="_blank" rel="noopener noreferrer">Data Protection Impact Assessment - Kenniscentrum voor beleid en regelgeving<span class="sr-only"> (opent in nieuw tabblad)</span></a></li>
       </ul>
     </nldd-rich-text>
 
@@ -263,9 +264,9 @@ async function downloadOfflineApp() {
       </p>
       <h3>Bronnen</h3>
       <ul>
-        <li><a href="https://open.overheid.nl/documenten/d0947c02-81df-4c00-83df-d88b703025f4/file" target="_blank" rel="noopener noreferrer">IAMA v2.0 - Open Overheid</a></li>
-        <li><a href="https://www.rijksoverheid.nl/documenten/2026/02/16/toelichtingsdocument-impact-assessment-mensenrechten-en-algoritmes" target="_blank" rel="noopener noreferrer">IAMA-toelichtingsdocument - Rijksoverheid</a></li>
-        <li><a href="https://minbzk.github.io/Algoritmekader/voldoen-aan-wetten-en-regels/hulpmiddelen/IAMA/" target="_blank" rel="noopener noreferrer">Algoritmekader - IAMA</a></li>
+        <li><a href="https://open.overheid.nl/documenten/d0947c02-81df-4c00-83df-d88b703025f4/file" target="_blank" rel="noopener noreferrer">IAMA v2.0 - Open Overheid<span class="sr-only"> (opent in nieuw tabblad)</span></a></li>
+        <li><a href="https://www.rijksoverheid.nl/documenten/2026/02/16/toelichtingsdocument-impact-assessment-mensenrechten-en-algoritmes" target="_blank" rel="noopener noreferrer">IAMA-toelichtingsdocument - Rijksoverheid<span class="sr-only"> (opent in nieuw tabblad)</span></a></li>
+        <li><a href="https://minbzk.github.io/Algoritmekader/voldoen-aan-wetten-en-regels/hulpmiddelen/IAMA/" target="_blank" rel="noopener noreferrer">Algoritmekader - IAMA<span class="sr-only"> (opent in nieuw tabblad)</span></a></li>
       </ul>
     </nldd-rich-text>
 
@@ -275,7 +276,7 @@ async function downloadOfflineApp() {
         De tools op deze pagina helpen je bij het initieel invullen van de pre-scan, DPIA en het IAMA. Ze sluiten aan op rijksbrede kaders. Het product van deze tools kan je exporteren en omvat alle relevante blokken die in het rapportagemodel moeten staan.
       </p>
       <p>
-        Zie ook: <a href="https://rijksportaal.overheid-i.nl/organisaties/bzk/artikelen/dg-digitalisering-en-overheidsorganisatie-dgdoo/cio-rijk/informatiebeveiliging-en-privacy/privacy-adviseurs-rijk-par.html" target="_blank" rel="noopener noreferrer">Privacy Adviseurs Rijk (PAR) - Rijksportaal</a>
+        Zie ook: <a href="https://rijksportaal.overheid-i.nl/organisaties/bzk/artikelen/dg-digitalisering-en-overheidsorganisatie-dgdoo/cio-rijk/informatiebeveiliging-en-privacy/privacy-adviseurs-rijk-par.html" target="_blank" rel="noopener noreferrer">Privacy Adviseurs Rijk (PAR) - Rijksportaal<span class="sr-only"> (opent in nieuw tabblad)</span></a>
       </p>
       <p class="version-info">Versie van de invulhulp: {{ appVersion }}</p>
     </nldd-rich-text>

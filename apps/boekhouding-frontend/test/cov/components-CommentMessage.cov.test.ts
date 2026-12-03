@@ -1,8 +1,8 @@
 /**
  * @vitest-environment jsdom
  */
-import { describe, it, expect } from 'vitest'
-import { mount, type VueWrapper } from '@vue/test-utils'
+import { describe, it, expect, vi } from 'vitest'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import CommentMessage from '../../src/components/CommentMessage.vue'
 
 function mountMessage(overrides: Record<string, unknown> = {}) {
@@ -32,6 +32,24 @@ function select(wrapper: VueWrapper, text: string) {
 }
 
 describe('CommentMessage', () => {
+  describe('focusActions', () => {
+    it('puts focus on the menu button, and does nothing while it is hidden', async () => {
+      const wrapper = mountMessage()
+      const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+      const vm = wrapper.vm as unknown as { focusActions: () => void }
+
+      vm.focusActions()
+      await flushPromises()
+      expect(focus.mock.contexts).toEqual([wrapper.get('nldd-icon-button').element])
+
+      await wrapper.setProps({ editing: true })
+      vm.focusActions()
+      await flushPromises()
+      expect(focus).toHaveBeenCalledTimes(1)
+      focus.mockRestore()
+    })
+  })
+
   describe('who, when, what', () => {
     it('renders a comment with its author, time and body', () => {
       const wrapper = mountMessage()

@@ -147,6 +147,26 @@ describe('router beforeEach guard', () => {
   })
 })
 
+describe('page title', () => {
+  it('names the page first and the site last', async () => {
+    await router.push('/projecten')
+    expect(document.title).toBe('Projecten – Invulhulpen')
+    await router.push('/toegankelijkheid')
+    expect(document.title).toBe('Toegankelijkheidsverklaring – Invulhulpen')
+  })
+
+  it('gives every route a title', () => {
+    expect(router.getRoutes().filter((r) => !r.meta.title)).toEqual([])
+  })
+
+  it('keeps the title of the page the reader stays on when navigation is blocked', async () => {
+    await router.push('/privacy')
+    mockIsAuthenticated.value = false
+    await router.push('/projecten')
+    expect(document.title).toBe('Privacyverklaring – Invulhulpen')
+  })
+})
+
 describe('previousPage', () => {
   it('remembers the page the reader leaves, named by its route', async () => {
     mockIsAuthenticated.value = true

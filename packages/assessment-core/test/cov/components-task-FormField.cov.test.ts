@@ -473,6 +473,9 @@ describe('FormField.vue', () => {
       const boxes = wrapper.findAll('nldd-checkbox-field')
       expect(boxes).toHaveLength(1)
       expect(boxes[0].attributes('checked')).toBeDefined()
+      const group = wrapper.find('div.form-field__choices')
+      expect(group.attributes('role')).toBe('group')
+      expect(group.attributes('aria-labelledby')).toBe('label-3.1-3.1[0]')
 
       boxes[0].element.dispatchEvent(new CustomEvent('change', { detail: { checked: false } }))
       await wrapper.vm.$nextTick()
@@ -1080,26 +1083,132 @@ describe('FormField.vue', () => {
   })
 
   describe('read-only role', () => {
-    it('makes the input inert and leaves the label alone', () => {
+    const choices = [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }]
+    const termChoices = [{ value: 'a', label: 'Een <span class="aiv-definition">term</span>' }]
+
+    it('keeps a text answer readable and selectable instead of inert', () => {
       const wrapper = mountField(
         { task: flatTask(), instanceId: '1.1[0]', label: 'Een <span class="aiv-definition">term</span>' },
         true,
       )
-      expect(wrapper.find('.field-group').attributes('inert')).toBeDefined()
-      expect(wrapper.find('.form-field__label').attributes('inert')).toBeUndefined()
-    })
-
-    it('leaves the input interactive for an editor', () => {
-      const wrapper = mountField({ task: flatTask(), instanceId: '1.1[0]' })
       expect(wrapper.find('.field-group').attributes('inert')).toBeUndefined()
+      expect(wrapper.find('nldd-text-field').attributes('readonly')).toBeDefined()
     })
 
-    it('makes the open-text area inert', () => {
+    it('leaves the input editable for an editor', () => {
+      const wrapper = mountField({ task: flatTask(), instanceId: '1.1[0]' })
+      expect(wrapper.find('nldd-text-field').attributes('readonly')).toBeUndefined()
+    })
+
+    it('makes the open-text editor and the date field read-only', () => {
+      const editor = mountField({ task: flatTask({ type: ['open_text'] }), instanceId: '1.1[0]' }, true)
+      expect(editor.find('nldd-text-editor').attributes('readonly')).toBeDefined()
+      expect(editor.find('nldd-text-editor').attributes('inert')).toBeUndefined()
+      const date = mountField({ task: flatTask({ type: ['date'] }), instanceId: '1.1[0]' }, true)
+      expect(date.find('nldd-date-field').attributes('readonly')).toBeDefined()
+    })
+
+    it('disables the choices so the chosen option is still announced', () => {
+      const group = mountField({ task: flatTask({ type: ['radio_option'], options: choices }), instanceId: '1.1[0]' }, true)
+      expect(group.find('nldd-radio-button-group').attributes('disabled')).toBeDefined()
+      const bare = mountField({ task: flatTask({ type: ['radio_option'], options: termChoices }), instanceId: '1.1[0]' }, true)
+      expect(bare.find('nldd-radio-button').attributes('disabled')).toBeDefined()
+      const select = mountField({ task: flatTask({ type: ['select_option'], options: choices }), instanceId: '1.1[0]' }, true)
+      expect(select.find('nldd-dropdown').attributes('disabled')).toBeDefined()
+      const multi = mountField({ task: flatTask({ type: ['multiselect_scrollable'], valueType: 'string[]', options: choices }), instanceId: '1.1[0]' }, true)
+      expect(multi.find('nldd-checkbox-field').attributes('disabled')).toBeDefined()
+      const boxes = mountField({ task: flatTask({ type: ['checkbox_option'], valueType: 'string[]', options: choices }), instanceId: '1.1[0]' }, true)
+      expect(boxes.find('nldd-checkbox').attributes('disabled')).toBeDefined()
+    })
+
+    it('leaves the choices enabled for an editor', () => {
+      const group = mountField({ task: flatTask({ type: ['radio_option'], options: choices }), instanceId: '1.1[0]' })
+      expect(group.find('nldd-radio-button-group').attributes('disabled')).toBeUndefined()
+      const boxes = mountField({ task: flatTask({ type: ['checkbox_option'], valueType: 'string[]', options: choices }), instanceId: '1.1[0]' })
+      expect(boxes.find('nldd-checkbox').attributes('disabled')).toBeUndefined()
+    })
+
+    it('ignores an input event that still reaches a handler', () => {
+      answerStore.setAnswer('1.1[0]', 'oud')
+      const wrapper = mountField({ task: flatTask(), instanceId: '1.1[0]' }, true)
+      dispatchNlddInput(wrapper.find('nldd-text-field').element, 'nieuw')
+      expect(answerStore.getAnswer('1.1[0]')).toBe('oud')
+    })
+
+    it('does not toggle a checkbox through a click on its label', () => {
       const wrapper = mountField(
-        { task: flatTask({ type: ['open_text'] }), instanceId: '1.1[0]' },
+        { task: flatTask({ type: ['checkbox_option'], valueType: 'string[]', options: choices }), instanceId: '1.1[0]' },
         true,
       )
-      expect(wrapper.find('nldd-text-editor').attributes('inert')).toBeDefined()
+      const box = wrapper.find('.form-field__choice nldd-checkbox').element as HTMLElement & { toggle?: () => void }
+      box.toggle = vi.fn()
+      box.dispatchEvent(new MouseEvent('click'))
+      expect(box.toggle).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('group name and description for assistive tech', () => {
+    const choices = [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }]
+    const termChoices = [{ value: 'a', label: 'Een <span class="aiv-definition">term</span>' }]
+    const labelled = { instanceId: '1.1[0]', label: 'Vraag', description: 'Uitleg' }
+    const labelId = 'label-1.1-1.1[0]'
+    const descriptionId = 'description-1.1-1.1[0]'
+
+    it('exposes the new-tab icon of the FRIA link as an image with a name', () => {
+      const wrapper = mountField({ task: flatTask({ in_fria: true }), instanceId: '1.1[0]', label: 'Vraag' })
+      const icon = wrapper.find('a.form-field__fria-tag nldd-icon')
+      expect(icon.attributes('role')).toBe('img')
+      expect(icon.attributes('aria-hidden')).toBe('false')
+      expect(icon.attributes('aria-label')).toBe('Opent in nieuw tabblad')
+    })
+
+    it('names the multiselect checkboxes as a group after the question', () => {
+      const wrapper = mountField({ task: flatTask({ type: ['multiselect_scrollable'], valueType: 'string[]', options: choices }), ...labelled })
+      const group = wrapper.find('div.form-field__choices')
+      expect(group.attributes('role')).toBe('group')
+      expect(group.attributes('aria-labelledby')).toBe(labelId)
+      expect(group.attributes('aria-describedby')).toBe(descriptionId)
+    })
+
+    it('names the checkbox options as a group after the question', () => {
+      const wrapper = mountField({ task: flatTask({ type: ['checkbox_option'], valueType: 'string[]', options: choices }), ...labelled })
+      const group = wrapper.find('div.form-field__choices')
+      expect(group.attributes('role')).toBe('group')
+      expect(group.attributes('aria-labelledby')).toBe(labelId)
+      expect(group.attributes('aria-describedby')).toBe(descriptionId)
+    })
+
+    it('leaves checkboxes without a question label ungrouped', () => {
+      const wrapper = mountField({ task: flatTask({ type: ['checkbox_option'], valueType: 'string[]', options: choices }), instanceId: '1.1[0]' })
+      const group = wrapper.find('div.form-field__choices')
+      expect(group.attributes('role')).toBeUndefined()
+      expect(group.attributes('aria-labelledby')).toBeUndefined()
+    })
+
+    it('ties the description to the text, editor and date controls', () => {
+      const text = mountField({ task: flatTask(), ...labelled })
+      expect(text.find('nldd-text-field').attributes('accessible-described-by')).toBe(descriptionId)
+      const editor = mountField({ task: flatTask({ type: ['open_text'] }), ...labelled })
+      expect(editor.find('nldd-text-editor').attributes('accessible-described-by')).toBe(descriptionId)
+      const date = mountField({ task: flatTask({ type: ['date'] }), ...labelled })
+      expect(date.find('nldd-date-field').attributes('accessible-described-by')).toBe(descriptionId)
+    })
+
+    it('ties the description to the radio groups and the select', () => {
+      const group = mountField({ task: flatTask({ type: ['radio_option'], options: choices }), ...labelled })
+      expect(group.find('nldd-radio-button-group').attributes('aria-describedby')).toBe(descriptionId)
+      const bare = mountField({ task: flatTask({ type: ['radio_option'], options: termChoices }), ...labelled })
+      expect(bare.find('[role="radiogroup"]').attributes('aria-describedby')).toBe(descriptionId)
+      const select = mountField({ task: flatTask({ type: ['select_option'], options: choices }), ...labelled })
+      expect(select.find('select').attributes('aria-describedby')).toBe(descriptionId)
+    })
+
+    it('points at no description when none is rendered', () => {
+      const noDescription = mountField({ task: flatTask(), instanceId: '1.1[0]', label: 'Vraag' })
+      expect(noDescription.find('nldd-text-field').attributes('accessible-described-by')).toBeUndefined()
+      // The description lives in the label block, so without a label there is none.
+      const noLabel = mountField({ task: flatTask(), instanceId: '1.1[0]', description: 'Uitleg' })
+      expect(noLabel.find('nldd-text-field').attributes('accessible-described-by')).toBeUndefined()
     })
   })
 })

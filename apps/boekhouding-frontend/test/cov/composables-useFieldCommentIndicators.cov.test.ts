@@ -39,6 +39,7 @@ function thread(overrides: Partial<CommentThread> = {}): CommentThread {
 function mountHarness(opts: {
   container: HTMLElement | null
   canComment?: boolean
+  questionOf?: (fieldId: string) => string
 } = { container: null }) {
   const containerRef = ref<HTMLElement | null>(opts.container) as Ref<HTMLElement | null>
   const canComment = ref<boolean>(opts.canComment ?? true)
@@ -47,7 +48,7 @@ function mountHarness(opts: {
 
   const Host = defineComponent({
     setup() {
-      api = useFieldCommentIndicators(containerRef, onFieldClick, canComment)
+      api = useFieldCommentIndicators(containerRef, onFieldClick, canComment, opts.questionOf)
       return () => h('div')
     },
   })
@@ -286,6 +287,55 @@ describe('useFieldCommentIndicators', () => {
       expect(btn.getAttribute('start-icon')).toBe('comment')
       expect(badgeNumber(btn)).toBe('1')
       expect(btn.getAttribute('accessible-label')).toBe('1 opmerking bij deze vraag')
+    })
+  })
+
+  // A page has one button per question; each must say which question it is for.
+  describe('naming the question', () => {
+    it.each([
+      ['no comments', [], 'Opmerking toevoegen bij: Wat is het doel?'],
+      ['open comments', [thread({ id: 't1' }), thread({ id: 't2' })], '2 opmerkingen bij: Wat is het doel?'],
+      ['only resolved comments', [thread({ id: 't1', resolvedAt: '2026-01-02T00:00:00Z' })],
+        '1 opgeloste opmerking bij: Wat is het doel?'],
+    ])('puts the question in the name with %s', async (_name, threads, expected) => {
+      const { container } = makeLabel({ id: 'label-x-1.1', withLabelContainer: true })
+      document.body.appendChild(container)
+      useCollaborationStore().threads = threads
+      await nextTick()
+
+      const questionOf = vi.fn(() => 'Wat is het doel?')
+      mountHarness({ container, questionOf })
+
+      expect(questionOf).toHaveBeenCalledWith('1.1')
+      expect(container.querySelector('nldd-button')!.getAttribute('accessible-label')).toBe(expected)
+    })
+
+    it('cuts a long question at a word and marks the cut', () => {
+      const { container } = makeLabel({ id: 'label-x-1.1', withLabelContainer: true })
+      document.body.appendChild(container)
+      const question = 'Welke categorieën persoonsgegevens worden verwerkt en van welke betrokkenen komen ze'
+      mountHarness({ container, questionOf: () => question })
+
+      expect(container.querySelector('nldd-button')!.getAttribute('accessible-label'))
+        .toBe('Opmerking toevoegen bij: Welke categorieën persoonsgegevens worden verwerkt en van…')
+    })
+
+    it('cuts a question without spaces at the limit', () => {
+      const { container } = makeLabel({ id: 'label-x-1.1', withLabelContainer: true })
+      document.body.appendChild(container)
+      mountHarness({ container, questionOf: () => 'x'.repeat(70) })
+
+      expect(container.querySelector('nldd-button')!.getAttribute('accessible-label'))
+        .toBe(`Opmerking toevoegen bij: ${'x'.repeat(60)}…`)
+    })
+
+    it('falls back to "deze vraag" when the question has no text', () => {
+      const { container } = makeLabel({ id: 'label-x-1.1', withLabelContainer: true })
+      document.body.appendChild(container)
+      mountHarness({ container, questionOf: () => '' })
+
+      expect(container.querySelector('nldd-button')!.getAttribute('accessible-label'))
+        .toBe('Opmerking toevoegen bij deze vraag')
     })
   })
 

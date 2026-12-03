@@ -196,7 +196,7 @@ legend.task-fieldset__legend--sub {
   margin-block: var(--primitives-space-8, 0.5rem);
 }
 
-.task-section h1 {
+.task-section__title {
   font-size: var(--primitives-font-size-500, 2rem);
   line-height: 1.25;
   margin-block: 0 var(--primitives-space-16, 1rem);
@@ -312,11 +312,26 @@ legend.task-fieldset__legend--sub {
   backdrop-filter: blur(0);
 }
 
+/* Covers the gap above the panel, so the pointer can travel from the term onto
+   the panel without the :hover dropping on the way (WCAG 1.4.13). */
+.aiv-definition .aiv-definition-text::before {
+  content: '';
+  position: absolute;
+  inset: auto 0 100%;
+  /* The gap plus the panel's 1px border, which sits outside this box. */
+  height: calc(var(--primitives-space-4, 4px) + 1px);
+}
+
 /* Open on hover and on keyboard focus, the way nldd-tooltip does. Without the
    focus half the explanation is unreachable without a mouse. */
 .aiv-definition:hover .aiv-definition-text,
 .aiv-definition:focus-within .aiv-definition-text {
   display: block;
+}
+
+/* Escape closes it until the next hover or focus (useDefinitionTooltips). */
+.aiv-definition[data-dismissed] .aiv-definition-text {
+  display: none;
 }
 
 /* On phones the term-anchored tooltip overflows the viewport edges, so pin it

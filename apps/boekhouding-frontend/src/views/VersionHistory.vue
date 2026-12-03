@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { assessments as assessmentsApi, type AssessmentVersion, type VersionEdit } from '../api'
 import { useTaskStore, useAnswerStore, useSchemaStore, FormType, getPlainTextWithoutDefinitions, OUTPUT_SCHEMA_URL, isImageValue, parseFieldUrn, parseInstanceId } from '@overheid-assessment/core'
+import '@nldd/design-system/banner'
 import '@nldd/design-system/box'
 import '@nldd/design-system/simple-section'
 import '@nldd/design-system/tag'
@@ -16,6 +17,7 @@ import '@nldd/design-system/modal-dialog'
 import '@nldd/design-system/multi-line-text-field'
 import '@nldd/design-system/text-field'
 import '@nldd/design-system/title'
+import '@nldd/design-system/visually-hidden'
 import KebabMenu from '../components/KebabMenu.vue'
 import { useBackLink } from '../composables/useBackLink'
 import { escapeHtml, stripHtml } from '../utils/html'
@@ -54,6 +56,7 @@ const loadMoreLabel = computed(() =>
 const role = ref<string | null>(null)
 const projectId = ref<string | null>(null)
 const loading = ref(true)
+const pageLoadFailed = ref(false)
 const canEdit = computed(() => role.value === 'owner' || role.value === 'editor')
 const canRestore = computed(() => role.value === 'owner')
 
@@ -257,8 +260,8 @@ watch(fieldRestoreModalOpen, (open) => {
   }
 })
 
-onMounted(async () => {
-  // Load schemas so task labels can be resolved in diffs
+// Load schemas so task labels can be resolved in diffs
+async function initStores() {
   if (!schemaStore.isInitialized) {
     const [dpiaModule, preScanModule, iamaModule] = await Promise.all([
       import('../../../../sources/generated/DPIA.json'),
@@ -276,19 +279,31 @@ onMounted(async () => {
       }
     }
   }
+}
 
-  const [assessment, v] = await Promise.all([
-    assessmentsApi.get(props.assessmentId),
-    assessmentsApi.versions(props.assessmentId, 1, VERSIONS_PAGE_SIZE),
-  ])
-  role.value = (assessment as any).role || null
-  projectId.value = assessment.projectId
-  versions.value = v.items
-  totalVersions.value = v.total
-  versionsPage.value = 1
-  reachedEnd.value = false
-  loading.value = false
-})
+async function loadPage() {
+  loading.value = true
+  pageLoadFailed.value = false
+  try {
+    await initStores()
+    const [assessment, v] = await Promise.all([
+      assessmentsApi.get(props.assessmentId),
+      assessmentsApi.versions(props.assessmentId, 1, VERSIONS_PAGE_SIZE),
+    ])
+    role.value = (assessment as any).role || null
+    projectId.value = assessment.projectId
+    versions.value = v.items
+    totalVersions.value = v.total
+    versionsPage.value = 1
+    reachedEnd.value = false
+  } catch {
+    pageLoadFailed.value = true
+  } finally {
+    loading.value = false
+  }
+}
+
+onMounted(loadPage)
 
 async function loadMoreVersions() {
   loadingMore.value = true
@@ -735,7 +750,13 @@ function mapEditsToDiffFields(
   <nldd-simple-section padding-top="24">
     <nldd-title size="display-3"><h1>Versiegeschiedenis</h1></nldd-title>
 
-    <div v-if="loading"><p>Laden...</p></div>
+    <p v-if="loading" role="status">Laden...</p>
+
+    <nldd-banner v-else-if="pageLoadFailed" variant="critical"
+      text="De versiegeschiedenis kon niet worden geladen."
+      supporting-text="Controleer je verbinding en probeer het opnieuw.">
+      <nldd-button slot="actions" text="Opnieuw proberen" @click="loadPage"></nldd-button>
+    </nldd-banner>
 
     <template v-else>
       <div v-if="versions.length === 0">
@@ -743,104 +764,110 @@ function mapEditsToDiffFields(
       </div>
 
       <div v-else class="version-list" :aria-busy="loadingMore">
-        <div class="version-row version-row--header">
-          <span class="version-col--toggle"></span>
-          <span class="version-col--nr">Versie</span>
-          <span class="version-col--date">Opgeslagen op</span>
-          <span class="version-col--who">Door</span>
-          <span class="version-col--desc">Beschrijving</span>
-          <span v-if="canEdit" class="version-col--action"></span>
-        </div>
-
-        <template v-for="version in versions" :key="version.id">
-          <div class="version-row" :class="{ 'version-row--expanded': expandedVersion === version.version }">
-            <span class="version-col--toggle">
-              <nldd-icon-button
-                v-if="version.version > 1"
-                size="xs"
-                appearance="neutral-transparent"
-                :icon="expandedVersion === version.version ? 'chevron-down' : 'chevron-right'"
-                :expanded="expandedVersion === version.version || undefined"
-                :text="expandedVersion === version.version ? 'Verschillen inklappen' : 'Verschillen tonen'"
-                @click="toggleDiff(version.version)"
-              ></nldd-icon-button>
-            </span>
-            <span class="version-col--nr">{{ version.version }}</span>
-            <span class="version-col--date">{{ formatDate(version.updatedAt) }}</span>
-            <span class="version-col--who">{{ version.createdByName }}</span>
-            <span class="version-col--desc">
-              <button
-                v-if="canEdit && version.changeDescription"
-                class="desc-edit-btn"
-                @click="openDescModal(version.version, version.changeDescription)"
-              >
-                {{ version.changeDescription.split('\n')[0] }}<span v-if="version.changeDescription.includes('\n')">...</span>
-                <span class="sr-only">- beschrijving bewerken</span>
-              </button>
-              <span v-else-if="version.changeDescription">{{ version.changeDescription.split('\n')[0] }}<span v-if="version.changeDescription.includes('\n')">...</span></span>
-              <span v-else></span>
-            </span>
-            <span v-if="canEdit" class="version-col--action">
-              <KebabMenu :label="`Acties voor versie ${version.version}`">
-                <nldd-menu-item
-                  :text="version.changeDescription ? 'Beschrijving bewerken' : 'Beschrijving toevoegen'"
-                  @select="openDescModal(version.version, version.changeDescription)"
-                ></nldd-menu-item>
-                <template v-if="canRestore">
-                  <nldd-menu-divider></nldd-menu-divider>
-                  <nldd-menu-item
-                    text="Herstellen naar deze versie"
-                    destructive
-                    @select="openRestoreModal(version.version)"
-                  ></nldd-menu-item>
-                </template>
-              </KebabMenu>
-            </span>
+        <!-- ARIA table roles rather than nldd-table: a version unfolds into a
+             panel across every column, which nldd-table rows cannot span. -->
+        <div role="table" aria-label="Versies">
+          <div role="row" class="version-row version-row--header">
+            <span role="columnheader" class="version-col--toggle"><nldd-visually-hidden>Verschillen</nldd-visually-hidden></span>
+            <span role="columnheader" class="version-col--nr">Versie</span>
+            <span role="columnheader" class="version-col--date">Opgeslagen op</span>
+            <span role="columnheader" class="version-col--who">Door</span>
+            <span role="columnheader" class="version-col--desc">Beschrijving</span>
+            <span v-if="canEdit" role="columnheader" class="version-col--action"><nldd-visually-hidden>Acties</nldd-visually-hidden></span>
           </div>
 
-          <!-- Diff panel -->
-          <div v-if="expandedVersion === version.version" class="diff-panel">
-            <div v-if="version.changeDescription && version.changeDescription.includes('\n')" class="diff-description">
-              <strong>Volledige beschrijving</strong>
-              <p>{{ version.changeDescription }}</p>
+          <template v-for="version in versions" :key="version.id">
+            <div role="row" class="version-row" :class="{ 'version-row--expanded': expandedVersion === version.version }">
+              <span role="cell" class="version-col--toggle">
+                <nldd-icon-button
+                  v-if="version.version > 1"
+                  size="xs"
+                  appearance="neutral-transparent"
+                  :icon="expandedVersion === version.version ? 'chevron-down' : 'chevron-right'"
+                  :expanded="expandedVersion === version.version || undefined"
+                  :text="expandedVersion === version.version ? `Verschillen van versie ${version.version} inklappen` : `Verschillen van versie ${version.version} tonen`"
+                  @click="toggleDiff(version.version)"
+                ></nldd-icon-button>
+              </span>
+              <span role="cell" class="version-col--nr">{{ version.version }}</span>
+              <span role="cell" class="version-col--date">{{ formatDate(version.updatedAt) }}</span>
+              <span role="cell" class="version-col--who">{{ version.createdByName }}</span>
+              <span role="cell" class="version-col--desc">
+                <button
+                  v-if="canEdit && version.changeDescription"
+                  class="desc-edit-btn"
+                  @click="openDescModal(version.version, version.changeDescription)"
+                >
+                  {{ version.changeDescription.split('\n')[0] }}<span v-if="version.changeDescription.includes('\n')">...</span>
+                  <span class="sr-only">- beschrijving bewerken</span>
+                </button>
+                <span v-else-if="version.changeDescription">{{ version.changeDescription.split('\n')[0] }}<span v-if="version.changeDescription.includes('\n')">...</span></span>
+                <span v-else></span>
+              </span>
+              <span v-if="canEdit" role="cell" class="version-col--action">
+                <KebabMenu :label="`Acties voor versie ${version.version}`">
+                  <nldd-menu-item
+                    :text="version.changeDescription ? 'Beschrijving bewerken' : 'Beschrijving toevoegen'"
+                    @select="openDescModal(version.version, version.changeDescription)"
+                  ></nldd-menu-item>
+                  <template v-if="canRestore">
+                    <nldd-menu-divider></nldd-menu-divider>
+                    <nldd-menu-item
+                      text="Herstellen naar deze versie"
+                      destructive
+                      @select="openRestoreModal(version.version)"
+                    ></nldd-menu-item>
+                  </template>
+                </KebabMenu>
+              </span>
             </div>
-            <div v-if="diffLoading" class="diff-loading">Verschillen laden...</div>
-            <div v-else-if="version.version <= 1" class="diff-empty">Eerste versie - geen vorige versie om mee te vergelijken.</div>
-            <div v-else-if="diffFields.length === 0" class="diff-empty">Geen inhoudelijke wijzigingen gevonden.</div>
-            <div v-else class="diff-list">
-              <div v-for="field in diffFields" :key="field.fieldId" class="diff-row">
-                <p class="diff-field">
-                  {{ field.label }}
-                  <span v-if="field.groupLabel" class="diff-field__group">{{ field.groupLabel }}</span>
-                </p>
-                <!-- grid auto-fits at 280px per column: two side by side where
-                     there is room, stacked where there is not. -->
-                <nldd-container layout="grid" gap="8">
-                  <nldd-box class="diff-old">
-                    <nldd-container padding="8" gap="4" class="diff-value">
-                      <nldd-tag class="diff-value__label" size="sm" color="critical" text="Was"></nldd-tag>
-                      <span v-html="field.oldValue.replace(/\n/g, '<br>')"></span>
-                      <div v-if="field.canRestore" class="diff-old-footer">
-                        <em class="diff-timestamp">
-                          <template v-if="field.oldTimestamp">{{ field.oldTimestamp }} · </template>versie {{ field.originVersion ?? (expandedVersion! - 1) }}
-                        </em>
-                        <KebabMenu v-if="canRestore" class="diff-kebab" label="Acties voor dit antwoord">
-                          <nldd-menu-item text="Herstel dit antwoord" @select="openFieldRestoreModal(field)"></nldd-menu-item>
-                        </KebabMenu>
-                      </div>
+
+            <!-- Diff panel -->
+            <div v-if="expandedVersion === version.version" role="row" class="diff-panel">
+              <div role="cell" :aria-colspan="canEdit ? 6 : 5">
+                <div v-if="version.changeDescription && version.changeDescription.includes('\n')" class="diff-description">
+                  <strong>Volledige beschrijving</strong>
+                  <p>{{ version.changeDescription }}</p>
+                </div>
+                <div v-if="diffLoading" class="diff-loading" role="status">Verschillen laden...</div>
+                <div v-else-if="version.version <= 1" class="diff-empty">Eerste versie - geen vorige versie om mee te vergelijken.</div>
+                <div v-else-if="diffFields.length === 0" class="diff-empty">Geen inhoudelijke wijzigingen gevonden.</div>
+                <div v-else class="diff-list">
+                  <div v-for="field in diffFields" :key="field.fieldId" class="diff-row">
+                    <p class="diff-field">
+                      {{ field.label }}
+                      <span v-if="field.groupLabel" class="diff-field__group">{{ field.groupLabel }}</span>
+                    </p>
+                    <!-- grid auto-fits at 280px per column: two side by side where
+                         there is room, stacked where there is not. -->
+                    <nldd-container layout="grid" gap="8">
+                      <nldd-box class="diff-old">
+                        <nldd-container padding="8" gap="4" class="diff-value">
+                          <nldd-tag class="diff-value__label" size="sm" color="critical" text="Was"></nldd-tag>
+                          <span v-html="field.oldValue.replace(/\n/g, '<br>')"></span>
+                          <div v-if="field.canRestore" class="diff-old-footer">
+                            <em class="diff-timestamp">
+                              <template v-if="field.oldTimestamp">{{ field.oldTimestamp }} · </template>versie {{ field.originVersion ?? (expandedVersion! - 1) }}
+                            </em>
+                            <KebabMenu v-if="canRestore" class="diff-kebab" :label="`Acties voor: ${field.label}`">
+                              <nldd-menu-item text="Herstel dit antwoord" @select="openFieldRestoreModal(field)"></nldd-menu-item>
+                            </KebabMenu>
+                          </div>
+                        </nldd-container>
+                      </nldd-box>
+                      <nldd-box class="diff-new">
+                        <nldd-container padding="8" gap="4" class="diff-value">
+                          <nldd-tag class="diff-value__label" size="sm" color="success" text="Wordt"></nldd-tag>
+                          <span v-html="field.newValue.replace(/\n/g, '<br>')"></span>
+                        </nldd-container>
+                      </nldd-box>
                     </nldd-container>
-                  </nldd-box>
-                  <nldd-box class="diff-new">
-                    <nldd-container padding="8" gap="4" class="diff-value">
-                      <nldd-tag class="diff-value__label" size="sm" color="success" text="Wordt"></nldd-tag>
-                      <span v-html="field.newValue.replace(/\n/g, '<br>')"></span>
-                    </nldd-container>
-                  </nldd-box>
-                </nldd-container>
+                  </div>
+                </div>
               </div>
             </div>
-          </div>
-        </template>
+          </template>
+        </div>
 
         <div v-if="hasMoreVersions" class="version-list__more">
           <nldd-button

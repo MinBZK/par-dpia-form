@@ -4,6 +4,7 @@ import '@nldd/design-system/modal-dialog'
 import '@nldd/design-system/button'
 import '@nldd/design-system/radio-button'
 import '@nldd/design-system/form-section'
+import '@nldd/design-system/title'
 
 export interface ConflictField {
   fieldId: string
@@ -69,13 +70,15 @@ function handleResolve() {
       </p>
 
       <nldd-form-section
-        v-for="field in fields"
+        v-for="(field, index) in fields"
         :key="field.fieldId"
       >
         <nldd-title slot="header" heading-level="3" :text="field.label"></nldd-title>
         <!-- One wrapper per section: form-section migrates every direct child
              into its fieldset, so Vue keeps patching inside a node it owns. -->
-        <div class="conflict-choices">
+        <!-- The two choices for one field form one group, named after the
+             field, and each radio is described by the value it keeps. -->
+        <div class="conflict-choices" role="radiogroup" :aria-label="field.label">
           <label
             class="conflict-option"
             :class="{ 'conflict-option--selected': selections[field.fieldId] === 'mine' }"
@@ -84,12 +87,13 @@ function handleResolve() {
               :name="`conflict-${field.fieldId}`"
               value="mine"
               accessible-label="Jouw waarde"
+              :accessible-described-by="`conflict-${index}-mine`"
               :checked="selections[field.fieldId] === 'mine' || undefined"
               @change="onConflictChoice($event, field.fieldId, 'mine')"
             ></nldd-radio-button>
             <span>
               <span class="conflict-option__label">Jouw waarde</span>
-              <span v-html="field.myFormatted"></span>
+              <span :id="`conflict-${index}-mine`" v-html="field.myFormatted"></span>
             </span>
           </label>
           <label
@@ -100,12 +104,13 @@ function handleResolve() {
               :name="`conflict-${field.fieldId}`"
               value="theirs"
               accessible-label="Andere waarde"
+              :accessible-described-by="`conflict-${index}-theirs`"
               :checked="selections[field.fieldId] === 'theirs' || undefined"
               @change="onConflictChoice($event, field.fieldId, 'theirs')"
             ></nldd-radio-button>
             <span>
               <span class="conflict-option__label">Andere waarde</span>
-              <span v-html="field.theirFormatted"></span>
+              <span :id="`conflict-${index}-theirs`" v-html="field.theirFormatted"></span>
             </span>
           </label>
         </div>

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useTaskDependencies } from '../../composables/useTaskDependencies'
 import { type Option, TaskTypeValue } from '../../models/dpia'
-import { useAnswerStore } from '../../stores/answers'
+import { type AnswerValue, useAnswerStore } from '../../stores/answers'
 import { type FlatTask } from '../../stores/tasks'
 import { useTaskStore } from '../../stores/tasks'
 import { usePrefixQuestionIds } from '../../composables/usePrefixQuestionIds'
@@ -32,9 +32,10 @@ const props = defineProps<{
   description?: string
 }>()
 
-// Read-only role: only the inputs go inert, so the term tooltips in the label
-// and the description stay hoverable.
+// Read-only role: text stays focusable and selectable (`readonly`), choices
+// stay announced (`disabled`); `inert` would hide the answer from assistive tech.
 const readonly = inject(CONTENT_READONLY_KEY, ref(false))
+const readonlyAttr = computed(() => readonly.value || undefined)
 
 const answerStore = useAnswerStore()
 const taskStore = useTaskStore()
@@ -42,6 +43,20 @@ const { getSourceOptions, getDependencySourceTaskId } = useTaskDependencies()
 const { getPrefillValueForTask } = useReferences()
 
 const prefixQuestionIds = usePrefixQuestionIds()
+
+const labelId = computed(() =>
+  props.label ? `label-${props.task.id}-${props.instanceId}` : undefined,
+)
+
+// A set of checkboxes is only a group to assistive tech when it has a name.
+const groupRole = computed(() => (labelId.value ? 'group' : undefined))
+
+// The description is rendered inside the label block, so it needs both.
+const descriptionId = computed(() =>
+  props.label && props.description
+    ? `description-${props.task.id}-${props.instanceId}`
+    : undefined,
+)
 
 const displayLabel = computed(() => {
   if (!props.label) return props.label
@@ -147,6 +162,12 @@ const currentValue = computed(() => {
   return storedAnswer
 })
 
+// Every edit goes through here: a read-only role must not write, whatever
+// event still reaches a handler.
+function setAnswer(value: AnswerValue) {
+  if (!readonly.value) answerStore.setAnswer(props.instanceId, value)
+}
+
 function safeString(value: string | boolean | null): string {
   return value !== null ? String(value) : ''
 }
@@ -165,20 +186,20 @@ const hasType = (typeToCheck: TaskTypeValue): boolean => {
 const handleTextInput = (event: Event) => {
   const detail = (event as CustomEvent<{ value?: string }>).detail
   const target = event.target as HTMLInputElement | HTMLTextAreaElement
-  answerStore.setAnswer(props.instanceId, detail?.value ?? target.value)
+  setAnswer(detail?.value ?? target.value)
 }
 
 // Select handler
 const handleSelectInput = (event: Event) => {
   const target = event.target as HTMLSelectElement
-  answerStore.setAnswer(props.instanceId, target.value)
+  setAnswer(target.value)
 }
 
 // Radio handler
 // The bare radio reports its own state; only the newly checked one matters.
 const handleRadioButtonChange = (event: Event, value: unknown) => {
   const checked = (event as CustomEvent<{ checked?: boolean }>).detail?.checked
-  if (checked) answerStore.setAnswer(props.instanceId, value as string)
+  if (checked) setAnswer(value as string)
 }
 
 // nldd-checkbox-field reports the new state in the change detail; the inner
@@ -189,7 +210,7 @@ const handleRadioButtonChange = (event: Event, value: unknown) => {
 // from inside its shadow root and is already handled there.
 const forwardLabelClick = (event: MouseEvent) => {
   const checkbox = event.currentTarget as HTMLElement & { toggle?: () => void }
-  if (event.composedPath()[0] === checkbox) checkbox.toggle?.()
+  if (!readonly.value && event.composedPath()[0] === checkbox) checkbox.toggle?.()
 }
 
 const handleCheckboxFieldChange = (event: Event, value: string) => {
@@ -199,7 +220,7 @@ const handleCheckboxFieldChange = (event: Event, value: string) => {
   const next = checked
     ? (current.includes(value) ? current : [...current, value])
     : current.filter((v) => v !== value)
-  answerStore.setAnswer(props.instanceId, next)
+  setAnswer(next)
 }
 
 // A definition tooltip in a choice label is markup, and markup cannot cross the
@@ -214,14 +235,14 @@ const plainRadioOptions = computed(() =>
 // the value (rather than toggling) makes the duplicate harmless.
 const handleRadioGroupChange = (event: Event) => {
   const value = (event as CustomEvent<{ value?: string }>).detail?.value
-  if (value !== undefined) answerStore.setAnswer(props.instanceId, value)
+  if (value !== undefined) setAnswer(value)
 }
 
 </script>
 
 <template>
   <div v-if="label" class="form-field__label">
-    <label :id="`label-${task.id}-${instanceId}`">
+    <label :id="labelId">
       <span v-html="displayLabel"></span>
     </label>
     <!-- FRIA tag is a link (interactive content) so it must NOT live inside the
@@ -232,9 +253,9 @@ const handleRadioGroupChange = (event: Event) => {
       target="_blank" rel="noopener noreferrer"
       title="Dit correspondeert met een vereiste uit art. 27 van de AI Verordening">
       art. 27 AI-verordening
-      <nldd-icon icon="square-arrow-right-top" size="16" aria-hidden="false" aria-label="Opent in nieuw tabblad"></nldd-icon>
+      <nldd-icon icon="square-arrow-right-top" size="16" role="img" aria-hidden="false" aria-label="Opent in nieuw tabblad"></nldd-icon>
     </a>
-    <div v-if="description" class="form-field__description" :id="`description-${task.id}-${instanceId}`">
+    <div v-if="description" class="form-field__description" :id="descriptionId">
       <span v-html="description"></span>
     </div>
   </div>
@@ -244,9 +265,10 @@ const handleRadioGroupChange = (event: Event) => {
   <ReferenceSuggestions :task="task" />
 
   <!-- Text input field -->
-  <div v-if="hasType('text_input')" class="field-group" :inert="readonly || undefined">
+  <div v-if="hasType('text_input')" class="field-group">
     <nldd-text-field :input-id="`field-${task.id}-${instanceId}`" dir="auto"
-      :accessible-label="accessibleLabel" :value="currentValue"
+      :accessible-label="accessibleLabel" :accessible-described-by="descriptionId"
+      :readonly="readonlyAttr" :value="currentValue"
       @input="handleTextInput"></nldd-text-field>
   </div>
 
@@ -264,9 +286,9 @@ const handleRadioGroupChange = (event: Event) => {
          read/edit switch and no second rendering of the same text: the value
          stays plain markdown, which is what the PDF export reads. -->
     <nldd-text-editor ref="textEditor" embedded
-      :inert="readonly || undefined"
+      :readonly="readonlyAttr"
       :input-id="`field-${task.id}-${instanceId}`" dir="auto"
-      :accessible-label="accessibleLabel" rows="5" resize="auto"
+      :accessible-label="accessibleLabel" :accessible-described-by="descriptionId" rows="5" resize="auto"
       :value="safeString(currentValue as string | boolean | null)"
       @input="handleTextInput"></nldd-text-editor>
     <!-- Inside the frame, under the text: the buttons act on what you are
@@ -276,16 +298,17 @@ const handleRadioGroupChange = (event: Event) => {
   </div>
 
   <!-- Select radio -->
-  <div v-else-if="hasType('radio_option')" class="field-group" :inert="readonly || undefined">
+  <div v-else-if="hasType('radio_option')" class="field-group">
     <div>
       <nldd-radio-button-group v-if="plainRadioOptions" :name="`group-${task.id}-${instanceId}`"
-        :accessible-labeled-by="label ? `label-${task.id}-${instanceId}` : undefined"
-        @change="handleRadioGroupChange">
+        :accessible-labeled-by="labelId" :aria-describedby="descriptionId"
+        :disabled="readonlyAttr" @change="handleRadioGroupChange">
         <nldd-radio-button-field v-for="option in task.options!" :key="String(option.value || '')"
           :value="safeString(option.value)" :label="optionLabel(option)"
           :checked="currentValue === option.value || undefined"></nldd-radio-button-field>
       </nldd-radio-button-group>
-      <div v-else class="form-field__choices" role="radiogroup" :aria-labelledby="label ? `label-${task.id}-${instanceId}` : undefined">
+      <div v-else class="form-field__choices" role="radiogroup" :aria-labelledby="labelId"
+        :aria-describedby="descriptionId">
         <!-- Same split as the checkboxes: the design system draws the control,
              the label stays in light DOM because it carries definition markup. -->
         <label v-for="option in task.options!" :key="String(option.value || '')" class="form-field__choice">
@@ -293,6 +316,7 @@ const handleRadioGroupChange = (event: Event) => {
             :name="`group-${task.id}-${instanceId}`"
             :accessible-label="getPlainTextWithoutDefinitions(optionLabel(option))"
             :checked="currentValue === option.value || undefined"
+            :disabled="readonlyAttr"
             @change="handleRadioButtonChange($event, option.value)"></nldd-radio-button>
           <span v-html="optionLabel(option)"></span>
         </label>
@@ -301,10 +325,10 @@ const handleRadioGroupChange = (event: Event) => {
   </div>
 
   <!-- Select dropdown -->
-  <div v-else-if="hasType('select_option')" class="field-group" :inert="readonly || undefined">
-    <nldd-dropdown>
+  <div v-else-if="hasType('select_option')" class="field-group">
+    <nldd-dropdown :disabled="readonlyAttr">
       <select :id="`field-${task.id}-${instanceId}`"
-        :aria-labelledby="label ? `label-${task.id}-${instanceId}` : undefined" :value="currentValue"
+        :aria-labelledby="labelId" :aria-describedby="descriptionId" :value="currentValue"
         @input="handleSelectInput">
         <option value="" disabled selected>Selecteer een optie</option>
         <option v-for="option in task.options" :key="String(option.value || '')" :value="option.value"
@@ -315,13 +339,15 @@ const handleRadioGroupChange = (event: Event) => {
   </div>
 
   <!-- Multi-select checkboxes in scrollable container -->
-  <div v-else-if="hasType('multiselect_scrollable')" class="field-group" :inert="readonly || undefined">
+  <div v-else-if="hasType('multiselect_scrollable')" class="field-group">
     <div class="multiselect-scrollable">
-      <div class="form-field__choices">
+      <div class="form-field__choices" :role="groupRole" :aria-labelledby="labelId"
+        :aria-describedby="descriptionId">
         <nldd-checkbox-field v-for="option in task.options!" :key="safeString(option.value)"
           class="multiselect-scrollable__option" :label="safeString(option.value)"
           :value="safeString(option.value)" :name="`group-${task.id}-${instanceId}`"
           :checked="Array.isArray(currentValue) && (currentValue as string[]).includes(safeString(option.value)) || undefined"
+          :disabled="readonlyAttr"
           @change="handleCheckboxFieldChange($event, safeString(option.value))"></nldd-checkbox-field>
       </div>
     </div>
@@ -330,19 +356,22 @@ const handleRadioGroupChange = (event: Event) => {
   <!-- Select checkbox -->
   <!-- TODO: this now always assumes the options come from a source via a dependency. We need to
   refactor.-->
-  <div v-else-if="hasType('checkbox_option')" class="field-group" :inert="readonly || undefined">
+  <div v-else-if="hasType('checkbox_option')" class="field-group">
     <div v-if="getSourceOptions(task).length > 0">
-      <div class="form-field__choices">
+      <div class="form-field__choices" :role="groupRole" :aria-labelledby="labelId"
+        :aria-describedby="descriptionId">
         <!-- option is a user free-text answer (getSourceOptions), so it is plain
              text and the design system's field can carry it. -->
         <nldd-checkbox-field v-for="option in getSourceOptions(task)" :key="option"
           :label="option" :value="option" :name="`group-${task.id}-${instanceId}`"
           :checked="Array.isArray(currentValue) && (currentValue as string[]).includes(option) || undefined"
+          :disabled="readonlyAttr"
           @change="handleCheckboxFieldChange($event, option)"></nldd-checkbox-field>
       </div>
     </div>
     <div v-else-if="task.options && task.options.length > 0">
-      <div class="form-field__choices">
+      <div class="form-field__choices" :role="groupRole" :aria-labelledby="labelId"
+        :aria-describedby="descriptionId">
         <!-- The box is the design system's; the label stays in light DOM because
              it carries definition markup, which cannot cross the shadow-DOM
              boundary. accessible-label gives the control the plain text. -->
@@ -352,6 +381,7 @@ const handleRadioGroupChange = (event: Event) => {
             :name="`group-${task.id}-${instanceId}`"
             :accessible-label="getPlainTextWithoutDefinitions(optionLabel(option))"
             :checked="Array.isArray(currentValue) && (currentValue as string[]).includes(safeString(option.value)) || undefined"
+            :disabled="readonlyAttr"
             @click="forwardLabelClick"
             @change="handleCheckboxFieldChange($event, safeString(option.value))"></nldd-checkbox>
           <span v-html="optionLabel(option)"></span>
@@ -372,9 +402,10 @@ const handleRadioGroupChange = (event: Event) => {
   <!-- Date input: value is ISO yyyy-mm-dd both ways. Bound to change, not
        input: the calendar picker only emits change, and input would write ''
        to the store on every partial keystroke. -->
-  <div v-else-if="hasType('date')" class="field-group" :inert="readonly || undefined">
+  <div v-else-if="hasType('date')" class="field-group">
     <nldd-date-field :input-id="`field-${task.id}-${instanceId}`"
-      :accessible-label="accessibleLabel" :value="currentValue"
+      :accessible-label="accessibleLabel" :accessible-described-by="descriptionId"
+      :readonly="readonlyAttr" :value="currentValue"
       @change="handleTextInput"></nldd-date-field>
   </div>
 

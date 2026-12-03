@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { nextTick, ref } from 'vue'
@@ -128,9 +128,16 @@ describe('TaskGroup rendering of a rich repeatable group', () => {
     expect(buttonByLabel(w, 'Voeg extra categorie toe')).toBeTruthy()
   })
 
-  it('makes the add button inert for a read-only viewer', () => {
+  it('leaves out the add buttons for a read-only viewer, but keeps the rows', () => {
     const w = mountGroup('2', '2[0]', false, true)
-    expect(buttonByLabel(w, 'Voeg extra categorie toe')!.attributes('inert')).toBeDefined()
+    expect(buttonByLabel(w, 'Voeg extra')).toBeUndefined()
+    expect(w.findAll('.form-field-stub').length).toBeGreaterThan(0)
+  })
+
+  it('names the group once, through the fieldset and its legend', () => {
+    const w = mountGroup('2', '2[0]')
+    expect(w.find('fieldset').attributes('aria-labelledby')).toBe('group-2-2[0]-legend')
+    expect(w.find('[role="group"]').exists()).toBe(false)
   })
 
   it('renders a nested TaskGroup for the complex non-repeatable child', () => {
@@ -922,5 +929,117 @@ describe('TaskGroup isNestedGroup: parent lookup failure', () => {
 
     const w = mountGroup('9.1', '9.1[0]')
     expect(w.find('legend').exists()).toBe(true)
+  })
+})
+
+describe('TaskGroup read-only role cannot remove items', () => {
+  const tree: Task[] = [
+    {
+      id: '2',
+      task: 'Persoonsgegevens',
+      type: ['task_group'],
+      repeatable: true,
+      item_name: 'persoonsgegeven',
+      tasks: [{ id: '2.1', task: 'Categorie', type: ['text_input'], repeatable: true }],
+    },
+  ]
+
+  it('shows no delete buttons with more than one item', async () => {
+    taskStore.init(tree, true)
+    taskStore.addRepeatableTaskInstance('2')
+    taskStore.addRepeatableTaskInstance('2.1', '2[0]')
+    const w = mountGroup('2', '2[0]', false, true)
+    await nextTick()
+    expect(buttonByLabel(w, 'Verwijder')).toBeUndefined()
+  })
+
+  it('does not delete when a confirmed delete still reaches the handler', async () => {
+    taskStore.init(tree, true)
+    taskStore.addRepeatableTaskInstance('2')
+    const w = mountGroup('2', '2[1]', false, true)
+    const vm = w.vm as unknown as { pendingDelete: unknown; confirmPendingDelete: () => void }
+    vm.pendingDelete = { instanceId: '2[1]', label: 'x', summary: { total: 0, bySection: [] } }
+    vm.confirmPendingDelete()
+    await nextTick()
+    expect(taskStore.getInstanceById('2[1]')).not.toBeNull()
+  })
+})
+
+describe('TaskGroup focus after a removal', () => {
+  const tree: Task[] = [
+    {
+      id: '2',
+      task: 'Persoonsgegevens',
+      type: ['task_group'],
+      repeatable: true,
+      item_name: 'persoonsgegeven',
+      tasks: [{ id: '2.1', task: 'Categorie', type: ['text_input'], repeatable: true, item_name: 'categorie' }],
+    },
+  ]
+
+  function mountAttached(taskId: string, instanceId: string) {
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const w = mount(TaskGroup, {
+      props: { taskId, instanceId },
+      attachTo: host,
+      global: {
+        provide: { [CONTENT_READONLY_KEY as symbol]: ref(false) },
+        stubs: { FormField: FormFieldStub, ConfirmDeleteDialog: ConfirmDeleteDialogStub },
+      },
+    })
+    mounted.push(w)
+    return w
+  }
+
+  async function flush() {
+    await nextTick()
+    await nextTick()
+  }
+
+  it('moves focus to the add button after a repeatable field is removed', async () => {
+    taskStore.init(tree, true)
+    taskStore.addRepeatableTaskInstance('2.1', '2[0]')
+    const w = mountAttached('2', '2[0]')
+    await nextTick()
+    const addButton = buttonByLabel(w, 'Voeg extra categorie toe')!
+    expect(addButton.attributes('id')).toBe('add-2.1-2[0]')
+    const focusSpy = vi.spyOn(addButton.element as HTMLElement, 'focus')
+    const deleteButtons = w.findAll('nldd-button').filter((b) => b.attributes('text') === 'Verwijder veld')
+    await deleteButtons[1].trigger('click')
+    await flush()
+    expect(focusSpy).toHaveBeenCalled()
+  })
+
+  it('moves focus to the previous item when a group removes itself', async () => {
+    taskStore.init(tree, true)
+    taskStore.addRepeatableTaskInstance('2')
+    const first = mountAttached('2', '2[0]')
+    const second = mountAttached('2', '2[1]')
+    await nextTick()
+    await buttonByLabel(second, 'Verwijder persoonsgegeven')!.trigger('click')
+    await flush()
+    expect(taskStore.getInstanceById('2[1]')).toBeNull()
+    expect(document.activeElement).toBe(first.find('legend').element)
+    expect(first.find('legend').attributes('tabindex')).toBe('-1')
+  })
+
+  it('moves focus to the next item when the first one removes itself', async () => {
+    taskStore.init(tree, true)
+    taskStore.addRepeatableTaskInstance('2')
+    const first = mountAttached('2', '2[0]')
+    const second = mountAttached('2', '2[1]')
+    await nextTick()
+    await buttonByLabel(first, 'Verwijder persoonsgegeven')!.trigger('click')
+    await flush()
+    expect(document.activeElement).toBe(second.find('legend').element)
+  })
+
+  it('leaves focus alone when the removed instance is unknown or has no neighbour', async () => {
+    taskStore.init(tree, true)
+    const w = mountAttached('2', '2[0]')
+    const vm = w.vm as unknown as { focusTargetAfterDelete: (id: string) => string | undefined }
+    expect(vm.focusTargetAfterDelete('bestaat-niet')).toBeUndefined()
+    expect(vm.focusTargetAfterDelete('2[0]')).toBeUndefined()
   })
 })

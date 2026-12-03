@@ -90,8 +90,20 @@ describe('StatusPage', () => {
     for (const card of cards) {
       expect(card.get('nldd-text').attributes('size')).toBe('xs')
       const footer = card.get('nldd-container[slot="footer"]')
-      expect(footer.get('[role="status"]').find('nldd-banner').exists()).toBe(true)
+      // One live region per card: the banner shows the state, the hidden
+      // status line says it, prefixed with the service.
+      expect(footer.findAll('[role="status"]')).toHaveLength(1)
+      expect(footer.get('nldd-banner').attributes('aria-hidden')).toBe('true')
     }
+  })
+
+  it('announces each state with the name of the service in front', async () => {
+    probe.mockResolvedValueOnce(jsonResponse({ status: 'ok' })).mockRejectedValueOnce(new Error('down'))
+    const wrapper = mountStatus()
+    expect(wrapper.get('[data-test="backend-state-status"]').text()).toBe('Status van de achterkant: Controleren')
+    await flushPromises()
+    expect(wrapper.get('[data-test="backend-state-status"]').text()).toBe('Status van de achterkant: Alles werkt')
+    expect(wrapper.get('[data-test="keycloak-state-status"]').text()).toBe('Status van de aanmeldvoorziening: Er werkt iets niet')
   })
 
   it('reports both services reachable and shows only the release version (no commit)', async () => {

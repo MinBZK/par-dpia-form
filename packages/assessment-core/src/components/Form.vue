@@ -7,7 +7,7 @@ import TaskSection from './task/TaskSection.vue'
 import FileUploadPage from './FileUploadPage.vue'
 import LiveResults from './LiveResults.vue'
 import { useTaskDependencies } from '../composables/useTaskDependencies'
-import { useTaskNavigation } from '../composables/useTaskNavigation'
+import { STEP_HEADING_ID, focusStepHeading, useTaskNavigation } from '../composables/useTaskNavigation'
 import { useConditionalHideReconcile } from '../composables/useConditionalHideReconcile'
 import { useDefinitionTooltips } from '../composables/useDefinitionTooltips'
 import { DPIA, FormType } from '../models/dpia'
@@ -21,7 +21,7 @@ import { exportToMarkdown } from '../utils/markdownExport'
 import { exportToPdf } from '../utils/pdfExport'
 import { rebuildRepeatableInstances } from '../utils/applyState'
 import { PERSISTENCE_KEY } from '../persistence'
-import { CONTENT_READONLY_KEY } from '../injectionKeys'
+import { CONTENT_READONLY_KEY, HEADING_LEVEL_KEY } from '../injectionKeys'
 import * as t from 'io-ts'
 import { computed, effectScope, inject, onMounted, onBeforeUnmount, provide, ref, toRef, watch } from 'vue'
 import '@nldd/design-system/button'
@@ -29,9 +29,11 @@ import '@nldd/design-system/checkbox-field'
 import '@nldd/design-system/divider'
 import '@nldd/design-system/toolbar'
 import '@nldd/design-system/modal-dialog'
+import '@nldd/design-system/notification'
 import '@nldd/design-system/sidebar-section'
 import '@nldd/design-system/inline-dialog'
 import '@nldd/design-system/spacer'
+import '@nldd/design-system/title'
 
 const props = withDefaults(defineProps<{
   navigation: NavigationFunctions
@@ -45,8 +47,11 @@ const props = withDefaults(defineProps<{
   commentedRootTaskIds?: string[]
   // Read-only role: the questions accept no input, the rest of the page does.
   contentInert?: boolean
+  // 2 when the host page has an h1 of its own above the form.
+  headingLevel?: 1 | 2
 }>(), {
   contentInert: false,
+  headingLevel: 1,
   showBanner: true,
   showNavHeader: true,
   showFileActions: true,
@@ -62,6 +67,10 @@ useDefinitionTooltips()
 // an inert subtree is not hit-tested, so :hover never fires. The flag travels
 // down to the individual inputs instead.
 provide(CONTENT_READONLY_KEY, toRef(props, 'contentInert'))
+// The host page names itself after the step, which only shows once started.
+const emit = defineEmits<{ started: [] }>()
+
+provide(HEADING_LEVEL_KEY, toRef(props, 'headingLevel'))
 
 // State
 const error = ref<string | null>(null)
@@ -125,6 +134,7 @@ onMounted(async () => {
     // Auto-start: skip FileUploadPage (used by boekhouding where data comes from API)
     if (props.autoStart) {
       formStarted.value = true
+      emit('started')
     }
 
     // Step 5: Sync task instances based on their dependencies.
@@ -186,7 +196,17 @@ const goToPrevious = () => {
   rawGoToPrevious()
 }
 
+const EXPORT_LABELS = { pdf: 'PDF', json: 'JSON', markdown: 'Markdown' }
+
+const exportError = ref<string | null>(null)
+// nldd-notification moves itself to a shared area outside this component,
+// where unmounting the form does not reach it.
+const exportErrorEl = ref<HTMLElement | null>(null)
+
+onBeforeUnmount(() => exportErrorEl.value?.remove())
+
 const handleExport = async (format: 'pdf' | 'json' | 'markdown') => {
+  exportError.value = null
   try {
     if (format === 'pdf') {
       await exportToPdf(taskStore, answerStore, calculationStore)
@@ -197,6 +217,7 @@ const handleExport = async (format: 'pdf' | 'json' | 'markdown') => {
     }
   } catch (error) {
     console.error(`Failed to export ${format}:`, error)
+    exportError.value = `Exporteren als ${EXPORT_LABELS[format]} is niet gelukt`
   }
 }
 
@@ -211,6 +232,8 @@ const handleStart = (fileData?: AssessmentState) => {
   }
   // Start the form regardless
   formStarted.value = true
+  emit('started')
+  void focusStepHeading()
 }
 
 const resetOpen = ref(false)
@@ -259,7 +282,7 @@ const resetDialog = ref<ModalDialogElement | null>(null)
 // consumer: without one the contents are collapsed with no way back. It measures
 // its own width, not the viewport, so this also fires on a wide screen when the
 // comment panel takes part of the row.
-type SidebarSectionElement = HTMLElement & { toggle?: () => void }
+type SidebarSectionElement = HTMLElement & { toggle?: () => void; hide?: () => void }
 
 const tocSection = ref<SidebarSectionElement | null>(null)
 const tocCollapsed = ref(false)
@@ -293,6 +316,29 @@ onBeforeUnmount(() => collapsedObserver.disconnect())
 
 // toggle() only exists once the custom element is upgraded (not in jsdom).
 const toggleToc = () => tocSection.value?.toggle?.()
+
+const tocSheetOpen = ref(false)
+
+// open and close of an overlay inside the section bubble up to it as well.
+const onTocSheetToggle = (event: Event) => {
+  if (event.target !== event.currentTarget) return
+  tocSheetOpen.value = event.type === 'open'
+  if (event.type === 'close' && focusAfterSheet) {
+    focusAfterSheet = false
+    // The sheet hands focus back to its trigger as it closes; take it on from
+    // there to the step that was chosen.
+    requestAnimationFrame(() => { void focusStepHeading() })
+  }
+}
+
+// A step chosen in the sheet: the step behind it is inert until the sheet
+// closes, so the focus move waits for that.
+let focusAfterSheet = false
+watch(currentRootTaskId, () => {
+  if (!tocSheetOpen.value) return
+  focusAfterSheet = true
+  tocSection.value?.hide?.()
+})
 
 const resetSupportingText = computed(() => {
   const lost = filledAnswerCount.value > 0
@@ -356,7 +402,8 @@ const completeAnnouncement = computed(() => {
              this would open what is already open. -->
         <nldd-toolbar-item v-if="tocCollapsed" slot="start" priority="2">
           <nldd-button appearance="accent-transparent" size="sm" start-icon="bullet-list"
-            text="Stappen" aria-haspopup="dialog" @click="toggleToc"></nldd-button>
+            text="Stappen" popup-type="dialog" :expanded="tocSheetOpen || undefined"
+            @click="toggleToc"></nldd-button>
           <nldd-menu-item slot="overflow" icon="bullet-list" text="Stappen"
             @select="toggleToc"></nldd-menu-item>
         </nldd-toolbar-item>
@@ -374,7 +421,9 @@ const completeAnnouncement = computed(() => {
 
   <!-- Show decoding error if decoding has failed. -->
   <div v-else-if="error" role="alert" aria-live="assertive">
-    <h2>Foutmelding</h2>
+    <nldd-title size="display-2">
+      <component :is="`h${headingLevel}`">Foutmelding</component>
+    </nldd-title>
     <p>Er is iets mis gegaan bij het inlezen van de vragen.</p>
     <pre>{{ error }}</pre>
   </div>
@@ -390,14 +439,14 @@ const completeAnnouncement = computed(() => {
          with the page. -->
     <nldd-sidebar-section ref="tocSection" sidebar-label="Stappen navigatie" padding-top="24"
       sticky-top="-200dvh" sticky-bottom="-200dvh"
-      @collapse-change="onTocCollapseChange">
+      @collapse-change="onTocCollapseChange" @open="onTocSheetToggle" @close="onTocSheetToggle">
       <!-- Page header inside the section, so a consumer's title bar lines up
            with the two columns instead of with its own container. -->
       <div v-if="$slots.header" slot="header">
         <!-- A consumer that hides the banner (and with it the toolbar above) has
              nowhere else to put the trigger for the collapsed contents, so it
              gets the state and the toggle to place one itself. -->
-        <slot name="header" :tocCollapsed="tocCollapsed" :toggleToc="toggleToc" />
+        <slot name="header" :tocCollapsed="tocCollapsed" :tocOpen="tocSheetOpen" :toggleToc="toggleToc" />
       </div>
 
       <nav slot="sidebar" aria-label="Stappen navigatie">
@@ -405,7 +454,7 @@ const completeAnnouncement = computed(() => {
           FormType.PRE_SCAN || namespace === FormType.IAMA" :commentedTaskIds="props.commentedRootTaskIds" />
       </nav>
 
-      <div class="form-content" role="form" aria-labelledby="current-section-heading">
+      <div class="form-content" role="form" :aria-labelledby="STEP_HEADING_ID">
         <FileUploadPage v-if="!formStarted" @start="handleStart" />
 
         <template v-else>
@@ -421,7 +470,7 @@ const completeAnnouncement = computed(() => {
           <nldd-container gap="16">
             <nldd-checkbox-field v-if="!isLastTask && !isInformationalStep"
               class="step-complete" name="step_completed" label="Markeer deze stap als afgerond"
-              :checked="stepCompleted || undefined" :inert="contentInert || undefined"
+              :checked="stepCompleted || undefined" :disabled="contentInert || undefined"
               @change="handleCompleteChange"></nldd-checkbox-field>
             <!-- The label changes on screen; this says the same thing out loud,
                  naming the step so it still makes sense out of context. -->
@@ -458,4 +507,8 @@ const completeAnnouncement = computed(() => {
     <nldd-button slot="actions" appearance="destructive" :text="`Ja, begin nieuwe ${resetLabel}`"
       @click="handleReset"></nldd-button>
   </nldd-modal-dialog>
+
+  <!-- Keyed on the message, so a repeated failure is announced again. -->
+  <nldd-notification v-if="exportError" ref="exportErrorEl" :key="exportError" variant="critical"
+    :text="exportError" supporting-text="Probeer het opnieuw." @dismiss="exportError = null"></nldd-notification>
 </template>

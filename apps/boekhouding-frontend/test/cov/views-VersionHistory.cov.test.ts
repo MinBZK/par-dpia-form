@@ -198,7 +198,7 @@ describe('VersionHistory — mount & onMounted', () => {
     taskInitialized[FormType.IAMA] = false
     apiVersions.mockResolvedValue([])
     const wrapper = mountView()
-    expect(wrapper.text()).toContain('Laden...')
+    expect(wrapper.get('[role="status"]').text()).toBe('Laden...')
     await flush()
 
     expect(schemaInit).toHaveBeenCalled()
@@ -256,7 +256,71 @@ describe('VersionHistory — mount & onMounted', () => {
   })
 })
 
+describe('VersionHistory — loading fails', () => {
+  it('says so instead of loading forever, and loads again on request', async () => {
+    apiGet.mockRejectedValueOnce(new Error('netwerk'))
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.text()).not.toContain('Laden...')
+    const banner = wrapper.get('nldd-banner')
+    // critical: the banner announces itself as an alert.
+    expect(banner.attributes('variant')).toBe('critical')
+    expect(banner.attributes('text')).toBe('De versiegeschiedenis kon niet worden geladen.')
+    expect(banner.attributes('supporting-text')).toBe('Controleer je verbinding en probeer het opnieuw.')
+
+    apiVersions.mockResolvedValueOnce({ items: [
+      { id: 'v1', version: 1, createdByName: 'Sam', updatedAt: '2026-01-01T10:00:00Z', changeDescription: null },
+    ], total: 1 })
+    await banner.get('nldd-button[text="Opnieuw proberen"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('nldd-banner').exists()).toBe(false)
+    expect(wrapper.text()).toContain('Sam')
+  })
+})
+
 describe('VersionHistory — version list rendering', () => {
+  it('gives the list table semantics, with a panel row spanning every column', async () => {
+    apiVersions.mockResolvedValue([
+      { id: 'v2', version: 2, createdByName: 'Noor', updatedAt: '2026-03-20T12:00:00Z', changeDescription: null },
+    ])
+    let resolveEdits!: (v: unknown) => void
+    apiVersionEdits.mockReturnValueOnce(new Promise((r) => { resolveEdits = r }))
+    const wrapper = mountView()
+    await flushPromises()
+
+    const table = wrapper.get('[role="table"]')
+    expect(table.attributes('aria-label')).toBe('Versies')
+    const [header, row] = table.findAll(':scope > [role="row"]')
+    expect(header.findAll('[role="columnheader"]').map((h) => h.text()))
+      .toEqual(['Verschillen', 'Versie', 'Opgeslagen op', 'Door', 'Beschrijving', 'Acties'])
+    expect(row.findAll('[role="cell"]')).toHaveLength(6)
+    // Loading more and its status are outside the table.
+    expect(table.find('.version-list__more').exists()).toBe(false)
+
+    await wrapper.get(DIFF_TOGGLE).trigger('click')
+    const panel = table.get('.diff-panel')
+    expect(panel.attributes('role')).toBe('row')
+    expect(panel.get('[role="cell"]').attributes('aria-colspan')).toBe('6')
+    expect(panel.get('.diff-loading').attributes('role')).toBe('status')
+    resolveEdits([])
+    await flushPromises()
+  })
+
+  it('spans one column less when there are no actions', async () => {
+    apiGet.mockResolvedValue({ role: 'viewer', projectId: 'p', currentVersion: 2, state: {} })
+    apiVersions.mockResolvedValue([
+      { id: 'v2', version: 2, createdByName: 'Noor', updatedAt: '2026-03-20T12:00:00Z', changeDescription: null },
+    ])
+    const wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.findAll('[role="columnheader"]')).toHaveLength(5)
+    await wrapper.get(DIFF_TOGGLE).trigger('click')
+    await flushPromises()
+    expect(wrapper.get('.diff-panel [role="cell"]').attributes('aria-colspan')).toBe('5')
+  })
+
+
   it('renders rows, formatted date, author and single-line description', async () => {
     apiVersions.mockResolvedValue([
       {
@@ -296,14 +360,15 @@ describe('VersionHistory — version list rendering', () => {
     expect(toggles[0].attributes('size')).toBe('xs')
     expect(toggles[0].attributes('appearance')).toBe('neutral-transparent')
     expect(toggles[0].attributes('icon')).toBe('chevron-right')
-    expect(toggles[0].attributes('text')).toBe('Verschillen tonen')
+    // Every row has one, so each names its own version.
+    expect(toggles[0].attributes('text')).toBe('Verschillen van versie 2 tonen')
     expect(toggles[0].attributes('expanded')).toBeUndefined()
 
     await toggles[0].trigger('click')
     await flushPromises()
     const open = wrapper.find(DIFF_TOGGLE)
     expect(open.attributes('icon')).toBe('chevron-down')
-    expect(open.attributes('text')).toBe('Verschillen inklappen')
+    expect(open.attributes('text')).toBe('Verschillen van versie 2 inklappen')
     expect(open.attributes('expanded')).toBe('true')
   })
 })
@@ -1450,7 +1515,8 @@ describe('VersionHistory — field-level restore', () => {
       version: 2,
     }, { [FormType.DPIA]: { '1.1': { id: '1.1', task: 'Naam' } }, [FormType.PRE_SCAN]: {} })
 
-    expect(wrapper.find('nldd-icon-button.diff-kebab').attributes('text')).toBe('Acties voor dit antwoord')
+    // One per changed answer, so each names the answer it acts on.
+    expect(wrapper.find('nldd-icon-button.diff-kebab').attributes('text')).toBe('Acties voor: Naam')
     await openFieldRestore(wrapper)
     expect((wrapper.vm as any).fieldRestoreModalOpen).toBe(true)
     expect(fieldRestoreDialog(wrapper).exists()).toBe(true)

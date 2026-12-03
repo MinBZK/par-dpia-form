@@ -42,6 +42,7 @@ const parseAndValidateImport = vi.fn()
 const importFromPdf = vi.fn()
 const detectImportType = vi.fn()
 vi.mock('@overheid-assessment/core', () => ({
+  focusWhenReady: async (el?: HTMLElement | null) => { el?.focus() },
   FormType: { DPIA: 'dpia', PRE_SCAN: 'prescan', IAMA: 'iama' },
   parseAndValidateImport: (...a: unknown[]) => parseAndValidateImport(...a),
   importFromPdf: (...a: unknown[]) => importFromPdf(...a),
@@ -137,6 +138,13 @@ function stubModal(wrapper: VueWrapper, selector: string) {
   return host as HTMLElement & { show: ReturnType<typeof vi.fn>; hide: ReturnType<typeof vi.fn> }
 }
 
+// NLDD buttons are plain elements in jsdom and cannot take focus there, so the
+// test watches who is asked to take it.
+const focusSpy = () => vi.spyOn(HTMLElement.prototype, 'focus')
+
+const nameEditButton = (wrapper: VueWrapper) => wrapper.find('nldd-icon-button[text="Naam bewerken"]')
+const descriptionEditButton = (wrapper: VueWrapper) => wrapper.find('nldd-icon-button[text="Beschrijving bewerken"]')
+
 // Both owner actions live in the Projectacties menu; delete is the second item.
 const menuItem = (wrapper: VueWrapper, text: string) =>
   wrapper.findAll('nldd-menu-item').find((i) => i.attributes('text') === text)
@@ -169,7 +177,7 @@ describe('ProjectDetail', () => {
         props: { projectId: 'p1' },
         global: { stubs: { RouterLink: true } },
       })
-      expect(wrapper.text()).toContain('Laden...')
+      expect(wrapper.find('[role="status"]').text()).toBe('Laden...')
     })
 
     it('shows the warning banner when loading rejects', async () => {
@@ -223,7 +231,7 @@ describe('ProjectDetail', () => {
   describe('project actions menu (KebabMenu + nldd-menu-item)', () => {
     it('renders the destructive "Project verwijderen" item behind the Projectacties trigger', async () => {
       const wrapper = await mountDetail({ project: makeProject({ role: 'owner' }) })
-      expect(wrapper.find('nldd-icon-button').attributes('text')).toBe('Projectacties')
+      expect(wrapper.find('nldd-icon-button[popup-type="menu"]').attributes('text')).toBe('Projectacties')
       const item = menuItem(wrapper, 'Project verwijderen')!
       expect(item.attributes('destructive')).toBeDefined()
       expect(menuItem(wrapper, 'Leden beheren')!.attributes('destructive')).toBeUndefined()
@@ -238,34 +246,71 @@ describe('ProjectDetail', () => {
   })
 
   describe('editable name (startEditName / saveName / cancelName)', () => {
-    it('does not enter edit mode when the role is not editable', async () => {
+    it('offers no edit button when the role is not editable', async () => {
       const wrapper = await mountDetail({ project: makeProject({ role: 'viewer' }) })
-      const h1 = wrapper.find('h1')
-      expect(h1.classes()).not.toContain('editable-field')
-      await h1.trigger('click')
-      expect(wrapper.find('nldd-text-field[accessible-label="Projectnaam"]').exists()).toBe(false)
+      expect(nameEditButton(wrapper).exists()).toBe(false)
+    })
+
+    it('keeps the heading a plain heading, with a separate pencil button to edit it', async () => {
+      const wrapper = await mountDetail({ project: makeProject({ role: 'owner', name: 'Oud' }) })
+      expect(wrapper.find('h1').attributes()).toEqual({})
+      const button = nameEditButton(wrapper)
+      expect(button.attributes('icon')).toBe('pencil')
+      expect(button.attributes('appearance')).toBe('neutral-transparent')
     })
 
     it('enters edit mode for an editable role with the current name as value', async () => {
       const wrapper = await mountDetail({ project: makeProject({ role: 'owner', name: 'Oud' }) })
-      await wrapper.find('h1').trigger('click')
+      await nameEditButton(wrapper).trigger('click')
       await flushPromises()
       const input = wrapper.find('nldd-text-field[accessible-label="Projectnaam"]')
       expect(input.exists()).toBe(true)
       expect(input.attributes('value')).toBe('Oud')
     })
 
-    it('enters edit mode via the Enter key on the heading', async () => {
+    it('moves focus into the field on edit and back to the button after cancelling', async () => {
       const wrapper = await mountDetail({ project: makeProject({ role: 'owner' }) })
-      await wrapper.find('h1').trigger('keydown.enter')
+      await nameEditButton(wrapper).trigger('click')
       await flushPromises()
+      const field = wrapper.find('nldd-text-field[accessible-label="Projectnaam"]').element as HTMLElement
+      const fieldFocus = vi.spyOn(field, 'focus')
+      await (wrapper.vm as unknown as { startEditName: () => Promise<void> }).startEditName()
+      expect(fieldFocus).toHaveBeenCalled()
+
+      const focus = focusSpy()
+      await wrapper.find('nldd-text-field[accessible-label="Projectnaam"]').trigger('keydown.escape')
+      await flushPromises()
+      expect(focus.mock.contexts).toContain(nameEditButton(wrapper).element)
+      focus.mockRestore()
+    })
+
+    it('says so and keeps the field open when saving the name fails', async () => {
+      projectsUpdate.mockRejectedValueOnce(new Error('netwerk'))
+      const wrapper = await mountDetail({ project: makeProject({ role: 'owner', name: 'Oud' }) })
+      await nameEditButton(wrapper).trigger('click')
+      await flushPromises()
+      const input = wrapper.find('nldd-text-field[accessible-label="Projectnaam"]')
+      await setField(input, 'Nieuw')
+      await input.trigger('keydown.enter')
+      await flushPromises()
+      const banner = wrapper.find('nldd-banner[variant="critical"]')
+      expect(banner.attributes('text')).toBe('De naam is niet opgeslagen. Probeer het opnieuw.')
       expect(wrapper.find('nldd-text-field[accessible-label="Projectnaam"]').exists()).toBe(true)
+
+      await findButton(wrapper.find('.editable-field-group'), 'Annuleer')!.trigger('click')
+      await flushPromises()
+      expect(wrapper.find('nldd-banner[variant="critical"]').exists()).toBe(false)
+    })
+
+    it('refines the page title with the project name', async () => {
+      await mountDetail({ project: makeProject({ name: 'Klantportaal' }) })
+      expect(document.title).toBe('Klantportaal – Invulhulpen')
     })
 
     it('saves a changed name and updates the project', async () => {
       projectsUpdate.mockResolvedValue({ name: 'Nieuw' })
       const wrapper = await mountDetail({ project: makeProject({ role: 'owner', name: 'Oud' }) })
-      await wrapper.find('h1').trigger('click')
+      await nameEditButton(wrapper).trigger('click')
       await flushPromises()
       const input = wrapper.find('nldd-text-field[accessible-label="Projectnaam"]')
       await setField(input, 'Nieuw')
@@ -278,7 +323,7 @@ describe('ProjectDetail', () => {
     it('saves via the Opslaan button', async () => {
       projectsUpdate.mockResolvedValue({ name: 'Nieuw' })
       const wrapper = await mountDetail({ project: makeProject({ role: 'owner', name: 'Oud' }) })
-      await wrapper.find('h1').trigger('click')
+      await nameEditButton(wrapper).trigger('click')
       await flushPromises()
       await setField(wrapper.find('nldd-text-field[accessible-label="Projectnaam"]'), 'Nieuw')
       const actions = wrapper.get('.editable-field-group nldd-container[layout="row"]')
@@ -291,7 +336,7 @@ describe('ProjectDetail', () => {
 
     it('does not call update when the trimmed name is empty', async () => {
       const wrapper = await mountDetail({ project: makeProject({ role: 'owner', name: 'Oud' }) })
-      await wrapper.find('h1').trigger('click')
+      await nameEditButton(wrapper).trigger('click')
       await flushPromises()
       const input = wrapper.find('nldd-text-field[accessible-label="Projectnaam"]')
       await setField(input, '   ')
@@ -303,7 +348,7 @@ describe('ProjectDetail', () => {
 
     it('does not call update when the trimmed name is unchanged', async () => {
       const wrapper = await mountDetail({ project: makeProject({ role: 'owner', name: 'Oud' }) })
-      await wrapper.find('h1').trigger('click')
+      await nameEditButton(wrapper).trigger('click')
       await flushPromises()
       const input = wrapper.find('nldd-text-field[accessible-label="Projectnaam"]')
       await setField(input, '  Oud  ')
@@ -314,7 +359,7 @@ describe('ProjectDetail', () => {
 
     it('cancels name editing with the Escape key', async () => {
       const wrapper = await mountDetail({ project: makeProject({ role: 'owner' }) })
-      await wrapper.find('h1').trigger('click')
+      await nameEditButton(wrapper).trigger('click')
       await flushPromises()
       const input = wrapper.find('nldd-text-field[accessible-label="Projectnaam"]')
       await input.trigger('keydown.escape')
@@ -324,7 +369,7 @@ describe('ProjectDetail', () => {
 
     it('cancels name editing with the Annuleer button', async () => {
       const wrapper = await mountDetail({ project: makeProject({ role: 'owner' }) })
-      await wrapper.find('h1').trigger('click')
+      await nameEditButton(wrapper).trigger('click')
       await flushPromises()
       await findButton(wrapper.find('.editable-field-group'), 'Annuleer')!.trigger('click')
       await flushPromises()
@@ -333,7 +378,7 @@ describe('ProjectDetail', () => {
 
     it('selects the name via the shadow input when the field is upgraded', async () => {
       const wrapper = await mountDetail({ project: makeProject({ role: 'owner', name: 'Oud' }) })
-      await wrapper.find('h1').trigger('click')
+      await nameEditButton(wrapper).trigger('click')
       await flushPromises()
       const host = wrapper.find('nldd-text-field[accessible-label="Projectnaam"]').element
       const select = vi.fn()
@@ -347,7 +392,7 @@ describe('ProjectDetail', () => {
 
     it('skips selecting when the shadow root exposes no input', async () => {
       const wrapper = await mountDetail({ project: makeProject({ role: 'owner', name: 'Oud' }) })
-      await wrapper.find('h1').trigger('click')
+      await nameEditButton(wrapper).trigger('click')
       await flushPromises()
       const host = wrapper.find('nldd-text-field[accessible-label="Projectnaam"]').element
       Object.defineProperty(host, 'shadowRoot', {
@@ -361,7 +406,7 @@ describe('ProjectDetail', () => {
     it('falls back to target.value when an input event carries no detail', async () => {
       projectsUpdate.mockResolvedValue({ name: 'Native' })
       const wrapper = await mountDetail({ project: makeProject({ role: 'owner', name: 'Oud' }) })
-      await wrapper.find('h1').trigger('click')
+      await nameEditButton(wrapper).trigger('click')
       await flushPromises()
       const input = wrapper.find('nldd-text-field[accessible-label="Projectnaam"]')
       ;(input.element as unknown as HTMLInputElement).value = 'Native'
@@ -386,16 +431,52 @@ describe('ProjectDetail', () => {
       expect(wrapper.find('.description-add').exists()).toBe(false)
     })
 
-    it('does not enter description edit mode when not editable', async () => {
+    it('shows the description as plain text without an edit button when not editable', async () => {
       const wrapper = await mountDetail({ project: makeProject({ role: 'viewer', description: 'Tekst' }) })
-      await wrapper.find('p.preserve-whitespace').trigger('click')
+      const p = wrapper.find('p.preserve-whitespace')
+      expect(p.text()).toBe('Tekst')
+      expect(p.attributes('role')).toBeUndefined()
+      expect(p.attributes('tabindex')).toBeUndefined()
+      expect(descriptionEditButton(wrapper).exists()).toBe(false)
+    })
+
+    it('says so and keeps the field open when saving the description fails', async () => {
+      projectsUpdate.mockRejectedValueOnce(new Error('netwerk'))
+      const wrapper = await mountDetail({ project: makeProject({ role: 'owner', description: 'Oud' }) })
+      await descriptionEditButton(wrapper).trigger('click')
       await flushPromises()
-      expect(wrapper.find('nldd-multi-line-text-field[accessible-label="Projectbeschrijving"]').exists()).toBe(false)
+      await setField(wrapper.find('nldd-multi-line-text-field[accessible-label="Projectbeschrijving"]'), 'Nieuw')
+      await findButton(wrapper.find('.editable-field-group'), 'Opslaan')!.trigger('click')
+      await flushPromises()
+      expect(wrapper.find('nldd-banner[variant="critical"]').attributes('text'))
+        .toBe('De beschrijving is niet opgeslagen. Probeer het opnieuw.')
+      expect(wrapper.find('nldd-multi-line-text-field[accessible-label="Projectbeschrijving"]').exists()).toBe(true)
+    })
+
+    it('returns focus to the edit button after saving, or to the add button once emptied', async () => {
+      projectsUpdate.mockResolvedValueOnce({ description: 'Nieuw' })
+      const wrapper = await mountDetail({ project: makeProject({ role: 'owner', description: 'Oud' }) })
+      await descriptionEditButton(wrapper).trigger('click')
+      await flushPromises()
+      await setField(wrapper.find('nldd-multi-line-text-field[accessible-label="Projectbeschrijving"]'), 'Nieuw')
+      const focus = focusSpy()
+      await findButton(wrapper.find('.editable-field-group'), 'Opslaan')!.trigger('click')
+      await flushPromises()
+      expect(focus.mock.contexts.at(-1)).toBe(descriptionEditButton(wrapper).element)
+
+      projectsUpdate.mockResolvedValueOnce({ description: '' })
+      await descriptionEditButton(wrapper).trigger('click')
+      await flushPromises()
+      await setField(wrapper.find('nldd-multi-line-text-field[accessible-label="Projectbeschrijving"]'), '')
+      await findButton(wrapper.find('.editable-field-group'), 'Opslaan')!.trigger('click')
+      await flushPromises()
+      expect(focus.mock.contexts.at(-1)).toBe(wrapper.find('.description-add').element)
+      focus.mockRestore()
     })
 
     it('enters description edit mode from the paragraph with an auto-growing field', async () => {
       const wrapper = await mountDetail({ project: makeProject({ role: 'owner', description: 'Bestaand' }) })
-      await wrapper.find('p.preserve-whitespace').trigger('click')
+      await descriptionEditButton(wrapper).trigger('click')
       await flushPromises()
       const ta = wrapper.find('nldd-multi-line-text-field[accessible-label="Projectbeschrijving"]')
       expect(ta.exists()).toBe(true)
@@ -415,7 +496,7 @@ describe('ProjectDetail', () => {
     it('saves a changed description', async () => {
       projectsUpdate.mockResolvedValue({ description: 'Vernieuwd' })
       const wrapper = await mountDetail({ project: makeProject({ role: 'owner', description: 'Oud' }) })
-      await wrapper.find('p.preserve-whitespace').trigger('click')
+      await descriptionEditButton(wrapper).trigger('click')
       await flushPromises()
       await setField(wrapper.find('nldd-multi-line-text-field[accessible-label="Projectbeschrijving"]'), 'Vernieuwd')
       await findButton(wrapper.find('.editable-field-group'), 'Opslaan')!.trigger('click')
@@ -426,7 +507,7 @@ describe('ProjectDetail', () => {
 
     it('does not save when the trimmed description is unchanged (description || "")', async () => {
       const wrapper = await mountDetail({ project: makeProject({ role: 'owner', description: 'Zelfde' }) })
-      await wrapper.find('p.preserve-whitespace').trigger('click')
+      await descriptionEditButton(wrapper).trigger('click')
       await flushPromises()
       await setField(wrapper.find('nldd-multi-line-text-field[accessible-label="Projectbeschrijving"]'), '  Zelfde  ')
       await findButton(wrapper.find('.editable-field-group'), 'Opslaan')!.trigger('click')
@@ -446,7 +527,7 @@ describe('ProjectDetail', () => {
 
     it('cancels description editing with Escape', async () => {
       const wrapper = await mountDetail({ project: makeProject({ role: 'owner', description: 'Verwerking van klantgegevens' }) })
-      await wrapper.find('p.preserve-whitespace').trigger('click')
+      await descriptionEditButton(wrapper).trigger('click')
       await flushPromises()
       await wrapper.find('nldd-multi-line-text-field[accessible-label="Projectbeschrijving"]').trigger('keydown.escape')
       await flushPromises()
@@ -455,7 +536,7 @@ describe('ProjectDetail', () => {
 
     it('cancels description editing with the Annuleer button', async () => {
       const wrapper = await mountDetail({ project: makeProject({ role: 'owner', description: 'Verwerking van klantgegevens' }) })
-      await wrapper.find('p.preserve-whitespace').trigger('click')
+      await descriptionEditButton(wrapper).trigger('click')
       await flushPromises()
       await findButton(wrapper.find('.editable-field-group'), 'Annuleer')!.trigger('click')
       await flushPromises()
@@ -503,6 +584,60 @@ describe('ProjectDetail', () => {
     it('hides the start cards for a viewer', async () => {
       const wrapper = await mountDetail({ project: makeProject({ role: 'viewer' }) })
       expect(wrapper.text()).not.toContain('Start een nieuwe assessment')
+    })
+  })
+
+  describe('start dialog semantics', () => {
+    const openDialog = async (wrapper: VueWrapper, button: string) => {
+      stubModal(wrapper, 'nldd-modal-dialog[data-test="start-dialog"]')
+      await findButton(wrapper, button)!.trigger('click')
+      await flushPromises()
+      return wrapper.find('nldd-modal-dialog[data-test="start-dialog"]')
+    }
+    const names = (group: DOMWrapper<Element>) =>
+      group.findAll('nldd-radio-button').map((r) => r.attributes('accessible-label'))
+
+    it('names every start option in a radiogroup that holds radios only', async () => {
+      const wrapper = await mountDetail({
+        project: makeProject({ role: 'owner' }),
+        assessments: [makeAssessment({ id: 'ps1', name: 'Scan A', updatedAt: '2026-03-20T00:00:00Z' })],
+      })
+      const dialog = await openDialog(wrapper, 'Start DPIA')
+      expect(dialog.find('fieldset').exists()).toBe(false)
+      const group = dialog.get('.start-dialog__options')
+      expect(group.attributes('role')).toBe('radiogroup')
+      expect(group.attributes('aria-label')).toBe('Kies een startoptie')
+      expect(names(group)).toEqual([
+        'Start een nieuwe DPIA',
+        'Neem antwoorden over uit een pre-scan',
+        'Importeer een bestaande DPIA of pre-scan',
+      ])
+      // The hint you need to choose is read with the option.
+      const importRadio = group.findAll('nldd-radio-button')[2]
+      expect(dialog.get(`#${importRadio.attributes('accessible-described-by')}`).text()).toContain('Upload een JSON- of PDF-bestand')
+
+      await pickRadio(dialog, 'prescan-project')
+      expect(group.find('nldd-radio-button[name="prescanChoice"]').exists()).toBe(false)
+      const choice = dialog.get('.start-dialog__sub-options [role="radiogroup"]')
+      expect(dialog.get(`#${choice.attributes('aria-labelledby')}`).text()).toBe('Uit welke pre-scan?')
+      expect(names(choice)).toEqual(['Scan A (20 maart 2026)'])
+
+      await pickRadio(dialog, 'import')
+      expect(group.find('nldd-file-field').exists()).toBe(false)
+      expect(dialog.find('.start-dialog__sub-options nldd-file-field').exists()).toBe(true)
+    })
+
+    it('names the IAMA and pre-scan options too', async () => {
+      const wrapper = await mountDetail({ project: makeProject({ role: 'owner' }) })
+      let dialog = await openDialog(wrapper, 'Start IAMA')
+      expect(names(dialog.get('[role="radiogroup"]'))).toEqual(['Start een nieuwe IAMA', 'Importeer een bestaande IAMA'])
+      expect(dialog.get('#start-hint-iama-import').text()).toBe('Upload een JSON- of PDF-bestand en werk verder.')
+
+      dialog = await openDialog(wrapper, 'Start pre-scan')
+      expect(names(dialog.get('[role="radiogroup"]'))).toEqual([
+        'Start een nieuwe pre-scan',
+        'Importeer een bestaande pre-scan (JSON- of PDF-bestand)',
+      ])
     })
   })
 

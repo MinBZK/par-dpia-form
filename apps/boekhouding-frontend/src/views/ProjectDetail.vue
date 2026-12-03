@@ -4,10 +4,12 @@ import { useRouter } from 'vue-router'
 import { projects as projectsApi, assessments as assessmentsApi, type Project, type AssessmentInstance } from '../api'
 import { useAnchorNav } from '../composables/useAnchorNav'
 import { usePaginatedList } from '../composables/usePaginatedList'
-import { FormType, type AssessmentState, parseAndValidateImport, importFromPdf, detectImportType } from '@overheid-assessment/core'
+import { FormType, type AssessmentState, parseAndValidateImport, importFromPdf, detectImportType, focusWhenReady } from '@overheid-assessment/core'
 import KebabMenu from '../components/KebabMenu.vue'
 import { useBackLink } from '../composables/useBackLink'
+import { usePageTitle } from '../composables/usePageTitle'
 import '@nldd/design-system/button'
+import '@nldd/design-system/icon-button'
 import '@nldd/design-system/radio-button'
 import '@nldd/design-system/simple-section'
 import '@nldd/design-system/menu'
@@ -28,6 +30,7 @@ const onCardNav = useAnchorNav()
 useBackLink().set({ text: 'Projecten', to: '/projecten' })
 
 const project = ref<Project | null>(null)
+usePageTitle(() => project.value?.name)
 const {
   items: assessmentList, total, loadingMore, loadError: moreLoadError, loadStatus, statusRef,
   hasMore, nextBatchSize, loadFirst, loadMore,
@@ -44,6 +47,10 @@ const editName = ref('')
 const editDescription = ref('')
 const nameInput = ref<HTMLElement | null>(null)
 const descriptionInput = ref<HTMLElement | null>(null)
+const nameEditButton = ref<HTMLElement | null>(null)
+const descriptionEditButton = ref<HTMLElement | null>(null)
+const descriptionAddButton = ref<HTMLElement | null>(null)
+const editError = ref<string | null>(null)
 
 // Start-form dialog state
 const startDialogRef = ref<ModalDialogElement | null>(null)
@@ -110,51 +117,71 @@ onMounted(async () => {
 
 const isEditable = () => project.value?.role === 'owner' || project.value?.role === 'editor'
 
+// The field replaces the button that opened it; once it closes, focus goes back
+// to that button rather than to the top of the page.
+const returnFocus = async (button: () => HTMLElement | null) => {
+  await nextTick()
+  await focusWhenReady(button())
+}
+
 const startEditName = async () => {
-  if (!isEditable()) return
+  editError.value = null
   editName.value = project.value!.name
   editingName.value = true
   await nextTick()
-  nameInput.value?.focus()
+  await focusWhenReady(nameInput.value)
   nameInput.value?.shadowRoot?.querySelector('input')?.select()
 }
 
-const cancelName = () => {
+const closeName = () => {
   editingName.value = false
+  editError.value = null
+  returnFocus(() => nameEditButton.value)
 }
 
 const saveName = async () => {
   const trimmed = editName.value.trim()
   if (!trimmed || trimmed === project.value!.name) {
-    editingName.value = false
+    closeName()
     return
   }
-  const updated = await projectsApi.update(props.projectId, { name: trimmed })
-  project.value = { ...project.value!, ...updated }
-  editingName.value = false
+  try {
+    const updated = await projectsApi.update(props.projectId, { name: trimmed })
+    project.value = { ...project.value!, ...updated }
+    closeName()
+  } catch {
+    editError.value = 'De naam is niet opgeslagen. Probeer het opnieuw.'
+  }
 }
 
 const startEditDescription = async () => {
-  if (!isEditable()) return
+  editError.value = null
   editDescription.value = project.value!.description || ''
   editingDescription.value = true
   await nextTick()
-  descriptionInput.value?.focus()
+  await focusWhenReady(descriptionInput.value)
 }
 
-const cancelDescription = () => {
+// Edit or add, whichever the description now has.
+const closeDescription = () => {
   editingDescription.value = false
+  editError.value = null
+  returnFocus(() => descriptionEditButton.value ?? descriptionAddButton.value)
 }
 
 const saveDescription = async () => {
   const trimmed = editDescription.value.trim()
   if (trimmed === (project.value!.description || '')) {
-    editingDescription.value = false
+    closeDescription()
     return
   }
-  const updated = await projectsApi.update(props.projectId, { description: trimmed })
-  project.value = { ...project.value!, ...updated }
-  editingDescription.value = false
+  try {
+    const updated = await projectsApi.update(props.projectId, { description: trimmed })
+    project.value = { ...project.value!, ...updated }
+    closeDescription()
+  } catch {
+    editError.value = 'De beschrijving is niet opgeslagen. Probeer het opnieuw.'
+  }
 }
 
 // Dialog handling
@@ -355,13 +382,17 @@ const formatDate = (dateStr: string) =>
 <template>
   <div>
   <nldd-simple-section padding-top="24">
-    <div v-if="loading"><p>Laden...</p></div>
+    <div v-if="loading" role="status"><p>Laden...</p></div>
 
     <nldd-banner v-else-if="loadError" variant="warning" :text="loadError"></nldd-banner>
 
     <template v-else-if="project">
       <div class="project-detail-header">
-        <h1 v-if="!editingName" :class="{ 'editable-field': isEditable() }" role="button" :tabindex="isEditable() ? 0 : undefined" :aria-label="isEditable() ? 'Klik om projectnaam te bewerken' : undefined" @click="startEditName" @keydown.enter="startEditName">{{ project.name }}</h1>
+        <nldd-container v-if="!editingName" layout="row" gap="8" vertical-alignment="center">
+          <h1>{{ project.name }}</h1>
+          <nldd-icon-button v-if="isEditable()" ref="nameEditButton" icon="pencil" text="Naam bewerken"
+            appearance="neutral-transparent" size="sm" @click="startEditName"></nldd-icon-button>
+        </nldd-container>
         <div v-else class="editable-field-group">
           <nldd-text-field
             ref="nameInput"
@@ -370,11 +401,11 @@ const formatDate = (dateStr: string) =>
             accessible-label="Projectnaam"
             @input="editName = eventValue($event)"
             @keydown.enter="saveName"
-            @keydown.escape="cancelName"
+            @keydown.escape="closeName"
           ></nldd-text-field>
           <nldd-container layout="row" gap="8" padding-top="8">
             <nldd-button appearance="primary" size="xs" text="Opslaan" @click="saveName"></nldd-button>
-            <nldd-button appearance="accent-transparent" size="xs" text="Annuleer" @click="cancelName"></nldd-button>
+            <nldd-button appearance="accent-transparent" size="xs" text="Annuleer" @click="closeName"></nldd-button>
           </nldd-container>
         </div>
         <div class="project-actions">
@@ -389,11 +420,13 @@ const formatDate = (dateStr: string) =>
         </div>
       </div>
 
-      <p v-if="!editingDescription && project.description" class="preserve-whitespace project-detail-description" :class="{ 'editable-field': isEditable() }" role="button" :tabindex="isEditable() ? 0 : undefined" :aria-label="isEditable() ? 'Klik om beschrijving te bewerken' : undefined" @click="startEditDescription" @keydown.enter="startEditDescription">{{ project.description }}</p>
-      <!-- A real button: the label used to be hidden until hover, so the option
-           was invisible on first look and unreachable on touch. -->
+      <nldd-container v-if="!editingDescription && project.description" layout="row" gap="8" vertical-alignment="top">
+        <p class="preserve-whitespace project-detail-description">{{ project.description }}</p>
+        <nldd-icon-button v-if="isEditable()" ref="descriptionEditButton" icon="pencil" text="Beschrijving bewerken"
+          appearance="neutral-transparent" size="sm" @click="startEditDescription"></nldd-icon-button>
+      </nldd-container>
       <nldd-button v-if="!editingDescription && !project.description && isEditable()"
-        class="description-add" appearance="accent-transparent" size="xs"
+        ref="descriptionAddButton" class="description-add" appearance="accent-transparent" size="xs"
         start-icon="plus" text="Beschrijving toevoegen"
         @click="startEditDescription"></nldd-button>
       <div v-if="editingDescription" class="editable-field-group">
@@ -405,13 +438,15 @@ const formatDate = (dateStr: string) =>
           resize="auto"
           accessible-label="Projectbeschrijving"
           @input="editDescription = eventValue($event)"
-          @keydown.escape="cancelDescription"
+          @keydown.escape="closeDescription"
         ></nldd-multi-line-text-field>
         <nldd-container layout="row" gap="8" padding-top="8">
           <nldd-button appearance="primary" size="xs" text="Opslaan" @click="saveDescription"></nldd-button>
-          <nldd-button appearance="accent-transparent" size="xs" text="Annuleer" @click="cancelDescription"></nldd-button>
+          <nldd-button appearance="accent-transparent" size="xs" text="Annuleer" @click="closeDescription"></nldd-button>
         </nldd-container>
       </div>
+
+      <nldd-banner v-if="editError" variant="critical" :text="editError"></nldd-banner>
 
       <div v-if="assessmentList.length > 0">
         <h2>Ga verder met een bestaande assessment</h2>
@@ -489,13 +524,14 @@ const formatDate = (dateStr: string) =>
     :text="dialogAssessmentType === 'dpia' ? 'Hoe wil je de DPIA starten?' : dialogAssessmentType === 'iama' ? 'Hoe wil je de IAMA starten?' : 'Hoe wil je de pre-scan starten?'"
     @close="closeDialog"
   >
+      <!-- A radiogroup holds radios only, so what an option opens (a choice of
+           pre-scan, a file field) follows the group instead of sitting in it. -->
       <!-- DPIA options -->
       <template v-if="dialogAssessmentType === 'dpia'">
-        <fieldset class="start-dialog__fieldset">
-          <legend class="sr-only">Kies een startoptie</legend>
-
+        <div role="radiogroup" aria-label="Kies een startoptie" class="start-dialog__options">
           <label class="start-dialog__option">
             <nldd-radio-button name="startOption" value="empty"
+              accessible-label="Start een nieuwe DPIA"
               :checked="dialogOption === 'empty' || undefined"
               @change="onStartOption($event, 'empty')"></nldd-radio-button>
             <span class="start-dialog__option-label">Start een nieuwe DPIA</span>
@@ -503,50 +539,55 @@ const formatDate = (dateStr: string) =>
 
           <label v-if="existingPrescans.length > 0" class="start-dialog__option">
             <nldd-radio-button name="startOption" value="prescan-project"
+              accessible-label="Neem antwoorden over uit een pre-scan"
               :checked="dialogOption === 'prescan-project' || undefined"
               @change="onStartOption($event, 'prescan-project')"></nldd-radio-button>
             <span class="start-dialog__option-label">Neem antwoorden over uit een pre-scan</span>
           </label>
 
-          <div v-if="dialogOption === 'prescan-project' && existingPrescans.length > 0" class="start-dialog__sub-options">
+          <label class="start-dialog__option">
+            <nldd-radio-button name="startOption" value="import"
+              accessible-label="Importeer een bestaande DPIA of pre-scan"
+              accessible-described-by="start-hint-dpia-import"
+              :checked="dialogOption === 'import' || undefined"
+              @change="onStartOption($event, 'import')"></nldd-radio-button>
+            <span class="start-dialog__option-label">
+              Importeer een bestaande DPIA of pre-scan
+              <span id="start-hint-dpia-import" class="start-dialog__option-hint">Upload een JSON- of PDF-bestand en werk verder. Pre-scan antwoorden worden automatisch overgenomen naar de DPIA.</span>
+            </span>
+          </label>
+        </div>
+
+        <div v-if="dialogOption === 'prescan-project' && existingPrescans.length > 0" class="start-dialog__sub-options">
+          <p id="prescan-choice-label" class="start-dialog__option-label">Uit welke pre-scan?</p>
+          <div role="radiogroup" aria-labelledby="prescan-choice-label">
             <label
               v-for="ps in existingPrescans"
               :key="ps.id"
               class="start-dialog__option"
             >
               <nldd-radio-button name="prescanChoice" :value="String(ps.id)"
-                :accessible-label="ps.name"
+                :accessible-label="`${ps.name} (${formatDate(ps.updatedAt)})`"
                 :checked="selectedPrescanId === ps.id || undefined"
                 @change="onPrescanChoice($event, ps.id)"></nldd-radio-button>
               <span class="start-dialog__option-label">{{ ps.name }} <span>({{ formatDate(ps.updatedAt) }})</span></span>
             </label>
           </div>
+        </div>
 
-          <label class="start-dialog__option">
-            <nldd-radio-button name="startOption" value="import"
-              :checked="dialogOption === 'import' || undefined"
-              @change="onStartOption($event, 'import')"></nldd-radio-button>
-            <span class="start-dialog__option-label">
-              Importeer een bestaande DPIA of pre-scan
-              <span class="start-dialog__option-hint">Upload een JSON- of PDF-bestand en werk verder. Pre-scan antwoorden worden automatisch overgenomen naar de DPIA.</span>
-            </span>
-          </label>
-
-          <div v-if="dialogOption === 'import'" class="start-dialog__sub-options">
-            <nldd-file-field accept=".json,.pdf"
-              accessible-label="Selecteer een JSON- of PDF-bestand"
-              @change="onFileChange"></nldd-file-field>
-          </div>
-        </fieldset>
+        <div v-if="dialogOption === 'import'" class="start-dialog__sub-options">
+          <nldd-file-field accept=".json,.pdf"
+            accessible-label="Selecteer een JSON- of PDF-bestand"
+            @change="onFileChange"></nldd-file-field>
+        </div>
       </template>
 
       <!-- IAMA options -->
       <template v-else-if="dialogAssessmentType === 'iama'">
-        <fieldset class="start-dialog__fieldset">
-          <legend class="sr-only">Kies een startoptie</legend>
-
+        <div role="radiogroup" aria-label="Kies een startoptie" class="start-dialog__options">
           <label class="start-dialog__option">
             <nldd-radio-button name="startOption" value="empty"
+              accessible-label="Start een nieuwe IAMA"
               :checked="dialogOption === 'empty' || undefined"
               @change="onStartOption($event, 'empty')"></nldd-radio-button>
             <span class="start-dialog__option-label">Start een nieuwe IAMA</span>
@@ -554,29 +595,30 @@ const formatDate = (dateStr: string) =>
 
           <label class="start-dialog__option">
             <nldd-radio-button name="startOption" value="import"
+              accessible-label="Importeer een bestaande IAMA"
+              accessible-described-by="start-hint-iama-import"
               :checked="dialogOption === 'import' || undefined"
               @change="onStartOption($event, 'import')"></nldd-radio-button>
             <span class="start-dialog__option-label">
               Importeer een bestaande IAMA
-              <span class="start-dialog__option-hint">Upload een JSON- of PDF-bestand en werk verder.</span>
+              <span id="start-hint-iama-import" class="start-dialog__option-hint">Upload een JSON- of PDF-bestand en werk verder.</span>
             </span>
           </label>
+        </div>
 
-          <div v-if="dialogOption === 'import'" class="start-dialog__sub-options">
-            <nldd-file-field accept=".json,.pdf"
-              accessible-label="Selecteer een JSON- of PDF-bestand"
-              @change="onFileChange"></nldd-file-field>
-          </div>
-        </fieldset>
+        <div v-if="dialogOption === 'import'" class="start-dialog__sub-options">
+          <nldd-file-field accept=".json,.pdf"
+            accessible-label="Selecteer een JSON- of PDF-bestand"
+            @change="onFileChange"></nldd-file-field>
+        </div>
       </template>
 
       <!-- Pre-scan options -->
       <template v-else>
-        <fieldset class="start-dialog__fieldset">
-          <legend class="sr-only">Kies een startoptie</legend>
-
+        <div role="radiogroup" aria-label="Kies een startoptie" class="start-dialog__options">
           <label class="start-dialog__option">
             <nldd-radio-button name="startOption" value="empty"
+              accessible-label="Start een nieuwe pre-scan"
               :checked="dialogOption === 'empty' || undefined"
               @change="onStartOption($event, 'empty')"></nldd-radio-button>
             <span class="start-dialog__option-label">Start een nieuwe pre-scan</span>
@@ -584,17 +626,18 @@ const formatDate = (dateStr: string) =>
 
           <label class="start-dialog__option">
             <nldd-radio-button name="startOption" value="prescan-json-upload"
+              accessible-label="Importeer een bestaande pre-scan (JSON- of PDF-bestand)"
               :checked="dialogOption === 'prescan-json-upload' || undefined"
               @change="onStartOption($event, 'prescan-json-upload')"></nldd-radio-button>
             <span class="start-dialog__option-label">Importeer een bestaande pre-scan (JSON- of PDF-bestand)</span>
           </label>
+        </div>
 
-          <div v-if="dialogOption === 'prescan-json-upload'" class="start-dialog__sub-options">
-            <nldd-file-field accept=".json,.pdf"
-              accessible-label="Selecteer een JSON- of PDF-bestand"
-              @change="onFileChange"></nldd-file-field>
-          </div>
-        </fieldset>
+        <div v-if="dialogOption === 'prescan-json-upload'" class="start-dialog__sub-options">
+          <nldd-file-field accept=".json,.pdf"
+            accessible-label="Selecteer een JSON- of PDF-bestand"
+            @change="onFileChange"></nldd-file-field>
+        </div>
       </template>
 
       <nldd-banner v-if="dialogError" variant="critical" :text="dialogError"></nldd-banner>

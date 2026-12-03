@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { mount } from '@vue/test-utils'
+import { ref } from 'vue'
+import { HEADING_LEVEL_KEY } from '../../src/injectionKeys'
 import AssessmentCard from '../../src/components/AssessmentCard.vue'
 import type { AssessmentResult, CriterionResult } from '../../src/stores/calculations'
 
@@ -38,6 +40,29 @@ describe('AssessmentCard rendering basics', () => {
       'Een beoordeling van privacyrisicos.',
     )
     expect(wrapper.find('nldd-card').exists()).toBe(true)
+  })
+
+  it('opens the definition by keyboard and links it to the term like the form terms', () => {
+    const wrapper = mount(AssessmentCard, { props: baseProps() })
+
+    const term = wrapper.find('.aiv-definition')
+    const panel = wrapper.find('.aiv-definition-text')
+    expect(term.attributes('tabindex')).toBe('0')
+    expect(term.attributes('role')).toBe('button')
+    expect(panel.attributes('id')).toBeTruthy()
+    expect(term.attributes('aria-describedby')).toBe(panel.attributes('id'))
+    // Kept out of the heading's name: it is the description, not the title.
+    expect(panel.attributes('aria-hidden')).toBe('true')
+  })
+
+  it('puts its heading one level under a step title that is an h2', () => {
+    const wrapper = mount(AssessmentCard, {
+      props: baseProps(),
+      global: { provide: { [HEADING_LEVEL_KEY as symbol]: ref(2) } },
+    })
+
+    expect(wrapper.find('nldd-title h3').exists()).toBe(true)
+    expect(wrapper.find('nldd-title h2').exists()).toBe(false)
   })
 })
 
