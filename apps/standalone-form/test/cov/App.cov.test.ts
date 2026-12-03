@@ -51,6 +51,8 @@ describe('App.vue', () => {
   it('renders the LandingView by default and not the Form', () => {
     const wrapper = mountApp()
 
+    expect(wrapper.find('nldd-shell').exists()).toBe(true)
+    expect(wrapper.find('nldd-page').exists()).toBe(true)
     expect(wrapper.findComponent(LandingStub).exists()).toBe(true)
     expect(wrapper.findComponent(FormStub).exists()).toBe(false)
 
@@ -238,5 +240,104 @@ describe('App.vue — cached sessions (#322)', () => {
     expect(form.exists()).toBe(true)
     expect(form.props('namespace')).toBe(type)
     expect(form.props('autoStart')).toBe(true)
+  })
+})
+
+describe('App.vue — page title and skip link', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    localStorage.clear()
+  })
+
+  function skipLink(wrapper: ReturnType<typeof mountApp>) {
+    return wrapper.find('nldd-skip-link')
+  }
+
+  it('names the overview page and skips past the banner to its heading', () => {
+    const wrapper = mountApp()
+
+    expect(document.title).toBe('Overzicht – Invulhulpen')
+    expect(skipLink(wrapper).attributes('slot')).toBe('header')
+    expect(skipLink(wrapper).attributes('text')).toBe('Naar hoofdinhoud')
+    expect(skipLink(wrapper).attributes('href')).toBe('#main-content')
+    // nldd-page renders the main landmark; a second one would be invalid.
+    expect(wrapper.find('main').exists()).toBe(false)
+  })
+
+  it.each([
+    ['goToPreScanDPIA', 'Pre-scan – Invulhulpen'],
+    ['goToDPIA', 'DPIA – Invulhulpen'],
+    ['goToIAMA', 'IAMA – Invulhulpen'],
+  ] as const)('%s names the form in the title before its steps are loaded', async (navFn, title) => {
+    const wrapper = mountApp()
+    const nav = wrapper.findComponent(LandingStub).props('navigation') as NavigationFunctions
+
+    nav[navFn]!()
+    await wrapper.vm.$nextTick()
+
+    expect(document.title).toBe(title)
+    expect(skipLink(wrapper).attributes('href')).toBe('#current-section-heading')
+  })
+
+  it.each([
+    ['goToPreScanDPIA', FormType.PRE_SCAN, 'Inleiding – Pre-scan – Invulhulpen'],
+    ['goToDPIA', FormType.DPIA, 'Inleiding – DPIA – Invulhulpen'],
+    ['goToIAMA', FormType.IAMA, 'Inleiding – IAMA – Invulhulpen'],
+  ] as const)('%s adds the step to the title once the form has started', async (navFn, namespace, title) => {
+    const wrapper = mountApp()
+    const nav = wrapper.findComponent(LandingStub).props('navigation') as NavigationFunctions
+    nav[navFn]!()
+    await wrapper.vm.$nextTick()
+    const taskStore = useTaskStore()
+    taskStore.flatTasks[namespace] = {
+      '0': { id: '0', task: 'Inleiding' },
+    } as unknown as typeof taskStore.flatTasks[typeof namespace]
+    taskStore.currentRootTaskId[namespace] = '0'
+
+    wrapper.findComponent({ name: 'Form' }).vm.$emit('started')
+    await wrapper.vm.$nextTick()
+
+    expect(document.title).toBe(title)
+  })
+
+  it('leaves the step out while the started form has none loaded', async () => {
+    const wrapper = mountApp()
+    const nav = wrapper.findComponent(LandingStub).props('navigation') as NavigationFunctions
+    nav.goToDPIA()
+    await wrapper.vm.$nextTick()
+
+    wrapper.findComponent({ name: 'Form' }).vm.$emit('started')
+    await wrapper.vm.$nextTick()
+
+    expect(document.title).toBe('DPIA – Invulhulpen')
+  })
+
+  it('puts the current step first, as plain text, and follows a step change', async () => {
+    const wrapper = mountApp()
+    const nav = wrapper.findComponent(LandingStub).props('navigation') as NavigationFunctions
+    nav.goToDPIA()
+    await wrapper.vm.$nextTick()
+
+    const taskStore = useTaskStore()
+    taskStore.flatTasks[FormType.DPIA] = {
+      '1': { id: '1', task: 'Rechtsgrond <span class="aiv-definition">x<span class="aiv-definition-text">uitleg</span></span>' },
+      '2': { id: '2', task: 'Risico’s' },
+    } as unknown as typeof taskStore.flatTasks[FormType.DPIA]
+    taskStore.currentRootTaskId[FormType.DPIA] = '1'
+    await wrapper.vm.$nextTick()
+    // The start page shows no step yet.
+    expect(document.title).toBe('DPIA – Invulhulpen')
+
+    wrapper.findComponent({ name: 'Form' }).vm.$emit('started')
+    await wrapper.vm.$nextTick()
+    expect(document.title).toBe('Rechtsgrond x – DPIA – Invulhulpen')
+
+    taskStore.currentRootTaskId[FormType.DPIA] = '2'
+    await wrapper.vm.$nextTick()
+    expect(document.title).toBe('Risico’s – DPIA – Invulhulpen')
+
+    nav.goToLanding()
+    await wrapper.vm.$nextTick()
+    expect(document.title).toBe('Overzicht – Invulhulpen')
   })
 })

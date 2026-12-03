@@ -15,6 +15,240 @@ build) staan kort onder "Onder de motorkap".
 
 ## [Unreleased]
 
+### Gewijzigd
+
+* Invulhulpen heeft een eigen tabbladpictogram: een document met een pen op
+  het Rijksblauw, in plaats van het blauwe vlak van eerder.
+* Een selectievakje staat weer op één lijn met de eerste regel van zijn label.
+* De verwijzing naar art. 27 AI-verordening is weer een label ter grootte van
+  zijn tekst, in plaats van een balk over de volle kolombreedte, en leest een
+  maat groter.
+* De hele interface is overgezet naar het NLDD Design System van de
+  Nederlandse Digitale Dienst. De vormgeving is vernieuwd (Rijkshuisstijl
+  blijft), met onder meer een inhoudsopgave die op smalle schermen inklapt,
+  duidelijker statuslabels bij de pre-scan-uitkomst en toegankelijkere
+  menu's en dialogen. Alle functionaliteit werkt zoals voorheen.
+* Het exportmenu noemt onder de knop "Exporteer" alleen nog het formaat
+  ("PDF", "JSON", "Markdown") in plaats van drie keer "Exporteer als ...".
+* De melding dat Invulhulpen in ontwikkeling is, staat nu als smalle
+  statusbalk boven aan het scherm in plaats van als blok in de pagina.
+* De terugkoppeling naar het overzicht of het project staat nu als
+  terugknop in de bovenbalk, niet meer als losse link in de pagina. De
+  knop noemt de bestemming ("Projecten", "Assessment"), niet "Terug
+  naar ...", zodat hij ook op een smal scherm past.
+* Onder aan elke pagina staat een voettekst met de verwijzingen naar de
+  privacyverklaring, de toegankelijkheidsverklaring en de uitleg.
+* De interface volgt standaard de donker- of lichtstand van je apparaat.
+  Wil je daarvan afwijken, dan kies je dat onder Weergave in het
+  accountmenu; die keuze wordt onthouden.
+* Lopende tekst is groter en rustiger gezet, en tekstpagina's zoals de
+  uitleg, de privacyverklaring en de toegankelijkheidsverklaring hebben
+  een beperkte regelbreedte zodat ze prettiger lezen.
+* Meldingen tijdens het samenwerken, zoals wijzigingen van anderen,
+  verschijnen nu rechtsboven in beeld en op smalle schermen boven aan.
+* Project- en assessmentkaarten zijn nu echte links: je kunt ze met het
+  toetsenbord bereiken, ze krijgen een zichtbare focusring en je kunt ze
+  met ctrl- of cmd-klik in een nieuw tabblad openen. Ze lichten niet meer
+  op bij hover; de muisaanwijzer wijst de link aan.
+* De inhoudsopgave heeft haar tijdlijn terug: elke stap is een bolletje,
+  verbonden door een doorlopende lijn. Een afgeronde stap krijgt een vinkje,
+  een stap waar je mee bezig bent een gevuld rondje met "Mee bezig" eronder, en
+  de stap waar je nu bent licht op. Het hoofdstuknummer staat weer voor de
+  titel. Staan er in een stap open opmerkingen, dan zie je dat aan een
+  pictogram onder de titel.
+* Open tekstvelden tonen de opmaak terwijl je typt: vet is vet, een kop is
+  groter. De schakelaar tussen bewerken en lezen is daarmee overbodig en
+  verdwenen — de tekst blijft gewoon markdown, dus de PDF-export verandert niet.
+* De opmaaktekens zelf verdwijnen ook uit beeld: de `#` voor een kop en de
+  sterretjes om vet staan er alleen nog op de regel waar je cursor staat, zodat
+  je ze kunt bewerken. De rest van je antwoord leest als gewone tekst.
+* Onder elk open tekstveld staat een balk met opmaakknoppen: kop of gewone
+  tekst, vet, cursief, doorhalen, een opsomming of genummerde lijst, een citaat
+  en een link. Markdown intypen blijft werken. Op een smal scherm schuiven de
+  minst gebruikte knoppen naar een "..."-menu.
+* Opmerkingen lees en schrijf je bij de vraag zelf: de knop "Opmerking" onder
+  een veld opent een kaartje met de opmerkingen van die vraag. Het
+  opmerkingenpaneel naast het formulier en de knop "Opmerkingen" in de
+  titelbalk zijn daarmee verdwenen. Het kaartje sluit je met Escape of met een
+  klik ernaast.
+* De knop "Opmerking" staat bij elke vraag op dezelfde plek: op een eigen regel
+  onder het veld, altijd zichtbaar. Zijn er open opmerkingen, dan valt de knop
+  op en staat het aantal erbij.
+* Opgeloste opmerkingen vind je terug in het kaartje van de vraag, achter de
+  schakelaar "Opgeloste opmerkingen". Daar kun je ze ook heropenen. Een vraag
+  met alleen opgeloste opmerkingen laat dat op haar knop zien.
+* In een open tekstveld kan een opmerking bij een stuk tekst horen: selecteer
+  de tekst en klik op "Opmerking". De tekst krijgt een markering; een klik
+  daarop opent de opmerking. De markering wordt voorlopig alleen in je eigen
+  browser bewaard.
+* De ledenlijst is een lijst geworden in plaats van een tabel: de naam
+  staat boven het e-mailadres, de kolomkoppen zijn verdwenen en de rijen
+  passen zich vanzelf aan smalle schermen aan.
+* Bij een bewerkingsconflict kies je nu per vraag tussen twee duidelijk
+  benoemde opties ("Jouw waarde" en "Andere waarde") in plaats van in een
+  tabel met drie kolommen. Het venster is daardoor ook niet meer extra
+  breed.
+* De wijzigingen tussen twee versies staan nu per vraag als een paar
+  "Was" en "Wordt", naast elkaar waar het past en onder elkaar waar het
+  niet past, met een rood en een groen label en even hoge vlakken.
+* In de ledenlijst staan de rolkeuzes onder elkaar uitgelijnd. De knop
+  "Verwijderen" staat bij elk lid, maar is uitgeschakeld bij de laatste
+  eigenaar, net als diens rolkeuze. Het formulier om iemand toe te voegen
+  is niet langer zo breed als de pagina.
+* De kolomkoppen in de versiegeschiedenis blijven staan tijdens het
+  scrollen, en de regels staan iets dichter op elkaar.
+* De drie puntjes van een actiemenu staan nu rechtop.
+* "Leden beheren" staat bij de projectacties achter dezelfde drie puntjes
+  als "Project verwijderen", in plaats van als losse knop ernaast.
+* De inhoudsopgave is een echte lijst geworden: de hele regel licht op
+  als je erover beweegt of hem met het toetsenbord bereikt, je loopt er
+  met de pijltjestoetsen doorheen, de regels staan compacter en nog niet
+  bezochte hoofdstukken hebben de gewone tekstkleur; het bolletje geeft
+  de status al aan.
+* De inhoudsopgave heeft geen eigen schuifbalk meer maar scrollt mee met
+  de pagina.
+* In de inhoudsopgave blijft het hoofdstuknummer staan als een hoofdstuk is
+  afgevinkt; de gevulde stip geeft aan dat het klaar is, zonder tweede vinkje.
+* De toelichting onder een vraag staat in de gewone tekstkleur; het is tekst
+  die je moet lezen, geen bijschrift.
+* De knop "Lezen" staat bij het tekstvak waar hij bij hoort, niet meer
+  rechtsboven bij de vraag.
+* De uitleg bij een begrip leest op dezelfde tekstgrootte als de rest van de
+  pagina en blijft binnen beeld, ook bij een begrip aan de rand.
+* De uitleg bij een begrip is nu ook zonder muis te openen: je bereikt een
+  begrip met de tab-toets en de uitleg verschijnt zodra het de focus heeft.
+  De muisaanwijzer is de gewone pijl, net als bij de andere onderdelen van
+  het ontwerpsysteem; de stippellijn onder het begrip geeft aan dat er
+  uitleg is.
+* Selectievakjes en keuzerondjes staan weer op één lijn met hun label.
+* De vragen staan op een vaste leesbreedte in plaats van de volle
+  paginabreedte.
+* Bij het standalone formulier staan "Begin nieuwe ..." en "Exporteer" in de
+  bovenbalk, zodat de pagina zelf alleen nog inhoud bevat.
+* De versie leest zonder de "v" van de tag: "2026.8.24" in plaats van
+  "v2026.8.24".
+* Een hoofdstuk waar je in bezig bent houdt zijn nummer in de inhoudsopgave;
+  de kleur van de stip geeft aan dat je ermee bezig bent.
+* De blokken op de startpagina van het standalone formulier staan verder uit
+  elkaar.
+* De tussenresultaten van de pre-scan hebben echte kopjes per assessment, meer
+  ruimte boven dan onder een kopje, en geen extra lijnen meer in de kaart.
+* Onder aan een stap staat "Markeer als voltooid" op zijn eigen regel boven de
+  knoppen, op elke schermbreedte hetzelfde.
+* De titelbalk van een assessment (naam, menu) lijnt uit met de
+  inhoudsopgave en de vragen eronder, in plaats van met een eigen kolom.
+* De toelichting onder een startkeuze leest in de gewone tekstkleur.
+* De uitleg- en verklaringpagina's staan in het midden van het scherm, op een
+  leesbare regelbreedte.
+* De terugknop noemt de pagina waar je vandaan komt, in plaats van "Terug".
+* Op de statuspagina is de uitkomst per onderdeel een gekleurd vlak in plaats
+  van een klein labeltje, en het icoon voor de achterkant is een server.
+* Elke pagina gebruikt dezelfde paginabreedte en marges van het design system,
+  zodat koppen, kaarten en tekst overal op dezelfde lijn beginnen.
+* De startpagina en de statuspagina staan weer op een leesbare breedte in
+  plaats van schermbreed, en er zit minder lucht tussen de bovenbalk en de
+  eerste inhoud.
+* Tussen een paginakop en de kaarten eronder zit meer ruimte.
+* De terugknop op een uitleg- of verklaringpagina brengt je terug naar de
+  pagina waar je aan het werk was, ook als je eerst nog een andere uitlegpagina
+  opende.
+* Onder aan elke pagina staat nu ook wie de invulhulp uitgeeft.
+* De datum onder de toegankelijkheidsverklaring leest als gewone (cursieve)
+  tekst.
+* Als je alleen mag lezen of alleen mag reageren, kun je nog steeds door
+  de inhoudsopgave navigeren. Eerder lag de hele kolom vast.
+* De vragen krijgen meer ruimte: de kolom is breder en de inhoudsopgave
+  staat verder naar links.
+* De uitleg bij een begrip heeft niet langer een bijna zwarte achtergrond
+  in donker thema, maar dezelfde als een kaart op de pagina.
+* Bij het uploaden van een eerder bestand stond het label "Optioneel"
+  midden in de vraagzin; dat is weggehaald.
+* Het e-mailadres bij "Lid toevoegen" wordt gecontroleerd voor het
+  versturen, met de melding onder het veld in plaats van een
+  browservenstertje.
+* De hoofdnavigatie toont niet langer een knop "Projecten" naast de
+  terugknop; het logo brengt je naar het projectoverzicht.
+
+### Opgelost
+
+* Wie alleen mag lezen of becommentariëren, hoort met een schermlezer nu ook
+  de antwoorden. De velden stonden helemaal op slot, waardoor een
+  schermlezer alleen de vragen voorlas; nu zijn ze alleen-lezen en kun je de
+  tekst selecteren en kopiëren. Het formulier wordt voor hen ook niet meer
+  lichter weergegeven, zodat tekst en links goed leesbaar blijven.
+* Na "Volgende stap", "Vorige stap" of een klik in de inhoudsopgave staat de
+  focus op de kop van de nieuwe stap, zodat een schermlezer meldt waar je
+  bent. Op een smal scherm sluit de inhoudsopgave daarbij vanzelf. Ook na het
+  wisselen van pagina begint de focus bij de inhoud.
+* Elke pagina heeft een eigen titel in het tabblad, zoals "Projecten –
+  Invulhulpen" of de naam van het assessment.
+* De koppen volgen een vaste volgorde: één hoofdkop per pagina en geen
+  overgeslagen niveaus.
+* De naam en beschrijving van een project of assessment worden weer gewoon
+  voorgelezen. Bewerken doe je met de potloodknop ernaast.
+* Selectievakjes worden samen met hun vraag voorgelezen, en de toelichting
+  onder een vraag hoort nu bij het veld. Klikken op de tekst van een optie
+  vinkt die aan.
+* De uitleg bij een begrip sluit je met Escape, en is ook in de uitkomst van
+  de pre-scan met het toetsenbord te openen.
+* Een opmerking verwijderen vraagt eerst om bevestiging.
+* Na oplossen, heropenen, reageren of verwijderen in het kaartje met
+  opmerkingen blijft de focus in het kaartje, en een schermlezer meldt wat
+  er gebeurd is.
+* De knoppen voor opmerkingen noemen de vraag waar ze bij horen.
+* De ledenlijst past op een smal scherm: rol en verwijderen staan dan in een
+  menu. Een andere rol kiezen sla je op met "Opslaan", en de lijst zegt
+  waarom de enige eigenaar niet te wijzigen is.
+* De versiegeschiedenis wordt als tabel voorgelezen, en meldt het als laden
+  mislukt.
+* In het conflictvenster wordt bij elke keuze de waarde voorgelezen.
+* Links die in een nieuw tabblad openen, zeggen dat ook. De link "hier" in de
+  inleiding van de DPIA heeft een beschrijvende tekst, en twee links in IAMA
+  vraag 4.2.2 die niets deden zijn weg.
+* De alt-tekst van de risicomatrix beschrijft nu de matrix; de toelichting
+  erbij staat als gewone tekst boven de afbeelding.
+* De zelfstandige invulhulp is als Nederlandstalig gemarkeerd en heeft een
+  link om de navigatie over te slaan.
+* Een mislukte export of een mislukt opgeslagen naam wordt gemeld.
+* Op een smal scherm klapte de inhoudsopgave weg zonder knop om haar terug te
+  halen: je kon dan niet meer tussen de stappen navigeren. Er staat nu een
+  knop "Stappen" die haar opent. Wordt de balk te smal, dan schuift "Stappen"
+  mee het menu achter de drie puntjes in, bij de andere assessmentacties.
+* Op smalle schermen kon de pagina horizontaal meeschuiven; dat is
+  verholpen, tot en met een schermbreedte van 320 pixels.
+* Wie een assessment alleen mag lezen of becommentariëren, kon de
+  toelichting bij een begrip niet meer openen en de knoppen onder de vragen
+  niet gebruiken. Alleen de invoervelden staan nu op slot.
+* De inhoudsopgave had een eigen, onzichtbare schuifbalk waardoor de laatste
+  hoofdstukken buiten beeld bleven; hij schuift nu gewoon met de pagina mee.
+* Bij de pre-scan verschoof de pagina zijwaarts bij elke volgende stap: korte
+  stappen passen op het scherm en lange niet, waardoor de schuifbalk steeds
+  verscheen en verdween. De ruimte voor de schuifbalk blijft nu gereserveerd,
+  zodat de vragen en de inhoudsopgave op hun plek blijven staan.
+
+### Onder de motorkap
+
+* Een bron bij een vraag moet een beschrijving hebben: die is de alt-tekst van
+  een bronafbeelding. Een bron zonder beschrijving wordt nu bij de
+  bronvalidatie afgekeurd
+  ([#555](https://github.com/MinBZK/par-dpia-form/issues/555)).
+* `@nldd/design-system` van 0.8.83 naar 0.30.0. De hernoemingen onderweg zijn
+  meegenomen: `variant` heet `appearance`, `nldd-app-view` heet `nldd-shell`,
+  `nldd-timeline-track-cell` heet `nldd-step-cell`, foutmeldingen lopen via
+  `nldd-validation-list`, en de `--components-*`-variabelen waarmee we
+  componenten bijstuurden bestaan niet meer.
+* De RVO component library (`@nl-rvo/*`) is volledig vervangen door
+  `@nldd/design-system` (Lit web components). De styling gebruikt nu de
+  NLDD design-tokens; de Trusted-Types-CSP staat de `lit-html`-policy toe.
+  Het standalone single-file formulier is hierdoor fors kleiner (de losse
+  RVO-CSS met fonts en iconenset verviel).
+* Het formulier "Nieuw project" gebruikt nu `nldd-form` voor zijn
+  velduitlijning in plaats van eigen marges, zodat het ritme meebeweegt met
+  het design system.
+* De valkuilen van het design system die de NLDD-plugin niet dekt, staan nu
+  in `.claude/rules/nldd-integration.md` (namen verifiëren tegen het
+  package, foutmeldingen koppelen, eigen CSS verantwoorden).
+
 ## [2026.11.25]
 
 ### Toegevoegd

@@ -33,6 +33,82 @@ Licenties van gebruikte bibliotheken
 ├── package.json:  MIT
 └── license files: MIT
 
+@codemirror/autocomplete@6.20.4 [license(s): MIT]
+├── package.json:  MIT
+└── license files: MIT
+
+@codemirror/commands@6.11.2 [license(s): MIT]
+├── package.json:  MIT
+└── license files: MIT
+
+@codemirror/lang-css@6.3.1 [license(s): MIT]
+├── package.json:  MIT
+└── license files: MIT
+
+@codemirror/lang-html@6.4.12 [license(s): MIT]
+├── package.json:  MIT
+└── license files: MIT
+
+@codemirror/lang-javascript@6.2.5 [license(s): MIT]
+├── package.json:  MIT
+└── license files: MIT
+
+@codemirror/lang-json@6.0.2 [license(s): MIT]
+├── package.json:  MIT
+└── license files: MIT
+
+@codemirror/lang-markdown@6.5.3 [license(s): MIT]
+├── package.json:  MIT
+└── license files: MIT
+
+@codemirror/lang-python@6.2.1 [license(s): MIT]
+├── package.json:  MIT
+└── license files: MIT
+
+@codemirror/lang-rust@6.0.2 [license(s): MIT]
+├── package.json:  MIT
+└── license files: MIT
+
+@codemirror/lang-sql@6.10.0 [license(s): MIT]
+├── package.json:  MIT
+└── license files: MIT
+
+@codemirror/lang-xml@6.1.0 [license(s): MIT]
+├── package.json:  MIT
+└── license files: MIT
+
+@codemirror/lang-yaml@6.1.3 [license(s): MIT]
+├── package.json:  MIT
+└── license files: MIT
+
+@codemirror/language@6.13.1 [license(s): MIT]
+├── package.json:  MIT
+└── license files: MIT
+
+@codemirror/legacy-modes@6.5.5 [license(s): MIT]
+├── package.json:  MIT
+└── license files: MIT
+
+@codemirror/lint@6.9.8 [license(s): MIT]
+├── package.json:  MIT
+└── license files: MIT
+
+@codemirror/merge@6.13.0 [license(s): MIT]
+├── package.json:  MIT
+└── license files: MIT
+
+@codemirror/state@6.7.6 [license(s): MIT]
+├── package.json:  MIT
+└── license files: MIT
+
+@codemirror/streamparser@6.0.0 [license(s): MIT]
+├── package.json:  MIT
+└── license files: MIT
+
+@codemirror/view@6.44.2 [license(s): MIT]
+├── package.json:  MIT
+└── license files: MIT
+
 @fastify/accept-negotiator@2.1.0 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
@@ -93,6 +169,18 @@ Licenties van gebruikte bibliotheken
 ├── package.json:  MIT
 └── license files: MIT
 
+@floating-ui/core@1.8.0 [license(s): MIT]
+├── package.json:  MIT
+└── license files: MIT
+
+@floating-ui/dom@1.8.0 [license(s): MIT]
+├── package.json:  MIT
+└── license files: MIT
+
+@floating-ui/utils@0.2.12 [license(s): MIT]
+├── package.json:  MIT
+└── license files: MIT
+
 @jridgewell/gen-mapping@0.3.13 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
@@ -113,21 +201,73 @@ Licenties van gebruikte bibliotheken
 ├── package.json:  MIT
 └── license files: MIT
 
+@lezer/common@1.5.7 [license(s): MIT]
+├── package.json:  MIT
+└── license files: MIT
+
+@lezer/css@1.3.9 [license(s): MIT]
+├── package.json:  MIT
+└── license files: MIT
+
+@lezer/highlight@1.2.5 [license(s): MIT]
+├── package.json:  MIT
+└── license files: MIT
+
+@lezer/html@1.3.13 [license(s): MIT]
+├── package.json:  MIT
+└── license files: MIT
+
+@lezer/javascript@1.5.7 [license(s): MIT]
+├── package.json:  MIT
+└── license files: MIT
+
+@lezer/json@1.0.3 [license(s): MIT]
+├── package.json:  MIT
+└── license files: MIT
+
+@lezer/lr@1.4.13 [license(s): MIT]
+├── package.json:  MIT
+└── license files: MIT
+
+@lezer/markdown@1.8.3 [license(s): MIT]
+├── package.json:  MIT
+└── license files: MIT
+
+@lezer/python@1.1.20 [license(s): MIT]
+├── package.json:  MIT
+└── license files: MIT
+
+@lezer/rust@1.0.3 [license(s): MIT]
+├── package.json:  MIT
+└── license files: MIT
+
+@lezer/xml@1.0.6 [license(s): MIT]
+├── package.json:  MIT
+└── license files: MIT
+
+@lezer/yaml@1.0.4 [license(s): MIT]
+├── package.json:  MIT
+└── license files: MIT
+
+@lit-labs/ssr-dom-shim@1.6.0 [license(s): BSD-3-Clause]
+├── package.json:  BSD-3-Clause
+└── license files: BSD-3-Clause
+
+@lit/reactive-element@2.1.2 [license(s): BSD-3-Clause]
+├── package.json:  BSD-3-Clause
+└── license files: BSD-3-Clause
+
 @lukeed/ms@2.0.2 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
-@nl-rvo/assets@1.0.0 [license(s): CC0 1.0]
-├── package.json:  CC0 1.0
-└── license files: CC0 1.0
+@marijn/find-cluster-break@1.0.4 [license(s): MIT]
+├── package.json:  MIT
+└── license files: MIT
 
-@nl-rvo/component-library-css@4.20.3 [license(s): CC0-1.0]
-├── package.json:  CC0-1.0
-└── license files: CC0-1.0
-
-@nl-rvo/design-tokens@2.4.2 [license(s): Unknown]
-├── package.json:  Unknown
-└── license files: Unknown
+@nldd/design-system@0.30.0 [license(s): EUPL-1.2]
+├── package.json:  EUPL-1.2
+└── license files: EUPL-1.2
 
 @noble/ciphers@1.3.0 [license(s): MIT]
 ├── package.json:  MIT
@@ -164,14 +304,6 @@ Licenties van gebruikte bibliotheken
 @swc/helpers@0.5.23 [license(s): Apache-2.0]
 ├── package.json:  Apache-2.0
 └── license files: Apache-2.0
-
-@tabler/icons@3.52.0 [license(s): MIT]
-├── package.json:  MIT
-└── license files: MIT
-
-@tabler/icons-vue@3.52.0 [license(s): MIT]
-├── package.json:  MIT
-└── license files: MIT
 
 @types/estree@1.0.8 [license(s): MIT]
 ├── package.json:  MIT
@@ -281,6 +413,10 @@ birpc@2.9.0 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
+boolbase@2.0.0 [license(s): ISC]
+├── package.json:  ISC
+└── license files: ISC
+
 brace-expansion@5.0.12 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
@@ -325,6 +461,18 @@ cookie@1.1.1 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
+crelt@1.0.7 [license(s): MIT]
+├── package.json:  MIT
+└── license files: MIT
+
+css-select@7.0.0 [license(s): BSD-2-Clause]
+├── package.json:  BSD-2-Clause
+└── license files: BSD-2-Clause
+
+css-what@8.0.0 [license(s): BSD-2-Clause]
+├── package.json:  BSD-2-Clause
+└── license files: BSD-2-Clause
+
 csstype@3.2.3 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
@@ -349,9 +497,25 @@ dfa@1.2.0 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
+dom-serializer@3.1.1 [license(s): MIT]
+├── package.json:  MIT
+└── license files: MIT
+
+domelementtype@3.0.0 [license(s): BSD-2-Clause]
+├── package.json:  BSD-2-Clause
+└── license files: BSD-2-Clause
+
+domhandler@6.0.1 [license(s): BSD-2-Clause]
+├── package.json:  BSD-2-Clause
+└── license files: BSD-2-Clause
+
 dompurify@3.4.18 [license(s): (MPL-2.0 OR Apache-2.0)]
 ├── package.json:  (MPL-2.0 OR Apache-2.0)
 └── license files: (MPL-2.0 OR Apache-2.0)
+
+domutils@4.0.2 [license(s): BSD-2-Clause]
+├── package.json:  BSD-2-Clause
+└── license files: BSD-2-Clause
 
 drizzle-orm@0.45.4 [license(s): Apache-2.0]
 ├── package.json:  Apache-2.0
@@ -449,6 +613,10 @@ html-entities@2.6.0 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
+htmlparser2@12.0.0 [license(s): MIT]
+├── package.json:  MIT
+└── license files: MIT
+
 http-errors@2.0.1 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
@@ -509,6 +677,18 @@ linebreak@1.1.0 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
+lit@3.3.3 [license(s): BSD-3-Clause]
+├── package.json:  BSD-3-Clause
+└── license files: BSD-3-Clause
+
+lit-element@4.2.2 [license(s): BSD-3-Clause]
+├── package.json:  BSD-3-Clause
+└── license files: BSD-3-Clause
+
+lit-html@3.3.3 [license(s): BSD-3-Clause]
+├── package.json:  BSD-3-Clause
+└── license files: BSD-3-Clause
+
 local-pkg@1.2.1 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
@@ -549,10 +729,6 @@ mlly@1.8.2 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
-modern-normalize@3.0.1 [license(s): MIT]
-├── package.json:  MIT
-└── license files: MIT
-
 ms@2.1.3 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
@@ -573,11 +749,19 @@ nostics@1.2.0 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
+nth-check@3.0.1 [license(s): BSD-2-Clause]
+├── package.json:  BSD-2-Clause
+└── license files: BSD-2-Clause
+
 on-exit-leak-free@2.1.2 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
 openapi-types@12.1.3 [license(s): MIT]
+├── package.json:  MIT
+└── license files: MIT
+
+oxc-parser@0.159.0 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
@@ -745,6 +929,10 @@ statuses@2.0.2 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
+style-mod@4.1.5 [license(s): MIT]
+├── package.json:  MIT
+└── license files: MIT
+
 supports-color@7.2.0 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
@@ -817,6 +1005,10 @@ vue-router@5.5.1 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
+w3c-keyname@2.2.8 [license(s): MIT]
+├── package.json:  MIT
+└── license files: MIT
+
 webpack-virtual-modules@0.6.2 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
@@ -829,4 +1021,4 @@ yaml@2.9.0 [license(s): ISC]
 ├── package.json:  ISC
 └── license files: ISC
 
-LICENSES: (MIT AND Zlib), (MPL-2.0 OR Apache-2.0), 0BSD, Apache-2.0, BSD-2-Clause, BSD-3-Clause, BlueOak-1.0.0, CC0 1.0, CC0-1.0, ISC, MIT, MPL-2.0, Unknown, Unlicense
+LICENSES: (MIT AND Zlib), (MPL-2.0 OR Apache-2.0), 0BSD, Apache-2.0, BSD-2-Clause, BSD-3-Clause, BlueOak-1.0.0, EUPL-1.2, ISC, MIT, MPL-2.0, Unlicense

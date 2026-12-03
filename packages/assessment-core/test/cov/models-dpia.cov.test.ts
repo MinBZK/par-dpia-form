@@ -27,7 +27,7 @@ describe('codecs decode valid values', () => {
           id: '2.1',
           type: ['text_input'],
           options: [{ value: 'email', label: 'E-mailadres' }, { value: true }, { value: null }],
-          sources: [{ source: 'AVG art. 5', description: 'Beginselen verwerking' }, { source: 'AVG art. 6' }],
+          sources: [{ source: 'AVG art. 5', description: 'Beginselen verwerking' }, { source: 'AVG art. 6', description: 'Rechtmatigheid' }],
           dependencies: [
             {
               type: 'visibility',
@@ -80,8 +80,8 @@ describe('codecs decode valid values', () => {
     expect(isRight(result)).toBe(true)
   })
 
-  it('decodes Source with and without description', () => {
-    expect(isRight(dpia.Source.decode({ source: 'AVG art. 35' }))).toBe(true)
+  it('decodes a Source only with a description', () => {
+    expect(isRight(dpia.Source.decode({ source: 'AVG art. 35' }))).toBe(false)
     expect(isRight(dpia.Source.decode({ source: 'AVG art. 35', description: 'DPIA-verplichting' }))).toBe(true)
   })
 

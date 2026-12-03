@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, provide, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, onUnmounted, provide, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   Form,
@@ -14,16 +14,30 @@ import {
   PERSISTENCE_KEY,
   sanitizeAnswers,
   type NavigationFunctions,
+  getPlainTextWithoutDefinitions,
+  focusWhenReady,
 } from '@overheid-assessment/core'
 import { assessments as assessmentsApi, type AssessmentInstance } from '../api'
 import { createApiPersistence } from '../ApiPersistence'
-import { IconArrowLeft, IconDotsVertical } from '@tabler/icons-vue'
-import AppHeader from '../components/AppHeader.vue'
+import '@nldd/design-system/button'
+import '@nldd/design-system/icon-button'
+import '@nldd/design-system/page'
+import '@nldd/design-system/simple-section'
+import '@nldd/design-system/text-field'
+import '@nldd/design-system/modal-dialog'
+import '@nldd/design-system/banner'
+import '@nldd/design-system/spacer'
+import '@nldd/design-system/menu'
+import '@nldd/design-system/toolbar'
+import '@nldd/design-system/notification'
+import '@nldd/design-system/popover'
 import ConflictResolutionDialog from '../components/ConflictResolutionDialog.vue'
-import CommentBadge from '../components/CommentBadge.vue'
-import CommentPanel from '../components/CommentPanel.vue'
+import CommentCard from '../components/CommentCard.vue'
 import { useCollaborationStore } from '../stores/collaboration'
+import { useBackLink } from '../composables/useBackLink'
+import { usePageTitle } from '../composables/usePageTitle'
 import { useFieldCommentIndicators } from '../composables/useFieldCommentIndicators'
+import { pendingAnchor, useCommentAnchors } from '../composables/useCommentAnchors'
 
 const props = defineProps<{
   assessmentId: string
@@ -43,48 +57,100 @@ const isReadonly = computed(() => !canEdit.value)
 
 // Comment system
 const collaborationStore = useCollaborationStore()
-const commentPanelOpen = ref(false)
-const activeCommentFieldId = ref<string | null>(null)
 const formContainerRef = ref<HTMLElement | null>(null)
 
 const canComment = computed(() =>
   assessment.value?.role === 'commenter' || assessment.value?.role === 'editor' || assessment.value?.role === 'owner',
 )
 
-useFieldCommentIndicators(formContainerRef, (fieldId) => {
-  activeCommentFieldId.value = fieldId
-  commentPanelOpen.value = true
-}, canComment)
-
-function toggleCommentPanel() {
-  commentPanelOpen.value = !commentPanelOpen.value
-  if (!commentPanelOpen.value) {
-    activeCommentFieldId.value = null
+// Root task ids that have unresolved comments, so the table of contents can
+// flag them.
+const commentedRootTaskIds = computed(() => {
+  const roots = new Set<string>()
+  for (const [fieldId, count] of collaborationStore.unresolvedCountByField) {
+    if (count > 0) roots.add(taskStore.getRootTaskId(fieldId))
   }
+  return [...roots]
+})
+
+// The comments of one question open as a card at that question, so what is
+// said and what it is about stay in one glance.
+type PopoverElement = HTMLElement & { show?: () => void; hide?: () => void }
+
+const commentCard = ref<PopoverElement | null>(null)
+const cardFieldId = ref<string | null>(null)
+const cardAnchor = ref<HTMLElement | null>(null)
+const cardQuestion = ref('')
+// Every card names the question it belongs to, so two of them do not sound
+// alike to a screen reader.
+const cardLabel = computed(() =>
+  cardQuestion.value ? `Opmerkingen bij: ${cardQuestion.value}` : 'Opmerkingen')
+
+function questionOf(fieldId: string): string {
+  const label = formContainerRef.value?.querySelector<HTMLElement>(
+    `[id^="label-"][id$="-${CSS.escape(fieldId)}"]`,
+  )
+  return label ? getPlainTextWithoutDefinitions(label.innerHTML).replace(/\s+/g, ' ').trim() : ''
 }
 
-// Sync toast state
+async function openCommentCard(fieldId: string, button: HTMLElement) {
+  commentCard.value?.hide?.()
+  cardFieldId.value = fieldId
+  cardAnchor.value = button
+  cardQuestion.value = questionOf(fieldId)
+  const selection = canComment.value ? selectionIn(fieldId) : null
+  pendingAnchor.value = selection && { fieldId, anchor: selection }
+  await nextTick()
+  commentCard.value?.show?.()
+}
+
+function closeCommentCard() {
+  commentCard.value?.hide?.()
+}
+
+// Straight to writing, where the role allows it. A frame later, because an
+// editor that was just clicked out of takes focus back first.
+function onCommentCardOpen() {
+  requestAnimationFrame(() => {
+    commentCard.value
+      ?.querySelector<HTMLElement>('.comment-inline-form nldd-multi-line-text-field')
+      ?.focus()
+  })
+}
+
+function onCommentCardClose() {
+  cardFieldId.value = null
+  pendingAnchor.value = null
+}
+
+const { buttonFor } = useFieldCommentIndicators(formContainerRef, openCommentCard, canComment, questionOf)
+
+// A click on a mark in the text opens the same card as the button under it.
+const { selectionIn } = useCommentAnchors(formContainerRef, (fieldId) => {
+  const button = buttonFor(fieldId)
+  if (button) openCommentCard(fieldId, button)
+})
+
+// Sync toast state. A plain notice leaves on the notification's own clock,
+// which pauses while it is hovered or focused. A failure describes a state that
+// persists, so it stays up until that state clears.
 interface SyncToast {
   message: string
   action?: () => void
   actionLabel?: string
-  // Failure toasts describe a state that persists, so they stay up until it
-  // clears instead of vanishing after three seconds.
   kind?: 'failure'
 }
+let unmounted = false
 const syncToast = ref<SyncToast | null>(null)
-let syncToastTimer: ReturnType<typeof setTimeout> | null = null
+// nldd-notification moves itself to a shared area outside this view, where
+// unmounting the view does not reach it.
+const syncToastEl = ref<HTMLElement | null>(null)
 
 function showSyncToast(message: string, action?: () => void, options: Omit<SyncToast, 'message' | 'action'> = {}) {
-  if (syncToastTimer) clearTimeout(syncToastTimer)
   syncToast.value = { message, action, ...options }
-  if (!action && !options.kind) {
-    syncToastTimer = setTimeout(() => { syncToast.value = null }, 3000)
-  }
 }
 
 function dismissSyncToast() {
-  if (syncToastTimer) clearTimeout(syncToastTimer)
   syncToast.value = null
 }
 
@@ -111,21 +177,34 @@ function formatBackgroundMessage(sectionLabels: string[]): string {
 // Inline name editing
 const editingName = ref(false)
 const editName = ref('')
-const nameInput = ref<HTMLInputElement | null>(null)
+// focus() on the host delegates to the inner input (public NLDD API); select()
+// has no host equivalent, so it reaches into the shadow root defensively.
+const nameInput = ref<HTMLElement | null>(null)
+const editNameButton = ref<HTMLElement | null>(null)
+const NAME_SAVE_FAILED = 'De naam is niet opgeslagen. Probeer het opnieuw.'
 
-// Kebab menu
-const menuOpen = ref(false)
+function onEditNameInput(event: Event) {
+  editName.value = (event as CustomEvent).detail?.value ?? (event.target as HTMLInputElement).value
+}
 
 // Delete confirmation modal
 const deleteModalOpen = ref(false)
 const deleteConfirmInput = ref('')
-const deleteDialogRef = ref<HTMLDialogElement | null>(null)
+
+function onDeleteConfirmInput(event: Event) {
+  deleteConfirmInput.value = (event as CustomEvent).detail?.value ?? (event.target as HTMLInputElement).value
+}
+
+// show/hide are optional: they only exist once the custom element is upgraded
+// (not in jsdom unit tests).
+type ModalDialogElement = HTMLElement & { show?: () => void; hide?: () => void }
+const deleteDialogRef = ref<ModalDialogElement | null>(null)
 
 watch(deleteModalOpen, (open) => {
   if (open) {
-    deleteDialogRef.value?.showModal()
+    deleteDialogRef.value?.show?.()
   } else {
-    deleteDialogRef.value?.close()
+    deleteDialogRef.value?.hide?.()
   }
 })
 
@@ -223,6 +302,11 @@ onMounted(async () => {
     calculationStore.reset()
 
     assessment.value = await assessmentsApi.get(props.assessmentId)
+    // By now the reader may have left for another page, which must not get
+    // this view's back link or its polling.
+    if (unmounted) return
+    // The back target is only known once the assessment (and its projectId) loads.
+    useBackLink().set({ text: 'Project', to: `/project/${assessment.value.projectId}` })
 
     if (!schemaStore.isInitialized) {
       const [preScanModule, dpiaModule, iamaModule] = await Promise.all([
@@ -261,6 +345,7 @@ onMounted(async () => {
     }
     // Load comments and sync state
     await collaborationStore.load(props.assessmentId)
+    if (unmounted) return
     // Now that knownVersion is populated, it's safe to enable the remote-change watcher
     syncReady.value = true
     collaborationStore.startPolling()
@@ -316,7 +401,11 @@ function handleBeforeUnload(event: BeforeUnloadEvent) {
 }
 window.addEventListener('beforeunload', handleBeforeUnload)
 
+// Before unmount: by the time it has happened the template ref is empty.
+onBeforeUnmount(() => syncToastEl.value?.remove())
+
 onUnmounted(() => {
+  unmounted = true
   window.removeEventListener('beforeunload', handleBeforeUnload)
   collaborationStore.reset()
 })
@@ -340,6 +429,8 @@ const displayName = computed(() => {
   return `${label}: ${name}`
 })
 
+usePageTitle(displayName)
+
 // Name editing
 // Extract the custom part of the name (without type prefix)
 const customNamePart = computed(() => {
@@ -355,64 +446,63 @@ const customNamePart = computed(() => {
 })
 
 const startEditName = async () => {
-  if (!canEdit.value) return
   editName.value = customNamePart.value
   editingName.value = true
   await nextTick()
-  nameInput.value?.focus()
-  nameInput.value?.select()
+  await focusWhenReady(nameInput.value)
+  nameInput.value?.shadowRoot?.querySelector('input')?.select()
 }
 
-const cancelName = () => {
+// The button that started the edit is gone while editing, so focus goes back
+// to it once it returns.
+async function stopEditName() {
   editingName.value = false
+  if (syncToast.value?.message === NAME_SAVE_FAILED) dismissSyncToast()
+  await nextTick()
+  await focusWhenReady(editNameButton.value)
 }
+
+const cancelName = () => stopEditName()
 
 const saveName = async () => {
   const trimmed = editName.value.trim()
   // Build full name: type label + optional custom part
   const newName = trimmed ? `${assessmentTypeLabel.value}: ${trimmed}` : assessmentTypeLabel.value
   if (newName === assessment.value!.name) {
-    editingName.value = false
+    await stopEditName()
     return
   }
-  const updated = await assessmentsApi.rename(props.assessmentId, newName)
-  assessment.value = { ...assessment.value!, ...updated }
-  editingName.value = false
+  try {
+    const updated = await assessmentsApi.rename(props.assessmentId, newName)
+    assessment.value = { ...assessment.value!, ...updated }
+  } catch {
+    // The field stays open with what was typed, so saving again is one press away.
+    showSyncToast(NAME_SAVE_FAILED, undefined, { kind: 'failure' })
+    return
+  }
+  await stopEditName()
 }
 
-// Kebab menu actions
-const toggleMenu = () => {
-  menuOpen.value = !menuOpen.value
-}
-
-const closeMenu = () => {
-  menuOpen.value = false
-}
-
+// Overflow-menu actions (nldd-menu closes itself on item activation)
 const handleVersionHistory = () => {
-  menuOpen.value = false
   router.push(`/assessment/${props.assessmentId}/versies`)
 }
 
 const handleDownloadPdf = async () => {
-  menuOpen.value = false
   await exportToPdf(taskStore, answerStore, calculationStore)
 }
 
 const handleDownloadJson = async () => {
-  menuOpen.value = false
   await exportToJson(taskStore, answerStore)
 }
 
 const handleDownloadMarkdown = async () => {
-  menuOpen.value = false
   await exportToMarkdown(taskStore, answerStore)
 }
 
 const isOwner = computed(() => assessment.value?.role === 'owner')
 
 const openDeleteModal = () => {
-  menuOpen.value = false
   deleteModalOpen.value = true
 }
 
@@ -426,110 +516,137 @@ const confirmDelete = async () => {
 
 <template>
   <div class="assessment-editor">
-  <div v-if="loading" class="rvo-max-width-layout rvo-max-width-layout--md">
-    <p>Assessment laden...</p>
-  </div>
+  <nldd-simple-section v-if="loading">
+    <p role="status">Assessment laden...</p>
+  </nldd-simple-section>
 
-  <div v-else-if="error" class="rvo-max-width-layout rvo-max-width-layout--md" role="alert">
-    <h2 class="utrecht-heading-2">Foutmelding</h2>
+  <nldd-simple-section v-else-if="error"  role="alert">
+    <h1>Foutmelding</h1>
     <p>{{ error }}</p>
-    <button class="rvo-button rvo-button--tertiary rvo-button--size-xs rvo-button--icon-before" @click="assessment ? router.push(`/project/${assessment.projectId}`) : router.push('/projecten')">
-      <IconArrowLeft :size="16" /> Terug naar project
-    </button>
-  </div>
+    <nldd-button
+      appearance="accent-transparent"
+      size="xs"
+      start-icon="arrow-left"
+      text="Terug naar project"
+      @click="assessment ? router.push(`/project/${assessment.projectId}`) : router.push('/projecten')"
+    ></nldd-button>
+  </nldd-simple-section>
 
   <template v-else-if="assessment">
-    <div class="rvo-max-width-layout rvo-max-width-layout--lg rvo-max-width-layout-inline-padding--md">
-      <!-- Row 1: Back + user/logout -->
-      <div class="form-header">
-        <AppHeader backLabel="Terug naar project" :backRoute="`/project/${assessment.projectId}`" />
-      </div>
-
-      <!-- Row 2: Form name + versiegeschiedenis + download -->
-      <div class="form-header form-subheader">
-        <div class="form-subheader__left">
-          <h1
-            v-if="!editingName"
-            class="utrecht-heading-1 rvo-heading--no-margins form-name"
-            :class="{ 'form-name--editable': canEdit }"
-            :role="canEdit ? 'button' : undefined"
-            :tabindex="canEdit ? 0 : undefined"
-            :aria-label="canEdit ? 'Klik om naam te bewerken' : undefined"
-            @click="startEditName"
-            @keydown.enter="startEditName"
-          >{{ displayName }}</h1>
-          <div v-else class="form-name-edit">
-            <span class="form-name-prefix">{{ assessmentTypeLabel }}:</span>
-            <input
-              ref="nameInput"
-              v-model="editName"
-              class="utrecht-textbox utrecht-textbox--html-input form-name-input"
-              aria-label="Naam"
-              @keydown.enter="saveName"
-              @keydown.escape="cancelName"
-            />
-            <button class="rvo-button rvo-button--primary rvo-button--size-xs" @click="saveName">Opslaan</button>
-            <button class="rvo-button rvo-button--tertiary rvo-button--size-xs" @click="cancelName">Annuleer</button>
-          </div>
-        </div>
-        <div class="form-subheader__right">
-          <CommentBadge :open="commentPanelOpen" @toggle="toggleCommentPanel" />
-          <div class="kebab-menu" @focusout="closeMenu">
-            <button
-              class="kebab-menu__trigger"
-              aria-haspopup="true"
-              :aria-expanded="menuOpen"
-              aria-label="Acties"
-              @click="toggleMenu"
-            >
-              <IconDotsVertical :size="20" />
-            </button>
-            <div v-if="menuOpen" class="kebab-menu__dropdown" role="menu">
-              <button class="kebab-menu__item" role="menuitem" @mousedown="handleVersionHistory">Versiegeschiedenis</button>
-              <div class="kebab-menu__divider"></div>
-              <button class="kebab-menu__item" role="menuitem" @mousedown="handleDownloadPdf">Download als PDF</button>
-              <button class="kebab-menu__item" role="menuitem" @mousedown="handleDownloadJson">Download als JSON</button>
-              <button class="kebab-menu__item" role="menuitem" @mousedown="handleDownloadMarkdown">Download als Markdown</button>
-              <template v-if="isOwner">
-                <div class="kebab-menu__divider"></div>
-                <button class="kebab-menu__item kebab-menu__item--danger" role="menuitem" @mousedown="openDeleteModal">Assessment verwijderen</button>
-              </template>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div v-if="assessment.role === 'viewer'" class="rvo-alert rvo-alert--info rvo-alert--padding-sm rvo-margin-block-end--md" role="status">
-        Je hebt alleen leesrechten op deze assessment.
-      </div>
-      <div v-else-if="assessment.role === 'commenter'" class="rvo-alert rvo-alert--info rvo-alert--padding-sm rvo-margin-block-end--md" role="status">
-        Je kunt opmerkingen plaatsen maar niet het formulier bewerken.
-      </div>
-
-    </div>
-
-    <div class="assessment-editor__content" :class="{ 'assessment-editor__content--panel-open': commentPanelOpen }">
-      <div ref="formContainerRef" :inert="isReadonly || undefined" class="assessment-editor__form" :class="{ 'form-readonly': isReadonly }">
+    <div ref="formContainerRef" class="assessment-editor__form">
         <Form
           :navigation="navigationFunctions"
+          :contentInert="isReadonly"
           :namespace="namespace"
           :validData="schemaStore.getSchema(namespace)"
           :showBanner="false"
           :showNavHeader="false"
           :showFileActions="false"
           :autoStart="true"
-        />
-      </div>
+          :commentedRootTaskIds="commentedRootTaskIds"
+          :headingLevel="2"
+        >
+          <template #header="{ tocCollapsed, tocOpen, toggleToc }">
+          <!-- Form name + versiegeschiedenis + download -->
+          <div class="form-header form-subheader">
+            <div class="form-subheader__left">
+              <div v-if="!editingName" class="form-name-row">
+                <h1 class="form-name">{{ displayName }}</h1>
+                <nldd-icon-button
+                  v-if="canEdit"
+                  ref="editNameButton"
+                  size="sm"
+                  appearance="neutral-transparent"
+                  icon="pencil"
+                  text="Naam bewerken"
+                  @click="startEditName"
+                ></nldd-icon-button>
+              </div>
+              <div v-else class="form-name-edit">
+                <span class="form-name-prefix">{{ assessmentTypeLabel }}:</span>
+                <nldd-text-field
+                  ref="nameInput"
+                  class="form-name-input"
+                  accessible-label="Naam"
+                  :value="editName"
+                  @input="onEditNameInput"
+                  @keydown.enter="saveName"
+                  @keydown.escape.stop="cancelName"
+                ></nldd-text-field>
+                <nldd-button appearance="primary" size="xs" text="Opslaan" @click="saveName"></nldd-button>
+                <nldd-button appearance="accent-transparent" size="xs" text="Annuleer" @click="cancelName"></nldd-button>
+              </div>
+            </div>
+            <!-- A toolbar, so the buttons shed into the overflow menu once the
+                 row runs out of room instead of crowding the title. That menu is
+                 the ellipsis button the toolbar draws itself, which is why the
+                 assessment actions are plain overflow items here rather than a
+                 kebab of their own: two ellipsis menus side by side would be one
+                 too many. -->
+            <nldd-toolbar class="form-subheader__right" size="sm" accessible-label="Assessmentacties">
+              <!-- Only while the contents are folded into their sheet is there
+                   something to open; with the sidebar in view this would open
+                   what is already open. The item is mounted as a whole or not at
+                   all, so the toolbar can move it into the overflow menu when the
+                   row runs out of room. Lowest priority: first to give up its
+                   place in the row. -->
+              <nldd-toolbar-item v-if="tocCollapsed" slot="end" priority="1">
+                <nldd-button
+                  appearance="accent-transparent"
+                  size="sm"
+                  start-icon="bullet-list"
+                  text="Stappen"
+                  popup-type="dialog"
+                  :expanded="tocOpen || undefined"
+                  @click="toggleToc"
+                ></nldd-button>
+                <nldd-menu-item slot="overflow" icon="bullet-list" text="Stappen"
+                  @select="toggleToc"></nldd-menu-item>
+              </nldd-toolbar-item>
+              <nldd-menu-item slot="overflow" text="Versiegeschiedenis" @select="handleVersionHistory"></nldd-menu-item>
+              <nldd-menu-divider slot="overflow"></nldd-menu-divider>
+              <nldd-menu-item slot="overflow" text="Download als PDF" @select="handleDownloadPdf"></nldd-menu-item>
+              <nldd-menu-item slot="overflow" text="Download als JSON" @select="handleDownloadJson"></nldd-menu-item>
+              <nldd-menu-item slot="overflow" text="Download als Markdown" @select="handleDownloadMarkdown"></nldd-menu-item>
+              <template v-if="isOwner">
+                <nldd-menu-divider slot="overflow"></nldd-menu-divider>
+                <nldd-menu-item slot="overflow" text="Assessment verwijderen" destructive @select="openDeleteModal"></nldd-menu-item>
+              </template>
+            </nldd-toolbar>
+          </div>
 
-      <CommentPanel
-        v-if="commentPanelOpen"
-        :role="assessment.role || 'viewer'"
-        :activeFieldId="activeCommentFieldId"
-        :formContainerRef="formContainerRef"
-        @close="commentPanelOpen = false; activeCommentFieldId = null"
-        @deactivate-field="activeCommentFieldId = null"
-      />
+          <template v-if="assessment.role === 'viewer' || assessment.role === 'commenter'">
+            <nldd-banner
+              variant="accent"
+              :text="assessment.role === 'viewer'
+                ? 'Je hebt alleen leesrechten op deze assessment.'
+                : 'Je kunt opmerkingen plaatsen maar niet het formulier bewerken.'"
+            ></nldd-banner>
+            <nldd-spacer size="16"></nldd-spacer>
+          </template>
+
+          </template>
+        </Form>
     </div>
+
+    <!-- anchorElement, not `anchor`: the element an `anchor` id names becomes a
+         toggle for the popover, which would close the card the button opens. -->
+    <Teleport to="body">
+      <nldd-popover ref="commentCard" class="comment-card" :anchorElement.prop="cardAnchor"
+        placement="bottom-end" width="400px" :accessible-label="cardLabel"
+        @open="onCommentCardOpen" @close="onCommentCardClose">
+        <!-- Keyed: going straight from one question to the next must not carry
+             a draft or the resolved filter along. -->
+        <CommentCard
+          v-if="cardFieldId"
+          :key="cardFieldId"
+          :role="assessment.role || 'viewer'"
+          :fieldId="cardFieldId"
+          :question="cardQuestion"
+          @close="closeCommentCard"
+        />
+      </nldd-popover>
+    </Teleport>
   </template>
 
   <!-- Conflict resolution modal -->
@@ -540,44 +657,48 @@ const confirmDelete = async () => {
   />
 
   <!-- Delete confirmation modal -->
-  <dialog ref="deleteDialogRef" class="confirm-dialog" @close="deleteModalOpen = false; deleteConfirmInput = ''">
-    <div class="confirm-dialog__content">
-      <h2 class="utrecht-heading-2">Weet je zeker dat je deze assessment wilt verwijderen?</h2>
-      <p>De assessment <strong>{{ displayName }}</strong> wordt permanent verwijderd. Alle ingevulde antwoorden en versiegeschiedenis gaan verloren. Deze actie kan niet ongedaan worden gemaakt.</p>
-      <label class="confirm-dialog__label">
-        Typ <strong>VERWIJDEREN</strong> om te bevestigen
-        <input
-          v-model="deleteConfirmInput"
-          class="utrecht-textbox utrecht-textbox--html-input confirm-dialog__input"
-        />
-      </label>
-      <div class="confirm-dialog__actions">
-        <button
-          class="rvo-button rvo-button--size-md confirm-dialog__delete"
-          :class="deleteConfirmInput === 'VERWIJDEREN' ? 'rvo-button--primary' : 'confirm-dialog__delete--disabled'"
-          :disabled="deleteConfirmInput !== 'VERWIJDEREN'"
-          @click="confirmDelete"
-        >
-          Assessment verwijderen
-        </button>
-        <button class="rvo-button rvo-button--secondary rvo-button--size-md" @click="deleteModalOpen = false; deleteConfirmInput = ''">
-          Annuleer
-        </button>
-      </div>
-    </div>
-  </dialog>
+  <nldd-modal-dialog
+    ref="deleteDialogRef"
+    variant="alert"
+    text="Weet je zeker dat je deze assessment wilt verwijderen?"
+    @close="deleteModalOpen = false; deleteConfirmInput = ''"
+  >
+    <p>De assessment <strong>{{ displayName }}</strong> wordt permanent verwijderd. Alle ingevulde antwoorden en versiegeschiedenis gaan verloren. Deze actie kan niet ongedaan worden gemaakt.</p>
+    <p>Typ <strong>VERWIJDEREN</strong> om te bevestigen</p>
+    <nldd-text-field
+      accessible-label="Typ VERWIJDEREN om te bevestigen"
+      :value="deleteConfirmInput"
+      @input="onDeleteConfirmInput"
+    ></nldd-text-field>
 
-  <!-- Sync toast -->
-  <Transition name="sync-toast">
-    <div
-      v-if="syncToast"
-      class="sync-toast rvo-alert--padding-sm"
-      :class="{ 'sync-toast--raised': commentPanelOpen }"
-      role="status"
-    >
-      <span>{{ syncToast.message }}</span>
-      <button v-if="syncToast.action" class="sync-toast__action" @click="syncToast.action">{{ syncToast.actionLabel ?? 'Bijwerken' }}</button>
-    </div>
-  </Transition>
+    <!-- The safe way out is the primary action; the destructive action is the
+         secondary one (NLDD design guideline). -->
+    <nldd-button slot="actions" appearance="primary" text="Annuleer"
+      @click="deleteModalOpen = false; deleteConfirmInput = ''"></nldd-button>
+    <nldd-button slot="actions" appearance="destructive" text="Assessment verwijderen"
+      :disabled="deleteConfirmInput !== 'VERWIJDEREN' || undefined"
+      @click="confirmDelete"></nldd-button>
+  </nldd-modal-dialog>
+
+  <!-- Sync toast: the notification places itself in the shared region. A
+       failure keeps its own duration of 0, so it stays until the state clears. -->
+  <!-- Keyed on the message, so a new notice starts its own clock. -->
+  <nldd-notification
+    v-if="syncToast"
+    ref="syncToastEl"
+    :key="syncToast.message"
+    :variant="syncToast.kind === 'failure' ? 'critical' : 'accent'"
+    :duration="syncToast.action || syncToast.kind ? 0 : 3000"
+    :text="syncToast.message"
+    @dismiss="dismissSyncToast"
+  >
+    <nldd-button
+      v-if="syncToast.action"
+      slot="actions"
+      size="sm"
+      :text="syncToast.actionLabel ?? 'Bijwerken'"
+      @click="syncToast.action"
+    ></nldd-button>
+  </nldd-notification>
   </div>
 </template>

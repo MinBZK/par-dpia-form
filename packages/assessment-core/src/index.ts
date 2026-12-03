@@ -19,7 +19,7 @@ export type { CalculationStoreType } from './stores/calculations'
 
 // Composables
 export { useTaskDependencies } from './composables/useTaskDependencies'
-export { useTaskNavigation } from './composables/useTaskNavigation'
+export { STEP_HEADING_ID, useTaskNavigation } from './composables/useTaskNavigation'
 export { usePreScanReferences } from './composables/usePreScanReferences'
 export type { PreScanReference } from './composables/usePreScanReferences'
 export { useReferences } from './composables/useReferences'
@@ -48,15 +48,14 @@ export { sanitizeAnswers } from './utils/sanitizeState'
 // Components
 export { default as Form } from './components/Form.vue'
 export { default as AppBanner } from './components/AppBanner.vue'
-export { default as NavHeader } from './components/NavHeader.vue'
+export { default as ThemeMenuItems } from './components/ThemeMenuItems.vue'
+export { useTheme } from './composables/useTheme'
 export { default as ProgressTracker } from './components/ProgressTracker.vue'
 export { default as FileUploadPage } from './components/FileUploadPage.vue'
 export { default as LiveResults } from './components/LiveResults.vue'
 export { default as Results } from './components/Results.vue'
 export { default as AssessmentCard } from './components/AssessmentCard.vue'
 export { default as PreScanPreview } from './components/PreScanPreview.vue'
-export { default as UiButton } from './components/ui/UiButton.vue'
-export { default as ConfirmDialog } from './components/ui/ConfirmDialog.vue'
 export { default as TaskSection } from './components/task/TaskSection.vue'
 export { default as TaskGroup } from './components/task/TaskGroup.vue'
 export { default as TaskItem } from './components/task/TaskItem.vue'
@@ -69,13 +68,11 @@ export { default as ExportMenu } from './components/ExportMenu.vue'
 
 // Image utils
 export { resizeImageToDataUri } from './utils/imageResize'
+export { focusWhenReady } from './utils/focus'
 export type { ImageResizeOptions } from './utils/imageResize'
 
 // Markdown
 export { renderMarkdownToHtml, markdownToPdfContent } from './utils/markdown'
-
-// DOM utils
-export { autoGrowTextarea } from './utils/autoGrowTextarea'
 
 // Security
 export { installTrustedTypesPolicy } from './security/trustedTypes'

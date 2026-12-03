@@ -317,11 +317,13 @@
                             },
                             "description": {
                                 "type": "string",
-                                "description": "Description of the resource and its purpose"
+                                "minLength": 1,
+                                "description": "Description of the resource and its purpose; the alt text when the resource is an image"
                             }
                         },
                         "required": [
-                            "source"
+                            "source",
+                            "description"
                         ]
                     }
                 },
