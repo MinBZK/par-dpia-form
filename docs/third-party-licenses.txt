@@ -233,7 +233,7 @@ Licenties van gebruikte bibliotheken
 ├── package.json:  MIT
 └── license files: MIT
 
-@lezer/python@1.1.20 [license(s): MIT]
+@lezer/python@1.1.21 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
@@ -265,7 +265,7 @@ Licenties van gebruikte bibliotheken
 ├── package.json:  MIT
 └── license files: MIT
 
-@nldd/design-system@0.30.0 [license(s): EUPL-1.2]
+@nldd/design-system@0.32.1 [license(s): EUPL-1.2]
 ├── package.json:  EUPL-1.2
 └── license files: EUPL-1.2
 
@@ -469,7 +469,7 @@ css-select@7.0.0 [license(s): BSD-2-Clause]
 ├── package.json:  BSD-2-Clause
 └── license files: BSD-2-Clause
 
-css-what@8.0.0 [license(s): BSD-2-Clause]
+css-what@8.1.0 [license(s): BSD-2-Clause]
 ├── package.json:  BSD-2-Clause
 └── license files: BSD-2-Clause
 
@@ -497,7 +497,7 @@ dfa@1.2.0 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
-dom-serializer@3.1.1 [license(s): MIT]
+dom-serializer@3.2.0 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
@@ -513,7 +513,7 @@ dompurify@3.5.0 [license(s): (MPL-2.0 OR Apache-2.0)]
 ├── package.json:  (MPL-2.0 OR Apache-2.0)
 └── license files: (MPL-2.0 OR Apache-2.0)
 
-domutils@4.0.2 [license(s): BSD-2-Clause]
+domutils@4.1.2 [license(s): BSD-2-Clause]
 ├── package.json:  BSD-2-Clause
 └── license files: BSD-2-Clause
 
@@ -761,7 +761,7 @@ openapi-types@12.1.3 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
-oxc-parser@0.159.0 [license(s): MIT]
+oxc-parser@0.160.0 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
