@@ -10,7 +10,7 @@
     "./*": "./src/*"
   },
   "dependencies": {
-    "@nldd/design-system": "0.30.0",
+    "@nldd/design-system": "0.32.1",
     "@pdfme/pdf-lib": "^6.2.8",
     "dompurify": "^3.4.18",
     "fp-ts": "^2.16.11",

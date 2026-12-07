@@ -14,7 +14,7 @@
     "format": "prettier --write src/"
   },
   "dependencies": {
-    "@nldd/design-system": "0.30.0",
+    "@nldd/design-system": "0.32.1",
     "@overheid-assessment/core": "workspace:*",
     "pdfmake": "^0.3.14",
     "pinia": "^4.1.0",

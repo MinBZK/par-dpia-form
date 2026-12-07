@@ -232,11 +232,13 @@ build) staan kort onder "Onder de motorkap".
   een bronafbeelding. Een bron zonder beschrijving wordt nu bij de
   bronvalidatie afgekeurd
   ([#555](https://github.com/MinBZK/par-dpia-form/issues/555)).
-* `@nldd/design-system` van 0.8.83 naar 0.30.0. De hernoemingen onderweg zijn
+* `@nldd/design-system` van 0.8.83 naar 0.32.1. De hernoemingen onderweg zijn
   meegenomen: `variant` heet `appearance`, `nldd-app-view` heet `nldd-shell`,
   `nldd-timeline-track-cell` heet `nldd-step-cell`, foutmeldingen lopen via
   `nldd-validation-list`, en de `--components-*`-variabelen waarmee we
-  componenten bijstuurden bestaan niet meer.
+  componenten bijstuurden bestaan niet meer. Sinds 0.32.0 zijn hoeken
+  vierkant; het open-tekstveld en de afbeeldingsdropzone volgen nu de tokens
+  voor hun rand, zodat ze meegaan.
 * De RVO component library (`@nl-rvo/*`) is volledig vervangen door
   `@nldd/design-system` (Lit web components). De styling gebruikt nu de
   NLDD design-tokens; de Trusted-Types-CSP staat de `lit-html`-policy toe.

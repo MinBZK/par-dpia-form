@@ -363,7 +363,7 @@ legend.task-fieldset__legend--sub {
 .open-text-field {
   display: flex;
   flex-direction: column;
-  border-radius: var(--primitives-corner-radius-lg);
+  border-radius: var(--semantics-controls-md-corner-radius);
   box-shadow: inset 0 0 0 var(--semantics-input-fields-border-width)
     var(--semantics-input-fields-border-color);
   background-color: var(--semantics-input-fields-background-color);
@@ -407,7 +407,7 @@ legend.task-fieldset__legend--sub {
 /* Image field */
 .image-dropzone {
   border: 2px dashed var(--semantics-surfaces-tinted-highlight-border-color);
-  border-radius: 12px;
+  border-radius: var(--semantics-surfaces-corner-radius);
   padding: var(--primitives-space-8, 0.5rem) var(--primitives-space-24, 1.5rem);
   text-align: center;
   cursor: pointer;
