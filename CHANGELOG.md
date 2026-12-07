@@ -15,6 +15,13 @@ build) staan kort onder "Onder de motorkap".
 
 ## [Unreleased]
 
+### Onder de motorkap
+
+* Dependencies bijgewerkt, waaronder Vue, Vite, vitest, marked en DOMPurify
+  (beveiligingsfix). De CSP-hashes van het zelfstandige formulier worden weer
+  ná het inlinen berekend. De RVO-stijlen blijven op 4.x: versie 5 laat
+  stijlen weg die de app nog gebruikt, en RVO maakt plaats voor NLDD (#537).
+
 ## [2026.11.25]
 
 ### Toegevoegd
