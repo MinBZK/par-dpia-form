@@ -6,6 +6,7 @@ import { type FlatTask } from '../../stores/tasks'
 import { useTaskStore } from '../../stores/tasks'
 import { usePrefixQuestionIds } from '../../composables/usePrefixQuestionIds'
 import { useReferences } from '../../composables/useReferences'
+import ReferenceInspirations from '../ReferenceInspirations.vue'
 import ReferenceSuggestions from '../ReferenceSuggestions.vue'
 import ImageField from './ImageField.vue'
 import { autoGrowTextarea } from '../../utils/autoGrowTextarea'
@@ -235,8 +236,10 @@ const handleCheckboxInput = (event: Event) => {
     </div>
   </div>
 
-  <!-- Suggestions from other tasks that reference this one, in this form or another.
-       Renders nothing for a field no suggestion points at. -->
+  <!-- toont inspiratie -->
+  <ReferenceInspirations :task="task" />
+
+  <!-- Bied antwoorden aan die de gebruiker desgewenst kan overnemen. -->
   <ReferenceSuggestions :task="task" :instanceId="instanceId" @adopted="focusAfterAdopt" />
 
   <!-- Text input field -->

@@ -2,6 +2,7 @@ import { FormType, type TaskReference, type TaskTypeValue } from '../models/dpia
 import { useAnswerStore, type AnswerValue } from '../stores/answers'
 import { useTaskStore, type FlatTask } from '../stores/tasks'
 import { getPlainTextWithoutDefinitions } from '../utils/stripHtml'
+import { parseInstanceId } from '../utils/instanceId'
 
 // A reference declared on a source task points at a task in the DPIA, IAMA or
 // AIIA form. The reference key therefore identifies the form the *target* task
@@ -57,8 +58,24 @@ export interface ReferenceSuggestion {
   scope: ReferenceScope
   sourceTaskId: string
   sourceTaskTitle: string
+  //bericht om toe te voegen aan de suggestie/inspiratie (let op x)
+  message?: string
   // Whether the user typed the source answer (text field) or picked it.
   sourceIsText: boolean
+  answer: AnswerValue
+}
+
+//nieuwe class "inspiration"; dit werkt als 'ter inspiratie' voor AIIA.
+export interface ReferenceInspiration {
+  sourceNamespace: FormType
+  scope: ReferenceScope
+  referenceSourceTaskId: string
+  sourceTaskId: string
+  sourceTaskTitle: string
+  sourceInstanceId: string
+  //volgnummer, dit is nodig voor bijv risicos en maatregelen waar er meerdere instances zijn
+  sourceInstanceIndex?: number
+  message?: string
   answer: AnswerValue
 }
 
@@ -130,6 +147,8 @@ export function useReferences() {
     const suggestions: ReferenceSuggestion[] = []
     for (const { sourceNamespace, sourceTask, reference, scope, answer } of findReferences(task.id)) {
       if (PREFILL_TYPES.includes(reference.type)) continue
+      // inspiratie is read-only
+      if (reference.type === 'inspiration') continue
       if (scope === 'cross' && reference.type !== SUGGESTION_TYPE) continue
       // Two forms can use the same question number.
       const key = `${sourceNamespace}:${sourceTask.id}`
@@ -142,11 +161,74 @@ export function useReferences() {
         // Another form's title can carry definition markup of its own glossary.
         sourceTaskTitle:
           scope === 'cross' ? getPlainTextWithoutDefinitions(sourceTask.task) : sourceTask.task,
+        message: reference.message,  //voegt message toe aan de titel
         sourceIsText: sourceTask.type.some((type) => TEXT_TYPES.includes(type)),
         answer,
       })
     }
     return suggestions
+  }
+
+  // zoals suggestions, maar dan ook met onderliggende taken + meerdere instanties
+  const getInspirationsForTask = (target: FlatTask): ReferenceInspiration[] => {
+    const key = REFERENCE_KEY[taskStore.activeNamespace]
+    if (!key) return []
+
+    const results: ReferenceInspiration[] = []
+    const seen = new Set<string>()
+    for (const sourceNamespace of ALL_NAMESPACES) {
+      const tasks = taskStore.getTasksFromNamespace(sourceNamespace)
+      for (const sourceTask of Object.values(tasks)) {
+        const refs = sourceTask.references?.[key]
+        const reference = refs?.find(
+          (item) => item.id === target.id && item.type === 'inspiration',
+        )
+        if (!reference) continue
+
+        // Doorloop de bron en alle onderliggende taken, niet alleen directe kinderen.
+        const descendants = [sourceTask]
+        for (let index = 0; index < descendants.length; index += 1) {
+          const current = descendants[index]
+          for (const childId of current.childrenIds) {
+            const child = tasks[childId]
+            if (child) descendants.push(child)
+          }
+        }
+
+        for (const answerTask of descendants) {
+          for (const sourceInstanceId of taskStore.getInstanceIdsForTaskFromNamespace(
+            sourceNamespace,
+            answerTask.id,
+          )) {
+            const answer = answerStore.getAnswerFromNamespace(sourceNamespace, sourceInstanceId)
+            if (
+              answer === null
+              || (typeof answer === 'string' && answer.trim() === '')
+              || (Array.isArray(answer) && answer.length === 0)
+            ) continue
+
+            //wil geen dubbele antwoorden in dezelfde verwijzing (te veel clutter)
+            const uniqueKey = `${sourceNamespace}:${sourceTask.id}:${sourceInstanceId}`
+            if (seen.has(uniqueKey)) continue
+            seen.add(uniqueKey)
+
+            results.push({
+              sourceNamespace,
+              scope: sourceNamespace === taskStore.activeNamespace ? 'self' : 'cross',
+              referenceSourceTaskId: sourceTask.id,
+              sourceTaskId: answerTask.id,
+              sourceTaskTitle: getPlainTextWithoutDefinitions(answerTask.task),
+              sourceInstanceId,
+              sourceInstanceIndex: parseInstanceId(sourceInstanceId).index,
+              message: reference.message,
+              answer,
+            })
+          }
+        }
+      }
+    }
+
+    return results
   }
 
   // Cross-form preview data for a whole section: preview-type references coming
@@ -170,6 +252,7 @@ export function useReferences() {
     findReferences,
     getPrefillValueForTask,
     getSuggestionsForTask,
+    getInspirationsForTask,
     getPreviewDataForSection,
   }
 }

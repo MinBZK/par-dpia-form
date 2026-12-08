@@ -121,6 +121,8 @@ const adopt = (item: SuggestionItem) => {
       <span class="utrecht-icon rvo-icon rvo-icon-waarschuwing rvo-icon--xl rvo-status-icon-waarschuwing" role="img"
         aria-label="Waarschuwing"></span>
       <div class="rvo-alert-text">
+        <!-- toont message -->
+        <p v-if="item.message?.trim()" class="small-text">{{ item.message }}</p>
         <p><strong>Suggestie uit {{ item.origin }} – {{ item.sourceTaskTitle }}:</strong></p>
         <p>{{ item.text }}</p>
         <UiButton v-if="canAdopt(item)" variant="secondary" size="sm" label="Neem antwoord over"

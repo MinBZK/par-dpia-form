@@ -135,9 +135,15 @@
                                         "enum": [
                                             "pre-fill",
                                             "pre-view",
-                                            "direct takeover"
+                                            "direct takeover",
+                                            "suggestion",
+                                            "inspiration"
                                         ],
                                         "description": "The type of reference"
+                                    },
+                                    "message": {
+                                        "type": "string",
+                                        "description": "Optional message shown above a suggestion or inspiration"
                                     }
                                 },
                                 "required": [
@@ -161,12 +167,18 @@
                                             "enum": [
                                                 "pre-fill",
                                                 "pre-view",
+                                                "suggestion",
+                                                "inspiration",
                                                 "one-to-one",
                                                 "one-to-many",
                                                 "many-to-one",
                                                 "many-to-many"
                                             ],
                                             "description": "The type of reference"
+                                        },
+                                        "message": {
+                                            "type": "string",
+                                            "description": "Optional message shown above a suggestion or inspiration"
                                         }
                                     },
                                     "required": [

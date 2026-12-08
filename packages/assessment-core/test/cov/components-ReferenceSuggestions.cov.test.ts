@@ -21,7 +21,7 @@ beforeEach(() => {
 
 // Seed a DPIA form whose source task (3.2) has a self pre-view reference to the
 // target task (3.1), then return the target FlatTask the component renders for.
-function seedSuggestionForTarget(sourceAnswer: unknown): FlatTask {
+function seedSuggestionForTarget(sourceAnswer: unknown, message?: string): FlatTask {
   taskStore.init(
     [
       { id: '3.1', task: 'Doel', type: ['text_input'] },
@@ -29,7 +29,13 @@ function seedSuggestionForTarget(sourceAnswer: unknown): FlatTask {
         id: '3.2',
         task: 'Bron',
         type: ['text_input'],
-        references: { DPIA: [{ id: '3.1', type: 'pre-view' }] },
+        references: {
+          DPIA: [{
+            id: '3.1',
+            type: 'pre-view',
+            ...(message !== undefined ? { message } : {}),
+          }],
+        },
       },
     ] as unknown as Task[],
     true,
@@ -80,6 +86,17 @@ describe('ReferenceSuggestions.vue', () => {
     expect(alert.exists()).toBe(true)
     expect(wrapper.text()).toContain('Suggestie uit antwoord op vraag 3.2 – Bron')
     expect(wrapper.text()).toContain('Eerder antwoord')
+  })
+
+  it('renders the optional message above the suggestion', () => {
+    const target = seedSuggestionForTarget('Eerder antwoord', 'Neem deze context mee.')
+
+    const wrapper = mountFor(target)
+    const paragraphs = wrapper.findAll('.rvo-alert-text p').map((paragraph) => paragraph.text())
+
+    expect(paragraphs[0]).toBe('Neem deze context mee.')
+    expect(paragraphs[1]).toContain('Suggestie uit antwoord op vraag 3.2')
+    expect(paragraphs[2]).toBe('Eerder antwoord')
   })
 
   it('formats an array answer as a comma-separated string', () => {

@@ -165,13 +165,13 @@ describe('useReferences — reference routing', () => {
 
   // Seed a DPIA source task that points at IAMA task 1.1 with the given
   // reference type, and make the IAMA the active form.
-  const seedCrossReference = (type: string) => {
+  const seedCrossReference = (type: string, message?: string) => {
     initNamespace(FormType.DPIA, [
       {
         id: '5.1',
         task: 'DPIA bron',
         type: ['open_text'],
-        references: { IAMA: [{ id: '1.1', type }] },
+        references: { IAMA: [{ id: '1.1', type, ...(message !== undefined ? { message } : {}) }] },//message toevoegen
       },
     ] as unknown as Task[])
     seedAnswer(FormType.DPIA, '5.1', 'Antwoord uit de DPIA')
@@ -207,6 +207,14 @@ describe('useReferences — reference routing', () => {
     expect(getPreviewDataForSection('1')).toEqual([])
   })
 
+  it('cross suggestion: carries its optional message to the target field', () => {
+    const target = seedCrossReference('suggestion', 'Use this as a starting point.')
+
+    const { getSuggestionsForTask } = useReferences()
+
+    expect(getSuggestionsForTask(target)[0].message).toBe('Use this as a starting point.')
+  })
+
   it('cross suggestion: a pre-view reference from another form stays a preview only', () => {
     const target = seedCrossReference('pre-view')
 
@@ -214,6 +222,102 @@ describe('useReferences — reference routing', () => {
 
     expect(getSuggestionsForTask(target)).toEqual([])
     expect(getPreviewDataForSection('1')).toHaveLength(1)
+  })
+
+  it('cross inspiration: resolves every answered descendant and repeatable instance at its target field', () => {
+    initNamespace(FormType.DPIA, [
+      {
+        id: '6',
+        task: 'Betrokken partijen',
+        type: ['task_group'],
+        repeatable: false,
+        references: {
+          AIIA: [{
+            id: '1.3.2',
+            type: 'inspiration',
+            message: 'Consider the parties entered above.',
+          }],
+        },
+        tasks: [
+          {
+            id: '6.1',
+            task: 'Betrokken partij',
+            type: ['task_group'],
+            repeatable: true,
+            tasks: [
+              {
+                id: '6.1.1',
+                task: 'Naam',
+                type: ['open_text'],
+                repeatable: false,
+              },
+            ],
+          },
+        ],
+      },
+    ])
+    taskStore.addRepeatableTaskInstance('6.1', '6')
+    seedAnswer(FormType.DPIA, '6.1.1[0]', 'Partij A')
+    seedAnswer(FormType.DPIA, '6.1.1[1]', 'Partij B')
+
+    initNamespace(FormType.AIIA, [
+      { id: '1.3.2', task: 'Gebruikers', type: ['open_text'] },
+    ] as unknown as Task[])
+
+    const { getInspirationsForTask, getSuggestionsForTask } = useReferences()
+    const target = taskStore.getTasksFromNamespace(FormType.AIIA)['1.3.2']
+    const inspirations = getInspirationsForTask(target)
+
+    expect(inspirations).toMatchObject([
+      {
+        sourceNamespace: FormType.DPIA,
+        referenceSourceTaskId: '6',
+        sourceTaskId: '6.1.1',
+        sourceInstanceId: '6.1.1[0]',
+        sourceInstanceIndex: 0,
+        message: 'Consider the parties entered above.',
+        answer: 'Partij A',
+      },
+      {
+        sourceInstanceId: '6.1.1[1]',
+        sourceInstanceIndex: 1,
+        answer: 'Partij B',
+      },
+    ] as unknown as Task[])
+    expect(getSuggestionsForTask(target)).toEqual([])
+  })
+
+  it('cross inspiration: carries the message to an IAMA target', () => {
+    initNamespace(FormType.DPIA, [
+      {
+        id: '5.1',
+        task: 'DPIA bron',
+        type: ['open_text'],
+        references: {
+          IAMA: [{
+            id: '4.4.1',
+            type: 'inspiration',
+            message: 'Gebruik het doel als context.',
+          }],
+        },
+      },
+    ] as unknown as Task[])
+    seedAnswer(FormType.DPIA, '5.1', 'Doel van de verwerking')
+
+    initNamespace(FormType.IAMA, [
+      { id: '4.4.1', task: 'IAMA doelmatigheid', type: ['open_text'] },
+    ] as unknown as Task[])
+
+    const { getInspirationsForTask } = useReferences()
+    const target = taskStore.getTasksFromNamespace(FormType.IAMA)['4.4.1']
+    const inspirations = getInspirationsForTask(target)
+
+    expect(inspirations).toMatchObject([{
+      sourceNamespace: FormType.DPIA,
+      scope: 'cross',
+      message: 'Gebruik het doel als context.',
+      answer: 'Doel van de verwerking',
+    }])
   })
 
   it('cross suggestion: the title of the source question is shown without definition markup', () => {

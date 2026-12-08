@@ -119,12 +119,19 @@ export const ReferenceType = t.union([
   t.literal('one-to-many'),
   t.literal('many-to-many'),
   t.literal('suggestion'),
+  t.literal('inspiration'),
 ])
 
-export const TaskReference = t.type({
-  id: t.string,
-  type: ReferenceType
-})
+// Een optionele toelichting hoort bij de verwijzing, niet bij het antwoord.
+export const TaskReference = t.intersection([
+  t.type({
+    id: t.string,
+    type: ReferenceType
+  }),
+  t.partial({
+    message: t.string
+  }),
+])
 
 export const TaskReferences = t.partial({
   prescanModelId: t.string,

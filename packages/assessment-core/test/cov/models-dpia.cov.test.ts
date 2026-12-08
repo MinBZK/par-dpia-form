@@ -136,7 +136,15 @@ describe('codecs decode valid values', () => {
   })
 
   it('decodes ReferenceType literals', () => {
-    for (const rt of ['pre-view', 'pre-fill', 'one-to-one', 'one-to-many', 'many-to-many', 'suggestion']) {
+    for (const rt of [
+      'pre-view',
+      'pre-fill',
+      'one-to-one',
+      'one-to-many',
+      'many-to-many',
+      'suggestion',
+      'inspiration',
+    ]) {
       expect(isRight(dpia.ReferenceType.decode(rt))).toBe(true)
     }
     expect(isLeft(dpia.ReferenceType.decode('nope'))).toBe(true)
@@ -144,6 +152,13 @@ describe('codecs decode valid values', () => {
 
   it('decodes TaskReference and TaskReferences', () => {
     expect(isRight(dpia.TaskReference.decode({ id: 'dpia-2.1', type: 'one-to-many' }))).toBe(true)
+    expect(
+      isRight(dpia.TaskReference.decode({
+        id: 'dpia-2.1',
+        type: 'inspiration',
+        message: 'Helpful context.',
+      })),
+    ).toBe(true)
     expect(isRight(dpia.TaskReferences.decode({}))).toBe(true)
     expect(
       isRight(dpia.TaskReferences.decode({ prescanModelId: 'prescan-2.1', DPIA: [{ id: 'dpia-2.1', type: 'pre-view' }] })),

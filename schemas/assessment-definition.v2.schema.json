@@ -133,9 +133,15 @@
                                         "enum": [
                                             "pre-fill",
                                             "pre-view",
-                                            "direct takeover"
+                                            "direct takeover",
+                                            "suggestion",
+                                            "inspiration"
                                         ],
                                         "description": "The type of reference"
+                                    },
+                                    "message": {
+                                        "type": "string",
+                                        "description": "Optional message shown above a suggestion or inspiration"
                                     }
                                 },
                                 "required": [
@@ -163,9 +169,14 @@
                                                 "one-to-many",
                                                 "many-to-one",
                                                 "many-to-many",
-                                                "suggestion"
+                                                "suggestion",
+                                                "inspiration"
                                             ],
                                             "description": "The type of reference"
+                                        },
+                                        "message": {
+                                            "type": "string",
+                                            "description": "Optional message shown above a suggestion or inspiration"
                                         }
                                     },
                                     "required": [
