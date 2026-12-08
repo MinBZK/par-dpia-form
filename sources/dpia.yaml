@@ -42,6 +42,11 @@ tasks:
           type:
             - open_text
           repeatable: false
+          references:
+            AIIA:
+              - id: "1.1.1"
+                type: suggestion
+                message: "Vul aan met titel, verwachte tijdsperiode, plaats, doelgroepen en domein."
         - task: Afbeeldingen
           description: Afbeeldingen
           id: "1.2"
@@ -176,6 +181,11 @@ tasks:
    type:
         - task_group
    repeatable: false
+   references:
+    AIIA:
+      - id: "5.1.1"
+        type: inspiration
+        message: "Vul aan met welke data wordt gebruikt, het formaat, de actualiteit en betrouwbaarheid van de data, pre-processing en data zonder persoonsgegevens."
    tasks:
         - task: Gegevensverwerking, Categorieën betrokkenen & persoonsgegevens
           description: Verwerk elke gegevensverwerking afzonderlijk en klik op '+ Voeg extra gegevensverwerking, categorieën betrokkenen & persoonsgegevens' om een nieuwe gegevensverwerking toe te voegen.
@@ -244,6 +254,14 @@ tasks:
    type:
       - open_text
    repeatable: false
+   references:
+    AIIA:
+      - id: "1.2.1"
+        type: suggestion
+        message: "Vul aan met het type algoritme en data die geen persoonsgegevens zijn."
+      - id: "4.3.2"
+        type: inspiration
+        message: "Vul aan met de architectuur, beveiliging, onderhoud, locatie en hard- en software-eisen."
  - task: Verwerkingsdoeleinden
    description: Beschrijf de doeleinden van alle gegevensverwerkingen.
    id: "5"
@@ -285,6 +303,15 @@ tasks:
    is_official_id: true
    type:
       - task_group
+   references:
+    AIIA:
+      - id: "1.3.1"
+        type: inspiration
+        message: "Vul aan met de AIIA-specifieke rollen, contractuele afspraken over eigenaarschap en beheer van het model."
+        message: "Vul aan met de AIIA-specifieke rollen, contractuele afspraken over eigenaarschap en beheer van het model."
+      - id: "1.3.2"
+        type: suggestion
+        message: "Vul aan met de betrokkenen die impact ondervinden, ook groepen zonder persoonsgegevens (zoals organisaties), en de afstemming met stakeholders en verzamelde feedback."
    repeatable: false
    tasks:
       - task: Gegevensverwerking betrokken partijen
@@ -389,6 +416,10 @@ tasks:
           repeatable: true
           item_name: betrokken partij
           instance_label_template: "Betrokken partij {6.1.1.1}"
+          references:
+            AIIA:
+              - id: "1.3.1"
+                type: inspiration
           dependencies:
             - type: instance_mapping
               source:
@@ -541,6 +572,11 @@ tasks:
    type:
         - task_group
    repeatable: false
+   references:
+    AIIA:
+      - id: "7.4.1"
+        type: suggestion
+        message: "Vul aan met opslag en versiebeheer van het model en data zonder persoonsgegevens; beschrijf waar en hoe de logs worden bewaard."
    tasks:
         - task: Gegevensverwerking, verwerkingsdoeleinde, categorie betrokkene & persoonsgegevens, bewaartermijn archiveringsperiode & motivatie bewaartermijn
           id: "10.1"
@@ -638,6 +674,11 @@ tasks:
    type:
         - task_group
    repeatable: false
+   references:
+    AIIA:
+      - id: "2.1.1"
+        type: inspiration
+        message: "Let op: de AVG-rechtsgrond is niet zonder meer hetzelfde als de wettelijke grondslag voor inzet van het AI-systeem."
    tasks:
         - task: Gegevensverwerking, Rechtsgrond, toelichting op de rechtsgrond
           id: "11.1"
@@ -1044,11 +1085,21 @@ tasks:
           type:
             - open_text
           repeatable: false
+          references:
+            AIIA:
+              - id: "3.1"
+                type: inspiration
+                message: "Vul aan met de totale impact, andere grondrechten, milieu-impact, overige effecten en expliciet de niet-AI-alternatieven."
         - task: De beoordeling van de proportionaliteit
           id: "14.2"
           description: "Staat de inbreuk op de persoonlijke levenssfeer en de bescherming van de persoonsgegevens van de betrokkenen in evenredige verhouding tot de verwerkingsdoeleinden?"
           type:
             - open_text
+          references:
+            AIIA:
+              - id: "3.1"
+                type: inspiration
+                message: "Vul aan met de totale impact, andere grondrechten, milieu-impact, overige effecten en expliciet de niet-AI-alternatieven."
           repeatable: false
  - task: >-
      Rechten van de betrokkenen
@@ -1060,6 +1111,14 @@ tasks:
    type:
         - task_group
    repeatable: false
+   references:
+    AIIA:
+      - id: "7.2.1"
+        type: inspiration
+        message: "Vul aan met transparantie over dat een AI-systeem wordt gebruikt, het doel en de beperkingen ervan."
+      - id: "7.2.2"
+        type: inspiration
+        message: "Vul aan met mechanismen voor meldingen door medewerkers, de analyse en het opvolgen daarvan."
    tasks:
         - task: Recht van inzage
           id: "15.1"
@@ -1444,6 +1503,11 @@ tasks:
           id: "15.8"
           type:
            - task_group
+          references:
+            AIIA:
+              - id: "4.2.3"
+                type: inspiration
+                message: "Vul aan met het proces rondom uitlegbaarheid, de gekozen inrichting en gebruikte tools."
           repeatable: false
           tasks:
           - task: Procedures ter uitvoering
@@ -1516,6 +1580,20 @@ tasks:
         Deze risicomatrix is illustratief. Risico’s met een lage impact of lage kans worden als laag ingeschat indien het risico niet verder kan worden gemitigeerd. Zo kan bijvoorbeeld de impact van ransomware hoog zijn, maar door het nemen van de juiste technische maatregelen de kans (zeer) laag. Het risico kan dan ten behoeve van de risico-acceptatie als laag beschouwd worden.
    type:
         - task_group
+   references:
+    AIIA:
+      - id: "2.1.1"
+        type: inspiration
+        message: "Vul aan met alle andere grondrechten (zie bijlage 1 van het AIIA), de positieve impact en de zwaarte van de inbreuk."
+      - id: "4.1.1"
+        type: inspiration
+        message: "Vul aan met onderzoek naar bias in input, model en output, de maatregelen en de controlemechanismen."
+      - id: "6.1.1"
+        type: inspiration
+        message: "Vul aan met de overige risico’s zelf."
+      - id: "6.3.1"
+        type: inspiration
+        message: "Vul aan met de BIO-scan, AI-specifieke dreigingen, toegang tot het model, rate limiting en zelfstandige acties."
    repeatable: false
    tasks:
         - task: Risico's voor de betrokkenen
@@ -1595,6 +1673,38 @@ tasks:
    is_official_id: true
    type:
       - task_group
+   references:
+    AIIA:
+      - id: "2.1.1"
+        type: inspiration
+        message: "Vul aan met alle andere grondrechten, de positieve impact en de zwaarte van de inbreuk."
+      - id: "3.1"
+        type: inspiration
+        message: "Vul aan met de totale impact, het evenwicht tussen impact en doel en expliciet de niet-AI-alternatieven."
+      - id: "4.1.1"
+        type: inspiration
+        message: "Vul aan met het onderzoek naar bias in input, model en output, maatregelen en controlemechanismen."
+      - id: "6.1.1"
+        type: inspiration
+        message: "Vul aan met de overige risico’s zelf."
+      - id: "6.3.1"
+        type: inspiration
+        message: "Vul aan met de BIO-scan, AI-specifieke dreigingen, toegang tot het model, rate limiting en zelfstandige acties."
+      - id: "7.1.1"
+        type: inspiration
+        message: "Vul aan met hoe het systeem tot het resultaat komt en instructies of handleidingen voor gebruikers."
+      - id: "7.1.2"
+        type: inspiration
+        message: "Vul aan met de rol van mensen in de besluitvorming en hoe zij een betekenisvolle invloed kunnen uitoefenen."
+      - id: "7.3.1"
+        type: inspiration
+        message: "Vul aan met de rollen, frequentie en werkwijze van controle en monitoring."
+      - id: "7.3.2"
+        type: inspiration
+        message: "Vul aan met de relevante evaluatie-aspecten, evaluatie-metrieken en use cases."
+      - id: "7.3.3"
+        type: inspiration
+        message: "Vul aan met rapportage of dashboards, auditors en andere toezichthouders."
    repeatable: false
    tasks:
       - task: Risico, Oorsprong, Maatregelen, Resterende risico en risico-inschatting & beheerder van maatregelen
@@ -1686,6 +1796,10 @@ tasks:
         De managementsamenvatting dient de belangrijkste punten te omvatten van de DPIA-rapportage, met name de geïdentificeerde risico’s en (voorgenomen) maatregelen om de risico’s te mitigeren.
    type:
    - open_text
+   references:
+    AIIA:
+      - id: "5.2.1"
+        type: suggestion
    repeatable: false
  -  task: >-
      Versie, Status, DPIA-dossier, Documentbeheerder en Advies FG
