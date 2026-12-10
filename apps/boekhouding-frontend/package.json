@@ -19,7 +19,7 @@
     "@overheid-assessment/core": "workspace:*",
     "@tabler/icons-vue": "^3.55.0",
     "keycloak-js": "^26.2.5",
-    "pdfmake": "^0.3.15",
+    "pdfmake": "^0.3.16",
     "pinia": "^4.1.0",
     "vue": "^3.5.47",
     "vue-router": "^5.6.1"
@@ -34,6 +34,6 @@
     "typescript": "~5.9.3",
     "vite": "^8.4.1",
     "vitest": "^5.1.2",
-    "vue-tsc": "^3.3.14"
+    "vue-tsc": "^3.4.1"
   }
 }
