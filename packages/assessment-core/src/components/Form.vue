@@ -314,6 +314,24 @@ watch(tocSection, (el) => {
 
 onBeforeUnmount(() => collapsedObserver.disconnect())
 
+// A table of contents taller than the screen would get a scroll area of its own
+// under the section's height cap. A top inset of (scroller - height - bottom
+// inset) lets it scroll along until its foot is in view and stick there, and
+// makes the cap equal to its height; min() keeps the default when it fits.
+const tocNav = ref<HTMLElement | null>(null)
+const tocHeight = ref(0)
+const tocResizeObserver = typeof ResizeObserver === 'undefined'
+  ? null
+  : new ResizeObserver(([entry]) => { tocHeight.value = entry.target.getBoundingClientRect().height })
+watch(tocNav, (el) => {
+  tocResizeObserver?.disconnect()
+  if (el) tocResizeObserver?.observe(el)
+}, { immediate: true })
+onBeforeUnmount(() => tocResizeObserver?.disconnect())
+const tocStickyTop = computed(() => tocHeight.value
+  ? `min(calc(var(--context-inset-top, 0px) + var(--primitives-space-24)), calc(var(--context-scroller-height, 100dvh) - ${tocHeight.value}px - var(--context-inset-bottom, 0px) - var(--primitives-space-24)))`
+  : undefined)
+
 // toggle() only exists once the custom element is upgraded (not in jsdom).
 const toggleToc = () => tocSection.value?.toggle?.()
 
@@ -432,6 +450,7 @@ const completeAnnouncement = computed(() => {
        table of contents into a sheet on narrow screens. -->
   <template v-else>
     <nldd-sidebar-section ref="tocSection" sidebar-label="Stappen navigatie" padding-top="24"
+      :sticky-top="tocStickyTop"
       @collapse-change="onTocCollapseChange" @open="onTocSheetToggle" @close="onTocSheetToggle">
       <!-- Page header inside the section, so a consumer's title bar lines up
            with the two columns instead of with its own container. -->
@@ -442,7 +461,7 @@ const completeAnnouncement = computed(() => {
         <slot name="header" :tocCollapsed="tocCollapsed" :tocOpen="tocSheetOpen" :toggleToc="toggleToc" />
       </div>
 
-      <nav slot="sidebar" aria-label="Stappen navigatie">
+      <nav ref="tocNav" slot="sidebar" aria-label="Stappen navigatie">
         <ProgressTracker :disabled="!formStarted" :navigable="namespace === FormType.DPIA || namespace ===
           FormType.PRE_SCAN || namespace === FormType.IAMA" :commentedTaskIds="props.commentedRootTaskIds" />
       </nav>

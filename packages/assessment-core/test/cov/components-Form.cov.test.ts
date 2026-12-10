@@ -318,6 +318,37 @@ describe('Form.vue onMounted initialization', () => {
       expect(() => section.setAttribute('collapsed', '')).not.toThrow()
     })
 
+    it('laat een inhoudsopgave die hoger is dan het scherm meescrollen tot zijn onderkant', async () => {
+      let report: ResizeObserverCallback = () => {}
+      const observe = vi.fn()
+      const disconnect = vi.fn()
+      vi.stubGlobal('ResizeObserver', class {
+        constructor(callback: ResizeObserverCallback) { report = callback }
+        observe = observe
+        disconnect = disconnect
+      })
+      try {
+        const { wrapper, persistence } = await mountForm({ autoStart: true })
+        const section = wrapper.find('nldd-sidebar-section')
+        const nav = wrapper.find('nav[aria-label="Stappen navigatie"]').element
+        expect(observe).toHaveBeenCalledWith(nav)
+        expect(section.attributes('sticky-top')).toBeUndefined()
+
+        nav.getBoundingClientRect = () => ({ height: 1300 }) as DOMRect
+        report([{ target: nav } as unknown as ResizeObserverEntry], {} as ResizeObserver)
+        await wrapper.vm.$nextTick()
+        expect(section.attributes('sticky-top')).toContain('- 1300px -')
+
+        persistence.load = vi.fn(() => new Promise(() => {}))
+        await wrapper.setProps({ validData: null })
+        await wrapper.vm.$nextTick()
+        wrapper.unmount()
+        expect(disconnect).toHaveBeenCalled()
+      } finally {
+        vi.unstubAllGlobals()
+      }
+    })
+
     it('leest een collapse-change zonder payload als uitgeklapt', async () => {
       const { wrapper } = await mountForm({ autoStart: true })
       const section = wrapper.find('nldd-sidebar-section').element

@@ -117,8 +117,9 @@ build) staan kort onder "Onder de motorkap".
   op Enter of de spatiebalk drukt, en niet meer zodra je er met de muis
   overheen gaat. Hij opent als kaartje bij het begrip, op een telefoon als
   paneel onderin, en sluit met Escape of een klik ernaast.
-* De inhoudsopgave blijft in beeld terwijl je door een stap scrollt. Past ze
-  niet in het scherm, dan scrollt ze zelf.
+* De inhoudsopgave blijft in beeld terwijl je door een stap scrollt. Is ze
+  langer dan het scherm, dan scrolt ze mee tot haar onderkant in beeld is en
+  blijft ze daar staan, zonder eigen scrollbalk.
 * Naam en beschrijving van een project wijzig je via het menu met de drie
   puntjes naast de titel, net als de naam van een assessment. De potloodjes
   en de losse knop "Beschrijving toevoegen" zijn weg. Bij het wijzigen staat
