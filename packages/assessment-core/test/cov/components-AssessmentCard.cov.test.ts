@@ -30,29 +30,13 @@ function statusTag(wrapper: ReturnType<typeof mount>) {
 }
 
 describe('AssessmentCard rendering basics', () => {
-  it('always renders the title and definition in the heading', () => {
+  it('renders the title as an nldd-term that opens the definition', () => {
     const wrapper = mount(AssessmentCard, { props: baseProps() })
 
-    const heading = wrapper.find('nldd-title h2')
-    expect(heading.exists()).toBe(true)
-    expect(heading.text()).toContain('Data Protection Impact Assessment')
-    expect(wrapper.find('.aiv-definition-text').text()).toContain(
-      'Een beoordeling van privacyrisicos.',
-    )
+    const term = wrapper.find('nldd-title h2 nldd-term')
+    expect(term.text()).toBe('Data Protection Impact Assessment')
+    expect(term.attributes('definition')).toBe('Een beoordeling van privacyrisicos.')
     expect(wrapper.find('nldd-card').exists()).toBe(true)
-  })
-
-  it('opens the definition by keyboard and links it to the term like the form terms', () => {
-    const wrapper = mount(AssessmentCard, { props: baseProps() })
-
-    const term = wrapper.find('.aiv-definition')
-    const panel = wrapper.find('.aiv-definition-text')
-    expect(term.attributes('tabindex')).toBe('0')
-    expect(term.attributes('role')).toBe('button')
-    expect(panel.attributes('id')).toBeTruthy()
-    expect(term.attributes('aria-describedby')).toBe(panel.attributes('id'))
-    // Kept out of the heading's name: it is the description, not the title.
-    expect(panel.attributes('aria-hidden')).toBe('true')
   })
 
   it('puts its heading one level under a step title that is an h2', () => {

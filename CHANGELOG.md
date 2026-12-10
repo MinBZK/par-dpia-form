@@ -113,13 +113,17 @@ build) staan kort onder "Onder de motorkap".
   die je moet lezen, geen bijschrift.
 * De knop "Lezen" staat bij het tekstvak waar hij bij hoort, niet meer
   rechtsboven bij de vraag.
-* De uitleg bij een begrip leest op dezelfde tekstgrootte als de rest van de
-  pagina en blijft binnen beeld, ook bij een begrip aan de rand.
-* De uitleg bij een begrip is nu ook zonder muis te openen: je bereikt een
-  begrip met de tab-toets en de uitleg verschijnt zodra het de focus heeft.
-  De muisaanwijzer is de gewone pijl, net als bij de andere onderdelen van
-  het ontwerpsysteem; de stippellijn onder het begrip geeft aan dat er
-  uitleg is.
+* De uitleg bij een begrip opent pas als je op het begrip klikt of tikt, of
+  op Enter of de spatiebalk drukt, en niet meer zodra je er met de muis
+  overheen gaat. Hij opent als kaartje bij het begrip, op een telefoon als
+  paneel onderin, en sluit met Escape of een klik ernaast.
+* De inhoudsopgave blijft in beeld terwijl je door een stap scrollt. Past ze
+  niet in het scherm, dan scrollt ze zelf.
+* Naam en beschrijving van een project wijzig je via het menu met de drie
+  puntjes naast de titel, net als de naam van een assessment. De potloodjes
+  en de losse knop "Beschrijving toevoegen" zijn weg. Bij het wijzigen staat
+  er een label boven het veld en zijn Opslaan en Annuleer gewone knoppen.
+* Elk menu met acties heeft dezelfde knop met drie puntjes.
 * Selectievakjes en keuzerondjes staan weer op één lijn met hun label.
 * De vragen staan op een vaste leesbreedte in plaats van de volle
   paginabreedte.
@@ -159,8 +163,6 @@ build) staan kort onder "Onder de motorkap".
   de inhoudsopgave navigeren. Eerder lag de hele kolom vast.
 * De vragen krijgen meer ruimte: de kolom is breder en de inhoudsopgave
   staat verder naar links.
-* De uitleg bij een begrip heeft niet langer een bijna zwarte achtergrond
-  in donker thema, maar dezelfde als een kaart op de pagina.
 * Bij het uploaden van een eerder bestand stond het label "Optioneel"
   midden in de vraagzin; dat is weggehaald.
 * Het e-mailadres bij "Lid toevoegen" wordt gecontroleerd voor het
@@ -189,8 +191,6 @@ build) staan kort onder "Onder de motorkap".
 * Selectievakjes worden samen met hun vraag voorgelezen, en de toelichting
   onder een vraag hoort nu bij het veld. Klikken op de tekst van een optie
   vinkt die aan.
-* De uitleg bij een begrip sluit je met Escape, en is ook in de uitkomst van
-  de pre-scan met het toetsenbord te openen.
 * Een opmerking verwijderen vraagt eerst om bevestiging.
 * Na oplossen, heropenen, reageren of verwijderen in het kaartje met
   opmerkingen blijft de focus in het kaartje, en een schermlezer meldt wat
@@ -232,13 +232,21 @@ build) staan kort onder "Onder de motorkap".
   een bronafbeelding. Een bron zonder beschrijving wordt nu bij de
   bronvalidatie afgekeurd
   ([#555](https://github.com/MinBZK/par-dpia-form/issues/555)).
-* `@nldd/design-system` van 0.8.83 naar 0.32.1. De hernoemingen onderweg zijn
+* `@nldd/design-system` van 0.8.83 naar 0.33.0. De hernoemingen onderweg zijn
   meegenomen: `variant` heet `appearance`, `nldd-app-view` heet `nldd-shell`,
   `nldd-timeline-track-cell` heet `nldd-step-cell`, foutmeldingen lopen via
   `nldd-validation-list`, en de `--components-*`-variabelen waarmee we
   componenten bijstuurden bestaan niet meer. Sinds 0.32.0 zijn hoeken
   vierkant; het open-tekstveld en de afbeeldingsdropzone volgen nu de tokens
-  voor hun rand, zodat ze meegaan.
+  voor hun rand, zodat ze meegaan. Begrippen in de vragen zijn
+  `nldd-term`s; de eigen hover-uitleg met zijn plaatsingsscript is weg.
+  De titels van project en assessment zijn `nldd-title`s met hun acties in
+  het `end`-slot; de eigen kop-CSS en een rij overrides in `app.css` zijn
+  daarmee weg, en de inhoudsopgave gebruikt weer het sticky gedrag van
+  `nldd-sidebar-section`.
+* Dependencies bijgewerkt, waaronder Vue, Vite, vitest, marked en DOMPurify
+  (beveiligingsfix). De CSP-hashes van het zelfstandige formulier worden weer
+  ná het inlinen berekend.
 * De RVO component library (`@nl-rvo/*`) is volledig vervangen door
   `@nldd/design-system` (Lit web components). De styling gebruikt nu de
   NLDD design-tokens; de Trusted-Types-CSP staat de `lit-html`-policy toe.

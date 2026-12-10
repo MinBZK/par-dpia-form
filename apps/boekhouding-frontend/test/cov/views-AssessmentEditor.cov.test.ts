@@ -593,7 +593,7 @@ describe('AssessmentEditor — display name and type label', () => {
     assessmentsApi.get.mockResolvedValueOnce(makeAssessment({ assessmentType: 'dpia', name: 'Project X' }))
     schemaStore.isInitialized = true
     const wrapper = await mountEditor()
-    expect(wrapper.find('h1.form-name').text()).toBe('DPIA: Project X')
+    expect(wrapper.find('nldd-title > h1').text()).toBe('DPIA: Project X')
     wrapper.unmount()
   })
 
@@ -601,7 +601,7 @@ describe('AssessmentEditor — display name and type label', () => {
     assessmentsApi.get.mockResolvedValueOnce(makeAssessment({ assessmentType: 'dpia', name: 'DPIA: Bestaand' }))
     schemaStore.isInitialized = true
     const wrapper = await mountEditor()
-    expect(wrapper.find('h1.form-name').text()).toBe('DPIA: Bestaand')
+    expect(wrapper.find('nldd-title > h1').text()).toBe('DPIA: Bestaand')
     wrapper.unmount()
   })
 
@@ -617,24 +617,24 @@ describe('AssessmentEditor — display name and type label', () => {
     assessmentsApi.get.mockResolvedValueOnce(makeAssessment({ assessmentType: 'prescan', name: 'Iets' }))
     schemaStore.isInitialized = true
     const wrapper = await mountEditor()
-    expect(wrapper.find('h1.form-name').text()).toBe('Pre-scan DPIA: Iets')
+    expect(wrapper.find('nldd-title > h1').text()).toBe('Pre-scan DPIA: Iets')
     wrapper.unmount()
   })
 })
 
 describe('AssessmentEditor — role-based access', () => {
-  it('keeps the name a plain heading and offers a separate edit button to an owner', async () => {
+  it('keeps the name a plain heading and offers "Naam bewerken" in the actions menu to an owner', async () => {
     assessmentsApi.get.mockResolvedValueOnce(makeAssessment({ role: 'owner' }))
     schemaStore.isInitialized = true
     const wrapper = await mountEditor()
-    const h1 = wrapper.find('h1.form-name')
+    const h1 = wrapper.find('nldd-title > h1')
     expect(h1.attributes('role')).toBeUndefined()
-    expect(h1.attributes('tabindex')).toBeUndefined()
+    // Only programmatic focus, for when the name field closes.
+    expect(h1.attributes('tabindex')).toBe('-1')
     expect(h1.attributes('aria-label')).toBeUndefined()
-    const edit = wrapper.get('.form-name-row nldd-icon-button')
-    expect(edit.attributes('text')).toBe('Naam bewerken')
+    const edit = wrapper.get('nldd-title > nldd-toolbar nldd-menu-item[text="Naam bewerken"]')
+    expect(edit.attributes('slot')).toBe('overflow')
     expect(edit.attributes('icon')).toBe('pencil')
-    expect(edit.attributes('appearance')).toBe('neutral-transparent')
     expect(wrapper.find('.assessment-editor__form').attributes('inert')).toBeUndefined()
     wrapper.unmount()
   })
@@ -648,8 +648,8 @@ describe('AssessmentEditor — role-based access', () => {
     const banner = wrapper.find('nldd-banner')
     expect(banner.attributes('text')).toBe('Je hebt alleen leesrechten op deze assessment.')
     expect(banner.attributes('variant')).toBe('accent')
-    expect(wrapper.find('h1.form-name').exists()).toBe(true)
-    expect(wrapper.find('.form-name-row nldd-icon-button').exists()).toBe(false)
+    expect(wrapper.find('nldd-title > h1').exists()).toBe(true)
+    expect(wrapper.find('nldd-menu-item[text="Naam bewerken"]').exists()).toBe(false)
     wrapper.unmount()
   })
 
@@ -1003,7 +1003,7 @@ describe('AssessmentEditor — comment card at a question', () => {
 
 describe('AssessmentEditor — inline name editing', () => {
   function nameField(wrapper: Awaited<ReturnType<typeof mountEditor>>) {
-    return wrapper.find('nldd-text-field.form-name-input')
+    return wrapper.find('nldd-form-field nldd-text-field')
   }
 
   function setNameFieldValue(wrapper: Awaited<ReturnType<typeof mountEditor>>, value: string) {
@@ -1014,12 +1014,12 @@ describe('AssessmentEditor — inline name editing', () => {
     assessmentsApi.get.mockResolvedValueOnce(makeAssessment({ role: 'owner', name: 'DPIA: Oud' }))
     schemaStore.isInitialized = true
     const wrapper = await mountEditor()
-    await wrapper.find('.form-name-row nldd-icon-button').trigger('click')
+    await wrapper.find('nldd-menu-item[text="Naam bewerken"]').trigger('select')
     await nextTick()
     const input = nameField(wrapper)
     expect(input.exists()).toBe(true)
     expect(input.attributes('value')).toBe('Oud')
-    expect(input.attributes('accessible-label')).toBe('Naam')
+    expect(wrapper.find('nldd-form-field').attributes('label')).toBe('Naam van deze DPIA')
     wrapper.unmount()
   })
 
@@ -1027,7 +1027,7 @@ describe('AssessmentEditor — inline name editing', () => {
     assessmentsApi.get.mockResolvedValueOnce(makeAssessment({ role: 'owner', name: 'Zonder prefix' }))
     schemaStore.isInitialized = true
     const wrapper = await mountEditor()
-    await wrapper.find('.form-name-row nldd-icon-button').trigger('click')
+    await wrapper.find('nldd-menu-item[text="Naam bewerken"]').trigger('select')
     await nextTick()
     expect(nameField(wrapper).attributes('value')).toBe('Zonder prefix')
     wrapper.unmount()
@@ -1046,7 +1046,7 @@ describe('AssessmentEditor — inline name editing', () => {
       shadowRoot: { querySelector: vi.fn(() => ({ select })) },
     }
     const vm = wrapper.vm as unknown as { nameInput: unknown; startEditName: () => Promise<void> }
-    await wrapper.find('.form-name-row nldd-icon-button').trigger('click')
+    await wrapper.find('nldd-menu-item[text="Naam bewerken"]').trigger('select')
     await nextTick()
     vm.nameInput = fakeHost
     await vm.startEditName()
@@ -1060,7 +1060,7 @@ describe('AssessmentEditor — inline name editing', () => {
     assessmentsApi.get.mockResolvedValueOnce(makeAssessment({ role: 'viewer' }))
     schemaStore.isInitialized = true
     const wrapper = await mountEditor()
-    expect(wrapper.find('.form-name-row nldd-icon-button').exists()).toBe(false)
+    expect(wrapper.find('nldd-menu-item[text="Naam bewerken"]').exists()).toBe(false)
     expect(nameField(wrapper).exists()).toBe(false)
     wrapper.unmount()
   })
@@ -1069,7 +1069,7 @@ describe('AssessmentEditor — inline name editing', () => {
     assessmentsApi.get.mockResolvedValueOnce(makeAssessment({ role: 'owner', name: 'DPIA: Oud' }))
     schemaStore.isInitialized = true
     const wrapper = await mountEditor()
-    await wrapper.find('.form-name-row nldd-icon-button').trigger('click')
+    await wrapper.find('nldd-menu-item[text="Naam bewerken"]').trigger('select')
     await nextTick()
     await nameField(wrapper).trigger('keydown.escape')
     await nextTick()
@@ -1082,10 +1082,10 @@ describe('AssessmentEditor — inline name editing', () => {
     assessmentsApi.get.mockResolvedValueOnce(makeAssessment({ role: 'owner', name: 'DPIA: Oud' }))
     schemaStore.isInitialized = true
     const wrapper = await mountEditor()
-    await wrapper.find('.form-name-row nldd-icon-button').trigger('click')
+    await wrapper.find('nldd-menu-item[text="Naam bewerken"]').trigger('select')
     await nextTick()
     const cancelBtn = wrapper
-      .findAll('.form-name-edit nldd-button')
+      .findAll('nldd-button-group nldd-button')
       .find((b) => b.attributes('text') === 'Annuleer')!
     await cancelBtn.trigger('click')
     await nextTick()
@@ -1098,14 +1098,14 @@ describe('AssessmentEditor — inline name editing', () => {
     assessmentsApi.rename.mockResolvedValueOnce(makeAssessment({ role: 'owner', name: 'DPIA: Nieuw' }))
     schemaStore.isInitialized = true
     const wrapper = await mountEditor()
-    await wrapper.find('.form-name-row nldd-icon-button').trigger('click')
+    await wrapper.find('nldd-menu-item[text="Naam bewerken"]').trigger('select')
     await nextTick()
     setNameFieldValue(wrapper, 'Nieuw')
     await nextTick()
     await nameField(wrapper).trigger('keydown.enter')
     await flushPromises()
     expect(assessmentsApi.rename).toHaveBeenCalledWith('a1', 'DPIA: Nieuw')
-    expect(wrapper.find('h1.form-name').text()).toBe('DPIA: Nieuw')
+    expect(wrapper.find('nldd-title > h1').text()).toBe('DPIA: Nieuw')
     wrapper.unmount()
   })
 
@@ -1114,7 +1114,7 @@ describe('AssessmentEditor — inline name editing', () => {
     assessmentsApi.rename.mockResolvedValueOnce(makeAssessment({ role: 'owner', name: 'DPIA: Fallback' }))
     schemaStore.isInitialized = true
     const wrapper = await mountEditor()
-    await wrapper.find('.form-name-row nldd-icon-button').trigger('click')
+    await wrapper.find('nldd-menu-item[text="Naam bewerken"]').trigger('select')
     await nextTick()
     const host = nameField(wrapper).element as HTMLElement & { value?: string }
     host.value = 'Fallback'
@@ -1131,12 +1131,12 @@ describe('AssessmentEditor — inline name editing', () => {
     assessmentsApi.rename.mockResolvedValueOnce(makeAssessment({ role: 'owner', name: 'DPIA' }))
     schemaStore.isInitialized = true
     const wrapper = await mountEditor()
-    await wrapper.find('.form-name-row nldd-icon-button').trigger('click')
+    await wrapper.find('nldd-menu-item[text="Naam bewerken"]').trigger('select')
     await nextTick()
     setNameFieldValue(wrapper, '   ')
     await nextTick()
     const saveBtn = wrapper
-      .findAll('.form-name-edit nldd-button')
+      .findAll('nldd-button-group nldd-button')
       .find((b) => b.attributes('text') === 'Opslaan')!
     await saveBtn.trigger('click')
     await flushPromises()
@@ -1148,10 +1148,10 @@ describe('AssessmentEditor — inline name editing', () => {
     assessmentsApi.get.mockResolvedValueOnce(makeAssessment({ role: 'owner', name: 'DPIA: Gelijk' }))
     schemaStore.isInitialized = true
     const wrapper = await mountEditor()
-    await wrapper.find('.form-name-row nldd-icon-button').trigger('click')
+    await wrapper.find('nldd-menu-item[text="Naam bewerken"]').trigger('select')
     await nextTick()
     const saveBtn = wrapper
-      .findAll('.form-name-edit nldd-button')
+      .findAll('nldd-button-group nldd-button')
       .find((b) => b.attributes('text') === 'Opslaan')!
     await saveBtn.trigger('click')
     await flushPromises()
@@ -1160,23 +1160,23 @@ describe('AssessmentEditor — inline name editing', () => {
     wrapper.unmount()
   })
 
-  // The edit button is gone while the field is open, so focus has to be put back.
+  // The menu item that opened the field sits in the toolbar's own overflow
+  // menu, so focus goes to the heading with the name.
   it.each([
     ['cancelling', 'Annuleer'],
     ['saving', 'Opslaan'],
-  ])('returns focus to the edit button after %s', async (_name, buttonText) => {
+  ])('returns focus to the name heading after %s', async (_name, buttonText) => {
     assessmentsApi.get.mockResolvedValueOnce(makeAssessment({ role: 'owner', name: 'DPIA: Oud' }))
     schemaStore.isInitialized = true
     const wrapper = await mountEditor()
-    await wrapper.find('.form-name-row nldd-icon-button').trigger('click')
+    await wrapper.find('nldd-menu-item[text="Naam bewerken"]').trigger('select')
     await nextTick()
     setNameFieldValue(wrapper, 'Nieuw')
     const focus = vi.spyOn(HTMLElement.prototype, 'focus')
-    await wrapper.findAll('.form-name-edit nldd-button')
+    await wrapper.findAll('nldd-button-group nldd-button')
       .find((b) => b.attributes('text') === buttonText)!.trigger('click')
     await flushPromises()
-    const editButton = wrapper.get('.form-name-row nldd-icon-button').element
-    expect(focus.mock.contexts).toContain(editButton)
+    expect(focus.mock.contexts).toContain(wrapper.get('nldd-title > h1').element)
     focus.mockRestore()
     wrapper.unmount()
   })
@@ -1186,7 +1186,7 @@ describe('AssessmentEditor — inline name editing', () => {
     assessmentsApi.rename.mockRejectedValueOnce(new Error('netwerkfout'))
     schemaStore.isInitialized = true
     const wrapper = await mountEditor()
-    await wrapper.find('.form-name-row nldd-icon-button').trigger('click')
+    await wrapper.find('nldd-menu-item[text="Naam bewerken"]').trigger('select')
     await nextTick()
     setNameFieldValue(wrapper, 'Nieuw')
     await nextTick()
@@ -1214,7 +1214,7 @@ describe('AssessmentEditor — inline name editing', () => {
     schemaStore.isInitialized = true
     const wrapper = await mountEditor()
     const vm = wrapper.vm as unknown as { showSyncToast: (m: string) => void }
-    await wrapper.find('.form-name-row nldd-icon-button').trigger('click')
+    await wrapper.find('nldd-menu-item[text="Naam bewerken"]').trigger('select')
     await nextTick()
     vm.showSyncToast('Bijgewerkt door een collega')
     await nameField(wrapper).trigger('keydown.escape')

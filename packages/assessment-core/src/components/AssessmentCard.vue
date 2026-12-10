@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, inject, ref, useId } from 'vue';
+import { computed, inject, ref } from 'vue';
 import '@nldd/design-system/card'
 import '@nldd/design-system/container'
 import '@nldd/design-system/tag'
+import '@nldd/design-system/term'
 import '@nldd/design-system/title'
 import type { AssessmentResult } from '../stores/calculations';
 import { HEADING_LEVEL_KEY } from '../injectionKeys';
@@ -17,7 +18,6 @@ const props = defineProps<{
 
 // The card sits under the step title, so its heading is one level deeper.
 const headingLevel = inject(HEADING_LEVEL_KEY, ref<1 | 2>(1))
-const panelId = useId()
 
 const isRequired = computed(() => props.result?.required === true)
 const isRecommended = computed(() => props.result?.required === true && props.result?.level === 'recommended')
@@ -42,12 +42,9 @@ const statusTag = computed(() => {
 <template>
   <nldd-card class="assessment-card">
     <nldd-container padding="16" gap="8">
-      <!-- The same term markup the generated form text carries, so it opens on
-           hover and focus alike and Escape closes it (useDefinitionTooltips). -->
       <nldd-title size="display-3">
         <component :is="`h${headingLevel + 1}`">
-          <span class="aiv-definition" tabindex="0" role="button" :aria-describedby="panelId">{{ title }}<span
-              class="aiv-definition-text" :id="panelId" aria-hidden="true">{{ definition }}</span></span>
+          <nldd-term :definition="definition">{{ title }}</nldd-term>
         </component>
       </nldd-title>
 

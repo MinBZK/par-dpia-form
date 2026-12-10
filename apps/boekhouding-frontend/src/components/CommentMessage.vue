@@ -61,7 +61,7 @@ function readFieldValue(event: Event): string {
       <!-- Behind a menu, away from "Reageren" and "Los op": deleting cannot be
            undone, so it should not sit where a quick click lands. -->
       <nldd-icon-button v-if="(canEdit || canDelete) && !editing" ref="actionsButton" size="xs"
-        appearance="neutral-transparent" icon="ellipsis" popup-type="menu"
+        icon="ellipsis" popup-type="menu"
         :accessible-label="`Meer acties voor de ${kind} van ${authorName}`">
         <nldd-menu slot="popup">
           <nldd-menu-item v-if="canEdit" text="Bewerk" icon="pencil"

@@ -9,7 +9,7 @@ import LiveResults from './LiveResults.vue'
 import { useTaskDependencies } from '../composables/useTaskDependencies'
 import { STEP_HEADING_ID, focusStepHeading, useTaskNavigation } from '../composables/useTaskNavigation'
 import { useConditionalHideReconcile } from '../composables/useConditionalHideReconcile'
-import { useDefinitionTooltips } from '../composables/useDefinitionTooltips'
+import { useDefinitionTerms } from '../composables/useDefinitionTerms'
 import { DPIA, FormType } from '../models/dpia'
 import type { AssessmentState } from '../models/assessmentState'
 import type { NavigationFunctions } from '../models/navigation'
@@ -60,11 +60,11 @@ const props = withDefaults(defineProps<{
   commentedRootTaskIds: () => [],
 })
 
-// Keeps a term explanation inside the viewport, whatever the term's position.
-useDefinitionTooltips()
+// Turns the generated term markup into nldd-terms with their explanation.
+useDefinitionTerms()
 
-// Inert on the whole question block would take the term tooltips with it:
-// an inert subtree is not hit-tested, so :hover never fires. The flag travels
+// Inert on the whole question block would take the terms with it: an inert
+// subtree cannot be clicked or focused. The flag travels
 // down to the individual inputs instead.
 provide(CONTENT_READONLY_KEY, toRef(props, 'contentInert'))
 // The host page names itself after the step, which only shows once started.
@@ -431,14 +431,7 @@ const completeAnnouncement = computed(() => {
   <!-- If all is well, render the tasks. The sidebar section collapses the
        table of contents into a sheet on narrow screens. -->
   <template v-else>
-    <!-- Both sticky insets far off-screen: nldd-sidebar-section pins its
-         sidebar and caps it at the viewport height, which hides the tail of a
-         long table of contents behind a scroll area of its own. The component
-         has no attribute to opt out of sticky, so the insets are the only way
-         in through its public API; with these the panel simply scrolls along
-         with the page. -->
     <nldd-sidebar-section ref="tocSection" sidebar-label="Stappen navigatie" padding-top="24"
-      sticky-top="-200dvh" sticky-bottom="-200dvh"
       @collapse-change="onTocCollapseChange" @open="onTocSheetToggle" @close="onTocSheetToggle">
       <!-- Page header inside the section, so a consumer's title bar lines up
            with the two columns instead of with its own container. -->

@@ -19,6 +19,10 @@ import '@nldd/design-system/collection'
 import '@nldd/design-system/container'
 import '@nldd/design-system/modal-dialog'
 import '@nldd/design-system/text'
+import '@nldd/design-system/title'
+import '@nldd/design-system/spacer'
+import '@nldd/design-system/form-field'
+import '@nldd/design-system/button-group'
 import '@nldd/design-system/text-field'
 import '@nldd/design-system/multi-line-text-field'
 import '@nldd/design-system/file-field'
@@ -47,9 +51,7 @@ const editName = ref('')
 const editDescription = ref('')
 const nameInput = ref<HTMLElement | null>(null)
 const descriptionInput = ref<HTMLElement | null>(null)
-const nameEditButton = ref<HTMLElement | null>(null)
-const descriptionEditButton = ref<HTMLElement | null>(null)
-const descriptionAddButton = ref<HTMLElement | null>(null)
+const actionsMenu = ref<InstanceType<typeof KebabMenu> | null>(null)
 const editError = ref<string | null>(null)
 
 // Start-form dialog state
@@ -117,11 +119,11 @@ onMounted(async () => {
 
 const isEditable = () => project.value?.role === 'owner' || project.value?.role === 'editor'
 
-// The field replaces the button that opened it; once it closes, focus goes back
-// to that button rather than to the top of the page.
-const returnFocus = async (button: () => HTMLElement | null) => {
+// Once a field closes, focus goes back to the menu that opened it rather than
+// to the top of the page.
+const returnFocus = async () => {
   await nextTick()
-  await focusWhenReady(button())
+  await focusWhenReady(actionsMenu.value?.$el)
 }
 
 const startEditName = async () => {
@@ -136,7 +138,7 @@ const startEditName = async () => {
 const closeName = () => {
   editingName.value = false
   editError.value = null
-  returnFocus(() => nameEditButton.value)
+  returnFocus()
 }
 
 const saveName = async () => {
@@ -162,11 +164,10 @@ const startEditDescription = async () => {
   await focusWhenReady(descriptionInput.value)
 }
 
-// Edit or add, whichever the description now has.
 const closeDescription = () => {
   editingDescription.value = false
   editError.value = null
-  returnFocus(() => descriptionEditButton.value ?? descriptionAddButton.value)
+  returnFocus()
 }
 
 const saveDescription = async () => {
@@ -387,63 +388,58 @@ const formatDate = (dateStr: string) =>
     <nldd-banner v-else-if="loadError" variant="warning" :text="loadError"></nldd-banner>
 
     <template v-else-if="project">
-      <div class="project-detail-header">
-        <nldd-container v-if="!editingName" layout="row" gap="8" vertical-alignment="center">
-          <h1>{{ project.name }}</h1>
-          <nldd-icon-button v-if="isEditable()" ref="nameEditButton" icon="pencil" text="Naam bewerken"
-            appearance="neutral-transparent" size="sm" @click="startEditName"></nldd-icon-button>
-        </nldd-container>
-        <div v-else class="editable-field-group">
+      <!-- One menu at the end of the title line holds every project action:
+           nldd-title takes one action there. -->
+      <nldd-title v-if="!editingName" size="display-3">
+        <h1>{{ project.name }}</h1>
+        <KebabMenu v-if="isEditable()" ref="actionsMenu" slot="end" label="Projectacties">
+          <nldd-menu-item text="Naam bewerken" icon="pencil" @select="startEditName"></nldd-menu-item>
+          <nldd-menu-item :text="project.description ? 'Beschrijving bewerken' : 'Beschrijving toevoegen'"
+            :icon="project.description ? 'pencil' : 'plus'" @select="startEditDescription"></nldd-menu-item>
+          <nldd-menu-item v-if="isOwner" text="Leden beheren" icon="users"
+            @select="router.push(`/project/${projectId}/leden`)"></nldd-menu-item>
+          <nldd-menu-item v-if="isOwner" text="Project verwijderen" icon="trash" destructive
+            @select="deleteProjectModalOpen = true"></nldd-menu-item>
+        </KebabMenu>
+      </nldd-title>
+      <div v-else class="editable-field-group">
+        <nldd-form-field label="Projectnaam">
           <nldd-text-field
             ref="nameInput"
-            class="editable-field-input editable-field-input--title"
             :value="editName"
-            accessible-label="Projectnaam"
             @input="editName = eventValue($event)"
             @keydown.enter="saveName"
             @keydown.escape="closeName"
           ></nldd-text-field>
-          <nldd-container layout="row" gap="8" padding-top="8">
-            <nldd-button appearance="primary" size="xs" text="Opslaan" @click="saveName"></nldd-button>
-            <nldd-button appearance="accent-transparent" size="xs" text="Annuleer" @click="closeName"></nldd-button>
-          </nldd-container>
-        </div>
-        <div class="project-actions">
-          <KebabMenu v-if="isOwner" label="Projectacties">
-            <nldd-menu-item
-              text="Leden beheren"
-              icon="users"
-              @select="router.push(`/project/${projectId}/leden`)"
-            ></nldd-menu-item>
-            <nldd-menu-item text="Project verwijderen" icon="trash" destructive @select="deleteProjectModalOpen = true"></nldd-menu-item>
-          </KebabMenu>
-        </div>
+        </nldd-form-field>
+        <nldd-spacer size="12"></nldd-spacer>
+        <nldd-button-group>
+          <nldd-button appearance="primary" text="Opslaan" @click="saveName"></nldd-button>
+          <nldd-button appearance="accent-transparent" text="Annuleer" @click="closeName"></nldd-button>
+        </nldd-button-group>
       </div>
 
-      <nldd-container v-if="!editingDescription && project.description" layout="row" gap="8" vertical-alignment="top">
-        <p class="preserve-whitespace project-detail-description">{{ project.description }}</p>
-        <nldd-icon-button v-if="isEditable()" ref="descriptionEditButton" icon="pencil" text="Beschrijving bewerken"
-          appearance="neutral-transparent" size="sm" @click="startEditDescription"></nldd-icon-button>
-      </nldd-container>
-      <nldd-button v-if="!editingDescription && !project.description && isEditable()"
-        ref="descriptionAddButton" class="description-add" appearance="accent-transparent" size="xs"
-        start-icon="plus" text="Beschrijving toevoegen"
-        @click="startEditDescription"></nldd-button>
+      <template v-if="!editingDescription && project.description">
+        <nldd-spacer size="8"></nldd-spacer>
+        <nldd-text class="preserve-whitespace"><p>{{ project.description }}</p></nldd-text>
+      </template>
       <div v-if="editingDescription" class="editable-field-group">
-        <nldd-multi-line-text-field
-          ref="descriptionInput"
-          class="editable-field-input"
-          :value="editDescription"
-          rows="1"
-          resize="auto"
-          accessible-label="Projectbeschrijving"
-          @input="editDescription = eventValue($event)"
-          @keydown.escape="closeDescription"
-        ></nldd-multi-line-text-field>
-        <nldd-container layout="row" gap="8" padding-top="8">
-          <nldd-button appearance="primary" size="xs" text="Opslaan" @click="saveDescription"></nldd-button>
-          <nldd-button appearance="accent-transparent" size="xs" text="Annuleer" @click="closeDescription"></nldd-button>
-        </nldd-container>
+        <nldd-spacer size="12"></nldd-spacer>
+        <nldd-form-field label="Beschrijving">
+          <nldd-multi-line-text-field
+            ref="descriptionInput"
+            :value="editDescription"
+            rows="1"
+            resize="auto"
+            @input="editDescription = eventValue($event)"
+            @keydown.escape="closeDescription"
+          ></nldd-multi-line-text-field>
+        </nldd-form-field>
+        <nldd-spacer size="12"></nldd-spacer>
+        <nldd-button-group>
+          <nldd-button appearance="primary" text="Opslaan" @click="saveDescription"></nldd-button>
+          <nldd-button appearance="accent-transparent" text="Annuleer" @click="closeDescription"></nldd-button>
+        </nldd-button-group>
       </div>
 
       <nldd-banner v-if="editError" variant="critical" :text="editError"></nldd-banner>

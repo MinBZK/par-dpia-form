@@ -65,25 +65,32 @@ export function cspHashPlugin(): Plugin {
   return {
     name: 'csp-hash-standalone',
     enforce: 'post',
-    generateBundle(_options, bundle) {
-      for (const chunk of Object.values(bundle)) {
-        if (chunk.type !== 'asset' || !chunk.fileName.endsWith('.html')) continue
-        const html = chunk.source as string
-        // Guard against plugin-ordering bugs: if CSS/JS is not yet inlined the
-        // hashes would be wrong, so fail loudly. (The inlined favicon <link
-        // rel="icon" href="data:…"> is fine — only external script/stylesheet
-        // references mean inlining has not happened yet.)
-        if (/<script\b[^>]*\ssrc\s*=/i.test(html) || /<link\b[^>]*stylesheet[^>]*>/i.test(html)) {
-          this.error('csp-hash-standalone must run after the single-file inlining (found an external script/stylesheet).')
+    // vite-plugin-singlefile inlines in a `post`-ordered generateBundle (since
+    // 2.3.4); ours must share that order to run after it.
+    generateBundle: {
+      order: 'post',
+      handler(_options, bundle) {
+        for (const chunk of Object.values(bundle)) {
+          if (chunk.type !== 'asset' || !chunk.fileName.endsWith('.html')) continue
+          const html = chunk.source as string
+          // Guard against plugin-ordering bugs: if CSS/JS is not yet inlined the
+          // hashes would be wrong, so fail loudly. (The inlined favicon <link
+          // rel="icon" href="data:…"> is fine — only external script/stylesheet
+          // references mean inlining has not happened yet.)
+          if (/<script\b[^>]*\ssrc\s*=/i.test(html) || /<link\b[^>]*stylesheet[^>]*>/i.test(html)) {
+            this.error(
+              'csp-hash-standalone must run after the single-file inlining (found an external script/stylesheet).',
+            )
+          }
+          const { metaCsp, headerCsp } = buildStandaloneCsp(html)
+          chunk.source = injectMeta(html, metaCsp)
+          this.emitFile({
+            type: 'asset',
+            fileName: 'csp-standalone.conf',
+            source: `add_header Content-Security-Policy "${headerCsp}" always;\n`,
+          })
         }
-        const { metaCsp, headerCsp } = buildStandaloneCsp(html)
-        chunk.source = injectMeta(html, metaCsp)
-        this.emitFile({
-          type: 'asset',
-          fileName: 'csp-standalone.conf',
-          source: `add_header Content-Security-Policy "${headerCsp}" always;\n`,
-        })
-      }
+      },
     },
   }
 }

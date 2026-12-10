@@ -205,7 +205,7 @@ const toggleLink = () => props.editor?.toggleLink?.()
     <!-- A lower priority overflows first, so the heading picker carries the
          highest: it is the one control that also *reads* the current block
          style, which is worth keeping visible longest. -->
-    <nldd-toolbar-item slot="start" priority="4" label="Tekststijl">
+    <nldd-toolbar-item slot="start" priority="4">
       <!-- The menu goes *inside* the button: nldd-button anchors and toggles
            whatever sits in its `popup` slot. As a sibling it renders, but
            nothing opens it. -->
@@ -224,7 +224,7 @@ const toggleLink = () => props.editor?.toggleLink?.()
       </nldd-menu-group>
     </nldd-toolbar-item>
 
-    <nldd-toolbar-item slot="start" priority="3" label="Nadruk">
+    <nldd-toolbar-item slot="start" priority="3">
       <nldd-segmented-control type="checkbox" variant="icon" size="sm"
         accessible-label="Nadruk" :values.prop="activeMarks()" @change="handleMarks">
         <nldd-segmented-control-item v-for="m in MARKS" :key="m.value" :value="m.value"
@@ -238,7 +238,7 @@ const toggleLink = () => props.editor?.toggleLink?.()
       </nldd-menu-group>
     </nldd-toolbar-item>
 
-    <nldd-toolbar-item slot="start" priority="2" label="Lijst">
+    <nldd-toolbar-item slot="start" priority="2">
       <!-- .values is a property binding by contract (it never reflects to an
            attribute), and it is what keeps the control showing the editor's
            state rather than its own tally. -->
@@ -255,7 +255,7 @@ const toggleLink = () => props.editor?.toggleLink?.()
       </nldd-menu-group>
     </nldd-toolbar-item>
 
-    <nldd-toolbar-item slot="start" priority="1" label="Citaat">
+    <nldd-toolbar-item slot="start" priority="1">
       <nldd-toggle-button type="button" variant="icon" size="sm" icon="text-quote"
         accessible-label="Citaat" :selected="active.quote || undefined"
         @change="toggleQuote"></nldd-toggle-button>
@@ -263,7 +263,7 @@ const toggleLink = () => props.editor?.toggleLink?.()
         :selected="active.quote || undefined" @select="toggleQuote"></nldd-menu-item>
     </nldd-toolbar-item>
 
-    <nldd-toolbar-item slot="start" priority="1" label="Link">
+    <nldd-toolbar-item slot="start" priority="1">
       <nldd-toggle-button type="button" variant="icon" size="sm" icon="link"
         accessible-label="Link" :selected="active.link || undefined"
         @change="toggleLink"></nldd-toggle-button>

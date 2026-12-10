@@ -20,7 +20,6 @@ import {
 import { assessments as assessmentsApi, type AssessmentInstance } from '../api'
 import { createApiPersistence } from '../ApiPersistence'
 import '@nldd/design-system/button'
-import '@nldd/design-system/icon-button'
 import '@nldd/design-system/page'
 import '@nldd/design-system/simple-section'
 import '@nldd/design-system/text-field'
@@ -29,6 +28,9 @@ import '@nldd/design-system/banner'
 import '@nldd/design-system/spacer'
 import '@nldd/design-system/menu'
 import '@nldd/design-system/toolbar'
+import '@nldd/design-system/title'
+import '@nldd/design-system/form-field'
+import '@nldd/design-system/button-group'
 import '@nldd/design-system/notification'
 import '@nldd/design-system/popover'
 import ConflictResolutionDialog from '../components/ConflictResolutionDialog.vue'
@@ -180,7 +182,7 @@ const editName = ref('')
 // focus() on the host delegates to the inner input (public NLDD API); select()
 // has no host equivalent, so it reaches into the shadow root defensively.
 const nameInput = ref<HTMLElement | null>(null)
-const editNameButton = ref<HTMLElement | null>(null)
+const nameHeading = ref<HTMLElement | null>(null)
 const NAME_SAVE_FAILED = 'De naam is niet opgeslagen. Probeer het opnieuw.'
 
 function onEditNameInput(event: Event) {
@@ -453,13 +455,13 @@ const startEditName = async () => {
   nameInput.value?.shadowRoot?.querySelector('input')?.select()
 }
 
-// The button that started the edit is gone while editing, so focus goes back
-// to it once it returns.
+// The menu item that started the edit sits in the toolbar's own overflow menu,
+// out of reach, so focus goes to the heading that shows the name.
 async function stopEditName() {
   editingName.value = false
   if (syncToast.value?.message === NAME_SAVE_FAILED) dismissSyncToast()
   await nextTick()
-  await focusWhenReady(editNameButton.value)
+  nameHeading.value?.focus()
 }
 
 const cancelName = () => stopEditName()
@@ -547,43 +549,12 @@ const confirmDelete = async () => {
           :headingLevel="2"
         >
           <template #header="{ tocCollapsed, tocOpen, toggleToc }">
-          <!-- Form name + versiegeschiedenis + download -->
-          <div class="form-header form-subheader">
-            <div class="form-subheader__left">
-              <div v-if="!editingName" class="form-name-row">
-                <h1 class="form-name">{{ displayName }}</h1>
-                <nldd-icon-button
-                  v-if="canEdit"
-                  ref="editNameButton"
-                  size="sm"
-                  appearance="neutral-transparent"
-                  icon="pencil"
-                  text="Naam bewerken"
-                  @click="startEditName"
-                ></nldd-icon-button>
-              </div>
-              <div v-else class="form-name-edit">
-                <span class="form-name-prefix">{{ assessmentTypeLabel }}:</span>
-                <nldd-text-field
-                  ref="nameInput"
-                  class="form-name-input"
-                  accessible-label="Naam"
-                  :value="editName"
-                  @input="onEditNameInput"
-                  @keydown.enter="saveName"
-                  @keydown.escape.stop="cancelName"
-                ></nldd-text-field>
-                <nldd-button appearance="primary" size="xs" text="Opslaan" @click="saveName"></nldd-button>
-                <nldd-button appearance="accent-transparent" size="xs" text="Annuleer" @click="cancelName"></nldd-button>
-              </div>
-            </div>
-            <!-- A toolbar, so the buttons shed into the overflow menu once the
-                 row runs out of room instead of crowding the title. That menu is
-                 the ellipsis button the toolbar draws itself, which is why the
-                 assessment actions are plain overflow items here rather than a
-                 kebab of their own: two ellipsis menus side by side would be one
-                 too many. -->
-            <nldd-toolbar class="form-subheader__right" size="sm" accessible-label="Assessmentacties">
+          <!-- The toolbar is the one thing at the end of the title line; its
+               overflow menu holds the assessment actions, so there is no kebab
+               of our own beside it. -->
+          <nldd-title v-if="!editingName" size="display-3">
+            <h1 ref="nameHeading" tabindex="-1">{{ displayName }}</h1>
+            <nldd-toolbar slot="end" size="sm" accessible-label="Assessmentacties">
               <!-- Only while the contents are folded into their sheet is there
                    something to open; with the sidebar in view this would open
                    what is already open. The item is mounted as a whole or not at
@@ -603,6 +574,10 @@ const confirmDelete = async () => {
                 <nldd-menu-item slot="overflow" icon="bullet-list" text="Stappen"
                   @select="toggleToc"></nldd-menu-item>
               </nldd-toolbar-item>
+              <template v-if="canEdit">
+                <nldd-menu-item slot="overflow" text="Naam bewerken" icon="pencil" @select="startEditName"></nldd-menu-item>
+                <nldd-menu-divider slot="overflow"></nldd-menu-divider>
+              </template>
               <nldd-menu-item slot="overflow" text="Versiegeschiedenis" @select="handleVersionHistory"></nldd-menu-item>
               <nldd-menu-divider slot="overflow"></nldd-menu-divider>
               <nldd-menu-item slot="overflow" text="Download als PDF" @select="handleDownloadPdf"></nldd-menu-item>
@@ -613,7 +588,24 @@ const confirmDelete = async () => {
                 <nldd-menu-item slot="overflow" text="Assessment verwijderen" destructive @select="openDeleteModal"></nldd-menu-item>
               </template>
             </nldd-toolbar>
+          </nldd-title>
+          <div v-else>
+            <nldd-form-field :label="`Naam van deze ${assessmentTypeLabel}`">
+              <nldd-text-field
+                ref="nameInput"
+                :value="editName"
+                @input="onEditNameInput"
+                @keydown.enter="saveName"
+                @keydown.escape.stop="cancelName"
+              ></nldd-text-field>
+            </nldd-form-field>
+            <nldd-spacer size="12"></nldd-spacer>
+            <nldd-button-group>
+              <nldd-button appearance="primary" text="Opslaan" @click="saveName"></nldd-button>
+              <nldd-button appearance="accent-transparent" text="Annuleer" @click="cancelName"></nldd-button>
+            </nldd-button-group>
           </div>
+          <nldd-spacer size="16"></nldd-spacer>
 
           <template v-if="assessment.role === 'viewer' || assessment.role === 'commenter'">
             <nldd-banner

@@ -20,14 +20,11 @@ describe('KebabMenu', () => {
     const wrapper = mountMenu()
 
     const trigger = wrapper.find('nldd-icon-button')
-    // The icon comes through the slot, not the attribute, so it can be turned
-    // upright: NLDD ships no vertical ellipsis.
-    expect(trigger.attributes('icon')).toBeUndefined()
-    const icon = trigger.find('nldd-icon[slot="icon"]')
-    expect(icon.attributes('icon')).toBe('ellipsis')
-    expect(icon.classes()).toContain('kebab-menu__icon')
+    // The button nldd-toolbar draws for its overflow menu: the default
+    // appearance and the horizontal ellipsis.
+    expect(trigger.attributes('icon')).toBe('ellipsis')
+    expect(trigger.attributes('appearance')).toBeUndefined()
     expect(trigger.attributes('text')).toBe('Projectacties')
-    expect(trigger.attributes('appearance')).toBe('neutral-transparent')
     expect(trigger.attributes('size')).toBe('sm')
     expect(trigger.attributes('popup-type')).toBe('menu')
 

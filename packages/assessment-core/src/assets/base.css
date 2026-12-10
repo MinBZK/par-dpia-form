@@ -191,6 +191,12 @@ legend.task-fieldset__legend--sub {
   white-space: pre-line;
 }
 
+/* nldd-term's shadow template has line breaks between its tags, and pre-line
+   inherits into the shadow root, so each became a break around the term. */
+.preserve-whitespace nldd-term {
+  white-space: normal;
+}
+
 /* One root section page: heading + vertically stacked blocks. */
 .task-section {
   margin-block: var(--primitives-space-8, 0.5rem);
@@ -229,16 +235,6 @@ legend.task-fieldset__legend--sub {
    own hover, focus and current state; the chapter number rides along as the
    cell's overline and a check mark closes off a finished step. */
 
-/* The design system's hover sits at 1.17:1 against the page: enough on a dense
-   table, thin for a navigation column the pointer has to aim at. Borrow the
-   selected step's own fill, one stop darker and theme-aware by the same token. */
-.toc-item {
-  --semantics-list-items-is-hovered-background-color: light-dark(
-    var(--primitives-color-neutral-100),
-    var(--primitives-color-neutral-250)
-  );
-}
-
 .toc-track-cell {
   flex-shrink: 0;
 }
@@ -255,97 +251,6 @@ legend.task-fieldset__legend--sub {
    this cell so the row's own text keeps its colour. */
 .toc-item--progress .toc-track-cell {
   --semantics-content-secondary-color: var(--semantics-steps-progress-color);
-}
-
-
-
-
-.aiv-definition {
-  position: relative;
-  display: inline-block;
-  /* NLDD has no defined-term component/token; currentColor stays legible in
-     both color schemes. The cursor follows the design system, which puts
-     `default` on everything interactive down to its links -- inheriting the
-     surrounding text's I-beam would read as selectable text instead. */
-  border-bottom: 2px dotted currentColor;
-  cursor: var(--semantics-controls-link-cursor, default);
-}
-
-.aiv-definition:focus-visible {
-  outline: var(--semantics-focus-ring-outline);
-  outline-offset: var(--semantics-focus-ring-outline-offset);
-  border-radius: var(--primitives-corner-radius-xs, 4px);
-}
-
-.aiv-definition .aiv-definition-text {
-  display: none;
-  width: max-content;
-  max-width: min(36rem, calc(100vw - 2rem));
-  /* The tinted surface the cards use, so the panel reads as raised against the
-     page -- not the DS tooltip tokens. nldd-tooltip is built for one short
-     line: 280px wide at the xs type size. These panels hold a definition plus
-     "Toelichting" and "Voorbeeld(en)" (median ~450 characters, up to 6500), so
-     they read as a small card rather than a tooltip. */
-  background-color: var(--semantics-surfaces-tinted-background-color);
-  color: var(--semantics-content-color);
-  box-shadow: var(--primitives-box-shadows-level-2);
-  text-align: left;
-  border-radius: var(--semantics-surfaces-corner-radius);
-  border: 1px solid var(--semantics-surfaces-tinted-highlight-border-color);
-  padding: var(--primitives-space-12, 12px);
-  position: absolute;
-  z-index: 1;
-
-  /* Below the term, hugging its right edge; useDefinitionTooltips shifts the
-     panel back inside the viewport when that would run it off the edge. */
-  top: 100%;
-  right: 0;
-  translate: var(--aiv-definition-shift, 0);
-  margin-top: var(--primitives-space-4, 4px);
-
-  /* Text styling */
-  font: var(--primitives-font-body-md-regular-loose);
-  font-style: normal;
-  text-align: left;
-
-  /* Fix for Safari */
-  backdrop-filter: blur(0);
-}
-
-/* Covers the gap above the panel, so the pointer can travel from the term onto
-   the panel without the :hover dropping on the way (WCAG 1.4.13). */
-.aiv-definition .aiv-definition-text::before {
-  content: '';
-  position: absolute;
-  inset: auto 0 100%;
-  /* The gap plus the panel's 1px border, which sits outside this box. */
-  height: calc(var(--primitives-space-4, 4px) + 1px);
-}
-
-/* Open on hover and on keyboard focus, the way nldd-tooltip does. Without the
-   focus half the explanation is unreachable without a mouse. */
-.aiv-definition:hover .aiv-definition-text,
-.aiv-definition:focus-within .aiv-definition-text {
-  display: block;
-}
-
-/* Escape closes it until the next hover or focus (useDefinitionTooltips). */
-.aiv-definition[data-dismissed] .aiv-definition-text {
-  display: none;
-}
-
-/* On phones the term-anchored tooltip overflows the viewport edges, so pin it
-   to the bottom of the screen as a full-width sheet instead. */
-@media (max-width: 560px) {
-  .aiv-definition .aiv-definition-text {
-    position: fixed;
-    inset: auto 0.75rem 0.75rem;
-    min-width: 0;
-    max-width: none;
-    max-height: 60vh;
-    overflow-y: auto;
-    margin-top: 0;
-  }
 }
 
 /* The row above an open text field. It used to hold the read/edit switch as
@@ -547,9 +452,4 @@ legend.task-fieldset__legend--sub {
 /* Card text gets its spacing from the nldd-container gap; drop the UA margin. */
 .landing-view nldd-card p {
   margin-block: 0;
-}
-
-/* NLDD has no vertical ellipsis; the shared kebab turns the horizontal one. */
-.kebab-menu__icon {
-  transform: rotate(90deg);
 }

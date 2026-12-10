@@ -45,10 +45,10 @@ function mountToolbar(editor: unknown = null) {
 
 type Wrapper = ReturnType<typeof mountToolbar>
 
-/** The segmented control in the toolbar item carrying `label`. */
+/** The toolbar item whose overflow entry is named `label`. */
 const groupFor = (wrapper: Wrapper, label: string) =>
   wrapper.findAll('nldd-toolbar-item')
-    .find(i => i.attributes('label') === label)!
+    .find(i => i.find('[slot="overflow"]').attributes('text') === label)!
 
 /** A checkbox segmented control reports its whole selected set. */
 const emitValues = (wrapper: Wrapper, label: string, values: string[]) =>
@@ -59,12 +59,6 @@ describe('OpenTextToolbar.vue', () => {
   it('labels the toolbar with the field it belongs to', () => {
     const wrapper = mountToolbar()
     expect(wrapper.find('nldd-toolbar').attributes('accessible-label')).toBe('Opmaak voor Vraag 1')
-  })
-
-  it('names every group, so the overflow menu can head them', () => {
-    const wrapper = mountToolbar()
-    const labels = wrapper.findAll('nldd-toolbar-item').map(i => i.attributes('label'))
-    expect(labels).toEqual(['Tekststijl', 'Nadruk', 'Lijst', 'Citaat', 'Link'])
   })
 
   it('nests the heading menu inside its button, so the button can open it', () => {
