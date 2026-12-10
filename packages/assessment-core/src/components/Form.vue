@@ -10,6 +10,7 @@ import { useTaskDependencies } from '../composables/useTaskDependencies'
 import { STEP_HEADING_ID, focusStepHeading, useTaskNavigation } from '../composables/useTaskNavigation'
 import { useConditionalHideReconcile } from '../composables/useConditionalHideReconcile'
 import { useDefinitionTerms } from '../composables/useDefinitionTerms'
+import { useNotification } from '../composables/useNotification'
 import { DPIA, FormType } from '../models/dpia'
 import type { AssessmentState } from '../models/assessmentState'
 import type { NavigationFunctions } from '../models/navigation'
@@ -29,7 +30,6 @@ import '@nldd/design-system/checkbox-field'
 import '@nldd/design-system/divider'
 import '@nldd/design-system/toolbar'
 import '@nldd/design-system/modal-dialog'
-import '@nldd/design-system/notification'
 import '@nldd/design-system/sidebar-section'
 import '@nldd/design-system/inline-dialog'
 import '@nldd/design-system/spacer'
@@ -198,15 +198,10 @@ const goToPrevious = () => {
 
 const EXPORT_LABELS = { pdf: 'PDF', json: 'JSON', markdown: 'Markdown' }
 
-const exportError = ref<string | null>(null)
-// nldd-notification moves itself to a shared area outside this component,
-// where unmounting the form does not reach it.
-const exportErrorEl = ref<HTMLElement | null>(null)
-
-onBeforeUnmount(() => exportErrorEl.value?.remove())
+const exportNotification = useNotification()
 
 const handleExport = async (format: 'pdf' | 'json' | 'markdown') => {
-  exportError.value = null
+  exportNotification.dismiss()
   try {
     if (format === 'pdf') {
       await exportToPdf(taskStore, answerStore, calculationStore)
@@ -217,7 +212,11 @@ const handleExport = async (format: 'pdf' | 'json' | 'markdown') => {
     }
   } catch (error) {
     console.error(`Failed to export ${format}:`, error)
-    exportError.value = `Exporteren als ${EXPORT_LABELS[format]} is niet gelukt`
+    exportNotification.show({
+      text: `Exporteren als ${EXPORT_LABELS[format]} is niet gelukt`,
+      supportingText: 'Probeer het opnieuw.',
+      variant: 'critical',
+    })
   }
 }
 
@@ -519,8 +518,4 @@ const completeAnnouncement = computed(() => {
     <nldd-button slot="actions" appearance="destructive" :text="`Ja, begin nieuwe ${resetLabel}`"
       @click="handleReset"></nldd-button>
   </nldd-modal-dialog>
-
-  <!-- Keyed on the message, so a repeated failure is announced again. -->
-  <nldd-notification v-if="exportError" ref="exportErrorEl" :key="exportError" variant="critical"
-    :text="exportError" supporting-text="Probeer het opnieuw." @dismiss="exportError = null"></nldd-notification>
 </template>

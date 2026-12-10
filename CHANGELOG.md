@@ -188,7 +188,7 @@ build) staan kort onder "Onder de motorkap".
 * De koppen volgen een vaste volgorde: één hoofdkop per pagina en geen
   overgeslagen niveaus.
 * De naam en beschrijving van een project of assessment worden weer gewoon
-  voorgelezen. Bewerken doe je met de potloodknop ernaast.
+  voorgelezen. Bewerken doe je via het menu met de drie puntjes ernaast.
 * Selectievakjes worden samen met hun vraag voorgelezen, en de toelichting
   onder een vraag hoort nu bij het veld. Klikken op de tekst van een optie
   vinkt die aan.
@@ -227,6 +227,18 @@ build) staan kort onder "Onder de motorkap".
   verscheen en verdween. De ruimte voor de schuifbalk blijft nu gereserveerd,
   zodat de vragen en de inhoudsopgave op hun plek blijven staan.
 
+* Een melding na een eerdere, zoals "Opslaan lukt even niet" of "Bijwerken"
+  na een wijziging van een collega, verschijnt weer. Na de eerste melding
+  kwam de volgende niet meer in beeld, en las een schermlezer hem ook niet
+  voor.
+* Een datum die niet bestaat of niet te lezen is, zoals 31-02-2027, maakt het
+  antwoord niet meer stilletjes leeg. Het veld wordt rood met de uitleg "Een
+  geldige datum zoals 31-12-2026." en het vorige antwoord blijft bewaard.
+* "(opent in nieuw tabblad)" staat niet meer in de PDF- en Markdown-export.
+  Die tekst is bedoeld voor schermlezers bij een link op het scherm.
+* Het zelfstandige formulier op /zonder-account/ toont het versienummer
+  zonder "v", net als de download en de statuspagina.
+
 ### Onder de motorkap
 
 * Een bron bij een vraag moet een beschrijving hebben: die is de alt-tekst van
@@ -259,6 +271,13 @@ build) staan kort onder "Onder de motorkap".
 * De valkuilen van het design system die de NLDD-plugin niet dekt, staan nu
   in `.claude/rules/nldd-integration.md` (namen verifiëren tegen het
   package, foutmeldingen koppelen, eigen CSS verantwoorden).
+
+* Meldingen gaan via `NLDDNotification.show()` (composable
+  `useNotification`) in plaats van een `nldd-notification` in de template.
+  De end-to-end-test van de sync-meldingen dekt nu twee meldingen na elkaar
+  en opent een stap met invoervelden.
+* `.npm-cache/` staat in `.gitignore`; de twee meegecommitte cachebestanden
+  zijn weg.
 
 ## [2026.11.25]
 

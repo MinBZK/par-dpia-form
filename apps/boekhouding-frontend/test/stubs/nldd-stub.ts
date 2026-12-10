@@ -1,4 +1,3 @@
-// Empty stand-in for every @nldd/design-system import in unit tests: the Lit
-// custom elements stay unregistered in jsdom, so nldd-* tags render as inert
-// host elements and tests assert on attributes, slots and CustomEvents.
-export {}
+// The same stand-in the shared package uses, so a component from it behaves
+// alike in this app's tests.
+export * from '../../../../packages/assessment-core/test/stubs/nldd-stub'

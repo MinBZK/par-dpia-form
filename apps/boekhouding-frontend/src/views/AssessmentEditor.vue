@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, onUnmounted, provide, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, provide, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   Form,
@@ -16,6 +16,7 @@ import {
   type NavigationFunctions,
   getPlainTextWithoutDefinitions,
   focusWhenReady,
+  useNotification,
 } from '@overheid-assessment/core'
 import { assessments as assessmentsApi, type AssessmentInstance } from '../api'
 import { createApiPersistence } from '../ApiPersistence'
@@ -31,7 +32,6 @@ import '@nldd/design-system/toolbar'
 import '@nldd/design-system/title'
 import '@nldd/design-system/form-field'
 import '@nldd/design-system/button-group'
-import '@nldd/design-system/notification'
 import '@nldd/design-system/popover'
 import ConflictResolutionDialog from '../components/ConflictResolutionDialog.vue'
 import CommentCard from '../components/CommentCard.vue'
@@ -144,16 +144,23 @@ interface SyncToast {
 }
 let unmounted = false
 const syncToast = ref<SyncToast | null>(null)
-// nldd-notification moves itself to a shared area outside this view, where
-// unmounting the view does not reach it.
-const syncToastEl = ref<HTMLElement | null>(null)
+const syncNotification = useNotification(() => { syncToast.value = null })
 
 function showSyncToast(message: string, action?: () => void, options: Omit<SyncToast, 'message' | 'action'> = {}) {
   syncToast.value = { message, action, ...options }
+  const failure = options.kind === 'failure'
+  syncNotification.show({
+    text: message,
+    variant: failure ? 'critical' : 'accent',
+    duration: action || failure ? 0 : 3000,
+    actions: action ? [{ text: options.actionLabel ?? 'Bijwerken', onClick: action }] : undefined,
+    keepOpen: failure,
+  })
 }
 
 function dismissSyncToast() {
   syncToast.value = null
+  syncNotification.dismiss()
 }
 
 function formatActiveSectionMessage(fieldLabels: string[]): string {
@@ -402,9 +409,6 @@ function handleBeforeUnload(event: BeforeUnloadEvent) {
   event.returnValue = ''
 }
 window.addEventListener('beforeunload', handleBeforeUnload)
-
-// Before unmount: by the time it has happened the template ref is empty.
-onBeforeUnmount(() => syncToastEl.value?.remove())
 
 onUnmounted(() => {
   unmounted = true
@@ -671,26 +675,5 @@ const confirmDelete = async () => {
       :disabled="deleteConfirmInput !== 'VERWIJDEREN' || undefined"
       @click="confirmDelete"></nldd-button>
   </nldd-modal-dialog>
-
-  <!-- Sync toast: the notification places itself in the shared region. A
-       failure keeps its own duration of 0, so it stays until the state clears. -->
-  <!-- Keyed on the message, so a new notice starts its own clock. -->
-  <nldd-notification
-    v-if="syncToast"
-    ref="syncToastEl"
-    :key="syncToast.message"
-    :variant="syncToast.kind === 'failure' ? 'critical' : 'accent'"
-    :duration="syncToast.action || syncToast.kind ? 0 : 3000"
-    :text="syncToast.message"
-    @dismiss="dismissSyncToast"
-  >
-    <nldd-button
-      v-if="syncToast.action"
-      slot="actions"
-      size="sm"
-      :text="syncToast.actionLabel ?? 'Bijwerken'"
-      @click="syncToast.action"
-    ></nldd-button>
-  </nldd-notification>
   </div>
 </template>

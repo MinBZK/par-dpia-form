@@ -144,6 +144,18 @@ describe('FormField.vue', () => {
       await nextTick()
       expect(field.attributes('value')).toBe('nieuwe waarde')
     })
+
+    it('reads the value off the field when the input event carries no detail', () => {
+      const wrapper = mountField({
+        task: flatTask({ type: ['text_input'] }),
+        instanceId: '1.1[0]',
+        label: 'Naam',
+      })
+      const host = wrapper.find('nldd-text-field').element as HTMLElement & { value?: string }
+      host.value = 'getypt'
+      host.dispatchEvent(new Event('input'))
+      expect(answerStore.getAnswer('1.1[0]')).toBe('getypt')
+    })
   })
 
   describe('open_text editor input', () => {
@@ -584,6 +596,40 @@ describe('FormField.vue', () => {
       host.value = '2026-03-03'
       host.dispatchEvent(new Event('change'))
       expect(answerStore.getAnswer('1.1[0]')).toBe('2026-03-03')
+    })
+
+    it('saves an empty answer for a change that carries no value at all', () => {
+      answerStore.setAnswer('1.1[0]', '2026-01-01')
+      const wrapper = mountField({
+        task: flatTask({ type: ['date'] }),
+        instanceId: '1.1[0]',
+        label: 'Datum',
+      })
+      wrapper.find('nldd-date-field').element.dispatchEvent(new Event('change'))
+      expect(answerStore.getAnswer('1.1[0]')).toBeNull()
+    })
+
+    it('marks text that is no date and keeps the saved answer, then clears the mark once it is a date', () => {
+      answerStore.setAnswer('1.1[0]', '2026-01-01')
+      const wrapper = mountField({
+        task: flatTask({ type: ['date'] }),
+        instanceId: '1.1[0]',
+        label: 'Datum',
+      })
+      const field = wrapper.find('nldd-date-field')
+      const host = field.element as HTMLElement & { validity?: Partial<ValidityState> }
+      const list = wrapper.find('nldd-validation-list')
+      expect(list.attributes('for')).toBe(field.attributes('id'))
+
+      host.validity = { valid: false, badInput: true }
+      host.dispatchEvent(new CustomEvent('change', { detail: { value: '' } }))
+      expect(host.hasAttribute('invalid')).toBe(true)
+      expect(answerStore.getAnswer('1.1[0]')).toBe('2026-01-01')
+
+      host.validity = { valid: true, badInput: false }
+      host.dispatchEvent(new CustomEvent('change', { detail: { value: '2026-04-04' } }))
+      expect(host.hasAttribute('invalid')).toBe(false)
+      expect(answerStore.getAnswer('1.1[0]')).toBe('2026-04-04')
     })
   })
 

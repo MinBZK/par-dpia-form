@@ -70,3 +70,6 @@ containers/certs/
 
 # Reports written for review, not for a public repo
 artifacts/
+
+# npm cache that npx creates in a package directory
+.npm-cache/

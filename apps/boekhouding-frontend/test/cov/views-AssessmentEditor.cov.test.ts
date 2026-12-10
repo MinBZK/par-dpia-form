@@ -3,7 +3,7 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { nextTick } from 'vue'
-import { mount, flushPromises } from '@vue/test-utils'
+import { mount, flushPromises, DOMWrapper } from '@vue/test-utils'
 
 const routerPush = vi.fn()
 vi.mock('vue-router', () => ({
@@ -176,7 +176,11 @@ const { sanitizeAnswers } = vi.hoisted(() => ({
 // Drives the header slot props the real Form passes down.
 const formStubState = { tocCollapsed: false, tocOpen: false, toggleToc: vi.fn() }
 
-vi.mock('@overheid-assessment/core', () => ({
+vi.mock('@overheid-assessment/core', async () => ({
+  // The real one: it raises notifications through the NLDD stub, into the body.
+  useNotification: (await vi.importActual<typeof import('../../../../packages/assessment-core/src/composables/useNotification')>(
+    '../../../../packages/assessment-core/src/composables/useNotification',
+  )).useNotification,
   focusWhenReady: async (el?: HTMLElement | null) => { el?.focus() },
   Form: {
     name: 'Form',
@@ -350,6 +354,10 @@ afterEach(() => {
   // still leave its nodes behind for the next test to find.
   document.body.innerHTML = ''
 })
+
+// Notifications are raised with NLDDNotification.show(), which puts them in the
+// body rather than in the view.
+const inBody = (selector: string) => new DOMWrapper(document.body).find(selector)
 
 describe('AssessmentEditor — loading and error states', () => {
   it('shows the loading message before the assessment resolves', async () => {
@@ -1194,7 +1202,7 @@ describe('AssessmentEditor — inline name editing', () => {
     await flushPromises()
 
     expect(nameField(wrapper).attributes('value')).toBe('Nieuw')
-    const toast = wrapper.get('nldd-notification')
+    const toast = inBody('nldd-notification')
     // critical: announced as an alert and left up until it is dealt with.
     expect(toast.attributes('variant')).toBe('critical')
     expect(toast.attributes('duration')).toBe('0')
@@ -1205,7 +1213,7 @@ describe('AssessmentEditor — inline name editing', () => {
     await nameField(wrapper).trigger('keydown.enter')
     await flushPromises()
     expect(nameField(wrapper).exists()).toBe(false)
-    expect(wrapper.find('nldd-notification').exists()).toBe(false)
+    expect(inBody('nldd-notification').exists()).toBe(false)
     wrapper.unmount()
   })
 
@@ -1219,7 +1227,7 @@ describe('AssessmentEditor — inline name editing', () => {
     vm.showSyncToast('Bijgewerkt door een collega')
     await nameField(wrapper).trigger('keydown.escape')
     await flushPromises()
-    expect(wrapper.get('nldd-notification').attributes('text')).toBe('Bijgewerkt door een collega')
+    expect(inBody('nldd-notification').attributes('text')).toBe('Bijgewerkt door een collega')
     wrapper.unmount()
   })
 })
@@ -1425,11 +1433,11 @@ describe('AssessmentEditor — conflict dialog', () => {
     const vm = wrapper.vm as unknown as { showSyncToast: (m: string, a?: () => void) => void }
     vm.showSyncToast('Bericht', () => {})
     await nextTick()
-    expect(wrapper.find('nldd-notification').exists()).toBe(true)
+    expect(inBody('nldd-notification').exists()).toBe(true)
 
     conflictState.active = true
     await nextTick()
-    expect(wrapper.find('nldd-notification').exists()).toBe(false)
+    expect(inBody('nldd-notification').exists()).toBe(false)
     wrapper.unmount()
   })
 
@@ -1445,7 +1453,7 @@ describe('AssessmentEditor — conflict dialog', () => {
     await nextTick()
     conflictState.active = false
     await nextTick()
-    expect(wrapper.find('nldd-notification').exists()).toBe(true)
+    expect(inBody('nldd-notification').exists()).toBe(true)
     wrapper.unmount()
   })
 })
@@ -1457,13 +1465,13 @@ describe('AssessmentEditor — sync toast helpers', () => {
     const vm = wrapper.vm as unknown as { showSyncToast: (m: string, a?: () => void) => void }
     vm.showSyncToast('Bijgewerkt')
     await nextTick()
-    const toast = wrapper.find('nldd-notification')
+    const toast = inBody('nldd-notification')
     expect(toast.attributes('duration')).toBe('3000')
-    expect(wrapper.find('nldd-notification nldd-button').exists()).toBe(false)
+    expect(inBody('nldd-notification nldd-button').exists()).toBe(false)
 
     await toast.trigger('dismiss')
     await nextTick()
-    expect(wrapper.find('nldd-notification').exists()).toBe(false)
+    expect(inBody('nldd-notification').exists()).toBe(false)
     wrapper.unmount()
   })
 
@@ -1475,7 +1483,7 @@ describe('AssessmentEditor — sync toast helpers', () => {
     await nextTick()
     vm.showSyncToast('Tweede')
     await nextTick()
-    expect(wrapper.find('nldd-notification').attributes('text')).toBe('Tweede')
+    expect(inBody('nldd-notification').attributes('text')).toBe('Tweede')
     wrapper.unmount()
   })
 
@@ -1486,10 +1494,10 @@ describe('AssessmentEditor — sync toast helpers', () => {
     const vm = wrapper.vm as unknown as { showSyncToast: (m: string, a?: () => void) => void }
     vm.showSyncToast('Met actie', action)
     await nextTick()
-    const toast = wrapper.find('nldd-notification')
+    const toast = inBody('nldd-notification')
     expect(toast.attributes('variant')).toBe('accent')
     expect(toast.attributes('duration')).toBe('0')
-    const actionBtn = wrapper.find('nldd-notification nldd-button')
+    const actionBtn = inBody('nldd-notification nldd-button')
     expect(actionBtn.exists()).toBe(true)
     expect(actionBtn.attributes('text')).toBe('Bijwerken')
     expect(actionBtn.attributes('slot')).toBe('actions')
@@ -1504,33 +1512,34 @@ describe('AssessmentEditor — sync toast helpers', () => {
     const vm = wrapper.vm as unknown as { showSyncToast: (m: string, a?: () => void) => void }
     vm.showSyncToast('Met actie', () => {})
     await nextTick()
-    await wrapper.find('nldd-notification').trigger('dismiss')
+    await inBody('nldd-notification').trigger('dismiss')
     await nextTick()
-    expect(wrapper.find('nldd-notification').exists()).toBe(false)
+    expect(inBody('nldd-notification').exists()).toBe(false)
     wrapper.unmount()
   })
 
-  it('gives each message its own notification element', async () => {
+  it('shows a second message after the first, in place of it', async () => {
     schemaStore.isInitialized = true
     const wrapper = await mountEditor()
     const vm = wrapper.vm as unknown as { showSyncToast: (m: string, a?: () => void) => void }
     vm.showSyncToast('Eerste')
     await nextTick()
-    const first = wrapper.find('nldd-notification').element
+    const first = inBody('nldd-notification').element
     vm.showSyncToast('Tweede')
     await nextTick()
-    expect(wrapper.find('nldd-notification').element).not.toBe(first)
+    expect(first.isConnected).toBe(false)
+    expect(document.body.querySelectorAll('nldd-notification')).toHaveLength(1)
+    expect(inBody('nldd-notification').attributes('text')).toBe('Tweede')
     wrapper.unmount()
   })
 
-  it('takes a notification that moved out of the view along when it unmounts', async () => {
+  it('takes its notification along when it unmounts', async () => {
     schemaStore.isInitialized = true
     const wrapper = await mountEditor()
     const vm = wrapper.vm as unknown as { showSyncToast: (m: string) => void }
     vm.showSyncToast('Geen verbinding')
     await nextTick()
-    const toast = wrapper.find('nldd-notification').element
-    document.body.append(toast)
+    const toast = inBody('nldd-notification').element
 
     wrapper.unmount()
 
@@ -1548,7 +1557,7 @@ describe('AssessmentEditor — sync toast helpers', () => {
     await nextTick()
     vm.dismissSyncToast()
     await nextTick()
-    expect(wrapper.find('nldd-notification').exists()).toBe(false)
+    expect(inBody('nldd-notification').exists()).toBe(false)
     wrapper.unmount()
   })
 })
@@ -1746,15 +1755,15 @@ describe('AssessmentEditor — remote change watcher', () => {
     await flushPromises()
     await nextTick()
 
-    const toast = wrapper.find('nldd-notification')
+    const toast = inBody('nldd-notification')
     expect(toast.exists()).toBe(true)
     expect(toast.attributes('text')).toBe("Een collega heeft een wijziging gemaakt in 'Veld A'")
 
-    await wrapper.find('nldd-notification nldd-button').trigger('click')
+    await inBody('nldd-notification nldd-button').trigger('click')
     await flushPromises()
     await nextTick()
     expect(sync.applyDeferredChanges).toHaveBeenCalledWith(42)
-    expect(wrapper.find('nldd-notification').attributes('text')).toBe('Informatie bijgewerkt')
+    expect(inBody('nldd-notification').attributes('text')).toBe('Informatie bijgewerkt')
     wrapper.unmount()
   })
 
@@ -1773,13 +1782,13 @@ describe('AssessmentEditor — remote change watcher', () => {
     collaborationStore.assessmentUpdatedAt = '2026-04-05T00:00:00Z'
     await flushPromises()
     await nextTick()
-    const toast = wrapper.find('nldd-notification')
+    const toast = inBody('nldd-notification')
     expect(toast.attributes('text')).toBe('Een collega heeft 2 wijzigingen gemaakt in deze sectie')
 
-    await wrapper.find('nldd-notification nldd-button').trigger('click')
+    await inBody('nldd-notification nldd-button').trigger('click')
     await flushPromises()
     await nextTick()
-    expect(wrapper.find('nldd-notification').exists()).toBe(false)
+    expect(inBody('nldd-notification').exists()).toBe(false)
     wrapper.unmount()
   })
 
@@ -1797,7 +1806,7 @@ describe('AssessmentEditor — remote change watcher', () => {
     collaborationStore.assessmentUpdatedAt = '2026-04-06T00:00:00Z'
     await flushPromises()
     await nextTick()
-    expect(wrapper.find('nldd-notification').attributes('text')).toBe("Secties 'Sectie 1' en 'Sectie 2' bijgewerkt door een collega")
+    expect(inBody('nldd-notification').attributes('text')).toBe("Secties 'Sectie 1' en 'Sectie 2' bijgewerkt door een collega")
     wrapper.unmount()
   })
 
@@ -1815,7 +1824,7 @@ describe('AssessmentEditor — remote change watcher', () => {
     collaborationStore.assessmentUpdatedAt = '2026-04-07T00:00:00Z'
     await flushPromises()
     await nextTick()
-    expect(wrapper.find('nldd-notification').exists()).toBe(false)
+    expect(inBody('nldd-notification').exists()).toBe(false)
     expect(sync.handleRemoteChange).toHaveBeenCalledWith(taskStore.currentRootTaskId[taskStore.activeNamespace])
     wrapper.unmount()
   })
@@ -1868,11 +1877,11 @@ describe('AssessmentEditor — delete modal dialog watcher', () => {
 // The toast is an nldd-notification: its message is an attribute, its retry a
 // slotted nldd-button.
 function toastText(wrapper: ReturnType<typeof mount>) {
-  return wrapper.find('nldd-notification').attributes('text') ?? ''
+  return inBody('nldd-notification').attributes('text') ?? ''
 }
 
 function toastAction(wrapper: ReturnType<typeof mount>) {
-  return wrapper.find('nldd-notification nldd-button')
+  return inBody('nldd-notification nldd-button')
 }
 
 describe('AssessmentEditor — reporting a stuck save or sync', () => {
@@ -1882,11 +1891,17 @@ describe('AssessmentEditor — reporting a stuck save or sync', () => {
     sync.saveFailing.value = true
     await nextTick()
 
-    expect(wrapper.find('nldd-notification').exists()).toBe(true)
+    expect(inBody('nldd-notification').exists()).toBe(true)
     expect(toastText(wrapper)).toContain('Geen verbinding met de server')
     expect(toastText(wrapper)).toContain('Opslaan lukt even niet')
-    expect(wrapper.find('nldd-notification').attributes('variant')).toBe('critical')
+    expect(inBody('nldd-notification').attributes('variant')).toBe('critical')
     expect(toastAction(wrapper).attributes('text')).toBe('Opnieuw proberen')
+
+    // A retry leaves the failure up: if it fails again, saveFailing stays true
+    // and nothing would bring the notification back.
+    await toastAction(wrapper).trigger('click')
+    expect(sync.retrySaveNow).toHaveBeenCalled()
+    expect(inBody('nldd-notification').exists()).toBe(true)
     wrapper.unmount()
   })
 
@@ -1899,7 +1914,7 @@ describe('AssessmentEditor — reporting a stuck save or sync', () => {
     }
     await nextTick()
 
-    expect(wrapper.find('nldd-notification').exists()).toBe(true)
+    expect(inBody('nldd-notification').exists()).toBe(true)
     expect(toastText(wrapper)).toContain('De opmerking is niet bijgewerkt')
     await toastAction(wrapper).trigger('click')
     expect(collaborationStore.retryCommentAction).toHaveBeenCalled()
@@ -1939,7 +1954,7 @@ describe('AssessmentEditor — reporting a stuck save or sync', () => {
     collaborationStore.commentActionError = null
     await nextTick()
 
-    expect(wrapper.find('nldd-notification').exists()).toBe(false)
+    expect(inBody('nldd-notification').exists()).toBe(false)
     wrapper.unmount()
   })
 
@@ -1948,13 +1963,13 @@ describe('AssessmentEditor — reporting a stuck save or sync', () => {
 
     sync.saveFailing.value = true
     await nextTick()
-    expect(wrapper.find('nldd-notification').attributes('duration')).toBe('0')
+    expect(inBody('nldd-notification').attributes('duration')).toBe('0')
 
     sync.saveFailing.value = false
     const vm = wrapper.vm as unknown as { showSyncToast: (m: string) => void }
     vm.showSyncToast('Een collega heeft een wijziging gemaakt')
     await nextTick()
-    expect(wrapper.find('nldd-notification').attributes('duration')).toBe('3000')
+    expect(inBody('nldd-notification').attributes('duration')).toBe('3000')
     wrapper.unmount()
   })
 
@@ -1977,7 +1992,7 @@ describe('AssessmentEditor — reporting a stuck save or sync', () => {
     sync.saveFailing.value = false
     await nextTick()
 
-    expect(wrapper.find('nldd-notification').exists()).toBe(false)
+    expect(inBody('nldd-notification').exists()).toBe(false)
     wrapper.unmount()
   })
 

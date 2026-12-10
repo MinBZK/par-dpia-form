@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { mount, flushPromises } from '@vue/test-utils'
+import { mount, flushPromises, DOMWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { inject, watch } from 'vue'
 
@@ -180,7 +180,12 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks()
+  document.body.querySelectorAll('nldd-notification').forEach((element) => element.remove())
 })
+
+// Notifications are raised with NLDDNotification.show(), which puts them in the
+// body rather than in the component.
+const inBody = (selector: string) => new DOMWrapper(document.body).find(selector)
 
 describe('Form.vue onMounted initialization', () => {
   it('renders the loading state before mount resolves, then the form', async () => {
@@ -742,30 +747,40 @@ describe('Form.vue export handlers', () => {
     exportToMarkdownMock.mockRejectedValueOnce(new Error('markdown failed'))
 
     const { wrapper } = await mountForm({ autoStart: true })
-    expect(wrapper.find('nldd-notification').exists()).toBe(false)
+    expect(inBody('nldd-notification').exists()).toBe(false)
 
     await wrapper.findAll('.em-pdf')[0].trigger('click')
     await flushPromises()
-    const notification = wrapper.find('nldd-notification')
+    const notification = inBody('nldd-notification')
     expect(notification.attributes('variant')).toBe('critical')
     expect(notification.attributes('text')).toBe('Exporteren als PDF is niet gelukt')
     expect(notification.attributes('supporting-text')).toBe('Probeer het opnieuw.')
 
     await notification.trigger('dismiss')
-    expect(wrapper.find('nldd-notification').exists()).toBe(false)
+    expect(inBody('nldd-notification').exists()).toBe(false)
 
     await wrapper.findAll('.em-json')[0].trigger('click')
     await flushPromises()
-    expect(wrapper.find('nldd-notification').attributes('text')).toBe('Exporteren als JSON is niet gelukt')
+    expect(inBody('nldd-notification').attributes('text')).toBe('Exporteren als JSON is niet gelukt')
 
     await wrapper.findAll('.em-markdown')[0].trigger('click')
     await flushPromises()
-    expect(wrapper.find('nldd-notification').attributes('text')).toBe('Exporteren als Markdown is niet gelukt')
+    expect(inBody('nldd-notification').attributes('text')).toBe('Exporteren als Markdown is niet gelukt')
+
+    // The same failure again is a notification again: the bug this guards is a
+    // second one that never showed.
+    exportToMarkdownMock.mockRejectedValueOnce(new Error('markdown failed'))
+    const first = inBody('nldd-notification').element
+    await wrapper.findAll('.em-markdown')[0].trigger('click')
+    await flushPromises()
+    expect(first.isConnected).toBe(false)
+    expect(document.body.querySelectorAll('nldd-notification')).toHaveLength(1)
+    expect(inBody('nldd-notification').attributes('text')).toBe('Exporteren als Markdown is niet gelukt')
 
     // A next attempt that works takes the failure away.
     await wrapper.findAll('.em-pdf')[0].trigger('click')
     await flushPromises()
-    expect(wrapper.find('nldd-notification').exists()).toBe(false)
+    expect(inBody('nldd-notification').exists()).toBe(false)
   })
 
   it('takes a failure notification along when the form unmounts', async () => {
@@ -775,9 +790,7 @@ describe('Form.vue export handlers', () => {
     await wrapper.findAll('.em-pdf')[0].trigger('click')
     await flushPromises()
 
-    // The upgraded element moves itself out of the component.
-    const notification = wrapper.find('nldd-notification').element
-    document.body.appendChild(notification)
+    const notification = inBody('nldd-notification').element
 
     wrapper.unmount()
 

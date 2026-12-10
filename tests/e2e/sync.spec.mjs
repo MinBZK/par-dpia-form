@@ -9,6 +9,9 @@ import { chromium } from 'playwright'
 
 const FRONTEND_URL = process.env.E2E_FRONTEND_URL || 'https://mybee.snapper-fort.ts.net:8443'
 const POLL_WAIT_MS = 12_000
+// Het eerste open tekstveld van een stap: nldd-text-editor, met een
+// contenteditable in zijn shadow root.
+const OPEN_TEXT = 'nldd-text-editor [contenteditable="true"]'
 
 async function login(context, email, password) {
   const page = await context.newPage()
@@ -120,8 +123,13 @@ async function runTests() {
         throw new Error(`Noor niet in assessment editor: ${noorPage.url()}`)
       }
 
+      // De inleiding heeft geen invoervelden; de eerste stap wel.
+      for (const page of [samPage, noorPage]) {
+        await page.locator('nav[aria-label="Stappen navigatie"]').getByText('1. Voorstel', { exact: true }).click()
+      }
+
       // Noor wijzigt het eerste tekstveld
-      const noorTextbox = noorPage.locator('input[type="text"]:visible, textarea:visible').first()
+      const noorTextbox = noorPage.locator(OPEN_TEXT).first()
       await noorTextbox.waitFor({ state: 'visible', timeout: 10_000 })
       const testValue = `E2E test ${Date.now()}`
       await noorTextbox.fill(testValue)
@@ -142,13 +150,47 @@ async function runTests() {
       // De nieuwe toast zou WEL moeten tonen (auto-dismiss of persistent)
       // Óf de wijziging is al zichtbaar in Sam's veld (stille merge)
       const toast = samPage.locator('nldd-notification')
-      const samTextboxValue = await samPage.locator('input[type="text"]:visible, textarea:visible').first().inputValue().catch(() => '')
+      const samTextboxValue = (await samPage.locator(OPEN_TEXT).first().innerText().catch(() => '')).trim()
 
       const toastVisible = await toast.isVisible().catch(() => false)
       const valueSynced = samTextboxValue === testValue
 
       if (!toastVisible && !valueSynced) {
         throw new Error(`Geen toast en geen synced value — sync werkt niet. Sam value: "${samTextboxValue}", verwacht: "${testValue}"`)
+      }
+
+      await samCtx.close()
+      await noorCtx.close()
+    })
+
+    // Een melding verplaatst zichzelf naar een gedeeld meldingengebied. Dat
+    // gebied verdween zodra het leeg was, en een volgende melding die Vue
+    // renderde kwam dan in het losgekoppelde gebied terecht en verscheen nooit.
+    await test('Samenwerken: na een gesloten melding verschijnt de volgende', async () => {
+      const samCtx = await browser.newContext({ ignoreHTTPSErrors: true })
+      const noorCtx = await browser.newContext({ ignoreHTTPSErrors: true })
+      const samPage = await login(samCtx, 'sam@example.com', 'welkom123')
+      const noorPage = await login(noorCtx, 'noor@example.com', 'welkom123')
+      await openDpiaAssessment(samPage)
+      await openDpiaAssessment(noorPage)
+      // De inleiding heeft geen invoervelden; de eerste stap wel.
+      for (const page of [samPage, noorPage]) {
+        await page.locator('nav[aria-label="Stappen navigatie"]').getByText('1. Voorstel', { exact: true }).click()
+      }
+
+      const noorTextbox = noorPage.locator(OPEN_TEXT).first()
+      await noorTextbox.waitFor({ state: 'visible', timeout: 10_000 })
+      const toast = samPage.locator('nldd-notification')
+
+      for (const round of [1, 2]) {
+        await noorTextbox.fill(`E2E melding ${round} ${Date.now()}`)
+        await noorTextbox.blur()
+        await noorPage.waitForTimeout(2_000)
+        await toast.first().waitFor({ state: 'visible', timeout: POLL_WAIT_MS + 5_000 })
+          .catch(() => { throw new Error(`Melding ${round} verscheen niet bij Sam`) })
+        // Sluit de melding zelf, zodat het meldingengebied leeg raakt.
+        await toast.first().locator('nldd-icon-button').last().click()
+        await toast.first().waitFor({ state: 'detached', timeout: 5_000 })
       }
 
       await samCtx.close()

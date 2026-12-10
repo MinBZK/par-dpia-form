@@ -17,6 +17,7 @@ import '@nldd/design-system/text-field'
 import '@nldd/design-system/text-editor'
 import '@nldd/design-system/dropdown'
 import '@nldd/design-system/date-field'
+import '@nldd/design-system/validation-list'
 import '@nldd/design-system/icon'
 import '@nldd/design-system/inline-dialog'
 import '@nldd/design-system/radio-button-group'
@@ -188,6 +189,19 @@ const handleTextInput = (event: Event) => {
   const target = event.target as HTMLInputElement | HTMLTextAreaElement
   setAnswer(detail?.value ?? target.value)
 }
+
+// nldd-date-field reports text that is no date as value '', the same value as
+// an emptied field. Saving that would replace the answer with nothing while the
+// text stays on screen, so a bad date marks the field and leaves the answer as
+// it was. Marked on the element, not through reactive state: a re-render would
+// put the saved date back over the text the user is correcting.
+const handleDateChange = (event: Event) => {
+  const field = event.target as HTMLElement & { validity?: ValidityState; value?: string }
+  const invalid = field.validity ? !field.validity.valid : false
+  field.toggleAttribute('invalid', invalid)
+  if (!invalid) setAnswer((event as CustomEvent<{ value?: string }>).detail?.value ?? field.value ?? '')
+}
+const dateTranslations = { 'components.validation-list.invalid-text': 'Een geldige datum zoals 31-12-2026.' }
 
 // Select handler
 const handleSelectInput = (event: Event) => {
@@ -403,10 +417,11 @@ const handleRadioGroupChange = (event: Event) => {
        input: the calendar picker only emits change, and input would write ''
        to the store on every partial keystroke. -->
   <div v-else-if="hasType('date')" class="field-group">
-    <nldd-date-field :input-id="`field-${task.id}-${instanceId}`"
+    <nldd-date-field :id="`date-${task.id}-${instanceId}`" :input-id="`field-${task.id}-${instanceId}`"
       :accessible-label="accessibleLabel" :accessible-described-by="descriptionId"
       :readonly="readonlyAttr" :value="currentValue"
-      @change="handleTextInput"></nldd-date-field>
+      @change="handleDateChange"></nldd-date-field>
+    <nldd-validation-list :for="`date-${task.id}-${instanceId}`" :translations="dateTranslations"></nldd-validation-list>
   </div>
 
   <!-- Image upload -->
