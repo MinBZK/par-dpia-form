@@ -61,7 +61,7 @@ Licenties van gebruikte bibliotheken
 ├── package.json:  MIT
 └── license files: MIT
 
-@fastify/helmet@13.2.0 [license(s): MIT]
+@fastify/helmet@13.2.1 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
@@ -469,7 +469,7 @@ jiti@2.7.0 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
-jose@6.2.19 [license(s): MIT]
+jose@6.3.0 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
@@ -589,7 +589,7 @@ pdfkit@0.21.0 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
-pdfmake@0.3.15 [license(s): MIT]
+pdfmake@0.3.16 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
