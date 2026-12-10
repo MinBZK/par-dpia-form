@@ -41,7 +41,7 @@ Licenties van gebruikte bibliotheken
 ├── package.json:  MIT
 └── license files: MIT
 
-@fastify/compress@9.3.0 [license(s): MIT]
+@fastify/compress@9.3.1 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
@@ -73,7 +73,7 @@ Licenties van gebruikte bibliotheken
 ├── package.json:  MIT
 └── license files: MIT
 
-@fastify/rate-limit@11.2.2 [license(s): MIT]
+@fastify/rate-limit@11.3.0 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
@@ -89,7 +89,7 @@ Licenties van gebruikte bibliotheken
 ├── package.json:  MIT
 └── license files: MIT
 
-@fastify/swagger-ui@6.1.4 [license(s): MIT]
+@fastify/swagger-ui@6.1.5 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
@@ -117,7 +117,7 @@ Licenties van gebruikte bibliotheken
 ├── package.json:  MIT
 └── license files: MIT
 
-@nl-rvo/assets@1.0.0 [license(s): CC0 1.0]
+@nl-rvo/assets@1.2.1 [license(s): CC0 1.0]
 ├── package.json:  CC0 1.0
 └── license files: CC0 1.0
 
@@ -129,15 +129,15 @@ Licenties van gebruikte bibliotheken
 ├── package.json:  Unknown
 └── license files: Unknown
 
-@noble/ciphers@1.3.0 [license(s): MIT]
+@noble/ciphers@2.4.0 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
-@noble/hashes@1.8.0 [license(s): MIT]
+@noble/hashes@2.4.0 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
-@oxc-project/types@0.146.0 [license(s): MIT]
+@oxc-project/types@0.156.0 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
@@ -146,6 +146,10 @@ Licenties van gebruikte bibliotheken
 └── license files: MIT
 
 @pdf-lib/upng@1.0.1 [license(s): MIT]
+├── package.json:  MIT
+└── license files: MIT
+
+@pdfmake/svg-to-pdfkit@0.2.0 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
@@ -161,15 +165,11 @@ Licenties van gebruikte bibliotheken
 ├── package.json:  MIT
 └── license files: MIT
 
-@swc/helpers@0.5.23 [license(s): Apache-2.0]
-├── package.json:  Apache-2.0
-└── license files: Apache-2.0
-
-@tabler/icons@3.52.0 [license(s): MIT]
+@tabler/icons@3.55.0 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
-@tabler/icons-vue@3.52.0 [license(s): MIT]
+@tabler/icons-vue@3.55.0 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
@@ -177,7 +177,7 @@ Licenties van gebruikte bibliotheken
 ├── package.json:  MIT
 └── license files: MIT
 
-@types/node@26.6.6 [license(s): MIT]
+@types/node@26.6.11 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
@@ -189,19 +189,19 @@ Licenties van gebruikte bibliotheken
 ├── package.json:  MIT
 └── license files: MIT
 
-@vue/compiler-core@3.5.42 [license(s): MIT]
+@vue/compiler-core@3.5.47 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
-@vue/compiler-dom@3.5.42 [license(s): MIT]
+@vue/compiler-dom@3.5.47 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
-@vue/compiler-sfc@3.5.42 [license(s): MIT]
+@vue/compiler-sfc@3.5.47 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
-@vue/compiler-ssr@3.5.42 [license(s): MIT]
+@vue/compiler-ssr@3.5.47 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
@@ -217,23 +217,23 @@ Licenties van gebruikte bibliotheken
 ├── package.json:  MIT
 └── license files: MIT
 
-@vue/reactivity@3.5.45 [license(s): MIT]
+@vue/reactivity@3.5.47 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
-@vue/runtime-core@3.5.45 [license(s): MIT]
+@vue/runtime-core@3.5.47 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
-@vue/runtime-dom@3.5.45 [license(s): MIT]
+@vue/runtime-dom@3.5.47 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
-@vue/server-renderer@3.5.45 [license(s): MIT]
+@vue/server-renderer@3.5.47 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
-@vue/shared@3.5.42 [license(s): MIT]
+@vue/shared@3.5.47 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
@@ -273,10 +273,6 @@ balanced-match@4.0.4 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
-base64-js@0.0.8 [license(s): MIT]
-├── package.json:  MIT
-└── license files: MIT
-
 birpc@2.9.0 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
@@ -285,15 +281,11 @@ brace-expansion@5.0.12 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
-brotli@1.3.3 [license(s): MIT]
+brotli@2.2.0 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
 chokidar@6.0.0 [license(s): MIT]
-├── package.json:  MIT
-└── license files: MIT
-
-clone@2.1.2 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
@@ -325,7 +317,7 @@ cookie@1.1.1 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
-csstype@3.2.3 [license(s): MIT]
+csstype@3.2.4 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
@@ -345,11 +337,11 @@ detect-libc@2.1.2 [license(s): Apache-2.0]
 ├── package.json:  Apache-2.0
 └── license files: Apache-2.0
 
-dfa@1.2.0 [license(s): MIT]
+dfa@2.0.0 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
-dompurify@3.4.18 [license(s): (MPL-2.0 OR Apache-2.0)]
+dompurify@3.5.1 [license(s): (MPL-2.0 OR Apache-2.0)]
 ├── package.json:  (MPL-2.0 OR Apache-2.0)
 └── license files: (MPL-2.0 OR Apache-2.0)
 
@@ -421,7 +413,7 @@ find-my-way@9.10.1 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
-fontkit@2.0.4 [license(s): MIT]
+fontkit@3.0.0 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
@@ -477,7 +469,7 @@ jiti@2.7.0 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
-jose@6.2.17 [license(s): MIT]
+jose@6.2.19 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
@@ -505,7 +497,7 @@ lightningcss@1.33.0 [license(s): MPL-2.0]
 ├── package.json:  MPL-2.0
 └── license files: MPL-2.0
 
-linebreak@1.1.0 [license(s): MIT]
+linebreak@2.1.0 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
@@ -525,7 +517,7 @@ magic-string-ast@1.0.3 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
-marked@18.2.1 [license(s): MIT]
+marked@18.4.0 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
@@ -557,7 +549,7 @@ ms@2.1.3 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
-muggle-string@0.4.1 [license(s): MIT]
+muggle-string@1.0.6 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
@@ -581,10 +573,6 @@ openapi-types@12.1.3 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
-pako@0.2.9 [license(s): MIT]
-├── package.json:  MIT
-└── license files: MIT
-
 pako@1.0.11 [license(s): (MIT AND Zlib)]
 ├── package.json:  (MIT AND Zlib)
 └── license files: (MIT AND Zlib)
@@ -597,11 +585,11 @@ pathe@2.0.3 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
-pdfkit@0.20.2 [license(s): MIT]
+pdfkit@0.21.0 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
-pdfmake@0.3.14 [license(s): MIT]
+pdfmake@0.3.15 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
@@ -637,15 +625,15 @@ pkg-types@1.3.1 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
-png-js@2.0.0 [license(s): MIT]
+png-js@3.0.0 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
-postcss@8.5.33 [license(s): MIT]
+postcss@8.5.34 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
-postgres@4.1.1 [license(s): Unlicense]
+postgres@4.2.0 [license(s): Unlicense]
 ├── package.json:  Unlicense
 └── license files: Unlicense
 
@@ -689,7 +677,7 @@ rfdc@1.4.1 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
-rolldown@1.2.5 [license(s): MIT]
+rolldown@1.2.19 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
@@ -753,10 +741,6 @@ thread-stream@4.2.0 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
-tiny-inflate@1.0.3 [license(s): MIT]
-├── package.json:  MIT
-└── license files: MIT
-
 tinyglobby@0.2.17 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
@@ -768,10 +752,6 @@ toad-cache@3.7.4 [license(s): MIT]
 toidentifier@1.0.1 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
-
-tslib@2.8.1 [license(s): 0BSD]
-├── package.json:  0BSD
-└── license files: 0BSD
 
 tsx@4.23.15 [license(s): MIT]
 ├── package.json:  MIT
@@ -789,11 +769,11 @@ undici-types@8.9.0 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
-unicode-properties@1.4.1 [license(s): MIT]
+unicode-properties@2.0.2 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
-unicode-trie@2.0.0 [license(s): MIT]
+unicode-trie@3.0.0 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
@@ -805,15 +785,15 @@ unplugin-utils@0.3.2 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
-vite@8.3.8 [license(s): MIT]
+vite@8.4.1 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
-vue@3.5.45 [license(s): MIT]
+vue@3.5.47 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
-vue-router@5.5.1 [license(s): MIT]
+vue-router@5.6.1 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
@@ -829,4 +809,4 @@ yaml@2.9.0 [license(s): ISC]
 ├── package.json:  ISC
 └── license files: ISC
 
-LICENSES: (MIT AND Zlib), (MPL-2.0 OR Apache-2.0), 0BSD, Apache-2.0, BSD-2-Clause, BSD-3-Clause, BlueOak-1.0.0, CC0 1.0, CC0-1.0, ISC, MIT, MPL-2.0, Unknown, Unlicense
+LICENSES: (MIT AND Zlib), (MPL-2.0 OR Apache-2.0), Apache-2.0, BSD-2-Clause, BSD-3-Clause, BlueOak-1.0.0, CC0 1.0, CC0-1.0, ISC, MIT, MPL-2.0, Unknown, Unlicense
