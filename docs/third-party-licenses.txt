@@ -93,6 +93,10 @@ Licenties van gebruikte bibliotheken
 ├── package.json:  MIT
 └── license files: MIT
 
+@isaacs/nonrecursive-glob-match@1.1.0 [license(s): BlueOak-1.0.0]
+├── package.json:  BlueOak-1.0.0
+└── license files: BlueOak-1.0.0
+
 @jridgewell/gen-mapping@0.3.13 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
@@ -385,7 +389,7 @@ fast-querystring@1.1.2 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
-fast-uri@3.1.8 [license(s): BSD-3-Clause]
+fast-uri@3.1.9 [license(s): BSD-3-Clause]
 ├── package.json:  BSD-3-Clause
 └── license files: BSD-3-Clause
 
@@ -421,7 +425,7 @@ fp-ts@2.16.11 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
-glob@13.0.7 [license(s): BlueOak-1.0.0]
+glob@14.0.9 [license(s): BlueOak-1.0.0]
 ├── package.json:  BlueOak-1.0.0
 └── license files: BlueOak-1.0.0
 
@@ -529,7 +533,7 @@ mime-db@1.54.0 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
-minimatch@10.2.6 [license(s): BlueOak-1.0.0]
+minimatch@11.0.12 [license(s): BlueOak-1.0.0]
 ├── package.json:  BlueOak-1.0.0
 └── license files: BlueOak-1.0.0
 
@@ -577,7 +581,7 @@ pako@1.0.11 [license(s): (MIT AND Zlib)]
 ├── package.json:  (MIT AND Zlib)
 └── license files: (MIT AND Zlib)
 
-path-scurry@2.0.2 [license(s): BlueOak-1.0.0]
+path-scurry@3.0.3 [license(s): BlueOak-1.0.0]
 ├── package.json:  BlueOak-1.0.0
 └── license files: BlueOak-1.0.0
 
