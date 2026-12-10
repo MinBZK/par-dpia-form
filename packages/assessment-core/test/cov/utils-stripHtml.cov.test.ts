@@ -73,6 +73,11 @@ describe('getPlainTextWithoutDefinitions', () => {
     expect(getPlainTextWithoutDefinitions(null)).toBe('')
   })
 
+  it('drops screen-reader-only text, which only means something next to a link', () => {
+    const html = 'Zie <a href="https://example.org" target="_blank">deel III<span class="sr-only"> (opent in nieuw tabblad)</span></a> voor meer.'
+    expect(getPlainTextWithoutDefinitions(html)).toBe('Zie deel III voor meer.')
+  })
+
   it('strips all html tags and returns plain text', () => {
     const html = '<p>Hello <strong>world</strong></p>'
     expect(getPlainTextWithoutDefinitions(html)).toBe('Hello world')

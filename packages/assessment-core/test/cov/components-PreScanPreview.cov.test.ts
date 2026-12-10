@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { nextTick } from 'vue'
+import { nextTick, ref } from 'vue'
+import { HEADING_LEVEL_KEY } from '../../src/injectionKeys'
 import type { AnswerValue, ImageValue } from '../../src/stores/answers'
 
 // Hoisted mock holder so each test can control getPreviewDataForSection's return.
@@ -30,8 +31,11 @@ function item(taskId: string, taskTitle: string, answer: AnswerValue): PreviewIt
   return { taskId, taskTitle, answer }
 }
 
-async function mountPreview(dpiaTaskId = '2.1') {
-  const wrapper = mount(PreScanPreview, { props: { dpiaTaskId } })
+async function mountPreview(dpiaTaskId = '2.1', headingLevel?: 1 | 2) {
+  const wrapper = mount(PreScanPreview, {
+    props: { dpiaTaskId },
+    global: { provide: headingLevel === undefined ? {} : { [HEADING_LEVEL_KEY as symbol]: ref(headingLevel) } },
+  })
   // Flush onMounted's loadPreScanAnswers before reading the DOM.
   await nextTick()
   return wrapper
@@ -52,7 +56,7 @@ describe('PreScanPreview hasPreScanData (v-if)', () => {
 
     const wrapper = await mountPreview('2.1')
 
-    expect(wrapper.find('.rvo-accordion').exists()).toBe(false)
+    expect(wrapper.find('details.ui-accordion').exists()).toBe(false)
     expect(wrapper.text()).toBe('')
     expect(previewHolder.getPreviewDataForSection).toHaveBeenCalledWith('2.1')
   })
@@ -64,9 +68,11 @@ describe('PreScanPreview hasPreScanData (v-if)', () => {
 
     const wrapper = await mountPreview('2.1')
 
-    expect(wrapper.find('.rvo-accordion').exists()).toBe(true)
-    expect(wrapper.text()).toContain('Informatie uit pre-scan')
-    expect(wrapper.text()).toContain(
+    const accordion = wrapper.find('details.ui-accordion')
+    expect(accordion.exists()).toBe(true)
+    expect((accordion.element as HTMLDetailsElement).open).toBe(true)
+    expect(accordion.find('.ui-accordion__title nldd-title h2').text()).toBe('Informatie uit pre-scan')
+    expect(accordion.find('.ui-accordion__title p[slot="supporting-text"]').text()).toContain(
       'Je hebt in de pre-scan informatie ingevuld die mogelijk relevant is.',
     )
     expect(wrapper.text()).toContain('1.2. Doel van de verwerking')
@@ -80,7 +86,7 @@ describe('PreScanPreview hasPreScanData (v-if)', () => {
 
     const wrapper = await mountPreview()
 
-    const entries = wrapper.findAll('.rvo-accordion__content > div')
+    const entries = wrapper.findAll('.ui-accordion__content > div')
     expect(entries).toHaveLength(2)
     expect(entries[0].text()).toContain('1.1. Eerste')
     expect(entries[1].text()).toContain('1.3. Tweede')
@@ -94,8 +100,8 @@ describe('PreScanPreview formatAnswer branches', () => {
     ])
 
     const wrapper = await mountPreview()
-    const paras = wrapper.findAll('.rvo-accordion__content p')
-    // paras[0] is the strong title; paras[1] is the v-html answer.
+    const paras = wrapper.findAll('.ui-accordion__content p')
+    // paras[0] is the strong title; paras[1] is the answer rendered as text.
     expect(paras[1].html()).toContain('<p></p>')
   })
 
@@ -105,7 +111,7 @@ describe('PreScanPreview formatAnswer branches', () => {
     ])
 
     const wrapper = await mountPreview()
-    const paras = wrapper.findAll('.rvo-accordion__content p')
+    const paras = wrapper.findAll('.ui-accordion__content p')
     expect(paras[1].text()).toBe('')
   })
 
@@ -124,7 +130,7 @@ describe('PreScanPreview formatAnswer branches', () => {
     ])
 
     const wrapper = await mountPreview()
-    const paras = wrapper.findAll('.rvo-accordion__content p')
+    const paras = wrapper.findAll('.ui-accordion__content p')
     expect(paras[1].text()).toBe('Ja')
   })
 
@@ -134,7 +140,7 @@ describe('PreScanPreview formatAnswer branches', () => {
     ])
 
     const wrapper = await mountPreview()
-    const paras = wrapper.findAll('.rvo-accordion__content p')
+    const paras = wrapper.findAll('.ui-accordion__content p')
     expect(paras[1].text()).toBe('Nee')
   })
 
@@ -145,7 +151,7 @@ describe('PreScanPreview formatAnswer branches', () => {
     ])
 
     const wrapper = await mountPreview()
-    const paras = wrapper.findAll('.rvo-accordion__content p')
+    const paras = wrapper.findAll('.ui-accordion__content p')
     expect(paras[1].text()).toBe('')
   })
 
@@ -155,7 +161,7 @@ describe('PreScanPreview formatAnswer branches', () => {
     ])
 
     const wrapper = await mountPreview()
-    const paras = wrapper.findAll('.rvo-accordion__content p')
+    const paras = wrapper.findAll('.ui-accordion__content p')
     expect(paras[1].text()).toBe('Gewone tekst')
   })
 })
@@ -186,11 +192,24 @@ describe('PreScanPreview dpiaTaskId watcher', () => {
     )
 
     const wrapper = await mountPreview('2.1')
-    expect(wrapper.find('.rvo-accordion').exists()).toBe(true)
+    expect(wrapper.find('details.ui-accordion').exists()).toBe(true)
 
     await wrapper.setProps({ dpiaTaskId: '9.9' })
     await nextTick()
 
-    expect(wrapper.find('.rvo-accordion').exists()).toBe(false)
+    expect(wrapper.find('details.ui-accordion').exists()).toBe(false)
+  })
+})
+
+describe('PreScanPreview heading level', () => {
+  it('sits one level under a step title that is an h2', async () => {
+    previewHolder.getPreviewDataForSection.mockReturnValue([
+      item('1.2', 'Doel van de verwerking', 'Klantenbeheer'),
+    ])
+
+    const wrapper = await mountPreview('2.1', 2)
+
+    expect(wrapper.find('nldd-title h3').text()).toBe('Informatie uit pre-scan')
+    expect(wrapper.find('h2').exists()).toBe(false)
   })
 })

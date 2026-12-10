@@ -3,11 +3,16 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { nextTick } from 'vue'
-import { mount, flushPromises } from '@vue/test-utils'
+import { mount, flushPromises, DOMWrapper } from '@vue/test-utils'
 
 const routerPush = vi.fn()
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push: routerPush }),
+}))
+
+const backLinkSet = vi.fn()
+vi.mock('../../src/composables/useBackLink', () => ({
+  useBackLink: () => ({ set: backLinkSet }),
 }))
 
 const {
@@ -27,6 +32,11 @@ const {
   collaborationStore,
   useFieldCommentIndicators,
   fieldClickHolder,
+  buttonFor,
+  useCommentAnchors,
+  anchorsHolder,
+  selectionIn,
+  pendingAnchor,
 } = vi.hoisted(() => {
   const { reactive, ref } = require('vue')
   const FormTypeMock = { DPIA: 'dpia', PRE_SCAN: 'prescan', IAMA: 'iama' } as const
@@ -43,6 +53,7 @@ const {
     reset: vi.fn(),
     setActiveNamespace: vi.fn((ns: string) => { taskStore.activeNamespace = ns }),
     init: vi.fn(),
+    getRootTaskId: vi.fn(),
   })
   const answerStore: any = reactive({
     answers: {} as Record<string, unknown>,
@@ -94,6 +105,7 @@ const {
     lastModifiedBySelf: true,
     syncFailing: false,
     commentActionError: null as { message: string; retryable: boolean } | null,
+    unresolvedCountByField: new Map<string, number>(),
     load: vi.fn().mockResolvedValue(undefined),
     startPolling: vi.fn(),
     reset: vi.fn(),
@@ -101,16 +113,31 @@ const {
   })
 
   const fieldClickHolder: {
-    fn: ((fieldId: string) => void) | null
+    fn: ((fieldId: string, button: HTMLElement) => void) | null
     canComment: { value: boolean } | null
-  } = { fn: null, canComment: null }
+    questionOf: ((fieldId: string) => string) | null
+  } = { fn: null, canComment: null, questionOf: null }
+  const buttonFor = vi.fn()
   const useFieldCommentIndicators = vi.fn((
     _ref: unknown,
-    onFieldClick: (id: string) => void,
+    onFieldClick: (id: string, button: HTMLElement) => void,
     canComment: { value: boolean },
+    questionOf: (fieldId: string) => string,
   ) => {
     fieldClickHolder.fn = onFieldClick
     fieldClickHolder.canComment = canComment
+    fieldClickHolder.questionOf = questionOf
+    return { scanAndInject: vi.fn(), buttonFor }
+  })
+
+  const anchorsHolder: { onAnnotationClick: ((fieldId: string) => void) | null } = {
+    onAnnotationClick: null,
+  }
+  const selectionIn = vi.fn()
+  const pendingAnchor = ref(null)
+  const useCommentAnchors = vi.fn((_ref: unknown, onAnnotationClick: (id: string) => void) => {
+    anchorsHolder.onAnnotationClick = onAnnotationClick
+    return { selectionIn }
   })
 
   return {
@@ -130,6 +157,11 @@ const {
     collaborationStore,
     useFieldCommentIndicators,
     fieldClickHolder,
+    buttonFor,
+    useCommentAnchors,
+    anchorsHolder,
+    selectionIn,
+    pendingAnchor,
   }
 })
 
@@ -141,11 +173,27 @@ const { sanitizeAnswers } = vi.hoisted(() => ({
   })),
 }))
 
-vi.mock('@overheid-assessment/core', () => ({
+// Drives the header slot props the real Form passes down.
+const formStubState = { tocCollapsed: false, tocOpen: false, toggleToc: vi.fn() }
+
+vi.mock('@overheid-assessment/core', async () => ({
+  // The real one: it raises notifications through the NLDD stub, into the body.
+  useNotification: (await vi.importActual<typeof import('../../../../packages/assessment-core/src/composables/useNotification')>(
+    '../../../../packages/assessment-core/src/composables/useNotification',
+  )).useNotification,
+  focusWhenReady: async (el?: HTMLElement | null) => { el?.focus() },
   Form: {
     name: 'Form',
-    props: ['navigation', 'namespace', 'validData', 'showBanner', 'showNavHeader', 'showFileActions', 'autoStart'],
-    template: '<div class="form-stub" :data-namespace="namespace" />',
+    props: ['navigation', 'namespace', 'validData', 'showBanner', 'showNavHeader', 'showFileActions', 'autoStart', 'commentedRootTaskIds', 'headingLevel'],
+    // The editor puts its title bar in Form's header slot, where the section
+    // lines it up with the two columns; render it so it stays assertable. The
+    // real Form hands down the folded-away state of the table of contents and
+    // the toggle for it, so the stub does too — tocCollapsed is driven from the
+    // test via formStubState.
+    data: () => ({ formStubState }),
+    template: '<div class="form-stub" :data-namespace="namespace">'
+      + '<slot name="header" :tocCollapsed="formStubState.tocCollapsed" :tocOpen="formStubState.tocOpen" :toggleToc="formStubState.toggleToc" />'
+      + '</div>',
   },
   FormType: FormTypeMock,
   useSchemaStore: () => schemaStore,
@@ -157,6 +205,13 @@ vi.mock('@overheid-assessment/core', () => ({
   exportToPdf,
   PERSISTENCE_KEY: Symbol('persistence'),
   sanitizeAnswers,
+  // The real one strips the definition panels a term carries.
+  getPlainTextWithoutDefinitions: (html: string) => {
+    const el = document.createElement('div')
+    el.innerHTML = html
+    el.querySelectorAll('span.aiv-definition-text').forEach((n) => n.remove())
+    return el.textContent ?? ''
+  },
 }))
 
 vi.mock('../../src/api', () => ({
@@ -175,6 +230,11 @@ vi.mock('../../src/composables/useFieldCommentIndicators', () => ({
   useFieldCommentIndicators,
 }))
 
+vi.mock('../../src/composables/useCommentAnchors', () => ({
+  useCommentAnchors,
+  pendingAnchor,
+}))
+
 // Mock the dynamically-imported schemas so the import resolves deterministically; the real JSON resolves out-of-band and leaks schemaStore.init() calls across tests.
 vi.mock('../../../../sources/generated/DPIA.json', () => ({
   default: { name: 'DPIA', urn: 'urn:nl:dpia', version: '3.0', tasks: [{ id: '0' }] },
@@ -185,33 +245,18 @@ vi.mock('../../../../sources/generated/PreScanDPIA.json', () => ({
 
 import AssessmentEditor from '../../src/views/AssessmentEditor.vue'
 
-// jsdom lacks the native <dialog> API; stand-ins let the deleteModalOpen watcher (showModal/close) run.
-if (!HTMLDialogElement.prototype.showModal) {
-  HTMLDialogElement.prototype.showModal = function () { this.open = true }
-}
-if (!HTMLDialogElement.prototype.close) {
-  HTMLDialogElement.prototype.close = function () { this.open = false }
-}
-
 const stubs = {
-  AppHeader: { name: 'AppHeader', props: ['backLabel', 'backRoute'], template: '<header class="app-header-stub" />' },
   ConflictResolutionDialog: {
     name: 'ConflictResolutionDialog',
     props: ['active', 'fields'],
     emits: ['resolve'],
     template: '<div class="conflict-stub" :data-active="active" @click="$emit(\'resolve\', new Map())" />',
   },
-  CommentBadge: {
-    name: 'CommentBadge',
-    props: ['open'],
-    emits: ['toggle'],
-    template: '<button class="comment-badge-stub" @click="$emit(\'toggle\')" />',
-  },
-  CommentPanel: {
-    name: 'CommentPanel',
-    props: ['role', 'activeFieldId', 'formContainerRef'],
-    emits: ['close', 'deactivate-field'],
-    template: '<aside class="comment-panel-stub" :data-role="role" :data-field="activeFieldId" />',
+  CommentCard: {
+    name: 'CommentCard',
+    props: ['role', 'fieldId', 'question'],
+    emits: ['close'],
+    template: '<aside class="comment-card-stub" :data-role="role" :data-field="fieldId" :data-question="question" />',
   },
 }
 
@@ -264,12 +309,17 @@ beforeEach(async () => {
   vi.clearAllMocks()
   routerPush.mockReset()
   fieldClickHolder.fn = null
+  anchorsHolder.onAnnotationClick = null
+  buttonFor.mockReset()
+  selectionIn.mockReset()
+  pendingAnchor.value = null
 
   schemaStore.isInitialized = false
   schemaStore.getSchema.mockReset()
   taskStore.activeNamespace = FormTypeMock.DPIA
   taskStore.currentRootTaskId = { dpia: '0', prescan: '0' }
   taskStore.isInitialized = { dpia: false, prescan: false }
+  taskStore.getRootTaskId.mockImplementation((id: string) => id)
   answerStore.answers = {}
   conflictState.active = false
   conflictState.fields = []
@@ -290,6 +340,7 @@ beforeEach(async () => {
   collaborationStore.assessmentVersion = null
   collaborationStore.assessmentUpdatedAt = null
   collaborationStore.lastModifiedBySelf = true
+  collaborationStore.unresolvedCountByField = new Map()
   collaborationStore.load.mockResolvedValue(undefined)
 
   assessmentsApi.get.mockResolvedValue(makeAssessment())
@@ -299,7 +350,14 @@ beforeEach(async () => {
 
 afterEach(() => {
   vi.useRealTimers()
+  // The comment card is teleported to the body, so an unmounted editor can
+  // still leave its nodes behind for the next test to find.
+  document.body.innerHTML = ''
 })
+
+// Notifications are raised with NLDDNotification.show(), which puts them in the
+// body rather than in the view.
+const inBody = (selector: string) => new DOMWrapper(document.body).find(selector)
 
 describe('AssessmentEditor — loading and error states', () => {
   it('shows the loading message before the assessment resolves', async () => {
@@ -310,6 +368,7 @@ describe('AssessmentEditor — loading and error states', () => {
       global: { stubs },
     })
     expect(wrapper.text()).toContain('Assessment laden...')
+    expect(wrapper.get('[role="status"]').text()).toBe('Assessment laden...')
     resolveGet(makeAssessment())
     await flushPromises()
     wrapper.unmount()
@@ -319,10 +378,13 @@ describe('AssessmentEditor — loading and error states', () => {
     assessmentsApi.get.mockRejectedValueOnce(new Error('Kapot'))
     const wrapper = await mountEditor()
     expect(wrapper.find('[role="alert"]').exists()).toBe(true)
-    expect(wrapper.text()).toContain('Foutmelding')
+    // Nothing else is on the page, so the error is its main heading.
+    expect(wrapper.get('[role="alert"] h1').text()).toBe('Foutmelding')
     expect(wrapper.text()).toContain('Kapot')
 
-    await wrapper.find('[role="alert"] button').trigger('click')
+    const backBtn = wrapper.find('[role="alert"] nldd-button')
+    expect(backBtn.attributes('text')).toBe('Terug naar project')
+    await backBtn.trigger('click')
     expect(routerPush).toHaveBeenCalledWith('/projecten')
     wrapper.unmount()
   })
@@ -332,7 +394,7 @@ describe('AssessmentEditor — loading and error states', () => {
     collaborationStore.load.mockRejectedValueOnce(new Error('Sync stuk'))
     const wrapper = await mountEditor()
     expect(wrapper.text()).toContain('Sync stuk')
-    await wrapper.find('[role="alert"] button').trigger('click')
+    await wrapper.find('[role="alert"] nldd-button').trigger('click')
     expect(routerPush).toHaveBeenCalledWith('/project/p1')
     wrapper.unmount()
   })
@@ -354,6 +416,50 @@ describe('AssessmentEditor — onMounted initialization', () => {
     schemaStore.isInitialized = true
     const wrapper = await mountEditor()
     expect(schemaStore.init).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('declares the back link to the project once the assessment loads', async () => {
+    schemaStore.isInitialized = true
+    const wrapper = await mountEditor()
+    expect(backLinkSet).toHaveBeenCalledWith({ text: 'Project', to: '/project/p1' })
+    wrapper.unmount()
+  })
+
+  it('sets no back link and starts no polling when the editor is left before the assessment loads', async () => {
+    schemaStore.isInitialized = true
+    let resolveGet!: (assessment: ReturnType<typeof makeAssessment>) => void
+    assessmentsApi.get.mockReturnValueOnce(new Promise((resolve) => { resolveGet = resolve }))
+    const wrapper = mount(AssessmentEditor, { props: { assessmentId: 'a1' }, global: { stubs } })
+    await flushPromises()
+
+    wrapper.unmount()
+    resolveGet(makeAssessment())
+    await flushPromises()
+
+    expect(backLinkSet).not.toHaveBeenCalled()
+    expect(collaborationStore.load).not.toHaveBeenCalled()
+    expect(collaborationStore.startPolling).not.toHaveBeenCalled()
+  })
+
+  it('starts no polling when the editor is left while the comments load', async () => {
+    schemaStore.isInitialized = true
+    let resolveLoad!: () => void
+    collaborationStore.load.mockReturnValueOnce(new Promise<void>((resolve) => { resolveLoad = resolve }))
+    const wrapper = mount(AssessmentEditor, { props: { assessmentId: 'a1' }, global: { stubs } })
+    await flushPromises()
+
+    wrapper.unmount()
+    resolveLoad()
+    await flushPromises()
+
+    expect(collaborationStore.startPolling).not.toHaveBeenCalled()
+  })
+
+  it('does not declare a back link when loading the assessment fails', async () => {
+    assessmentsApi.get.mockRejectedValueOnce(new Error('Kapot'))
+    const wrapper = await mountEditor()
+    expect(backLinkSet).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 
@@ -495,7 +601,7 @@ describe('AssessmentEditor — display name and type label', () => {
     assessmentsApi.get.mockResolvedValueOnce(makeAssessment({ assessmentType: 'dpia', name: 'Project X' }))
     schemaStore.isInitialized = true
     const wrapper = await mountEditor()
-    expect(wrapper.find('h1.form-name').text()).toBe('DPIA: Project X')
+    expect(wrapper.find('nldd-title > h1').text()).toBe('DPIA: Project X')
     wrapper.unmount()
   })
 
@@ -503,7 +609,15 @@ describe('AssessmentEditor — display name and type label', () => {
     assessmentsApi.get.mockResolvedValueOnce(makeAssessment({ assessmentType: 'dpia', name: 'DPIA: Bestaand' }))
     schemaStore.isInitialized = true
     const wrapper = await mountEditor()
-    expect(wrapper.find('h1.form-name').text()).toBe('DPIA: Bestaand')
+    expect(wrapper.find('nldd-title > h1').text()).toBe('DPIA: Bestaand')
+    wrapper.unmount()
+  })
+
+  it('names the assessment in the page title', async () => {
+    assessmentsApi.get.mockResolvedValueOnce(makeAssessment({ assessmentType: 'dpia', name: 'Project X' }))
+    schemaStore.isInitialized = true
+    const wrapper = await mountEditor()
+    expect(document.title.startsWith('DPIA: Project X')).toBe(true)
     wrapper.unmount()
   })
 
@@ -511,51 +625,63 @@ describe('AssessmentEditor — display name and type label', () => {
     assessmentsApi.get.mockResolvedValueOnce(makeAssessment({ assessmentType: 'prescan', name: 'Iets' }))
     schemaStore.isInitialized = true
     const wrapper = await mountEditor()
-    expect(wrapper.find('h1.form-name').text()).toBe('Pre-scan DPIA: Iets')
+    expect(wrapper.find('nldd-title > h1').text()).toBe('Pre-scan DPIA: Iets')
     wrapper.unmount()
   })
 })
 
 describe('AssessmentEditor — role-based access', () => {
-  it('renders the editable heading with button role for an owner', async () => {
+  it('keeps the name a plain heading and offers "Naam bewerken" in the actions menu to an owner', async () => {
     assessmentsApi.get.mockResolvedValueOnce(makeAssessment({ role: 'owner' }))
     schemaStore.isInitialized = true
     const wrapper = await mountEditor()
-    const h1 = wrapper.find('h1.form-name')
-    expect(h1.classes()).toContain('form-name--editable')
-    expect(h1.attributes('role')).toBe('button')
-    expect(h1.attributes('aria-label')).toBe('Klik om naam te bewerken')
+    const h1 = wrapper.find('nldd-title > h1')
+    expect(h1.attributes('role')).toBeUndefined()
+    // Only programmatic focus, for when the name field closes.
+    expect(h1.attributes('tabindex')).toBe('-1')
+    expect(h1.attributes('aria-label')).toBeUndefined()
+    const edit = wrapper.get('nldd-title > nldd-toolbar nldd-menu-item[text="Naam bewerken"]')
+    expect(edit.attributes('slot')).toBe('overflow')
+    expect(edit.attributes('icon')).toBe('pencil')
     expect(wrapper.find('.assessment-editor__form').attributes('inert')).toBeUndefined()
     wrapper.unmount()
   })
 
-  it('marks the form readonly and shows the viewer alert for a viewer', async () => {
+  it('shows the viewer banner for a viewer, without dimming the form', async () => {
     assessmentsApi.get.mockResolvedValueOnce(makeAssessment({ role: 'viewer' }))
     schemaStore.isInitialized = true
     const wrapper = await mountEditor()
-    expect(wrapper.find('.assessment-editor__form').classes()).toContain('form-readonly')
-    expect(wrapper.text()).toContain('Je hebt alleen leesrechten op deze assessment.')
-    const h1 = wrapper.find('h1.form-name')
-    expect(h1.classes()).not.toContain('form-name--editable')
-    expect(h1.attributes('role')).toBeUndefined()
+    // Dimming the whole form would take its text and links below the contrast minimum.
+    expect(wrapper.find('.assessment-editor__form').classes()).not.toContain('form-readonly')
+    const banner = wrapper.find('nldd-banner')
+    expect(banner.attributes('text')).toBe('Je hebt alleen leesrechten op deze assessment.')
+    expect(banner.attributes('variant')).toBe('accent')
+    expect(wrapper.find('nldd-title > h1').exists()).toBe(true)
+    expect(wrapper.find('nldd-menu-item[text="Naam bewerken"]').exists()).toBe(false)
     wrapper.unmount()
   })
 
-  it('shows the commenter alert for a commenter', async () => {
+  it('renders the step titles one level under the assessment name', async () => {
+    schemaStore.isInitialized = true
+    const wrapper = await mountEditor()
+    expect(wrapper.findComponent({ name: 'Form' }).props('headingLevel')).toBe(2)
+    wrapper.unmount()
+  })
+
+  it('shows the commenter banner for a commenter', async () => {
     assessmentsApi.get.mockResolvedValueOnce(makeAssessment({ role: 'commenter' }))
     schemaStore.isInitialized = true
     const wrapper = await mountEditor()
-    expect(wrapper.text()).toContain('Je kunt opmerkingen plaatsen maar niet het formulier bewerken.')
+    expect(wrapper.find('nldd-banner').attributes('text'))
+      .toBe('Je kunt opmerkingen plaatsen maar niet het formulier bewerken.')
     wrapper.unmount()
   })
 
-  it('passes a viewer role default to CommentPanel when role is missing', async () => {
-    assessmentsApi.get.mockResolvedValueOnce(makeAssessment({ role: undefined }))
+  it('shows no role banner for an owner', async () => {
+    assessmentsApi.get.mockResolvedValueOnce(makeAssessment({ role: 'owner' }))
     schemaStore.isInitialized = true
     const wrapper = await mountEditor()
-    await wrapper.find('.comment-badge-stub').trigger('click')
-    await nextTick()
-    expect(wrapper.find('.comment-panel-stub').attributes('data-role')).toBe('viewer')
+    expect(wrapper.find('nldd-banner').exists()).toBe(false)
     wrapper.unmount()
   })
 
@@ -573,69 +699,335 @@ describe('AssessmentEditor — role-based access', () => {
   })
 })
 
-describe('AssessmentEditor — comment panel', () => {
-  it('toggles the comment panel open and closed via the badge', async () => {
+describe('AssessmentEditor — table of contents', () => {
+  // nldd-sidebar-section folds the contents into a sheet and leaves the trigger
+  // to us; this app hides the banner, so it goes in the toolbar of the editor
+  // instead.
+  it('offers a way back to the folded-away table of contents', async () => {
     schemaStore.isInitialized = true
-    const wrapper = await mountEditor()
-    expect(wrapper.find('.comment-panel-stub').exists()).toBe(false)
+    formStubState.tocCollapsed = false
+    let wrapper = await mountEditor()
+    expect(wrapper.findAll('nldd-button').some((b) => b.attributes('text') === 'Stappen'))
+      .toBe(false)
+    wrapper.unmount()
 
-    await wrapper.find('.comment-badge-stub').trigger('click')
-    await nextTick()
-    expect(wrapper.find('.comment-panel-stub').exists()).toBe(true)
-    expect(wrapper.find('.assessment-editor__content').classes()).toContain('assessment-editor__content--panel-open')
+    formStubState.tocCollapsed = true
+    wrapper = await mountEditor()
+    const button = wrapper.findAll('nldd-button').find((b) => b.attributes('text') === 'Stappen')!
+    expect(button).toBeDefined()
+    expect(button.attributes('start-icon')).toBe('bullet-list')
+    // nldd-button reads popup-type; an aria attribute on the host never reaches the inner button.
+    expect(button.attributes('popup-type')).toBe('dialog')
+    expect(button.attributes('aria-haspopup')).toBeUndefined()
+    expect(button.attributes('expanded')).toBeUndefined()
 
-    await wrapper.find('.comment-badge-stub').trigger('click')
-    await nextTick()
-    expect(wrapper.find('.comment-panel-stub').exists()).toBe(false)
+    await button.trigger('click')
+    expect(formStubState.toggleToc).toHaveBeenCalled()
+    wrapper.unmount()
+
+    formStubState.tocOpen = true
+    wrapper = await mountEditor()
+    expect(wrapper.findAll('nldd-button').find((b) => b.attributes('text') === 'Stappen')!
+      .attributes('expanded')).toBeDefined()
+    formStubState.tocOpen = false
+
+    formStubState.tocCollapsed = false
     wrapper.unmount()
   })
 
-  it('opens the panel and sets the active field via the field-click callback', async () => {
+})
+
+// The comments of one question open as a card at that question.
+describe('AssessmentEditor — comment card at a question', () => {
+  type CardElement = HTMLElement & {
+    show?: () => void
+    hide?: () => void
+    anchorElement?: HTMLElement | null
+  }
+
+  beforeEach(() => {
+    // jsdom lacks CSS.escape; the editor uses it to find the question of a field.
+    ;(globalThis as unknown as { CSS: { escape: (s: string) => string } }).CSS = {
+      escape: (s: string) => s,
+    }
+  })
+
+  afterEach(() => {
+    delete (globalThis as unknown as { CSS?: unknown }).CSS
+  })
+
+  function cardEl() {
+    return document.querySelector('nldd-popover.comment-card') as CardElement | null
+  }
+
+  function cardStub() {
+    return document.querySelector('nldd-popover.comment-card .comment-card-stub')
+  }
+
+  function nextFrame(): Promise<void> {
+    return new Promise((resolve) => requestAnimationFrame(() => resolve()))
+  }
+
+  // A question in the form, the way FormField labels it.
+  function addQuestion(wrapper: Awaited<ReturnType<typeof mountEditor>>, fieldId: string, html: string) {
+    const label = document.createElement('label')
+    label.id = `label-dpia-${fieldId}`
+    label.innerHTML = html
+    wrapper.get('.assessment-editor__form').element.appendChild(label)
+  }
+
+  async function mountWithCard(role = 'owner') {
+    assessmentsApi.get.mockResolvedValueOnce(makeAssessment({ role }))
     schemaStore.isInitialized = true
     const wrapper = await mountEditor()
-    expect(fieldClickHolder.fn).toBeTypeOf('function')
-    fieldClickHolder.fn!('2.1')
+    const card = cardEl()!
+    card.show = vi.fn()
+    card.hide = vi.fn()
+    return { wrapper, card }
+  }
+
+  async function openCard(fieldId: string, button = document.createElement('nldd-button')) {
+    fieldClickHolder.fn!(fieldId, button)
     await nextTick()
-    const panel = wrapper.find('.comment-panel-stub')
-    expect(panel.exists()).toBe(true)
-    expect(panel.attributes('data-field')).toBe('2.1')
+    await nextTick()
+    return button
+  }
+
+  it('renders an empty card, teleported to the body, until a question is opened', async () => {
+    const { wrapper, card } = await mountWithCard()
+
+    expect(card.parentElement).toBe(document.body)
+    expect(card.getAttribute('placement')).toBe('bottom-end')
+    expect(card.getAttribute('accessible-label')).toBe('Opmerkingen')
+    expect(card.anchorElement).toBeNull()
+    expect(cardStub()).toBeNull()
     wrapper.unmount()
   })
 
-  it('clears the active field when CommentPanel emits deactivate-field', async () => {
-    schemaStore.isInitialized = true
-    const wrapper = await mountEditor()
-    fieldClickHolder.fn!('3.3')
-    await nextTick()
-    expect(wrapper.find('.comment-panel-stub').attributes('data-field')).toBe('3.3')
-    await wrapper.findComponent({ name: 'CommentPanel' }).vm.$emit('deactivate-field')
-    await nextTick()
-    expect(wrapper.find('.comment-panel-stub').attributes('data-field')).toBeUndefined()
+  it('opens the card at the button of the question', async () => {
+    const { wrapper, card } = await mountWithCard()
+
+    const button = await openCard('2.1')
+
+    const stub = cardStub()!
+    expect(stub.getAttribute('data-field')).toBe('2.1')
+    expect(stub.getAttribute('data-role')).toBe('owner')
+    // anchorElement, not an `anchor` id: that would turn the button into a toggle.
+    expect(card.anchorElement).toBe(button)
+    expect(card.hasAttribute('anchor')).toBe(false)
+    expect(card.show).toHaveBeenCalledTimes(1)
     wrapper.unmount()
   })
 
-  it('closes the panel and clears the field when CommentPanel emits close', async () => {
+  it('passes a viewer role default to the card when role is missing', async () => {
+    assessmentsApi.get.mockResolvedValueOnce(makeAssessment({ role: undefined }))
     schemaStore.isInitialized = true
     const wrapper = await mountEditor()
-    await wrapper.find('.comment-badge-stub').trigger('click')
+
+    await openCard('2.1')
+
+    expect(cardStub()!.getAttribute('data-role')).toBe('viewer')
+    wrapper.unmount()
+  })
+
+  it('names the question in the label of the card', async () => {
+    const { wrapper, card } = await mountWithCard()
+    addQuestion(wrapper, '2.1',
+      'Wat is  het\n <span>doel<span class="aiv-definition-text">uitleg van het begrip</span></span>?')
+    addQuestion(wrapper, '12.1', 'Een andere vraag')
+
+    await openCard('2.1')
+
+    expect(card.getAttribute('accessible-label')).toBe('Opmerkingen bij: Wat is het doel?')
+    expect(cardStub()!.getAttribute('data-question')).toBe('Wat is het doel?')
+    // The comment buttons under the questions are named from the same text.
+    expect(fieldClickHolder.questionOf!('2.1')).toBe('Wat is het doel?')
+    wrapper.unmount()
+  })
+
+  it('falls back to a plain label for a question that is not in the form', async () => {
+    const { wrapper, card } = await mountWithCard()
+    addQuestion(wrapper, '2.1', 'Wat is het doel?')
+
+    await openCard('2.1')
+    await openCard('9.9')
+
+    expect(card.getAttribute('accessible-label')).toBe('Opmerkingen')
+    expect(cardStub()!.getAttribute('data-question')).toBe('')
+    wrapper.unmount()
+  })
+
+  it('moves the card when another question is opened', async () => {
+    const { wrapper, card } = await mountWithCard()
+
+    await openCard('2.1')
+    expect(card.hide).toHaveBeenCalledTimes(1)
+    const second = await openCard('3.3')
+
+    expect(card.hide).toHaveBeenCalledTimes(2)
+    expect(card.show).toHaveBeenCalledTimes(2)
+    expect(card.anchorElement).toBe(second)
+    expect(cardStub()!.getAttribute('data-field')).toBe('3.3')
+    wrapper.unmount()
+  })
+
+  it('carries the text selected in the answer to the new comment', async () => {
+    const { wrapper } = await mountWithCard()
+    const selection = { start: 4, end: 17, quote: 'bewaartermijn' }
+    selectionIn.mockReturnValue(selection)
+
+    await openCard('2.1')
+
+    expect(selectionIn).toHaveBeenCalledWith('2.1')
+    expect(pendingAnchor.value).toEqual({ fieldId: '2.1', anchor: selection })
+    wrapper.unmount()
+  })
+
+  it('drops an earlier selection when nothing is selected this time', async () => {
+    const { wrapper } = await mountWithCard()
+    pendingAnchor.value = { fieldId: '1.1', anchor: { start: 0, end: 3, quote: 'oud' } } as never
+    selectionIn.mockReturnValue(null)
+
+    await openCard('2.1')
+
+    expect(pendingAnchor.value).toBeNull()
+    wrapper.unmount()
+  })
+
+  it('reads no selection for a viewer, who cannot comment', async () => {
+    const { wrapper } = await mountWithCard('viewer')
+    selectionIn.mockReturnValue({ start: 4, end: 17, quote: 'bewaartermijn' })
+
+    await openCard('2.1')
+
+    expect(selectionIn).not.toHaveBeenCalled()
+    expect(pendingAnchor.value).toBeNull()
+    expect(cardStub()!.getAttribute('data-role')).toBe('viewer')
+    wrapper.unmount()
+  })
+
+  it('survives a popover that has not been upgraded yet', async () => {
+    schemaStore.isInitialized = true
+    const wrapper = await mountEditor()
+
+    // jsdom upgrades no custom elements, so neither method exists.
+    await openCard('2.1')
+    expect(cardStub()).not.toBeNull()
+
+    await wrapper.findComponent({ name: 'CommentCard' }).vm.$emit('close')
+    expect(cardStub()).not.toBeNull()
+    wrapper.unmount()
+  })
+
+  it('hides the card when it asks to close', async () => {
+    const { wrapper, card } = await mountWithCard()
+    await openCard('3.3')
+    expect(card.hide).toHaveBeenCalledTimes(1)
+
+    await wrapper.findComponent({ name: 'CommentCard' }).vm.$emit('close')
     await nextTick()
-    await wrapper.findComponent({ name: 'CommentPanel' }).vm.$emit('close')
+
+    expect(card.hide).toHaveBeenCalledTimes(2)
+    // The popover reports back with `close`; only that clears the field.
+    expect(cardStub()!.getAttribute('data-field')).toBe('3.3')
+    wrapper.unmount()
+  })
+
+  it('clears the field and the pending selection when the popover closes', async () => {
+    const { wrapper, card } = await mountWithCard()
+    selectionIn.mockReturnValue({ start: 4, end: 17, quote: 'bewaartermijn' })
+    await openCard('3.3')
+    expect(cardStub()).not.toBeNull()
+    expect(pendingAnchor.value).not.toBeNull()
+
+    card.dispatchEvent(new CustomEvent('close'))
     await nextTick()
-    expect(wrapper.find('.comment-panel-stub').exists()).toBe(false)
+
+    expect(cardStub()).toBeNull()
+    expect(pendingAnchor.value).toBeNull()
+    wrapper.unmount()
+  })
+
+  it('puts the cursor in the new-comment field once the card is open', async () => {
+    const { wrapper, card } = await mountWithCard()
+    await openCard('2.1')
+    // What the real card renders for someone who may comment.
+    const form = document.createElement('div')
+    form.className = 'comment-inline-form'
+    const field = document.createElement('nldd-multi-line-text-field')
+    field.focus = vi.fn()
+    form.appendChild(field)
+    card.appendChild(form)
+
+    card.dispatchEvent(new CustomEvent('open'))
+    // A frame later: an editor that was just clicked out of takes focus back first.
+    expect(field.focus).not.toHaveBeenCalled()
+    await nextFrame()
+
+    expect(field.focus).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
+  it('leaves focus alone when the card has no new-comment field', async () => {
+    const { wrapper, card } = await mountWithCard('viewer')
+    await openCard('2.1')
+
+    card.dispatchEvent(new CustomEvent('open'))
+    await nextFrame()
+
+    expect(cardStub()).not.toBeNull()
+    wrapper.unmount()
+  })
+
+  it('opens the same card from a click on a mark in the text', async () => {
+    const { wrapper, card } = await mountWithCard()
+    const button = document.createElement('nldd-button')
+    buttonFor.mockReturnValue(button)
+
+    anchorsHolder.onAnnotationClick!('2.1')
+    await nextTick()
+    await nextTick()
+
+    expect(buttonFor).toHaveBeenCalledWith('2.1')
+    expect(card.anchorElement).toBe(button)
+    expect(cardStub()!.getAttribute('data-field')).toBe('2.1')
+    expect(card.show).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
+  it('ignores a click on a mark in a field that has no button', async () => {
+    const { wrapper, card } = await mountWithCard()
+    buttonFor.mockReturnValue(undefined)
+
+    anchorsHolder.onAnnotationClick!('2.1')
+    await nextTick()
+    await nextTick()
+
+    expect(cardStub()).toBeNull()
+    expect(card.show).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 })
 
 describe('AssessmentEditor — inline name editing', () => {
-  it('enters edit mode on owner heading click and focuses the input', async () => {
+  function nameField(wrapper: Awaited<ReturnType<typeof mountEditor>>) {
+    return wrapper.find('nldd-form-field nldd-text-field')
+  }
+
+  function setNameFieldValue(wrapper: Awaited<ReturnType<typeof mountEditor>>, value: string) {
+    nameField(wrapper).element.dispatchEvent(new CustomEvent('input', { detail: { value } }))
+  }
+
+  it('enters edit mode on owner heading click and shows the current custom part', async () => {
     assessmentsApi.get.mockResolvedValueOnce(makeAssessment({ role: 'owner', name: 'DPIA: Oud' }))
     schemaStore.isInitialized = true
     const wrapper = await mountEditor()
-    await wrapper.find('h1.form-name').trigger('click')
+    await wrapper.find('nldd-menu-item[text="Naam bewerken"]').trigger('select')
     await nextTick()
-    const input = wrapper.find('input.form-name-input')
+    const input = nameField(wrapper)
     expect(input.exists()).toBe(true)
-    expect((input.element as HTMLInputElement).value).toBe('Oud')
+    expect(input.attributes('value')).toBe('Oud')
+    expect(wrapper.find('nldd-form-field').attributes('label')).toBe('Naam van deze DPIA')
     wrapper.unmount()
   })
 
@@ -643,19 +1035,41 @@ describe('AssessmentEditor — inline name editing', () => {
     assessmentsApi.get.mockResolvedValueOnce(makeAssessment({ role: 'owner', name: 'Zonder prefix' }))
     schemaStore.isInitialized = true
     const wrapper = await mountEditor()
-    await wrapper.find('h1.form-name').trigger('keydown.enter')
+    await wrapper.find('nldd-menu-item[text="Naam bewerken"]').trigger('select')
     await nextTick()
-    expect((wrapper.find('input.form-name-input').element as HTMLInputElement).value).toBe('Zonder prefix')
+    expect(nameField(wrapper).attributes('value')).toBe('Zonder prefix')
     wrapper.unmount()
   })
 
-  it('does not enter edit mode for a viewer', async () => {
+  it('pre-selects the name via the shadow input when the element is upgraded', async () => {
+    assessmentsApi.get.mockResolvedValueOnce(makeAssessment({ role: 'owner', name: 'DPIA: Oud' }))
+    schemaStore.isInitialized = true
+    const wrapper = await mountEditor()
+    // Enter and leave edit mode once so the exposed ref exists, then stub a
+    // shadow root on the vm ref before re-entering (jsdom never upgrades the
+    // element, so this is the only way to reach the select() call).
+    const select = vi.fn()
+    const fakeHost = {
+      focus: vi.fn(),
+      shadowRoot: { querySelector: vi.fn(() => ({ select })) },
+    }
+    const vm = wrapper.vm as unknown as { nameInput: unknown; startEditName: () => Promise<void> }
+    await wrapper.find('nldd-menu-item[text="Naam bewerken"]').trigger('select')
+    await nextTick()
+    vm.nameInput = fakeHost
+    await vm.startEditName()
+    expect(fakeHost.focus).toHaveBeenCalled()
+    expect(fakeHost.shadowRoot.querySelector).toHaveBeenCalledWith('input')
+    expect(select).toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('gives a viewer no way into edit mode', async () => {
     assessmentsApi.get.mockResolvedValueOnce(makeAssessment({ role: 'viewer' }))
     schemaStore.isInitialized = true
     const wrapper = await mountEditor()
-    await wrapper.find('h1.form-name').trigger('click')
-    await nextTick()
-    expect(wrapper.find('input.form-name-input').exists()).toBe(false)
+    expect(wrapper.find('nldd-menu-item[text="Naam bewerken"]').exists()).toBe(false)
+    expect(nameField(wrapper).exists()).toBe(false)
     wrapper.unmount()
   })
 
@@ -663,11 +1077,11 @@ describe('AssessmentEditor — inline name editing', () => {
     assessmentsApi.get.mockResolvedValueOnce(makeAssessment({ role: 'owner', name: 'DPIA: Oud' }))
     schemaStore.isInitialized = true
     const wrapper = await mountEditor()
-    await wrapper.find('h1.form-name').trigger('click')
+    await wrapper.find('nldd-menu-item[text="Naam bewerken"]').trigger('select')
     await nextTick()
-    await wrapper.find('input.form-name-input').trigger('keydown.escape')
+    await nameField(wrapper).trigger('keydown.escape')
     await nextTick()
-    expect(wrapper.find('input.form-name-input').exists()).toBe(false)
+    expect(nameField(wrapper).exists()).toBe(false)
     expect(assessmentsApi.rename).not.toHaveBeenCalled()
     wrapper.unmount()
   })
@@ -676,28 +1090,47 @@ describe('AssessmentEditor — inline name editing', () => {
     assessmentsApi.get.mockResolvedValueOnce(makeAssessment({ role: 'owner', name: 'DPIA: Oud' }))
     schemaStore.isInitialized = true
     const wrapper = await mountEditor()
-    await wrapper.find('h1.form-name').trigger('click')
+    await wrapper.find('nldd-menu-item[text="Naam bewerken"]').trigger('select')
     await nextTick()
-    const cancelBtn = wrapper.findAll('button').find((b) => b.text() === 'Annuleer')!
+    const cancelBtn = wrapper
+      .findAll('nldd-button-group nldd-button')
+      .find((b) => b.attributes('text') === 'Annuleer')!
     await cancelBtn.trigger('click')
     await nextTick()
-    expect(wrapper.find('input.form-name-input').exists()).toBe(false)
+    expect(nameField(wrapper).exists()).toBe(false)
     wrapper.unmount()
   })
 
-  it('saves a new name with a custom part', async () => {
+  it('saves a new name with a custom part (value from event.detail)', async () => {
     assessmentsApi.get.mockResolvedValueOnce(makeAssessment({ role: 'owner', name: 'DPIA: Oud' }))
     assessmentsApi.rename.mockResolvedValueOnce(makeAssessment({ role: 'owner', name: 'DPIA: Nieuw' }))
     schemaStore.isInitialized = true
     const wrapper = await mountEditor()
-    await wrapper.find('h1.form-name').trigger('click')
+    await wrapper.find('nldd-menu-item[text="Naam bewerken"]').trigger('select')
     await nextTick()
-    const input = wrapper.find('input.form-name-input')
-    await input.setValue('Nieuw')
-    await input.trigger('keydown.enter')
+    setNameFieldValue(wrapper, 'Nieuw')
+    await nextTick()
+    await nameField(wrapper).trigger('keydown.enter')
     await flushPromises()
     expect(assessmentsApi.rename).toHaveBeenCalledWith('a1', 'DPIA: Nieuw')
-    expect(wrapper.find('h1.form-name').text()).toBe('DPIA: Nieuw')
+    expect(wrapper.find('nldd-title > h1').text()).toBe('DPIA: Nieuw')
+    wrapper.unmount()
+  })
+
+  it('falls back to target.value when the input event carries no detail', async () => {
+    assessmentsApi.get.mockResolvedValueOnce(makeAssessment({ role: 'owner', name: 'DPIA: Oud' }))
+    assessmentsApi.rename.mockResolvedValueOnce(makeAssessment({ role: 'owner', name: 'DPIA: Fallback' }))
+    schemaStore.isInitialized = true
+    const wrapper = await mountEditor()
+    await wrapper.find('nldd-menu-item[text="Naam bewerken"]').trigger('select')
+    await nextTick()
+    const host = nameField(wrapper).element as HTMLElement & { value?: string }
+    host.value = 'Fallback'
+    host.dispatchEvent(new Event('input'))
+    await nextTick()
+    await nameField(wrapper).trigger('keydown.enter')
+    await flushPromises()
+    expect(assessmentsApi.rename).toHaveBeenCalledWith('a1', 'DPIA: Fallback')
     wrapper.unmount()
   })
 
@@ -706,11 +1139,13 @@ describe('AssessmentEditor — inline name editing', () => {
     assessmentsApi.rename.mockResolvedValueOnce(makeAssessment({ role: 'owner', name: 'DPIA' }))
     schemaStore.isInitialized = true
     const wrapper = await mountEditor()
-    await wrapper.find('h1.form-name').trigger('click')
+    await wrapper.find('nldd-menu-item[text="Naam bewerken"]').trigger('select')
     await nextTick()
-    const input = wrapper.find('input.form-name-input')
-    await input.setValue('   ')
-    const saveBtn = wrapper.findAll('button').find((b) => b.text() === 'Opslaan')!
+    setNameFieldValue(wrapper, '   ')
+    await nextTick()
+    const saveBtn = wrapper
+      .findAll('nldd-button-group nldd-button')
+      .find((b) => b.attributes('text') === 'Opslaan')!
     await saveBtn.trigger('click')
     await flushPromises()
     expect(assessmentsApi.rename).toHaveBeenCalledWith('a1', 'DPIA')
@@ -721,85 +1156,136 @@ describe('AssessmentEditor — inline name editing', () => {
     assessmentsApi.get.mockResolvedValueOnce(makeAssessment({ role: 'owner', name: 'DPIA: Gelijk' }))
     schemaStore.isInitialized = true
     const wrapper = await mountEditor()
-    await wrapper.find('h1.form-name').trigger('click')
+    await wrapper.find('nldd-menu-item[text="Naam bewerken"]').trigger('select')
     await nextTick()
-    const saveBtn = wrapper.findAll('button').find((b) => b.text() === 'Opslaan')!
+    const saveBtn = wrapper
+      .findAll('nldd-button-group nldd-button')
+      .find((b) => b.attributes('text') === 'Opslaan')!
     await saveBtn.trigger('click')
     await flushPromises()
     expect(assessmentsApi.rename).not.toHaveBeenCalled()
-    expect(wrapper.find('input.form-name-input').exists()).toBe(false)
+    expect(nameField(wrapper).exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  // The menu item that opened the field sits in the toolbar's own overflow
+  // menu, so focus goes to the heading with the name.
+  it.each([
+    ['cancelling', 'Annuleer'],
+    ['saving', 'Opslaan'],
+  ])('returns focus to the name heading after %s', async (_name, buttonText) => {
+    assessmentsApi.get.mockResolvedValueOnce(makeAssessment({ role: 'owner', name: 'DPIA: Oud' }))
+    schemaStore.isInitialized = true
+    const wrapper = await mountEditor()
+    await wrapper.find('nldd-menu-item[text="Naam bewerken"]').trigger('select')
+    await nextTick()
+    setNameFieldValue(wrapper, 'Nieuw')
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+    await wrapper.findAll('nldd-button-group nldd-button')
+      .find((b) => b.attributes('text') === buttonText)!.trigger('click')
+    await flushPromises()
+    expect(focus.mock.contexts).toContain(wrapper.get('nldd-title > h1').element)
+    focus.mockRestore()
+    wrapper.unmount()
+  })
+
+  it('reports a failed rename and keeps the field open with what was typed', async () => {
+    assessmentsApi.get.mockResolvedValueOnce(makeAssessment({ role: 'owner', name: 'DPIA: Oud' }))
+    assessmentsApi.rename.mockRejectedValueOnce(new Error('netwerkfout'))
+    schemaStore.isInitialized = true
+    const wrapper = await mountEditor()
+    await wrapper.find('nldd-menu-item[text="Naam bewerken"]').trigger('select')
+    await nextTick()
+    setNameFieldValue(wrapper, 'Nieuw')
+    await nextTick()
+    await nameField(wrapper).trigger('keydown.enter')
+    await flushPromises()
+
+    expect(nameField(wrapper).attributes('value')).toBe('Nieuw')
+    const toast = inBody('nldd-notification')
+    // critical: announced as an alert and left up until it is dealt with.
+    expect(toast.attributes('variant')).toBe('critical')
+    expect(toast.attributes('duration')).toBe('0')
+    expect(toast.attributes('text')).toBe('De naam is niet opgeslagen. Probeer het opnieuw.')
+
+    // Saving again clears the report along with the field.
+    assessmentsApi.rename.mockResolvedValueOnce(makeAssessment({ role: 'owner', name: 'DPIA: Nieuw' }))
+    await nameField(wrapper).trigger('keydown.enter')
+    await flushPromises()
+    expect(nameField(wrapper).exists()).toBe(false)
+    expect(inBody('nldd-notification').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('leaves a notice about something else up when the edit ends', async () => {
+    assessmentsApi.get.mockResolvedValueOnce(makeAssessment({ role: 'owner', name: 'DPIA: Oud' }))
+    schemaStore.isInitialized = true
+    const wrapper = await mountEditor()
+    const vm = wrapper.vm as unknown as { showSyncToast: (m: string) => void }
+    await wrapper.find('nldd-menu-item[text="Naam bewerken"]').trigger('select')
+    await nextTick()
+    vm.showSyncToast('Bijgewerkt door een collega')
+    await nameField(wrapper).trigger('keydown.escape')
+    await flushPromises()
+    expect(inBody('nldd-notification').attributes('text')).toBe('Bijgewerkt door een collega')
     wrapper.unmount()
   })
 })
 
-describe('AssessmentEditor — kebab menu', () => {
-  async function openMenu(wrapper: Awaited<ReturnType<typeof mountEditor>>) {
-    await wrapper.find('.kebab-menu__trigger').trigger('click')
-    await nextTick()
+describe('AssessmentEditor — overflow menu', () => {
+  // The assessment actions sit in the toolbar's own overflow slot, in the light
+  // DOM; jsdom does not enforce popover visibility, so they are interactable.
+  function menuItem(wrapper: Awaited<ReturnType<typeof mountEditor>>, text: string) {
+    return wrapper.findAll('nldd-menu-item').find((i) => i.attributes('text') === text)
   }
 
-  it('opens and closes the menu via the trigger', async () => {
-    schemaStore.isInitialized = true
-    const wrapper = await mountEditor()
-    expect(wrapper.find('.kebab-menu__dropdown').exists()).toBe(false)
-    await openMenu(wrapper)
-    expect(wrapper.find('.kebab-menu__dropdown').exists()).toBe(true)
-    expect(wrapper.find('.kebab-menu__trigger').attributes('aria-expanded')).toBe('true')
-    await wrapper.find('.kebab-menu__trigger').trigger('click')
-    await nextTick()
-    expect(wrapper.find('.kebab-menu__dropdown').exists()).toBe(false)
-    wrapper.unmount()
-  })
+  function select(item: { element: Element }) {
+    item.element.dispatchEvent(new CustomEvent('select', { bubbles: true }))
+  }
 
-  it('closes the menu on focusout', async () => {
+  it('names the toolbar that carries the assessment actions', async () => {
     schemaStore.isInitialized = true
     const wrapper = await mountEditor()
-    await openMenu(wrapper)
-    expect(wrapper.find('.kebab-menu__dropdown').exists()).toBe(true)
-    await wrapper.find('.kebab-menu').trigger('focusout')
-    await nextTick()
-    expect(wrapper.find('.kebab-menu__dropdown').exists()).toBe(false)
+    // The toolbar draws its own ellipsis button, so the row no longer needs a
+    // kebab of its own; the name sits on the toolbar.
+    expect(wrapper.find('nldd-toolbar').attributes('accessible-label')).toBe('Assessmentacties')
     wrapper.unmount()
   })
 
   it('navigates to version history', async () => {
     schemaStore.isInitialized = true
     const wrapper = await mountEditor()
-    await openMenu(wrapper)
-    const item = wrapper.findAll('.kebab-menu__item').find((b) => b.text() === 'Versiegeschiedenis')!
-    await item.trigger('mousedown')
+    select(menuItem(wrapper, 'Versiegeschiedenis')!)
+    await nextTick()
     expect(routerPush).toHaveBeenCalledWith('/assessment/a1/versies')
     wrapper.unmount()
   })
 
-  it('triggers the PDF, JSON and Markdown exports and closes the menu each time', async () => {
+  it('triggers the PDF, JSON and Markdown exports', async () => {
     schemaStore.isInitialized = true
     const wrapper = await mountEditor()
 
-    await openMenu(wrapper)
-    await wrapper.findAll('.kebab-menu__item').find((b) => b.text() === 'Download als PDF')!.trigger('mousedown')
+    select(menuItem(wrapper, 'Download als PDF')!)
     await flushPromises()
     expect(exportToPdf).toHaveBeenCalledWith(taskStore, answerStore, calculationStore)
-    expect(wrapper.find('.kebab-menu__dropdown').exists()).toBe(false)
 
-    await openMenu(wrapper)
-    await wrapper.findAll('.kebab-menu__item').find((b) => b.text() === 'Download als JSON')!.trigger('mousedown')
+    select(menuItem(wrapper, 'Download als JSON')!)
     await flushPromises()
     expect(exportToJson).toHaveBeenCalledWith(taskStore, answerStore)
 
-    await openMenu(wrapper)
-    await wrapper.findAll('.kebab-menu__item').find((b) => b.text() === 'Download als Markdown')!.trigger('mousedown')
+    select(menuItem(wrapper, 'Download als Markdown')!)
     await flushPromises()
     expect(exportToMarkdown).toHaveBeenCalledWith(taskStore, answerStore)
     wrapper.unmount()
   })
 
-  it('shows the delete item for an owner', async () => {
+  it('shows the delete item as destructive for an owner', async () => {
     assessmentsApi.get.mockResolvedValueOnce(makeAssessment({ role: 'owner' }))
     schemaStore.isInitialized = true
     const wrapper = await mountEditor()
-    await openMenu(wrapper)
-    expect(wrapper.find('.kebab-menu__item--danger').exists()).toBe(true)
+    const item = menuItem(wrapper, 'Assessment verwijderen')
+    expect(item).toBeDefined()
+    expect(item!.attributes('destructive')).toBeDefined()
     wrapper.unmount()
   })
 
@@ -807,37 +1293,72 @@ describe('AssessmentEditor — kebab menu', () => {
     assessmentsApi.get.mockResolvedValueOnce(makeAssessment({ role: 'editor' }))
     schemaStore.isInitialized = true
     const wrapper = await mountEditor()
-    await openMenu(wrapper)
-    expect(wrapper.find('.kebab-menu__item--danger').exists()).toBe(false)
+    expect(menuItem(wrapper, 'Assessment verwijderen')).toBeUndefined()
     wrapper.unmount()
   })
 })
 
 describe('AssessmentEditor — delete flow', () => {
+  async function openDeleteModal(wrapper: Awaited<ReturnType<typeof mountEditor>>) {
+    wrapper
+      .findAll('nldd-menu-item')
+      .find((i) => i.attributes('text') === 'Assessment verwijderen')!
+      .element.dispatchEvent(new CustomEvent('select', { bubbles: true }))
+    await nextTick()
+  }
+
+  function dialogButton(wrapper: Awaited<ReturnType<typeof mountEditor>>, text: string) {
+    return wrapper
+      .findAll('nldd-modal-dialog nldd-button')
+      .find((b) => b.attributes('text') === text)!
+  }
+
+  function setConfirmValue(wrapper: Awaited<ReturnType<typeof mountEditor>>, value: string) {
+    wrapper
+      .find('nldd-modal-dialog nldd-text-field')
+      .element.dispatchEvent(new CustomEvent('input', { detail: { value } }))
+  }
+
   it('opens the delete modal, enables the button on VERWIJDEREN and deletes', async () => {
     assessmentsApi.get.mockResolvedValueOnce(makeAssessment({ role: 'owner' }))
     schemaStore.isInitialized = true
     const wrapper = await mountEditor()
 
-    await wrapper.find('.kebab-menu__trigger').trigger('click')
-    await nextTick()
-    await wrapper.find('.kebab-menu__item--danger').trigger('mousedown')
-    await nextTick()
+    await openDeleteModal(wrapper)
 
-    const deleteBtn = wrapper.find('.confirm-dialog__delete')
-    expect((deleteBtn.element as HTMLButtonElement).disabled).toBe(true)
-    expect(deleteBtn.classes()).toContain('confirm-dialog__delete--disabled')
+    const deleteBtn = dialogButton(wrapper, 'Assessment verwijderen')
+    expect(deleteBtn.attributes('appearance')).toBe('destructive')
+    expect(deleteBtn.attributes('disabled')).toBeDefined()
 
-    const input = wrapper.find('.confirm-dialog__input')
-    await input.setValue('VERWIJDEREN')
+    setConfirmValue(wrapper, 'VERWIJDEREN')
     await nextTick()
-    expect((deleteBtn.element as HTMLButtonElement).disabled).toBe(false)
-    expect(deleteBtn.classes()).toContain('rvo-button--primary')
+    expect(dialogButton(wrapper, 'Assessment verwijderen').attributes('disabled')).toBeUndefined()
 
     await deleteBtn.trigger('click')
     await flushPromises()
     expect(assessmentsApi.delete).toHaveBeenCalledWith('a1')
     expect(routerPush).toHaveBeenCalledWith('/project/p1')
+    wrapper.unmount()
+  })
+
+  it('mirrors the open state to show()/hide() on the upgraded modal element', async () => {
+    assessmentsApi.get.mockResolvedValueOnce(makeAssessment({ role: 'owner' }))
+    schemaStore.isInitialized = true
+    const wrapper = await mountEditor()
+    const host = wrapper.find('nldd-modal-dialog').element as HTMLElement & {
+      show?: () => void
+      hide?: () => void
+    }
+    host.show = vi.fn()
+    host.hide = vi.fn()
+
+    await openDeleteModal(wrapper)
+    expect(host.show).toHaveBeenCalledTimes(1)
+    expect(host.hide).not.toHaveBeenCalled()
+
+    await dialogButton(wrapper, 'Annuleer').trigger('click')
+    await nextTick()
+    expect(host.hide).toHaveBeenCalledTimes(1)
     wrapper.unmount()
   })
 
@@ -851,19 +1372,31 @@ describe('AssessmentEditor — delete flow', () => {
     wrapper.unmount()
   })
 
-  it('closes the delete dialog via the dialog close event', async () => {
+  it('closes the delete dialog via the dialog close event and resets the typed input', async () => {
     assessmentsApi.get.mockResolvedValueOnce(makeAssessment({ role: 'owner' }))
     schemaStore.isInitialized = true
     const wrapper = await mountEditor()
-    await wrapper.find('.kebab-menu__trigger').trigger('click')
+    await openDeleteModal(wrapper)
+    setConfirmValue(wrapper, 'VERWIJDEREN')
     await nextTick()
-    await wrapper.find('.kebab-menu__item--danger').trigger('mousedown')
+    await wrapper.find('nldd-modal-dialog').trigger('close')
     await nextTick()
-    const input = wrapper.find('.confirm-dialog__input')
-    await input.setValue('VERWIJDEREN')
-    await wrapper.find('dialog.confirm-dialog').trigger('close')
+    expect(wrapper.find('nldd-modal-dialog nldd-text-field').attributes('value')).toBe('')
+    wrapper.unmount()
+  })
+
+  it('falls back to target.value for a confirm input event without detail', async () => {
+    assessmentsApi.get.mockResolvedValueOnce(makeAssessment({ role: 'owner' }))
+    schemaStore.isInitialized = true
+    const wrapper = await mountEditor()
+    await openDeleteModal(wrapper)
+    const host = wrapper.find('nldd-modal-dialog nldd-text-field').element as HTMLElement & {
+      value?: string
+    }
+    host.value = 'VERWIJDEREN'
+    host.dispatchEvent(new Event('input'))
     await nextTick()
-    expect((wrapper.find('.confirm-dialog__input').element as HTMLInputElement).value).toBe('')
+    expect(dialogButton(wrapper, 'Assessment verwijderen').attributes('disabled')).toBeUndefined()
     wrapper.unmount()
   })
 
@@ -871,12 +1404,8 @@ describe('AssessmentEditor — delete flow', () => {
     assessmentsApi.get.mockResolvedValueOnce(makeAssessment({ role: 'owner' }))
     schemaStore.isInitialized = true
     const wrapper = await mountEditor()
-    await wrapper.find('.kebab-menu__trigger').trigger('click')
-    await nextTick()
-    await wrapper.find('.kebab-menu__item--danger').trigger('mousedown')
-    await nextTick()
-    const cancelBtn = wrapper.findAll('.confirm-dialog__actions button').find((b) => b.text() === 'Annuleer')!
-    await cancelBtn.trigger('click')
+    await openDeleteModal(wrapper)
+    await dialogButton(wrapper, 'Annuleer').trigger('click')
     await nextTick()
     expect(assessmentsApi.delete).not.toHaveBeenCalled()
     wrapper.unmount()
@@ -904,11 +1433,11 @@ describe('AssessmentEditor — conflict dialog', () => {
     const vm = wrapper.vm as unknown as { showSyncToast: (m: string, a?: () => void) => void }
     vm.showSyncToast('Bericht', () => {})
     await nextTick()
-    expect(wrapper.find('.sync-toast').exists()).toBe(true)
+    expect(inBody('nldd-notification').exists()).toBe(true)
 
     conflictState.active = true
     await nextTick()
-    expect(wrapper.find('.sync-toast').exists()).toBe(false)
+    expect(inBody('nldd-notification').exists()).toBe(false)
     wrapper.unmount()
   })
 
@@ -924,42 +1453,37 @@ describe('AssessmentEditor — conflict dialog', () => {
     await nextTick()
     conflictState.active = false
     await nextTick()
-    expect(wrapper.find('.sync-toast').exists()).toBe(true)
+    expect(inBody('nldd-notification').exists()).toBe(true)
     wrapper.unmount()
   })
 })
 
 describe('AssessmentEditor — sync toast helpers', () => {
-  it('auto-dismisses an action-less toast after 3 seconds', async () => {
-    vi.useFakeTimers()
+  it('leaves an action-less toast to the notification clock and drops it on dismiss', async () => {
     schemaStore.isInitialized = true
-    const wrapper = mount(AssessmentEditor, { props: { assessmentId: 'a1' }, global: { stubs } })
-    await vi.runOnlyPendingTimersAsync()
-    await flushPromises()
+    const wrapper = await mountEditor()
     const vm = wrapper.vm as unknown as { showSyncToast: (m: string, a?: () => void) => void }
     vm.showSyncToast('Bijgewerkt')
     await nextTick()
-    expect(wrapper.find('.sync-toast').exists()).toBe(true)
-    vi.advanceTimersByTime(3000)
+    const toast = inBody('nldd-notification')
+    expect(toast.attributes('duration')).toBe('3000')
+    expect(inBody('nldd-notification nldd-button').exists()).toBe(false)
+
+    await toast.trigger('dismiss')
     await nextTick()
-    expect(wrapper.find('.sync-toast').exists()).toBe(false)
-    vi.useRealTimers()
+    expect(inBody('nldd-notification').exists()).toBe(false)
     wrapper.unmount()
   })
 
-  it('clears an existing timer when a new toast is shown', async () => {
-    vi.useFakeTimers()
+  it('replaces the message when a new toast is shown', async () => {
     schemaStore.isInitialized = true
-    const wrapper = mount(AssessmentEditor, { props: { assessmentId: 'a1' }, global: { stubs } })
-    await vi.runOnlyPendingTimersAsync()
-    await flushPromises()
+    const wrapper = await mountEditor()
     const vm = wrapper.vm as unknown as { showSyncToast: (m: string, a?: () => void) => void }
     vm.showSyncToast('Eerste')
     await nextTick()
     vm.showSyncToast('Tweede')
     await nextTick()
-    expect(wrapper.find('.sync-toast span').text()).toBe('Tweede')
-    vi.useRealTimers()
+    expect(inBody('nldd-notification').attributes('text')).toBe('Tweede')
     wrapper.unmount()
   })
 
@@ -970,20 +1494,61 @@ describe('AssessmentEditor — sync toast helpers', () => {
     const vm = wrapper.vm as unknown as { showSyncToast: (m: string, a?: () => void) => void }
     vm.showSyncToast('Met actie', action)
     await nextTick()
-    const actionBtn = wrapper.find('.sync-toast__action')
+    const toast = inBody('nldd-notification')
+    expect(toast.attributes('variant')).toBe('accent')
+    expect(toast.attributes('duration')).toBe('0')
+    const actionBtn = inBody('nldd-notification nldd-button')
     expect(actionBtn.exists()).toBe(true)
-    expect(actionBtn.text()).toBe('Bijwerken')
+    expect(actionBtn.attributes('text')).toBe('Bijwerken')
+    expect(actionBtn.attributes('slot')).toBe('actions')
     await actionBtn.trigger('click')
     expect(action).toHaveBeenCalledTimes(1)
     wrapper.unmount()
   })
 
-  it('dismissSyncToast clears a running timer', async () => {
-    vi.useFakeTimers()
+  it('clears the toast when the notification dismisses itself', async () => {
     schemaStore.isInitialized = true
-    const wrapper = mount(AssessmentEditor, { props: { assessmentId: 'a1' }, global: { stubs } })
-    await vi.runOnlyPendingTimersAsync()
-    await flushPromises()
+    const wrapper = await mountEditor()
+    const vm = wrapper.vm as unknown as { showSyncToast: (m: string, a?: () => void) => void }
+    vm.showSyncToast('Met actie', () => {})
+    await nextTick()
+    await inBody('nldd-notification').trigger('dismiss')
+    await nextTick()
+    expect(inBody('nldd-notification').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('shows a second message after the first, in place of it', async () => {
+    schemaStore.isInitialized = true
+    const wrapper = await mountEditor()
+    const vm = wrapper.vm as unknown as { showSyncToast: (m: string, a?: () => void) => void }
+    vm.showSyncToast('Eerste')
+    await nextTick()
+    const first = inBody('nldd-notification').element
+    vm.showSyncToast('Tweede')
+    await nextTick()
+    expect(first.isConnected).toBe(false)
+    expect(document.body.querySelectorAll('nldd-notification')).toHaveLength(1)
+    expect(inBody('nldd-notification').attributes('text')).toBe('Tweede')
+    wrapper.unmount()
+  })
+
+  it('takes its notification along when it unmounts', async () => {
+    schemaStore.isInitialized = true
+    const wrapper = await mountEditor()
+    const vm = wrapper.vm as unknown as { showSyncToast: (m: string) => void }
+    vm.showSyncToast('Geen verbinding')
+    await nextTick()
+    const toast = inBody('nldd-notification').element
+
+    wrapper.unmount()
+
+    expect(toast.isConnected).toBe(false)
+  })
+
+  it('dismissSyncToast clears the toast', async () => {
+    schemaStore.isInitialized = true
+    const wrapper = await mountEditor()
     const vm = wrapper.vm as unknown as {
       showSyncToast: (m: string, a?: () => void) => void
       dismissSyncToast: () => void
@@ -992,8 +1557,7 @@ describe('AssessmentEditor — sync toast helpers', () => {
     await nextTick()
     vm.dismissSyncToast()
     await nextTick()
-    expect(wrapper.find('.sync-toast').exists()).toBe(false)
-    vi.useRealTimers()
+    expect(inBody('nldd-notification').exists()).toBe(false)
     wrapper.unmount()
   })
 })
@@ -1051,6 +1615,30 @@ describe('AssessmentEditor — navigation functions', () => {
     const vm = wrapper.vm as unknown as { namespace: string; customNamePart: string }
     expect(vm.namespace).toBe(FormTypeMock.DPIA)
     expect(vm.customNamePart).toBe('')
+    wrapper.unmount()
+  })
+
+  it('passes the root sections with unresolved comments to Form', async () => {
+    schemaStore.isInitialized = true
+    // The task store resolves each field id to its root; two fields in one
+    // section count once, and a resolved (count 0) entry is ignored.
+    const roots: Record<string, string> = {
+      '1.1': '1.0',
+      '1.2[0]': '1.0',
+      'completed.5': '5',
+      '9.9': '9',
+    }
+    taskStore.getRootTaskId.mockImplementation((id: string) => roots[id])
+    collaborationStore.unresolvedCountByField = new Map<string, number>([
+      ['1.1', 1],
+      ['1.2[0]', 3],
+      ['completed.5', 2],
+      ['9.9', 0],
+    ])
+    const wrapper = await mountEditor()
+    const commented = wrapper.findComponent({ name: 'Form' }).props('commentedRootTaskIds') as string[]
+    expect([...commented].sort()).toEqual(['1.0', '5'])
+    expect(taskStore.getRootTaskId).not.toHaveBeenCalledWith('9.9')
     wrapper.unmount()
   })
 })
@@ -1167,15 +1755,15 @@ describe('AssessmentEditor — remote change watcher', () => {
     await flushPromises()
     await nextTick()
 
-    const toast = wrapper.find('.sync-toast')
+    const toast = inBody('nldd-notification')
     expect(toast.exists()).toBe(true)
-    expect(toast.find('span').text()).toBe("Een collega heeft een wijziging gemaakt in 'Veld A'")
+    expect(toast.attributes('text')).toBe("Een collega heeft een wijziging gemaakt in 'Veld A'")
 
-    await wrapper.find('.sync-toast__action').trigger('click')
+    await inBody('nldd-notification nldd-button').trigger('click')
     await flushPromises()
     await nextTick()
     expect(sync.applyDeferredChanges).toHaveBeenCalledWith(42)
-    expect(wrapper.find('.sync-toast span').text()).toBe('Informatie bijgewerkt')
+    expect(inBody('nldd-notification').attributes('text')).toBe('Informatie bijgewerkt')
     wrapper.unmount()
   })
 
@@ -1194,13 +1782,13 @@ describe('AssessmentEditor — remote change watcher', () => {
     collaborationStore.assessmentUpdatedAt = '2026-04-05T00:00:00Z'
     await flushPromises()
     await nextTick()
-    const toast = wrapper.find('.sync-toast')
-    expect(toast.find('span').text()).toBe('Een collega heeft 2 wijzigingen gemaakt in deze sectie')
+    const toast = inBody('nldd-notification')
+    expect(toast.attributes('text')).toBe('Een collega heeft 2 wijzigingen gemaakt in deze sectie')
 
-    await wrapper.find('.sync-toast__action').trigger('click')
+    await inBody('nldd-notification nldd-button').trigger('click')
     await flushPromises()
     await nextTick()
-    expect(wrapper.find('.sync-toast').exists()).toBe(false)
+    expect(inBody('nldd-notification').exists()).toBe(false)
     wrapper.unmount()
   })
 
@@ -1218,7 +1806,7 @@ describe('AssessmentEditor — remote change watcher', () => {
     collaborationStore.assessmentUpdatedAt = '2026-04-06T00:00:00Z'
     await flushPromises()
     await nextTick()
-    expect(wrapper.find('.sync-toast span').text()).toBe("Secties 'Sectie 1' en 'Sectie 2' bijgewerkt door een collega")
+    expect(inBody('nldd-notification').attributes('text')).toBe("Secties 'Sectie 1' en 'Sectie 2' bijgewerkt door een collega")
     wrapper.unmount()
   })
 
@@ -1236,7 +1824,7 @@ describe('AssessmentEditor — remote change watcher', () => {
     collaborationStore.assessmentUpdatedAt = '2026-04-07T00:00:00Z'
     await flushPromises()
     await nextTick()
-    expect(wrapper.find('.sync-toast').exists()).toBe(false)
+    expect(inBody('nldd-notification').exists()).toBe(false)
     expect(sync.handleRemoteChange).toHaveBeenCalledWith(taskStore.currentRootTaskId[taskStore.activeNamespace])
     wrapper.unmount()
   })
@@ -1265,27 +1853,36 @@ describe('AssessmentEditor — navigate watcher (deferred changes)', () => {
 })
 
 describe('AssessmentEditor — delete modal dialog watcher', () => {
-  it('calls showModal/close on the dialog ref when the modal opens and closes', async () => {
+  it('tolerates a modal element that is not upgraded (no show/hide methods)', async () => {
     assessmentsApi.get.mockResolvedValueOnce(makeAssessment({ role: 'owner' }))
     schemaStore.isInitialized = true
     const wrapper = await mountEditor()
-    const dialog = wrapper.find('dialog.confirm-dialog').element as HTMLDialogElement
-    const showModal = vi.spyOn(dialog, 'showModal').mockImplementation(() => {})
-    const close = vi.spyOn(dialog, 'close').mockImplementation(() => {})
 
-    await wrapper.find('.kebab-menu__trigger').trigger('click')
+    // Open and close without stubbing show/hide: the optional calls no-op.
+    await wrapper
+      .findAll('nldd-menu-item')
+      .find((i) => i.attributes('text') === 'Assessment verwijderen')!
+      .trigger('click')
     await nextTick()
-    await wrapper.find('.kebab-menu__item--danger').trigger('mousedown')
+    await wrapper
+      .findAll('nldd-modal-dialog nldd-button')
+      .find((b) => b.attributes('text') === 'Annuleer')!
+      .trigger('click')
     await nextTick()
-    expect(showModal).toHaveBeenCalledTimes(1)
-
-    const cancelBtn = wrapper.findAll('.confirm-dialog__actions button').find((b) => b.text() === 'Annuleer')!
-    await cancelBtn.trigger('click')
-    await nextTick()
-    expect(close).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('nldd-modal-dialog').exists()).toBe(true)
     wrapper.unmount()
   })
 })
+
+// The toast is an nldd-notification: its message is an attribute, its retry a
+// slotted nldd-button.
+function toastText(wrapper: ReturnType<typeof mount>) {
+  return inBody('nldd-notification').attributes('text') ?? ''
+}
+
+function toastAction(wrapper: ReturnType<typeof mount>) {
+  return inBody('nldd-notification nldd-button')
+}
 
 describe('AssessmentEditor — reporting a stuck save or sync', () => {
   it('shows a toast with a retry action once saving keeps failing', async () => {
@@ -1294,11 +1891,17 @@ describe('AssessmentEditor — reporting a stuck save or sync', () => {
     sync.saveFailing.value = true
     await nextTick()
 
-    const toast = wrapper.find('.sync-toast')
-    expect(toast.exists()).toBe(true)
-    expect(toast.text()).toContain('Geen verbinding met de server')
-    expect(toast.text()).toContain('Opslaan lukt even niet')
-    expect(toast.find('.sync-toast__action').text()).toBe('Opnieuw proberen')
+    expect(inBody('nldd-notification').exists()).toBe(true)
+    expect(toastText(wrapper)).toContain('Geen verbinding met de server')
+    expect(toastText(wrapper)).toContain('Opslaan lukt even niet')
+    expect(inBody('nldd-notification').attributes('variant')).toBe('critical')
+    expect(toastAction(wrapper).attributes('text')).toBe('Opnieuw proberen')
+
+    // A retry leaves the failure up: if it fails again, saveFailing stays true
+    // and nothing would bring the notification back.
+    await toastAction(wrapper).trigger('click')
+    expect(sync.retrySaveNow).toHaveBeenCalled()
+    expect(inBody('nldd-notification').exists()).toBe(true)
     wrapper.unmount()
   })
 
@@ -1311,10 +1914,9 @@ describe('AssessmentEditor — reporting a stuck save or sync', () => {
     }
     await nextTick()
 
-    const toast = wrapper.find('.sync-toast')
-    expect(toast.exists()).toBe(true)
-    expect(toast.text()).toContain('De opmerking is niet bijgewerkt')
-    await toast.find('.sync-toast__action').trigger('click')
+    expect(inBody('nldd-notification').exists()).toBe(true)
+    expect(toastText(wrapper)).toContain('De opmerking is niet bijgewerkt')
+    await toastAction(wrapper).trigger('click')
     expect(collaborationStore.retryCommentAction).toHaveBeenCalled()
     wrapper.unmount()
   })
@@ -1328,9 +1930,8 @@ describe('AssessmentEditor — reporting a stuck save or sync', () => {
     }
     await nextTick()
 
-    const toast = wrapper.find('.sync-toast')
-    expect(toast.text()).toContain('Je hebt geen rechten meer')
-    expect(toast.find('.sync-toast__action').exists()).toBe(false)
+    expect(toastText(wrapper)).toContain('Je hebt geen rechten meer')
+    expect(toastAction(wrapper).exists()).toBe(false)
     wrapper.unmount()
   })
 
@@ -1341,7 +1942,7 @@ describe('AssessmentEditor — reporting a stuck save or sync', () => {
     sync.saveFailing.value = true
     await nextTick()
 
-    expect(wrapper.find('.sync-toast').text()).toContain('Opslaan lukt even niet')
+    expect(toastText(wrapper)).toContain('Opslaan lukt even niet')
     wrapper.unmount()
   })
 
@@ -1353,22 +1954,23 @@ describe('AssessmentEditor — reporting a stuck save or sync', () => {
     collaborationStore.commentActionError = null
     await nextTick()
 
-    expect(wrapper.find('.sync-toast').exists()).toBe(false)
+    expect(inBody('nldd-notification').exists()).toBe(false)
     wrapper.unmount()
   })
 
-  it('keeps the save toast up instead of hiding it after three seconds', async () => {
-    vi.useFakeTimers()
+  it('gives the failure toast no expiry, unlike a plain notice', async () => {
     const wrapper = await mountEditor()
 
     sync.saveFailing.value = true
     await nextTick()
-    vi.advanceTimersByTime(3000)
-    await nextTick()
+    expect(inBody('nldd-notification').attributes('duration')).toBe('0')
 
-    expect(wrapper.find('.sync-toast').exists()).toBe(true)
+    sync.saveFailing.value = false
+    const vm = wrapper.vm as unknown as { showSyncToast: (m: string) => void }
+    vm.showSyncToast('Een collega heeft een wijziging gemaakt')
+    await nextTick()
+    expect(inBody('nldd-notification').attributes('duration')).toBe('3000')
     wrapper.unmount()
-    vi.useRealTimers()
   })
 
   it('retries the save when the toast action is used', async () => {
@@ -1376,7 +1978,7 @@ describe('AssessmentEditor — reporting a stuck save or sync', () => {
 
     sync.saveFailing.value = true
     await nextTick()
-    await wrapper.find('.sync-toast__action').trigger('click')
+    await toastAction(wrapper).trigger('click')
 
     expect(sync.retrySaveNow).toHaveBeenCalled()
     wrapper.unmount()
@@ -1390,7 +1992,7 @@ describe('AssessmentEditor — reporting a stuck save or sync', () => {
     sync.saveFailing.value = false
     await nextTick()
 
-    expect(wrapper.find('.sync-toast').exists()).toBe(false)
+    expect(inBody('nldd-notification').exists()).toBe(false)
     wrapper.unmount()
   })
 
@@ -1400,7 +2002,7 @@ describe('AssessmentEditor — reporting a stuck save or sync', () => {
     collaborationStore.syncFailing = true
     await nextTick()
 
-    expect(wrapper.find('.sync-toast').text()).toContain('Geen verbinding met de server. Je ziet mogelijk niet de laatste wijzigingen van anderen')
+    expect(toastText(wrapper)).toContain('Geen verbinding met de server. Je ziet mogelijk niet de laatste wijzigingen van anderen')
     wrapper.unmount()
   })
 
@@ -1416,21 +2018,7 @@ describe('AssessmentEditor — reporting a stuck save or sync', () => {
     collaborationStore.syncFailing = false
     await nextTick()
 
-    expect(wrapper.find('.sync-toast span').text()).toBe('Een collega heeft een wijziging gemaakt')
-    wrapper.unmount()
-  })
-
-  it('marks the toast as raised while the comment sheet occupies the bottom of the screen', async () => {
-    schemaStore.isInitialized = true
-    const wrapper = await mountEditor()
-    sync.saveFailing.value = true
-    await nextTick()
-    expect(wrapper.find('.sync-toast').classes()).not.toContain('sync-toast--raised')
-
-    await wrapper.find('.comment-badge-stub').trigger('click')
-    await nextTick()
-
-    expect(wrapper.find('.sync-toast').classes()).toContain('sync-toast--raised')
+    expect(toastText(wrapper)).toBe('Een collega heeft een wijziging gemaakt')
     wrapper.unmount()
   })
 
@@ -1441,7 +2029,7 @@ describe('AssessmentEditor — reporting a stuck save or sync', () => {
     sync.saveFailing.value = true
     await nextTick()
 
-    expect(wrapper.find('.sync-toast').text()).toContain('Opslaan lukt even niet')
+    expect(toastText(wrapper)).toContain('Opslaan lukt even niet')
     wrapper.unmount()
   })
 })
