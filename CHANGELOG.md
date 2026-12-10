@@ -28,6 +28,13 @@ build) staan kort onder "Onder de motorkap".
   2, maar dat gaat over verboden AI-praktijken
   ([#635](https://github.com/MinBZK/par-dpia-form/issues/635)).
 
+### Onder de motorkap
+
+* Dependencies bijgewerkt, waaronder Vue, Vite, vitest, marked en DOMPurify
+  (beveiligingsfix). De CSP-hashes van het zelfstandige formulier worden weer
+  ná het inlinen berekend. De RVO-stijlen blijven op 4.x: versie 5 laat
+  stijlen weg die de app nog gebruikt, en RVO maakt plaats voor NLDD (#537).
+
 ## [2026.11.25]
 
 ### Toegevoegd
