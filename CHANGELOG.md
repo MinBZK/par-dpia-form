@@ -30,6 +30,46 @@ build) staan kort onder "Onder de motorkap".
 * Het blok met informatie uit een ander formulier noemt nu de bron: pre-scan,
   DPIA of IAMA, en toont bij een herhaalbare vraag alle ingevulde antwoorden
   (bijvoorbeeld alle doeleinden), niet alleen het eerste.
+
+### Gewijzigd
+
+* Een DPIA die je in een project start vanuit een pre-scan, is voortaan aan
+  die pre-scan gekoppeld in plaats van dat de antwoorden eenmalig worden
+  gekopieerd. Pas je de pre-scan later aan, dan zie je dat in de DPIA. Een
+  geïmporteerd pre-scan-bestand wordt eerst als pre-scan aan het project
+  toegevoegd. Bestaande DPIA's houden hun gekopieerde pre-scan.
+* In de IAMA linkt vraag 4.2.1 nu rechtstreeks naar de eisen voor hoog-risico
+  AI-systemen in de AI-verordening op EUR-Lex. De link naar de Beslishulp
+  AI-verordening gaat naar de nieuwe plek op algoritmes.overheid.nl.
+
+### Opgelost
+
+* In de uitkomst van de pre-scan sluiten de redenen onder "Een ... wordt
+  aanbevolen omdat:" weer aan op die kop. Bij het IAMA stond er een regel die
+  het advies herhaalde in plaats van een reden te geven
+  ([#323](https://github.com/MinBZK/par-dpia-form/issues/323)).
+* In de IAMA verwijst vraag 4.2.1 over hoog-risico AI-systemen nu naar de
+  eisen in hoofdstuk III, afdeling 2 van de AI-verordening. Er stond hoofdstuk
+  2, maar dat gaat over verboden AI-praktijken
+  ([#635](https://github.com/MinBZK/par-dpia-form/issues/635)).
+
+### Beveiliging
+
+* Onderliggende pakketten bijgewerkt waarvoor beveiligingsmeldingen openstonden
+  (pyasn1, fast-uri, glob, minimatch). Voor wie de invulhulp gebruikt verandert
+  er niets.
+
+### Onder de motorkap
+
+* Dependencies bijgewerkt, waaronder Vue, Vite, vitest, marked en DOMPurify
+  (beveiligingsfix). De CSP-hashes van het zelfstandige formulier worden weer
+  ná het inlinen berekend. De RVO-stijlen blijven op 4.x: versie 5 laat
+  stijlen weg die de app nog gebruikt, en RVO maakt plaats voor NLDD (#537).
+
+## [2026.11.25]
+
+### Toegevoegd
+
 * Een geüploade afbeelding kan je nu ook verwijderen, niet alleen vervangen.
   Bij meerdere afbeeldingen in één groep blijft de knop per afbeelding zoals
   die was.
@@ -39,14 +79,6 @@ build) staan kort onder "Onder de motorkap".
 * In de IAMA staat onder vraag 1.3.1 en 1.3.2 een optioneel veld om je keuze
   toe te lichten ([#567](https://github.com/MinBZK/par-dpia-form/issues/567)).
 
-### Gewijzigd
-
-* Een DPIA die je in een project start vanuit een pre-scan, is voortaan aan
-  die pre-scan gekoppeld in plaats van dat de antwoorden eenmalig worden
-  gekopieerd. Pas je de pre-scan later aan, dan zie je dat in de DPIA. Een
-  geïmporteerd pre-scan-bestand wordt eerst als pre-scan aan het project
-  toegevoegd. Bestaande DPIA's houden hun gekopieerde pre-scan.
-
 ### Beveiliging
 
 * Bekende kwetsbaarheden in onderdelen van de server en de invulhulp zijn
@@ -55,6 +87,22 @@ build) staan kort onder "Onder de motorkap".
 
 ### Opgelost
 
+* Open je na een assessment een tweede assessment van hetzelfde soort zonder de
+  pagina te herladen, dan worden de antwoorden van de eerste niet langer
+  overschreven met die van de tweede. Dit kon de antwoorden van een assessment
+  ongemerkt wissen. Een eerdere versie is via de versiegeschiedenis terug te
+  zetten.
+* Heb je een assessment met hetzelfde account in twee tabbladen of op twee
+  apparaten open, dan overschrijft een wijziging in het ene tabblad niet langer
+  het werk uit het andere.
+* Werk je tegelijk met een collega in een assessment, dan wordt je eigen
+  wijziging weer opgeslagen nadat die van je collega is overgenomen. Dat gold
+  ook voor een keuze voor je eigen versie in het conflictvenster. Zo'n
+  wijziging bleef liggen tot je opnieuw iets aanpaste, en ging verloren als je
+  het venster eerder sloot.
+* Een wijziging die je vlak voor het wisselen van sectie of het verlaten van
+  het assessment maakt, wordt nu direct opgeslagen. Typte je binnen een halve
+  seconde voor zo'n klik, dan bleef die wijziging liggen of ging ze verloren.
 * De pre-scan weegt de vragen over categorieën betrokkenen en basisregistraties
   weer mee in de risicoscore. Die telden voor nul, ongeacht de aangevinkte
   antwoorden; een pre-scan kan nu op "DPIA verplicht" uitkomen waar eerder geen
@@ -65,6 +113,15 @@ build) staan kort onder "Onder de motorkap".
   valt ([#560](https://github.com/MinBZK/par-dpia-form/issues/560)).
 * De titelpagina van de PDF noemt de invulhulpen voor pre-scan, DPIA en IAMA,
   in plaats van de oude naam "DPIA Rapportagemodel Editor".
+
+### Onder de motorkap
+
+* Een editor slaat alleen nog op zolang de gegevens in beeld bij zijn eigen
+  assessment horen. Dat is een extra vangnet tegen het overschrijven van een
+  ander assessment.
+* De boekhouding-frontend doorstaat de volledige type-check weer. Achttien
+  typefouten in de opslaglogica en de versiegeschiedenis zijn opgelost, zonder
+  gedragsverandering.
 
 ## [2026.8.25]
 
@@ -518,7 +575,8 @@ build) staan kort onder "Onder de motorkap".
 
 * Projectopzet en eerste dependency-configuratie.
 
-[Unreleased]: https://github.com/MinBZK/par-dpia-form/compare/v2026.8.25...HEAD
+[Unreleased]: https://github.com/MinBZK/par-dpia-form/compare/v2026.11.25...HEAD
+[2026.11.25]: https://github.com/MinBZK/par-dpia-form/releases/tag/v2026.11.25
 [2026.8.25]: https://github.com/MinBZK/par-dpia-form/releases/tag/v2026.8.25
 [2026.8.24]: https://github.com/MinBZK/par-dpia-form/releases/tag/v2026.8.24
 [2026.6.20]: https://github.com/MinBZK/par-dpia-form/releases/tag/v2026.6.20
