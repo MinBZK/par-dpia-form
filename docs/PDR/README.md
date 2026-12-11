@@ -29,6 +29,7 @@ PDRs helpen ons om:
 | [0008](0008-backend-in-typescript.md) | Architectuur | Backend in TypeScript | Geaccepteerd | 2026-08-22 |
 | [0009](0009-IAMA-afwijkingen-invulhulp-ten-opzichte-van-iama-v2.md) | IAMA | Afwijkingen invulhulp IAMA ten opzichte van IAMA v2 | Voorgesteld | 2026-10-05 |
 | [0010](0010-IAMA-aanpassingen-op-basis-van-gebruikersonderzoek.md) | IAMA | Aanpassingen invulhulp IAMA op basis van gebruikersonderzoek | Voorgesteld | 2026-10-05 |
+| [0012](0012-IAMA-DPIA-overlap-en-koppelingen-tussen-assessments.md) | IAMA & DPIA | Overlap IAMA en DPIA, en koppelingen tussen assessments | Voorgesteld | 2026-10-29 |
 | [0013](0013-vragenoverzichten-niet-in-de-repository.md) | Documentatie | Vragenoverzichten niet in de repository | Voorgesteld | 2026-11-23 |
 | [0014](0014-IAMA-afwijking-verwijzing-ai-verordening-vraag-4-2-1.md) | IAMA | Afwijking invulhulp IAMA bij de verwijzing naar de AI-verordening in vraag 4.2.1 | Voorgesteld | 2026-12-07 |
 
