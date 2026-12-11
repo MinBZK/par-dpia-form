@@ -155,7 +155,7 @@ const cancelPendingDelete = () => {
 
       <!-- Group-level description: an IAMA addition (gated on prefixQuestionIds, which only
            IAMA sets). DPIA/pre-scan never showed group descriptions, so keep them hidden there. -->
-      <div v-if="task.description && prefixQuestionIds" class="utrecht-form-field-description rvo-margin-block-end--sm"
+      <div v-if="task.description && prefixQuestionIds" class="utrecht-form-field-description rvo-margin-block-end--sm preserve-whitespace"
         v-html="task.description"></div>
 
       <div role="group" :aria-labelledby="`group-${taskId}-${instanceId}-legend`"
