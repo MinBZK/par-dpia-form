@@ -360,6 +360,8 @@ describe('createLocalPersistence — pre-scan as source', () => {
     provider.linkPrescan(FormType.IAMA)
     expect(provider.isPrescanLinked(FormType.IAMA)).toBe(true)
     expect(provider.isPrescanLinked(FormType.DPIA)).toBe(false)
+    provider.unlinkPrescan(FormType.IAMA)
+    expect(provider.isPrescanLinked(FormType.IAMA)).toBe(false)
   })
 
   it('forgets it when that form is cleared', () => {

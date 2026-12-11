@@ -339,10 +339,23 @@ describe('App.vue — cached sessions (#322)', () => {
       expect(useTaskStore().activeNamespace).toBe(FormType.IAMA)
       expect(useAnswerStore().answers[FormType.PRE_SCAN]['0.3']).toMatchObject({ value: 'Aanvragen sneller afhandelen' })
 
+      save(FormType.IAMA, { '1.1.1': { value: 'Aanleiding' } })
       nav.goToLanding()
       useAnswerStore().answers[FormType.PRE_SCAN] = {}
       nav.goToIAMA!()
       expect(useAnswerStore().answers[FormType.PRE_SCAN]['0.3']).toMatchObject({ value: 'Aanvragen sneller afhandelen' })
+    })
+
+    it('forgets the pre-scan for a form left without an answer, so a later start is fresh', async () => {
+      save(FormType.PRE_SCAN, { '0.3': { value: 'Aanvragen sneller afhandelen' } })
+      const { wrapper, nav } = await openPrescan()
+      followUp!.go(FormType.DPIA)
+      await wrapper.vm.$nextTick()
+
+      nav.goToLanding()
+      expect(localStorage.getItem('linked_prescan_dpia')).toBeNull()
+      nav.goToDPIA()
+      expect(useAnswerStore().answers[FormType.PRE_SCAN]).toEqual({})
     })
 
     it('goes on with a DPIA saved before without making the pre-scan its source', async () => {

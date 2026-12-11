@@ -80,7 +80,14 @@ const loadPrescanIfLinked = (namespace: FormType) => {
 }
 
 const navigationFunctions: NavigationFunctions = {
-  goToLanding: () => navigateTo(ViewState.Landing),
+  goToLanding: () => {
+    navigateTo(ViewState.Landing)
+    // Started from the pre-scan but left without an answer: a later start from
+    // the landing page is a fresh form, without the pre-scan.
+    ;[FormType.DPIA, FormType.IAMA].forEach((type) => {
+      if (!cachedTypes.value.includes(type)) persistence.unlinkPrescan(type)
+    })
+  },
   goToDPIA: () => {
     taskStore.setActiveNamespace(FormType.DPIA)
     answerStore.setActiveNamespace(FormType.DPIA)

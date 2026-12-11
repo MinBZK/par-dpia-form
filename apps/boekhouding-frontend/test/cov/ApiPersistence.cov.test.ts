@@ -1038,14 +1038,19 @@ describe('saveAppState — failure state and retry', () => {
     p.setupWatchers()
     useAnswerStore().answers[FormType.DPIA]['1.2'] = { value: 'z', lastEditedAt: 't2' }
     await vi.advanceTimersByTimeAsync(0)
-    expect(p.sync.hasUnsavedChanges.value).toBe(true)
 
-    await p.sync.saveNow()
+    expect(await p.sync.saveNow()).toBe(true)
     expect(mockUpdate).toHaveBeenCalledTimes(1)
-    expect(p.sync.hasUnsavedChanges.value).toBe(false)
 
     await vi.advanceTimersByTimeAsync(10000)
     expect(mockUpdate).toHaveBeenCalledTimes(1)
+  })
+
+  it('saveNow() reports all saved when an edit was undone before it went out', async () => {
+    const p = await persistenceWithPendingChange()
+    delete useAnswerStore().answers[FormType.DPIA]['1.1']
+    expect(await p.sync.saveNow()).toBe(true)
+    expect(mockUpdate).not.toHaveBeenCalled()
   })
 
   it('saveNow() waits for a save under way, then sends what came after it', async () => {
@@ -1061,10 +1066,35 @@ describe('saveAppState — failure state and retry', () => {
     const now = p.sync.saveNow()
     finishFirst({ currentVersion: 2 })
     await first
-    await now
 
+    expect(await now).toBe(true)
     expect(mockUpdate).toHaveBeenCalledTimes(2)
     expect(mockUpdate.mock.calls[1][2]).toMatchObject({ expectedVersion: 2 })
+  })
+
+  it('saveNow() reports not saved while a slow save is still under way', async () => {
+    vi.useFakeTimers()
+    mockUpdate.mockImplementationOnce(() => new Promise(() => {}))
+    const p = await persistenceWithPendingChange()
+    void p.saveAppState()
+    const now = p.sync.saveNow()
+    await vi.advanceTimersByTimeAsync(2500)
+    expect(await now).toBe(false)
+  })
+
+  it('saveNow() reports not saved when the server refused the save', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    mockUpdate.mockRejectedValueOnce(new MockApiError('Serverfout', 500))
+    const p = await persistenceWithPendingChange()
+    expect(await p.sync.saveNow()).toBe(false)
+  })
+
+  it('saveNow() reports not saved while a conflict waits for the user', async () => {
+    const p = await persistenceWithPendingChange()
+    p.conflictState.active = true
+    mockUpdate.mockResolvedValueOnce({ currentVersion: 2 })
+    expect(await p.sync.saveNow()).toBe(false)
   })
 
   it('retrySaveNow() simply saves when no retry is pending', async () => {

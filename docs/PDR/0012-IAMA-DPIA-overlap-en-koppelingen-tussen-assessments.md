@@ -13,7 +13,7 @@ Voorgesteld
 3. Een DPIA die vanuit een pre-scan wordt gestart, is daar voortaan aan gekoppeld. De antwoorden worden niet meer eenmalig gekopieerd. Latere wijzigingen in de pre-scan komen in de DPIA terug.
 4. In het formulier zonder account tonen de DPIA en het IAMA in dezelfde browser elkaars antwoorden. De pre-scan is daar bron voor een DPIA of IAMA die vanuit de uitkomst van de pre-scan is gestart.
 5. Een assessment dat vanuit een ander assessment wordt gestart, wordt gekoppeld aan dat assessment en aan alles wat daaraan gekoppeld is, behalve aan assessments van het eigen type.
-6. Het IAMA toont antwoorden uit de pre-scan als naslag. De koppelingen volgen de keten pre-scan → DPIA → IAMA waar de vragen over hetzelfde gaan. Twee koppelingen voegt de invulhulp zelf toe: categorieën betrokkenen en hoog-risico AI-systeem.
+6. Het IAMA toont antwoorden uit de pre-scan als naslag. De koppelingen volgen de keten pre-scan → DPIA → IAMA waar de vragen over hetzelfde gaan. Drie koppelingen voegt de invulhulp zelf toe: grondslag, categorieën betrokkenen en hoog-risico AI-systeem.
 7. Waar de handreiking een andere nummering gebruikt dan de invulhulp, vertalen we die naar de invulhulp. Waar tabel en toelichting van de handreiking verschillen, volgen we de toelichting als die een koppeling noemt: een extra koppeling is alleen naslag en overschrijft niets. De overige onduidelijkheden leggen we voor aan de opstellers (zie "Punten bij de handreiking").
 
 ## Achtergrond
@@ -27,7 +27,7 @@ Tot nu toe kende de invulhulp alleen een overname van pre-scan naar DPIA. Die we
 ## Overweging
 
 - De handreiking is leidend voor welke vragen van DPIA en IAMA overlappen. Tussen DPIA en IAMA voegt de invulhulp geen eigen koppelingen toe.
-- Voor pre-scan en IAMA bestaat geen handreiking. De pre-scan gaat aan de DPIA vooraf, dus de keten pre-scan → DPIA (bestaande verwijzingen) → IAMA (handreiking) wijst de overlap aan. Die keten is vaak breed: DPIA-hoofdstuk 4 verwijst naar 5 IAMA-vragen, DPIA-vraag 16.1.1 naar 19. Een koppeling volgt alleen waar de IAMA-vraag hetzelfde vraagt als de pre-scan.
+- Voor pre-scan en IAMA bestaat geen handreiking. De pre-scan gaat aan de DPIA vooraf, dus de keten pre-scan → DPIA (bestaande verwijzingen) → IAMA (handreiking) wijst de overlap aan. De keten levert vaak veel verwijzingen op: DPIA-hoofdstuk 4 verwijst naar 5 IAMA-vragen, DPIA-vraag 16.1.1 naar 19. Een koppeling volgt alleen waar de IAMA-vraag over hetzelfde onderwerp gaat als de pre-scan-vraag.
 - Wie een DPIA of IAMA vanuit een pre-scan start, bedoelt die voor hetzelfde onderwerp. Een assessment dat al aan de pre-scan gekoppeld is, hoort er dan ook bij.
 - Een bron mag de eigen antwoorden van een formulier nooit overschrijven. Tussen DPIA en IAMA is de overname daarom alleen naslag. De pre-scan vult de DPIA vooraf in, maar alleen velden die in de DPIA nog leeg zijn.
 - Een koppeling moet controleerbaar zijn: het mag alleen gaan om assessments uit hetzelfde project, en niet om een assessment met zichzelf.
@@ -60,21 +60,21 @@ Bij het openen laadt de editor per formuliertype het laatst bijgewerkte gekoppel
 - Via de keten pre-scan → DPIA → IAMA:
   - 0.2 (beschrijving van de verwerking) → 1.1.1, via DPIA 1.1
   - 0.3 (doel) → 1.1.2, via DPIA 5.1.1
-  - 0.4 (grondslag) → 1.3.4. De pre-scan verwijst naar DPIA 11.1.1.1. Die verwijst naar IAMA 1.3.2; IAMA 1.3.4 verwijst naar DPIA-hoofdstuk 11 (zie punt 3 onder "Punten bij de handreiking").
-  - 1.1.2, 1.1.3, 1.2.2 en 1.3.2 (persoonsgegevens) → 2.3.1 en 4.2.2, via DPIA 2.1.3
+  - 1.1.2, 1.1.3, 1.2.2 en 1.3.2 (persoonsgegevens) → 2.3.1 en 4.2.2, via DPIA 2.1.3. DPIA 2.1.3 verwijst ook naar 2.2B.1 (trainingsdata); die is niet overgenomen, omdat de pre-scan niet naar trainingsdata vraagt.
 - Door de invulhulp toegevoegd, ter bevestiging:
+  - 0.4 (grondslag) → 1.3.4. De keten wijst naar IAMA 1.3.2 (via DPIA 11.1.1.1), de vraag of het algoritme een wettelijke taak uitvoert. De invulhulp koppelt aan 1.3.4, waar de wettelijke grondslag wordt gevraagd (zie punt 3 onder "Punten bij de handreiking"). De pre-scan vraagt naar de rechtsgrond volgens de AVG; die is naslag bij de wettelijke grondslag. Vraag 1.3.4 is alleen zichtbaar als 1.3.2 met ja is beantwoord.
   - 1.4.1 en 1.4.2 (categorieën betrokkenen) → 3.5.1. De pre-scan verwijst naar DPIA 2.1.2, die geen verwijzing naar het IAMA heeft. De andere vragen van DPIA-hoofdstuk 2 wijzen naar 2.2B.1, 2.3.1 en 4.2.2, over de gebruikte data. Vraag 1.4.1 vraagt naar de categorieën betrokkenen, vraag 3.5.1 naar de mensen of groepen die het algoritme raakt.
-  - 6.1.2 (hoog-risico AI-systeem) → 4.2.1. Beide vragen of het algoritme een hoog-risico AI-systeem is volgens de AI-verordening. De DPIA heeft geen vraag hierover.
+  - 6.1.2 (hoog-risico AI-systeem) → 4.2.1. Beide vragen of het algoritme een hoog-risico AI-systeem is volgens de AI-verordening. De pre-scan-vraag verwijst niet naar de DPIA, zodat de keten hier niets oplevert.
 
 **Vanuit de uitkomst van de pre-scan.** In de uitkomst staat op de kaart van de DPIA en van het IAMA een knop. In een project:
 - **Start DPIA** of **Start IAMA** maakt een nieuw assessment en koppelt het (besluit 5). Daarvoor is minimaal de rol bewerker nodig.
 - Is er al een DPIA of IAMA aan de pre-scan gekoppeld, dan heet de knop **Open gekoppelde DPIA** of **Open gekoppelde IAMA** en opent die het laatst bijgewerkte. Dit mag ook een lezer.
 - Eerst wordt de pre-scan opgeslagen, zodat het geopende assessment de laatste antwoorden toont. Lukt dat niet, dan blijft de gebruiker op de pre-scan. Daarna leest de invulhulp de koppelingen opnieuw: een assessment dat een ander intussen heeft gekoppeld, wordt geopend.
-- Lukt het koppelen van een nieuw assessment niet, dan verwijdert de invulhulp het weer. Daarvoor is de rol eigenaar nodig; met een andere rol blijft het assessment ongekoppeld in het project staan. Hetzelfde geldt voor een geïmporteerd pre-scan-bestand.
+- Lukt het koppelen van een nieuw assessment niet, dan verwijdert de invulhulp het weer. Daarvoor is de rol eigenaar nodig; met een andere rol blijft het assessment ongekoppeld in het project staan. Hetzelfde geldt voor de pre-scan die uit een geïmporteerd bestand is aangemaakt.
 
 De startdialoog van het IAMA heeft naast de keuze voor een DPIA dezelfde opties als die van de DPIA: kies een pre-scan uit het project, of importeer een pre-scan-bestand.
 
-**Formulier zonder account.** De DPIA en het IAMA lezen elkaars antwoorden uit de browseropslag. De pre-scan wordt niet automatisch gekoppeld, omdat die DPIA-velden vooraf invult en een gebruiker dat dan niet zelf heeft gekozen. In de uitkomst van de pre-scan staan de knoppen **Start DPIA** en **Start IAMA**. Wie zo start, kiest daar zelf voor: de browser onthoudt per formulier dat de pre-scan de bron is (`linked_prescan_dpia`, `linked_prescan_iama`). Is er al een DPIA of IAMA opgeslagen, dan heet de knop **Ga verder met DPIA** of **Ga verder met IAMA**. Die opent het formulier zoals het was, zonder de koppeling te veranderen; de pre-scan zou anders ongevraagd de lege DPIA-velden invullen. Wie het formulier of de pre-scan opnieuw begint, of alles wist, verliest de koppeling. Een DPIA die niet vanuit de pre-scan is geopend, krijgt de antwoorden van de pre-scan niet, ook niet als ze nog in het geheugen staan. Wie de pre-scan op een andere manier wil meenemen, laadt het bestand in bij de start van de DPIA (zie [PDR 0011](0011-DPIA-PreScan-aanpassingen-backlog-informatiemodel-en-invulhulpen.md)).
+**Formulier zonder account.** De DPIA en het IAMA lezen elkaars antwoorden uit de browseropslag. De pre-scan wordt niet automatisch gekoppeld, omdat die DPIA-velden vooraf invult en een gebruiker dat dan niet zelf heeft gekozen. In de uitkomst van de pre-scan staan de knoppen **Start DPIA** en **Start IAMA**. Wie zo start, kiest daar zelf voor: de browser onthoudt per formulier dat de pre-scan de bron is (`linked_prescan_dpia`, `linked_prescan_iama`). Is er al een DPIA of IAMA opgeslagen, dan heet de knop **Ga verder met DPIA** of **Ga verder met IAMA**. Die opent het formulier zoals het was, zonder de koppeling te veranderen; in een DPIA zou de pre-scan anders ongevraagd de lege velden invullen. Wie het formulier of de pre-scan opnieuw begint, of alles wist, verliest de koppeling. Dat geldt ook voor een formulier dat nog geen antwoord heeft als de gebruiker naar de startpagina gaat. Een DPIA die niet vanuit de pre-scan is geopend, krijgt de antwoorden van de pre-scan niet, ook niet als ze nog in het geheugen staan. Wie de pre-scan op een andere manier wil meenemen, laadt het bestand in bij de start van de DPIA (zie [PDR 0011](0011-DPIA-PreScan-aanpassingen-backlog-informatiemodel-en-invulhulpen.md)).
 
 ## Impact
 
@@ -167,5 +167,5 @@ Bij DPIA-vraag 2 spreekt de handreiking van het "wettelijk identificatienummer".
 ## Open punten
 
 - De punten onder "Punten bij de handreiking" liggen bij CIO Rijk.
-- De twee koppelingen pre-scan → IAMA die de invulhulp zelf toevoegt (1.4.1 en 1.4.2 → 3.5.1, 6.1.2 → 4.2.1), ter bevestiging door het team.
+- De drie koppelingen pre-scan → IAMA die de invulhulp zelf toevoegt (0.4 → 1.3.4, 1.4.1 en 1.4.2 → 3.5.1, 6.1.2 → 4.2.1), ter bevestiging door het team.
 - De gebruiker ziet op de projectpagina niet welke assessments antwoorden van elkaar overnemen, en in welke richting. Een vervolgvoorstel is "vakken per onderwerp": een vak per verwerking of algoritme, met vaste plekken voor pre-scan, DPIA en IAMA. Assessments in hetzelfde vak zijn gekoppeld. Dit bouwen we op de NLDD-basis van #537 en #600, niet eerst in de huidige componenten.

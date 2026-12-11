@@ -31,6 +31,7 @@ export interface LocalPersistence extends PersistenceProvider {
   linkPrescan(namespace: FormType): void
   /** Whether this form shows the pre-scan in this browser as its source. */
   isPrescanLinked(namespace: FormType): boolean
+  unlinkPrescan(namespace: FormType): void
 }
 
 function getStorageKey(namespace: string): string {
@@ -173,6 +174,10 @@ export function createLocalPersistence(): LocalPersistence {
     localStorage.setItem(getPrescanLinkKey(namespace), 'true')
   }
 
+  function unlinkPrescan(namespace: FormType): void {
+    localStorage.removeItem(getPrescanLinkKey(namespace))
+  }
+
   function isPrescanLinked(namespace: FormType): boolean {
     return localStorage.getItem(getPrescanLinkKey(namespace)) === 'true'
   }
@@ -220,6 +225,7 @@ export function createLocalPersistence(): LocalPersistence {
     clearSavedState,
     linkPrescan,
     isPrescanLinked,
+    unlinkPrescan,
     setupWatchers,
     restoreUiState,
   }

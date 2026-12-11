@@ -328,15 +328,17 @@ const goFollowUp = async (type: FollowUpAction['type']) => {
   followUpError.value = null
   try {
     // The DPIA or IAMA reads this pre-scan as soon as it opens.
-    await sync.saveNow()
-    if (sync.hasUnsavedChanges.value) {
+    if (!(await sync.saveNow())) {
       followUpError.value = 'De pre-scan is nog niet opgeslagen. Probeer het zo opnieuw.'
       return
     }
     // A colleague may have linked one since this page loaded, or removed one.
     prescanLinks.value = (await assessmentsApi.links(current.id)).links
     const linked = linkedFollowUp(assessmentType)
-    if (!linked && !canEdit.value) return
+    if (!linked && !canEdit.value) {
+      followUpError.value = `Er is geen gekoppelde ${label} meer.`
+      return
+    }
     const targetId = linked
       ? linked.assessmentId
       : (await startLinked(current.projectId, assessmentType, current.id)).id

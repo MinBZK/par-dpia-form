@@ -76,7 +76,7 @@ const {
     saveFailing: ref(false),
     hasUnsavedChanges: ref(false),
     retrySaveNow: vi.fn().mockResolvedValue(undefined),
-    saveNow: vi.fn().mockResolvedValue(undefined),
+    saveNow: vi.fn().mockResolvedValue(true),
   }
   const persistenceResolve = vi.fn()
   conflictState.resolve = persistenceResolve
@@ -312,7 +312,7 @@ beforeEach(async () => {
   sync.retrySaveNow.mockReset()
   sync.retrySaveNow.mockResolvedValue(undefined)
   sync.saveNow.mockReset()
-  sync.saveNow.mockResolvedValue(undefined)
+  sync.saveNow.mockResolvedValue(true)
   collaborationStore.syncFailing = false
   collaborationStore.commentActionError = null
   collaborationStore.retryCommentAction.mockClear()
@@ -1647,7 +1647,7 @@ describe('AssessmentEditor — going on from the outcome of a pre-scan', () => {
 
   it('stays on the pre-scan while it is not saved', async () => {
     const wrapper = await mountPrescan()
-    sync.saveNow.mockImplementationOnce(async () => { sync.hasUnsavedChanges.value = true })
+    sync.saveNow.mockResolvedValueOnce(false)
     await followUpHolder.provider.go('dpia')
     expect(followUpHolder.provider.error.value).toBe('De pre-scan is nog niet opgeslagen. Probeer het zo opnieuw.')
     expect(assessmentsApi.create).not.toHaveBeenCalled()
@@ -1658,7 +1658,7 @@ describe('AssessmentEditor — going on from the outcome of a pre-scan', () => {
   it('is busy while going on, and ignores a second click meanwhile', async () => {
     const wrapper = await mountPrescan()
     let finishSave: () => void = () => {}
-    sync.saveNow.mockImplementationOnce(() => new Promise<void>((resolve) => { finishSave = resolve }))
+    sync.saveNow.mockImplementationOnce(() => new Promise<boolean>((resolve) => { finishSave = () => resolve(true) }))
     assessmentsApi.create.mockResolvedValueOnce(makeAssessment({ id: 'd-new' }))
     const first = followUpHolder.provider.go('dpia')
     expect(followUpHolder.provider.busy.value).toBe(true)
@@ -1676,6 +1676,7 @@ describe('AssessmentEditor — going on from the outcome of a pre-scan', () => {
     await followUpHolder.provider.go('iama')
     expect(assessmentsApi.create).not.toHaveBeenCalled()
     expect(routerPush).not.toHaveBeenCalled()
+    expect(followUpHolder.provider.error.value).toBe('Er is geen gekoppelde IAMA meer.')
     expect(labels()).toEqual([])
     wrapper.unmount()
   })
