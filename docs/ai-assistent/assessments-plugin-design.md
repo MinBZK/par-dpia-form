@@ -86,7 +86,7 @@ Een Claude Code plugin voor de overheidsmarketplace die domeinkennis biedt over 
 - Cross-referenties in definitieteksten: termen tussen `[vierkante haken]` verwijzen naar andere definities in het begrippenkader
 - ID-conventie: alleen lowercase letters, cijfers en underscores
 - Het Pre-scan/DPIA begrippenkader bevat 456 definities
-- IAMA-begrippenkader (`sources/begrippenkader_iama.yaml`, 95 definities): **gegenereerd** uit het Algoritmekader via `script/convert_definitions_from_algoritmekader.py`, niet handmatig bewerkt. Simpeler platte structuur — `definitions[]` met alleen `term` en `definition` (geen `id`, `category`, `metadata`, `urn` of `owners`). Verrijkt `sources/iama.yaml` met de `--definitions-once-per-page` vlag (elke term-tooltip max. één keer per "deel")
+- IAMA-begrippenkader (`sources/begrippenkader_iama.yaml`, 95 definities): **gegenereerd** uit het Algoritmekader via `script/convert_definitions_from_algoritmekader.py`, niet handmatig bewerkt. Simpeler platte structuur — `definitions[]` met alleen `term` en `definition` (geen `id`, `category`, `metadata`, `urn` of `owners`). Verrijkt `sources/iama.yaml`; zoals bij pre-scan en DPIA staat elke term-tooltip max. één keer per "deel"
 - Definition enricher (`script/definition_enricher.py`) injecteert definities als HTML-spans in de assessment YAML bij export naar JSON
 
 ### Skill 3: rvo-styling

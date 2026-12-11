@@ -48,11 +48,10 @@ python script/definition_enricher.py \
   --definitions sources/begrippenkader_dpia.yaml \
   --output /tmp/par_validate_dpia.json
 
-# IAMA uses its own begrippenkader and the --definitions-once-per-page flag
+# IAMA uses its own begrippenkader
 python script/definition_enricher.py \
   --source sources/iama.yaml \
   --definitions sources/begrippenkader_iama.yaml \
-  --definitions-once-per-page \
   --output /tmp/par_validate_iama.json
 ```
 
