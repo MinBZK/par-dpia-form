@@ -40,7 +40,16 @@ const refreshCachedTypes = () => {
     persistence.hasSavedState(type),
   )
 }
+// A form started from the pre-scan but left without an answer: a later start
+// from the landing page is a fresh form, without the pre-scan. Checked whenever
+// the landing page shows, also after a reload.
+const dropUnstartedLinks = () => {
+  ;[FormType.DPIA, FormType.IAMA].forEach((type) => {
+    if (!cachedTypes.value.includes(type)) persistence.unlinkPrescan(type)
+  })
+}
 refreshCachedTypes()
+dropUnstartedLinks()
 
 // Also refreshed on the way to a form: the buttons in the outcome of the
 // pre-scan say whether a DPIA or IAMA is already saved.
@@ -82,11 +91,7 @@ const loadPrescanIfLinked = (namespace: FormType) => {
 const navigationFunctions: NavigationFunctions = {
   goToLanding: () => {
     navigateTo(ViewState.Landing)
-    // Started from the pre-scan but left without an answer: a later start from
-    // the landing page is a fresh form, without the pre-scan.
-    ;[FormType.DPIA, FormType.IAMA].forEach((type) => {
-      if (!cachedTypes.value.includes(type)) persistence.unlinkPrescan(type)
-    })
+    dropUnstartedLinks()
   },
   goToDPIA: () => {
     taskStore.setActiveNamespace(FormType.DPIA)

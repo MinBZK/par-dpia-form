@@ -1967,6 +1967,41 @@ describe('saveAppState with deferred changes (handles them first)', () => {
   })
 })
 
+describe('saveNow with a deferred change of a colleague', () => {
+  it('merges it and sends the user\'s own edit in the same call', async () => {
+    const fixtures = initStores()
+    mockGet.mockResolvedValueOnce(getResponse({ currentVersion: 1 }))
+    const { createApiPersistence } = await loadModule()
+    const p = createApiPersistence('a1')
+    await p.loadAppState(FormType.DPIA)
+    p.snapshotBaseline()
+
+    mockGet.mockResolvedValueOnce(getResponse({
+      currentVersion: 8,
+      state: {
+        metadata: { createdAt: '2026-01-01', urn: 'urn:nl:dpia:3.0' },
+        answers: { '1.1': { value: 'collega' } },
+      },
+    }))
+    await p.sync.handleRemoteChange('1')
+    expect(p.sync.hasDeferredChanges()).toBe(true)
+    fixtures.answerStore.answers[FormType.DPIA]['1.2'] = { value: 'eigen', lastEditedAt: 't' }
+
+    mockUpdate.mockResolvedValue({ currentVersion: 9 })
+    expect(await p.sync.saveNow()).toBe(true)
+    expect(mockUpdate).toHaveBeenCalledTimes(1)
+    expect(fixtures.answerStore.answers[FormType.DPIA]['1.1']).toEqual({ value: 'collega' })
+  })
+
+  it('reports not saved before the form has a baseline to compare with', async () => {
+    initStores()
+    const { createApiPersistence } = await loadModule()
+    const p = createApiPersistence('a1')
+    expect(await p.sync.saveNow()).toBe(false)
+    expect(mockUpdate).not.toHaveBeenCalled()
+  })
+})
+
 describe('waitForSaveComplete (via handleRemoteChange during in-flight save)', () => {
   it('waits for an in-flight save to finish before fetching fresh state', async () => {
     const { answerStore } = initStores()

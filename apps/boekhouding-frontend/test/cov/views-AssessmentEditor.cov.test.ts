@@ -1674,6 +1674,7 @@ describe('AssessmentEditor — going on from the outcome of a pre-scan', () => {
   it('does nothing for a reader when the linked one is gone meanwhile', async () => {
     const wrapper = await mountPrescan({ role: 'viewer' }, [link('i1', 'iama')])
     await followUpHolder.provider.go('iama')
+    expect(sync.saveNow).not.toHaveBeenCalled()
     expect(assessmentsApi.create).not.toHaveBeenCalled()
     expect(routerPush).not.toHaveBeenCalled()
     expect(followUpHolder.provider.error.value).toBe('Er is geen gekoppelde IAMA meer.')

@@ -300,7 +300,14 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     }
     await waitForSaveComplete()
     await saveAppState()
-    if (saveInProgress || conflictState.active) return false
+    if (debounceTimer && !conflictState.active) {
+      // A colleague's deferred changes were merged first; the merge scheduled
+      // the save of the user's own edits. Send it now.
+      clearTimeout(debounceTimer)
+      debounceTimer = null
+      await saveAppState()
+    }
+    if (!lastSavedState || saveInProgress || conflictState.active) return false
     updatePendingChanges()
     return pendingChanges.size === 0 && !instancesDirty
   }

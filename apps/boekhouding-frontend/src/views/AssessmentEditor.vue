@@ -327,8 +327,9 @@ const goFollowUp = async (type: FollowUpAction['type']) => {
   followUpBusy.value = true
   followUpError.value = null
   try {
-    // The DPIA or IAMA reads this pre-scan as soon as it opens.
-    if (!(await sync.saveNow())) {
+    // The DPIA or IAMA reads this pre-scan as soon as it opens. A reader has
+    // nothing to save.
+    if (canEdit.value && !(await sync.saveNow())) {
       followUpError.value = 'De pre-scan is nog niet opgeslagen. Probeer het zo opnieuw.'
       return
     }

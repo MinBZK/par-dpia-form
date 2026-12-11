@@ -358,6 +358,15 @@ describe('App.vue — cached sessions (#322)', () => {
       expect(useAnswerStore().answers[FormType.PRE_SCAN]).toEqual({})
     })
 
+    it('forgets the pre-scan for a form left without an answer, also after a reload', () => {
+      localStorage.setItem('linked_prescan_dpia', 'true')
+      localStorage.setItem('linked_prescan_iama', 'true')
+      save(FormType.IAMA, { '1.1.1': { value: 'Aanleiding' } })
+      mountApp()
+      expect(localStorage.getItem('linked_prescan_dpia')).toBeNull()
+      expect(localStorage.getItem('linked_prescan_iama')).toBe('true')
+    })
+
     it('goes on with a DPIA saved before without making the pre-scan its source', async () => {
       save(FormType.DPIA, { '1.1': { value: 'Klantportaal' } })
       const { wrapper } = await openPrescan()
