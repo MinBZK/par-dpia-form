@@ -15,6 +15,7 @@ build) staan kort onder "Onder de motorkap".
 
 ## [Unreleased]
 
+## [2026.12.11]
 
 ### Gewijzigd
 
@@ -555,7 +556,8 @@ build) staan kort onder "Onder de motorkap".
 
 * Projectopzet en eerste dependency-configuratie.
 
-[Unreleased]: https://github.com/MinBZK/par-dpia-form/compare/v2026.11.25...HEAD
+[Unreleased]: https://github.com/MinBZK/par-dpia-form/compare/v2026.12.11...HEAD
+[2026.12.11]: https://github.com/MinBZK/par-dpia-form/releases/tag/v2026.12.11
 [2026.11.25]: https://github.com/MinBZK/par-dpia-form/releases/tag/v2026.11.25
 [2026.8.25]: https://github.com/MinBZK/par-dpia-form/releases/tag/v2026.8.25
 [2026.8.24]: https://github.com/MinBZK/par-dpia-form/releases/tag/v2026.8.24
