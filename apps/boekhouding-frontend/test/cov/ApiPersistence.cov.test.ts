@@ -1031,6 +1031,42 @@ describe('saveAppState — failure state and retry', () => {
     expect(mockUpdate).toHaveBeenCalledTimes(2)
   })
 
+  it('saveNow() sends a pending edit at once and drops the scheduled save', async () => {
+    vi.useFakeTimers()
+    mockUpdate.mockResolvedValue({ currentVersion: 2 })
+    const p = await persistenceWithPendingChange()
+    p.setupWatchers()
+    useAnswerStore().answers[FormType.DPIA]['1.2'] = { value: 'z', lastEditedAt: 't2' }
+    await vi.advanceTimersByTimeAsync(0)
+    expect(p.sync.hasUnsavedChanges.value).toBe(true)
+
+    await p.sync.saveNow()
+    expect(mockUpdate).toHaveBeenCalledTimes(1)
+    expect(p.sync.hasUnsavedChanges.value).toBe(false)
+
+    await vi.advanceTimersByTimeAsync(10000)
+    expect(mockUpdate).toHaveBeenCalledTimes(1)
+  })
+
+  it('saveNow() waits for a save under way, then sends what came after it', async () => {
+    vi.useFakeTimers()
+    let finishFirst: (v: unknown) => void = () => {}
+    mockUpdate
+      .mockImplementationOnce(() => new Promise((resolve) => { finishFirst = resolve }))
+      .mockResolvedValueOnce({ currentVersion: 3 })
+    const p = await persistenceWithPendingChange()
+
+    const first = p.saveAppState()
+    useAnswerStore().answers[FormType.DPIA]['1.2'] = { value: 'later', lastEditedAt: 't2' }
+    const now = p.sync.saveNow()
+    finishFirst({ currentVersion: 2 })
+    await first
+    await now
+
+    expect(mockUpdate).toHaveBeenCalledTimes(2)
+    expect(mockUpdate.mock.calls[1][2]).toMatchObject({ expectedVersion: 2 })
+  })
+
   it('retrySaveNow() simply saves when no retry is pending', async () => {
     vi.useFakeTimers()
     mockUpdate.mockResolvedValue({ currentVersion: 2 })

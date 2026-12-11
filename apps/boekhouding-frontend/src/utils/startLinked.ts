@@ -20,6 +20,15 @@ export const startLinked = async (
     if (link.assessmentType !== assessmentType) group.add(link.assessmentId)
   }
   const form = await assessmentsApi.create(projectId, assessmentType)
-  await assessmentsApi.setLinks(form.id, [...group])
+  try {
+    await assessmentsApi.setLinks(form.id, [...group])
+  } catch (error) {
+    // An unlinked assessment would only be a stray copy, and every retry would
+    // add one. Removing it takes the owner role; without it, it stays.
+    await assessmentsApi.delete(form.id).catch((cleanup) => {
+      console.warn('Unlinked assessment not removed:', cleanup)
+    })
+    throw error
+  }
   return form
 }

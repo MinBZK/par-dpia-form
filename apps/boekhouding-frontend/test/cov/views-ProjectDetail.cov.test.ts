@@ -16,6 +16,7 @@ const assessmentsList = vi.fn()
 const assessmentsGet = vi.fn()
 const assessmentsCreate = vi.fn()
 const assessmentsSetLinks = vi.fn()
+const assessmentsDelete = vi.fn()
 // What the chosen assessment is already linked to; by default nothing.
 const assessmentsLinks = vi.fn(async (..._a: unknown[]) => ({ links: [] as unknown[] }))
 
@@ -34,6 +35,7 @@ vi.mock('../../src/api', () => ({
     create: (...a: unknown[]) => assessmentsCreate(...a),
     setLinks: (...a: unknown[]) => assessmentsSetLinks(...a),
     links: (...a: unknown[]) => assessmentsLinks(...a),
+    delete: (...a: unknown[]) => assessmentsDelete(...a),
   },
 }))
 
@@ -115,6 +117,7 @@ beforeEach(() => {
   assessmentsGet.mockReset()
   assessmentsCreate.mockReset()
   assessmentsSetLinks.mockReset()
+  assessmentsDelete.mockReset()
   assessmentsLinks.mockClear()
   parseAndValidateImport.mockReset()
   importFromPdf.mockReset()
@@ -560,6 +563,49 @@ describe('ProjectDetail', () => {
       expect(assessmentsCreate).toHaveBeenNthCalledWith(2, 'p1', 'dpia')
       expect(assessmentsSetLinks).toHaveBeenCalledWith('dpia-new', ['ps-import'])
       expect(routerPush).toHaveBeenCalledWith('/assessment/dpia-new')
+    })
+
+    const importPrescanForDpia = async () => {
+      detectImportType.mockReturnValue('prescan')
+      const imported = { answers: { '0.1': { value: 'p' } } }
+      parseAndValidateImport.mockReturnValue(imported)
+      const wrapper = await mountDetail({ project: makeProject({ role: 'owner' }) })
+      await wrapper.findAll('button').find((b) => b.text() === 'Start DPIA')!.trigger('click')
+      await flushPromises()
+      const dialog = wrapper.find('dialog.start-dialog')
+      await dialog.findAll('input[type="radio"]').find((r) => (r.element as HTMLInputElement).value === 'import')!.setValue()
+      await flushPromises()
+      const file = new File([JSON.stringify(imported)], 'ps.json', { type: 'application/json' })
+      const fileInput = dialog.find('input[type="file"]')
+      Object.defineProperty(fileInput.element, 'files', { value: [file], configurable: true })
+      await fileInput.trigger('change')
+      await flushPromises()
+      await dialog.findAll('button').find((b) => b.text() === 'Start DPIA')!.trigger('click')
+      await flushPromises()
+      return wrapper
+    }
+
+    it('removes the imported pre-scan again when the DPIA cannot be started, so a retry adds no second one', async () => {
+      assessmentsCreate
+        .mockResolvedValueOnce({ id: 'ps-import' })
+        .mockRejectedValueOnce(new Error('Serverfout'))
+      assessmentsDelete.mockResolvedValue(undefined)
+      const wrapper = await importPrescanForDpia()
+      expect(assessmentsDelete).toHaveBeenCalledWith('ps-import')
+      expect(routerPush).not.toHaveBeenCalled()
+      expect(wrapper.text()).toContain('Serverfout')
+    })
+
+    it('keeps the imported pre-scan when removing it takes a role you do not have', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      assessmentsCreate
+        .mockResolvedValueOnce({ id: 'ps-import' })
+        .mockRejectedValueOnce(new Error('Serverfout'))
+      assessmentsDelete.mockRejectedValue(new Error('Geen toegang'))
+      const wrapper = await importPrescanForDpia()
+      expect(warn).toHaveBeenCalledWith('Imported pre-scan not removed:', expect.any(Error))
+      expect(wrapper.text()).toContain('Serverfout')
+      warn.mockRestore()
     })
 
     it('surfaces a thrown error message via dialogError', async () => {

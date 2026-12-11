@@ -796,9 +796,6 @@ tasks:
       DPIA:
       - id: "16.1.1"
         type: "many-to-many"
-      IAMA:
-      - id: "3.5.1"
-        type: "pre-view"
 - task: Lijst EDPB
   id: "4"
   type:
@@ -835,9 +832,6 @@ tasks:
       DPIA:
       - id: "16.1.1"
         type: "many-to-many"
-      IAMA:
-      - id: "3.5.1"
-        type: "pre-view"
 - task: Basisregistratie #should be removed, where can we find this info?
   id: "5"
   type:

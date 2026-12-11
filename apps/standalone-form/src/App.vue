@@ -116,8 +116,10 @@ const startFresh = (type: FormType) => {
   goByType[type]()
 }
 
-// From the outcome of the pre-scan you go on with the DPIA or the IAMA in this
-// browser, which from then on shows the pre-scan as its source.
+// From the outcome of the pre-scan you start the DPIA or the IAMA in this
+// browser, which from then on shows the pre-scan as its source. Going on with
+// one saved before leaves it as it was: the pre-scan would otherwise prefill
+// its empty fields unasked.
 const FOLLOW_UP_LABELS = { [FormType.DPIA]: 'DPIA', [FormType.IAMA]: 'IAMA' } as const
 const followUpActions = computed<FollowUpAction[]>(() =>
   ([FormType.DPIA, FormType.IAMA] as const).map((type) => ({
@@ -126,7 +128,7 @@ const followUpActions = computed<FollowUpAction[]>(() =>
   })),
 )
 const goFollowUp = (type: FollowUpAction['type']) => {
-  persistence.linkPrescan(type)
+  if (!cachedTypes.value.includes(type)) persistence.linkPrescan(type)
   goByType[type]()
 }
 provide(FOLLOW_UP_KEY, { actions: followUpActions, busy: ref(false), error: ref(null), go: goFollowUp })

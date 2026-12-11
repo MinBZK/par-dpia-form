@@ -205,7 +205,16 @@ const openLinkedToImportedPrescan = async (assessmentType: 'dpia' | 'iama', file
   const prescan = await assessmentsApi.create(
     props.projectId, 'prescan', file.name.replace(/\.(json|pdf)$/i, ''), state,
   )
-  await openLinked(assessmentType, prescan.id)
+  try {
+    await openLinked(assessmentType, prescan.id)
+  } catch (error) {
+    // Otherwise every retry adds the same pre-scan once more. Removing it takes
+    // the owner role; without it, it stays.
+    await assessmentsApi.delete(prescan.id).catch((cleanup) => {
+      console.warn('Imported pre-scan not removed:', cleanup)
+    })
+    throw error
+  }
 }
 
 const submitDialog = async () => {

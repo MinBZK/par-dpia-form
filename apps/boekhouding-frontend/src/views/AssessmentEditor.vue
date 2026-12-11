@@ -301,7 +301,7 @@ const loadPrescanLinks = async (current: AssessmentInstance) => {
   try {
     prescanLinks.value = (await assessmentsApi.links(current.id)).links
   } catch (e) {
-    // Without the links every button reads "Start": still a way on.
+    // Without the links every button reads "Start"; goFollowUp looks again.
     console.warn('Links of the pre-scan not loaded:', e)
   }
 }
@@ -321,19 +321,29 @@ const followUpActions = computed<FollowUpAction[]>(() => {
 })
 
 const goFollowUp = async (type: FollowUpAction['type']) => {
+  if (followUpBusy.value) return
   const { assessmentType, label } = FOLLOW_UPS.find((followUp) => followUp.type === type)!
   const current = assessment.value!
   followUpBusy.value = true
   followUpError.value = null
   try {
-    persistence.flushSave()
+    // The DPIA or IAMA reads this pre-scan as soon as it opens.
+    await sync.saveNow()
+    if (sync.hasUnsavedChanges.value) {
+      followUpError.value = 'De pre-scan is nog niet opgeslagen. Probeer het zo opnieuw.'
+      return
+    }
+    // A colleague may have linked one since this page loaded, or removed one.
+    prescanLinks.value = (await assessmentsApi.links(current.id)).links
     const linked = linkedFollowUp(assessmentType)
+    if (!linked && !canEdit.value) return
     const targetId = linked
       ? linked.assessmentId
       : (await startLinked(current.projectId, assessmentType, current.id)).id
-    router.push(`/assessment/${targetId}`)
-  } catch {
-    followUpError.value = `De ${label} kon niet worden gestart. Probeer het later opnieuw.`
+    await router.push(`/assessment/${targetId}`)
+  } catch (e) {
+    console.error('Follow-up from the pre-scan failed:', e)
+    followUpError.value = `De ${label} kon niet worden geopend of gestart. Probeer het later opnieuw.`
   } finally {
     followUpBusy.value = false
   }

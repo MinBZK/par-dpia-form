@@ -76,6 +76,7 @@ const {
     saveFailing: ref(false),
     hasUnsavedChanges: ref(false),
     retrySaveNow: vi.fn().mockResolvedValue(undefined),
+    saveNow: vi.fn().mockResolvedValue(undefined),
   }
   const persistenceResolve = vi.fn()
   conflictState.resolve = persistenceResolve
@@ -310,6 +311,8 @@ beforeEach(async () => {
   sync.hasUnsavedChanges.value = false
   sync.retrySaveNow.mockReset()
   sync.retrySaveNow.mockResolvedValue(undefined)
+  sync.saveNow.mockReset()
+  sync.saveNow.mockResolvedValue(undefined)
   collaborationStore.syncFailing = false
   collaborationStore.commentActionError = null
   collaborationStore.retryCommentAction.mockClear()
@@ -1609,17 +1612,19 @@ describe('AssessmentEditor — going on from the outcome of a pre-scan', () => {
   it('opens the linked DPIA instead of starting another, after saving the pre-scan', async () => {
     const wrapper = await mountPrescan({}, [link('d1', 'dpia'), link('d0', 'dpia')])
     expect(labels()).toEqual(['Open gekoppelde DPIA', 'Start IAMA'])
-    const persistence = createApiPersistence.mock.results.at(-1)!.value
+    assessmentsApi.links.mockResolvedValueOnce({ links: [link('d1', 'dpia'), link('d0', 'dpia')] })
     await followUpHolder.provider.go('dpia')
-    expect(persistence.flushSave).toHaveBeenCalled()
     expect(assessmentsApi.create).not.toHaveBeenCalled()
     expect(routerPush).toHaveBeenCalledWith('/assessment/d1')
+    expect(sync.saveNow.mock.invocationCallOrder[0]).toBeLessThan(routerPush.mock.invocationCallOrder[0])
     wrapper.unmount()
   })
 
   it('starts an IAMA linked to the pre-scan and to what is linked to it', async () => {
     const wrapper = await mountPrescan({}, [link('d1', 'dpia')])
-    assessmentsApi.links.mockResolvedValueOnce({ links: [link('d1', 'dpia')] })
+    assessmentsApi.links
+      .mockResolvedValueOnce({ links: [link('d1', 'dpia')] })
+      .mockResolvedValueOnce({ links: [link('d1', 'dpia')] })
     assessmentsApi.create.mockResolvedValueOnce(makeAssessment({ id: 'i-new', assessmentType: 'iama' }))
     await followUpHolder.provider.go('iama')
     expect(assessmentsApi.create).toHaveBeenCalledWith('p1', 'iama')
@@ -1629,13 +1634,62 @@ describe('AssessmentEditor — going on from the outcome of a pre-scan', () => {
     wrapper.unmount()
   })
 
+  it('opens the DPIA a colleague linked after this page loaded, instead of starting a second', async () => {
+    const wrapper = await mountPrescan()
+    expect(labels()).toEqual(['Start DPIA', 'Start IAMA'])
+    assessmentsApi.links.mockResolvedValueOnce({ links: [link('d2', 'dpia')] })
+    await followUpHolder.provider.go('dpia')
+    expect(assessmentsApi.create).not.toHaveBeenCalled()
+    expect(routerPush).toHaveBeenCalledWith('/assessment/d2')
+    expect(labels()).toEqual(['Open gekoppelde DPIA', 'Start IAMA'])
+    wrapper.unmount()
+  })
+
+  it('stays on the pre-scan while it is not saved', async () => {
+    const wrapper = await mountPrescan()
+    sync.saveNow.mockImplementationOnce(async () => { sync.hasUnsavedChanges.value = true })
+    await followUpHolder.provider.go('dpia')
+    expect(followUpHolder.provider.error.value).toBe('De pre-scan is nog niet opgeslagen. Probeer het zo opnieuw.')
+    expect(assessmentsApi.create).not.toHaveBeenCalled()
+    expect(routerPush).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('is busy while going on, and ignores a second click meanwhile', async () => {
+    const wrapper = await mountPrescan()
+    let finishSave: () => void = () => {}
+    sync.saveNow.mockImplementationOnce(() => new Promise<void>((resolve) => { finishSave = resolve }))
+    assessmentsApi.create.mockResolvedValueOnce(makeAssessment({ id: 'd-new' }))
+    const first = followUpHolder.provider.go('dpia')
+    expect(followUpHolder.provider.busy.value).toBe(true)
+    await followUpHolder.provider.go('dpia')
+    finishSave()
+    await first
+    expect(sync.saveNow).toHaveBeenCalledTimes(1)
+    expect(assessmentsApi.create).toHaveBeenCalledTimes(1)
+    expect(followUpHolder.provider.busy.value).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('does nothing for a reader when the linked one is gone meanwhile', async () => {
+    const wrapper = await mountPrescan({ role: 'viewer' }, [link('i1', 'iama')])
+    await followUpHolder.provider.go('iama')
+    expect(assessmentsApi.create).not.toHaveBeenCalled()
+    expect(routerPush).not.toHaveBeenCalled()
+    expect(labels()).toEqual([])
+    wrapper.unmount()
+  })
+
   it('reports a start that failed, and lets you try again', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     const wrapper = await mountPrescan()
     assessmentsApi.create.mockRejectedValueOnce(new Error('netwerk'))
     await followUpHolder.provider.go('dpia')
-    expect(followUpHolder.provider.error.value).toBe('De DPIA kon niet worden gestart. Probeer het later opnieuw.')
+    expect(followUpHolder.provider.error.value).toBe('De DPIA kon niet worden geopend of gestart. Probeer het later opnieuw.')
     expect(followUpHolder.provider.busy.value).toBe(false)
     expect(routerPush).not.toHaveBeenCalled()
+    expect(error).toHaveBeenCalledWith('Follow-up from the pre-scan failed:', expect.any(Error))
+    error.mockRestore()
     wrapper.unmount()
   })
 

@@ -345,6 +345,24 @@ describe('App.vue — cached sessions (#322)', () => {
       expect(useAnswerStore().answers[FormType.PRE_SCAN]['0.3']).toMatchObject({ value: 'Aanvragen sneller afhandelen' })
     })
 
+    it('goes on with a DPIA saved before without making the pre-scan its source', async () => {
+      save(FormType.DPIA, { '1.1': { value: 'Klantportaal' } })
+      const { wrapper } = await openPrescan()
+      followUp!.go(FormType.DPIA)
+      await wrapper.vm.$nextTick()
+      expect(useTaskStore().activeNamespace).toBe(FormType.DPIA)
+      expect(localStorage.getItem('linked_prescan_dpia')).toBeNull()
+    })
+
+    it('knows a form saved meanwhile by the time the pre-scan is opened again', async () => {
+      const { wrapper, nav } = await openPrescan()
+      expect(followUp!.actions.value[0].label).toBe('Start DPIA')
+      save(FormType.DPIA, { '1.1': { value: 'Klantportaal' } })
+      nav.goToPreScanDPIA()
+      await wrapper.vm.$nextTick()
+      expect(followUp!.actions.value[0].label).toBe('Ga verder met DPIA')
+    })
+
     it('keeps the pre-scan out of a DPIA that was not started from it', async () => {
       save(FormType.PRE_SCAN, { '0.3': { value: 'Aanvragen sneller afhandelen' } })
       const { nav } = await openPrescan()

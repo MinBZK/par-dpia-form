@@ -288,6 +288,19 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     await saveAppState()
   }
 
+  /** Save what is pending right away and wait for it: for leaving this form for
+   *  one that reads it, such as a DPIA opened from its pre-scan. A save already
+   *  under way goes first, so the last edits are not left in its queue. Whether
+   *  everything got through shows in hasUnsavedChanges. */
+  async function saveNow(): Promise<void> {
+    if (debounceTimer) {
+      clearTimeout(debounceTimer)
+      debounceTimer = null
+    }
+    await waitForSaveComplete()
+    await saveAppState()
+  }
+
   /** Wait for an in-flight save to complete, with a timeout to prevent hangs. */
   async function waitForSaveComplete(timeoutMs = 2000): Promise<void> {
     if (!saveInProgress) return
@@ -973,6 +986,7 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     saveFailing,
     hasUnsavedChanges,
     retrySaveNow,
+    saveNow,
   }
 
   return { ...persistence, conflictState, sync }

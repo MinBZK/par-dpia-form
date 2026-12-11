@@ -157,6 +157,16 @@ export function createLocalPersistence(): LocalPersistence {
     localStorage.removeItem(getUiStorageKey(ns))
     // A form started anew no longer comes from the pre-scan.
     localStorage.removeItem(getPrescanLinkKey(ns))
+    if (ns === FormType.PRE_SCAN) {
+      // A new pre-scan is about another processing: the DPIA and IAMA started
+      // from the old one must not show its answers.
+      localStorage.removeItem(getPrescanLinkKey(FormType.DPIA))
+      localStorage.removeItem(getPrescanLinkKey(FormType.IAMA))
+    } else if (taskStore.activeNamespace === ns) {
+      // Started anew from within the form (Form.vue, handleReset): the pre-scan
+      // still in memory would otherwise prefill the empty form right away.
+      answerStore.answers[FormType.PRE_SCAN] = {}
+    }
   }
 
   function linkPrescan(namespace: FormType): void {
