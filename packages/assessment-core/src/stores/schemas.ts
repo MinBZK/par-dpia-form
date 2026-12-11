@@ -9,6 +9,11 @@ import { createConclusionTask } from '../utils/taskUtils'
 const AFRONDING_DESCRIPTION =
   'Zorg dat alle stappen als voltooid gemarkeerd zijn, zodat het formulier compleet is. Als je nog niet klaar bent, kun je het formulier ook opslaan en later weer verder gaan. Indien je klaar bent, kun je het formulier als PDF exporteren.'
 
+const AIIA_AFRONDING =
+  `Je bent aan het einde gekomen van de vragen van het AIIA. Neem de geïdentificeerde aandachtspunten mee terug naar deel A. Wijzigt hierdoor de afweging? Of moeten er nog extra maatregelen worden genomen? 
+  
+Zorg dat alle stappen als voltooid gemarkeerd zijn, zodat het formulier compleet is. Als je nog niet klaar bent, kun je het formulier ook opslaan en later weer verder gaan. Indien je klaar bent, kun je het formulier als PDF exporteren.`
+  
 export const useSchemaStore = defineStore('SchemaStore', () => {
   const validatedDpia = ref<t.TypeOf<typeof DPIA> | null>(null)
   const validatedPreScan = ref<t.TypeOf<typeof DPIA> | null>(null)
@@ -35,9 +40,12 @@ export const useSchemaStore = defineStore('SchemaStore', () => {
         if (!hasSigningTask) {
           if (schemaType === FormType.DPIA) {
             validData.tasks.push(createConclusionTask("Afronding", validData.tasks.length.toString(), AFRONDING_DESCRIPTION))
-          } else if (schemaType === FormType.IAMA || schemaType === FormType.AIIA) {
+          } else if (schemaType === FormType.IAMA) {
             validData.tasks.push(createConclusionTask("Afronding", validData.tasks.length.toString(), AFRONDING_DESCRIPTION, true))
-          } else {
+          } else if (schemaType === FormType.AIIA) {
+            validData.tasks.push(createConclusionTask("Afronding", validData.tasks.length.toString(), AIIA_AFRONDING, true))
+          }
+            else {
             validData.tasks.push(createConclusionTask("Resultaat pre-scan", validData.tasks.length.toString()))
           }
         }
