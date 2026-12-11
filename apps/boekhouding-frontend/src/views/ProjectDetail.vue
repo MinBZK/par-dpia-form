@@ -6,6 +6,7 @@ import { type AssessmentState, parseAndValidateImport, importFromPdf, detectImpo
 import { IconUsers, IconDotsVertical } from '@tabler/icons-vue'
 import AppHeader from '../components/AppHeader.vue'
 import { usePaginatedList } from '../composables/usePaginatedList'
+import { startLinked } from '../utils/startLinked'
 
 const props = defineProps<{ projectId: string }>()
 const router = useRouter()
@@ -191,12 +192,20 @@ const assertImportTypeMatches = (
   }
 }
 
-// Create an assessment and link it to others of this project: the new one then
-// shows their answers where the questions overlap (see AssessmentEditor).
-const createLinked = async (assessmentType: 'dpia' | 'iama', linkTo: string[]) => {
-  const form = await assessmentsApi.create(props.projectId, assessmentType)
-  await assessmentsApi.setLinks(form.id, linkTo)
+// Start an assessment in the group of one from this project (see startLinked)
+// and open it.
+const openLinked = async (assessmentType: 'dpia' | 'iama', fromId: string) => {
+  const form = await startLinked(props.projectId, assessmentType, fromId)
   router.push(`/assessment/${form.id}`)
+}
+
+// A pre-scan file becomes a pre-scan of the project, so it can be opened and
+// kept up to date like any other, and the new assessment is linked to it.
+const openLinkedToImportedPrescan = async (assessmentType: 'dpia' | 'iama', file: File, state: AssessmentState) => {
+  const prescan = await assessmentsApi.create(
+    props.projectId, 'prescan', file.name.replace(/\.(json|pdf)$/i, ''), state,
+  )
+  await openLinked(assessmentType, prescan.id)
 }
 
 const submitDialog = async () => {
@@ -232,7 +241,7 @@ const submitDpiaDialog = async () => {
       dialogError.value = 'Selecteer een pre-scan'
       return
     }
-    await createLinked('dpia', [selectedPrescanId.value])
+    await openLinked('dpia', selectedPrescanId.value)
     return
   }
 
@@ -247,12 +256,7 @@ const submitDpiaDialog = async () => {
     const importType = detectImportType(state as unknown as Record<string, unknown>)
 
     if (importType === 'prescan') {
-      // A pre-scan file becomes a pre-scan of the project, linked to the new
-      // DPIA, so it can be opened and kept up to date like any other.
-      const prescan = await assessmentsApi.create(
-        props.projectId, 'prescan', uploadFile.value.name.replace(/\.(json|pdf)$/i, ''), state,
-      )
-      await createLinked('dpia', [prescan.id])
+      await openLinkedToImportedPrescan('dpia', uploadFile.value, state)
       return
     }
 
@@ -270,14 +274,24 @@ const submitIamaDialog = async () => {
     return
   }
 
+  if (dialogOption.value === 'prescan-project') {
+    // Option 2a: an IAMA in the group of a pre-scan of this project
+    if (!selectedPrescanId.value) {
+      dialogError.value = 'Selecteer een pre-scan'
+      return
+    }
+    await openLinked('iama', selectedPrescanId.value)
+    return
+  }
+
   if (dialogOption.value === 'dpia-project') {
-    // Option 2: an IAMA linked to a DPIA of this project; each shows the
+    // Option 2b: an IAMA in the group of a DPIA of this project; each shows the
     // other's answers where the two overlap.
     if (!selectedDpiaId.value) {
       dialogError.value = 'Selecteer een DPIA'
       return
     }
-    await createLinked('iama', [selectedDpiaId.value])
+    await openLinked('iama', selectedDpiaId.value)
     return
   }
 
@@ -287,7 +301,12 @@ const submitIamaDialog = async () => {
       return
     }
     const state = await parseUploadedFile(uploadFile.value)
-    assertImportTypeMatches(state, ['iama'])
+    // An IAMA may be started from either an IAMA or a pre-scan file.
+    assertImportTypeMatches(state, ['iama', 'prescan'])
+    if (detectImportType(state as unknown as Record<string, unknown>) === 'prescan') {
+      await openLinkedToImportedPrescan('iama', uploadFile.value, state)
+      return
+    }
 
     const form = await assessmentsApi.create(props.projectId, 'iama', undefined, state)
     router.push(`/assessment/${form.id}`)
@@ -541,6 +560,25 @@ const formatDate = (dateStr: string) =>
             <span class="start-dialog__option-label">Start een nieuwe IAMA</span>
           </label>
 
+          <label v-if="existingPrescans.length > 0" class="start-dialog__option">
+            <input type="radio" v-model="dialogOption" value="prescan-project" name="startOption" />
+            <span class="start-dialog__option-label">
+              Start een nieuwe IAMA bij een pre-scan uit dit project
+              <span class="start-dialog__option-hint">De IAMA wordt ook gekoppeld aan wat al aan die pre-scan gekoppeld is, zoals een DPIA.</span>
+            </span>
+          </label>
+
+          <div v-if="dialogOption === 'prescan-project' && existingPrescans.length > 0" class="start-dialog__sub-options">
+            <label
+              v-for="ps in existingPrescans"
+              :key="ps.id"
+              class="start-dialog__option"
+            >
+              <input type="radio" v-model="selectedPrescanId" :value="ps.id" name="prescanChoice" />
+              <span class="start-dialog__option-label">{{ ps.name }} <span class="rvo-text--sm rvo-text--subtle">({{ formatDate(ps.updatedAt) }})</span></span>
+            </label>
+          </div>
+
           <label v-if="existingDpias.length > 0" class="start-dialog__option">
             <input type="radio" v-model="dialogOption" value="dpia-project" name="startOption" />
             <span class="start-dialog__option-label">
@@ -563,8 +601,8 @@ const formatDate = (dateStr: string) =>
           <label class="start-dialog__option">
             <input type="radio" v-model="dialogOption" value="import" name="startOption" />
             <span class="start-dialog__option-label">
-              Importeer een bestaande IAMA
-              <span class="start-dialog__option-hint">Upload een JSON- of PDF-bestand en werk verder.</span>
+              Importeer een bestaande IAMA of pre-scan
+              <span class="start-dialog__option-hint">Upload een JSON- of PDF-bestand en werk verder. Een pre-scan wordt als pre-scan aan het project toegevoegd en aan de IAMA gekoppeld.</span>
             </span>
           </label>
 

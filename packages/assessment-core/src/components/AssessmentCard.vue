@@ -67,6 +67,10 @@ const introText = computed(() => {
 
       <!-- No results state -->
       <p v-else>Niet verplicht</p>
+
+      <div v-if="$slots.actions" class="card-button">
+        <slot name="actions" />
+      </div>
     </div>
   </div>
 </template>

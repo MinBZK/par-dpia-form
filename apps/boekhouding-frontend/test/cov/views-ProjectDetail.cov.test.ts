@@ -16,6 +16,8 @@ const assessmentsList = vi.fn()
 const assessmentsGet = vi.fn()
 const assessmentsCreate = vi.fn()
 const assessmentsSetLinks = vi.fn()
+// What the chosen assessment is already linked to; by default nothing.
+const assessmentsLinks = vi.fn(async (..._a: unknown[]) => ({ links: [] as unknown[] }))
 
 vi.mock('../../src/api', () => ({
   projects: {
@@ -31,6 +33,7 @@ vi.mock('../../src/api', () => ({
     get: (...a: unknown[]) => assessmentsGet(...a),
     create: (...a: unknown[]) => assessmentsCreate(...a),
     setLinks: (...a: unknown[]) => assessmentsSetLinks(...a),
+    links: (...a: unknown[]) => assessmentsLinks(...a),
   },
 }))
 
@@ -112,6 +115,7 @@ beforeEach(() => {
   assessmentsGet.mockReset()
   assessmentsCreate.mockReset()
   assessmentsSetLinks.mockReset()
+  assessmentsLinks.mockClear()
   parseAndValidateImport.mockReset()
   importFromPdf.mockReset()
   detectImportType.mockReset()
@@ -833,10 +837,10 @@ describe('ProjectDetail', () => {
       expect(routerPush).not.toHaveBeenCalled()
     })
 
-    it('submitIamaDialog falls through when the option is neither empty nor import', async () => {
+    it('submitIamaDialog falls through on an option the IAMA dialog does not offer', async () => {
       const wrapper = await mountDetail({ project: makeProject({ role: 'owner' }) })
       const vm = wrapper.vm as unknown as { dialogOption: string; submitIamaDialog: () => Promise<void> }
-      vm.dialogOption = 'prescan-project'
+      vm.dialogOption = 'prescan-json-upload'
       await vm.submitIamaDialog()
       await flushPromises()
       expect(assessmentsCreate).not.toHaveBeenCalled()
@@ -898,6 +902,67 @@ describe('ProjectDetail', () => {
       await flushPromises()
       expect(assessmentsCreate).toHaveBeenCalledWith('p1', 'iama')
       expect(assessmentsSetLinks).toHaveBeenCalledWith('iama-new', ['dpia1'])
+      expect(routerPush).toHaveBeenCalledWith('/assessment/iama-new')
+    })
+
+    it('starts an IAMA in the group of a pre-scan: linked to it and to its DPIA, not to another IAMA', async () => {
+      assessmentsCreate.mockResolvedValue({ id: 'iama-new' })
+      assessmentsLinks.mockResolvedValueOnce({ links: [
+        { assessmentId: 'dpia1', assessmentType: 'dpia' },
+        { assessmentId: 'iama-old', assessmentType: 'iama' },
+      ] })
+      const wrapper = await mountDetail({
+        project: makeProject({ role: 'owner' }),
+        assessments: [makeAssessment({ id: 'ps1', assessmentType: 'prescan', name: 'Pre-scan Klantportaal' })],
+      })
+      await wrapper.findAll('button').find((b) => b.text() === 'Start IAMA')!.trigger('click')
+      await flushPromises()
+      const dialog = wrapper.find('dialog.start-dialog')
+      const start = () => dialog.findAll('button').find((b) => b.text() === 'Start IAMA')!.trigger('click')
+      await dialog.findAll('input[type="radio"]').find((r) => (r.element as HTMLInputElement).value === 'prescan-project')!.setValue()
+      await flushPromises()
+
+      await start()
+      await flushPromises()
+      expect(wrapper.text()).toContain('Selecteer een pre-scan')
+      expect(assessmentsCreate).not.toHaveBeenCalled()
+
+      expect(dialog.text()).toContain('Pre-scan Klantportaal')
+      await dialog.findAll('input[type="radio"]').find((r) => (r.element as HTMLInputElement).value === 'ps1')!.setValue()
+      await start()
+      await flushPromises()
+      expect(assessmentsLinks).toHaveBeenCalledWith('ps1')
+      expect(assessmentsCreate).toHaveBeenCalledWith('p1', 'iama')
+      expect(assessmentsSetLinks).toHaveBeenCalledWith('iama-new', ['ps1', 'dpia1'])
+      expect(routerPush).toHaveBeenCalledWith('/assessment/iama-new')
+    })
+
+    it('adds an imported pre-scan file to the project and links it to the new IAMA', async () => {
+      detectImportType.mockReturnValue('prescan')
+      const imported = { answers: { '0.1': { value: 'p' } } }
+      parseAndValidateImport.mockReturnValue(imported)
+      assessmentsCreate
+        .mockResolvedValueOnce({ id: 'ps-import' })
+        .mockResolvedValueOnce({ id: 'iama-new' })
+      const wrapper = await mountDetail({ project: makeProject({ role: 'owner' }) })
+      await wrapper.findAll('button').find((b) => b.text() === 'Start IAMA')!.trigger('click')
+      await flushPromises()
+      const dialog = wrapper.find('dialog.start-dialog')
+      await dialog.findAll('input[type="radio"]').find((r) => (r.element as HTMLInputElement).value === 'import')!.setValue()
+      await flushPromises()
+
+      const file = new File([JSON.stringify(imported)], 'Pre-scan klantportaal.pdf', { type: 'application/pdf' })
+      importFromPdf.mockResolvedValueOnce(imported)
+      const fileInput = dialog.find('input[type="file"]')
+      Object.defineProperty(fileInput.element, 'files', { value: [file], configurable: true })
+      await fileInput.trigger('change')
+      await flushPromises()
+
+      await dialog.findAll('button').find((b) => b.text() === 'Start IAMA')!.trigger('click')
+      await flushPromises()
+      expect(assessmentsCreate).toHaveBeenNthCalledWith(1, 'p1', 'prescan', 'Pre-scan klantportaal', imported)
+      expect(assessmentsCreate).toHaveBeenNthCalledWith(2, 'p1', 'iama')
+      expect(assessmentsSetLinks).toHaveBeenCalledWith('iama-new', ['ps-import'])
       expect(routerPush).toHaveBeenCalledWith('/assessment/iama-new')
     })
 
@@ -999,7 +1064,7 @@ describe('ProjectDetail', () => {
       await dialog.findAll('button').find((b) => b.text() === 'Start IAMA')!.trigger('click')
       await flushPromises()
       expect(assessmentsCreate).not.toHaveBeenCalled()
-      expect(wrapper.text()).toContain('Het bestand bevat een DPIA-assessment, maar er werd een IAMA-bestand verwacht.')
+      expect(wrapper.text()).toContain('Het bestand bevat een DPIA-assessment, maar er werd een IAMA of pre-scan-bestand verwacht.')
     })
 
     it('rejects an import whose type is undetectable (detected=null → "onbekend")', async () => {
@@ -1019,7 +1084,7 @@ describe('ProjectDetail', () => {
       await dialog.findAll('button').find((b) => b.text() === 'Start IAMA')!.trigger('click')
       await flushPromises()
       expect(assessmentsCreate).not.toHaveBeenCalled()
-      expect(wrapper.text()).toContain('Het bestand bevat een onbekend-assessment, maar er werd een IAMA-bestand verwacht.')
+      expect(wrapper.text()).toContain('Het bestand bevat een onbekend-assessment, maar er werd een IAMA of pre-scan-bestand verwacht.')
     })
   })
 })

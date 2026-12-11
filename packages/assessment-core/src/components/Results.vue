@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { useCalculationStore } from '../stores/calculations'
-import { computed, onMounted } from 'vue'
+import { inject, onMounted } from 'vue'
 import AssessmentCard from './AssessmentCard.vue'
+import UiButton from './ui/UiButton.vue'
+import { FOLLOW_UP_KEY } from '../followUp'
+import { FormType } from '../models/dpia'
 
 const calculationStore = useCalculationStore()
 
@@ -53,6 +56,11 @@ const assessmentConfigs = [
 const getAssessmentResult = (id: string) => {
   return calculationStore.assessmentResults.find(assessment => assessment.id === id)
 }
+
+// The app may offer to go on from here with a DPIA or an IAMA, each on its card.
+const followUp = inject(FOLLOW_UP_KEY, null)
+const CARD_FORM: Record<string, FormType> = { DPIA: FormType.DPIA, IAMA: FormType.IAMA }
+const followUpAction = (id: string) => followUp?.actions.value.find((action) => action.type === CARD_FORM[id])
 </script>
 
 <template>
@@ -67,7 +75,16 @@ const getAssessmentResult = (id: string) => {
         :definition="config.definition"
         :result="getAssessmentResult(config.id)"
         :isCalculating="calculationStore.isCalculating"
-      />
+      >
+        <template v-if="followUp && followUpAction(config.id)" #actions>
+          <UiButton variant="secondary" size="sm" :label="followUpAction(config.id)!.label"
+            :disabled="followUp.busy.value" @click="followUp.go(followUpAction(config.id)!.type)" />
+        </template>
+      </AssessmentCard>
+    </div>
+    <div v-if="followUp?.error.value" class="rvo-alert rvo-alert--error rvo-alert--padding-sm rvo-margin-block-start--md"
+      role="alert">
+      {{ followUp.error.value }}
     </div>
   </div>
 </template>

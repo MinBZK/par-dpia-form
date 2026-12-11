@@ -277,3 +277,18 @@ describe('AssessmentCard hasCriteria with non-required result', () => {
     expect(wrapper.text()).not.toContain('Wordt genegeerd.')
   })
 })
+
+describe('AssessmentCard actions slot', () => {
+  it('renders what the actions slot holds below the result', () => {
+    const wrapper = mount(AssessmentCard, {
+      props: baseProps(),
+      slots: { actions: '<button class="start">Start DPIA</button>' },
+    })
+    expect(wrapper.find('.card-button .start').text()).toBe('Start DPIA')
+  })
+
+  it('renders no button area without actions', () => {
+    const wrapper = mount(AssessmentCard, { props: baseProps() })
+    expect(wrapper.find('.card-button').exists()).toBe(false)
+  })
+})

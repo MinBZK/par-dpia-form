@@ -3,6 +3,9 @@ import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import Results from '../../src/components/Results.vue'
 import { useCalculationStore, type AssessmentResult } from '../../src/stores/calculations'
+import { ref } from 'vue'
+import { FOLLOW_UP_KEY, type FollowUpProvider } from '../../src/followUp'
+import { FormType } from '../../src/models/dpia'
 
 const ASSESSMENT_IDS = ['DPIA', 'IAMA', 'DTIA', 'KIA']
 
@@ -17,16 +20,17 @@ function makeResult(id: string): AssessmentResult {
 }
 
 // init() is spied in each test so onMounted does not start the heavy JEXL pipeline.
-function mountResults() {
+function mountResults(followUp?: FollowUpProvider) {
   const wrapper = mount(Results, {
     global: {
       stubs: {
         AssessmentCard: {
           name: 'AssessmentCard',
           props: ['id', 'title', 'definition', 'result', 'isCalculating'],
-          template: '<div class="stub-card" :data-id="id" />',
+          template: '<div class="stub-card" :data-id="id"><slot name="actions" /></div>',
         },
       },
+      ...(followUp && { provide: { [FOLLOW_UP_KEY as symbol]: followUp } }),
     },
   })
   return wrapper
@@ -142,5 +146,46 @@ describe('Results.vue getAssessmentResult lookup', () => {
       const id = card.props('id') as string
       expect(card.props('result')).toEqual(makeResult(id))
     }
+  })
+})
+
+describe('Results.vue going on from the outcome', () => {
+  const makeFollowUp = (overrides: Partial<FollowUpProvider> = {}): FollowUpProvider => ({
+    actions: ref([
+      { type: FormType.DPIA, label: 'Start DPIA' },
+      { type: FormType.IAMA, label: 'Open gekoppelde IAMA' },
+    ]),
+    busy: ref(false),
+    error: ref<string | null>(null),
+    go: vi.fn(),
+    ...overrides,
+  })
+
+  it('shows no buttons when the app offers no way on', () => {
+    vi.spyOn(useCalculationStore(), 'init').mockImplementation(() => {})
+    const wrapper = mountResults()
+    expect(wrapper.findAll('button')).toHaveLength(0)
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+  })
+
+  it('puts each button on the card of its form, and none on DTIA or KIA', async () => {
+    vi.spyOn(useCalculationStore(), 'init').mockImplementation(() => {})
+    const followUp = makeFollowUp()
+    const wrapper = mountResults(followUp)
+    const buttonOn = (id: string) => wrapper.find(`.stub-card[data-id="${id}"] button`)
+    expect(buttonOn('DPIA').text()).toBe('Start DPIA')
+    expect(buttonOn('IAMA').text()).toBe('Open gekoppelde IAMA')
+    expect(buttonOn('DTIA').exists()).toBe(false)
+    expect(buttonOn('KIA').exists()).toBe(false)
+
+    await buttonOn('IAMA').trigger('click')
+    expect(followUp.go).toHaveBeenCalledWith(FormType.IAMA)
+  })
+
+  it('disables the buttons while busy and shows an error', () => {
+    vi.spyOn(useCalculationStore(), 'init').mockImplementation(() => {})
+    const wrapper = mountResults(makeFollowUp({ busy: ref(true), error: ref('De DPIA kon niet worden gestart.') }))
+    expect(wrapper.findAll('button').every((b) => (b.element as HTMLButtonElement).disabled)).toBe(true)
+    expect(wrapper.find('[role="alert"]').text()).toBe('De DPIA kon niet worden gestart.')
   })
 })

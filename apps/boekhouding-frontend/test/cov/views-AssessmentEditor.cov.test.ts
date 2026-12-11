@@ -60,6 +60,7 @@ const {
     list: vi.fn().mockResolvedValue({ items: [], total: 0 }),
     links: vi.fn().mockResolvedValue({ links: [] }),
     setLinks: vi.fn().mockResolvedValue({ links: [] }),
+    create: vi.fn(),
     rename: vi.fn(),
     delete: vi.fn(),
   }
@@ -138,6 +139,12 @@ const {
 
 const { applySourceForm } = vi.hoisted(() => ({ applySourceForm: vi.fn() }))
 
+// The Form stub picks up what the editor provides for the outcome of a pre-scan.
+const { followUpKey, followUpHolder } = vi.hoisted(() => ({
+  followUpKey: Symbol('followUp'),
+  followUpHolder: { provider: null as any },
+}))
+
 const { sanitizeAnswers } = vi.hoisted(() => ({
   sanitizeAnswers: vi.fn((answers: Record<string, unknown>) => ({
     answers,
@@ -150,6 +157,9 @@ vi.mock('@overheid-assessment/core', () => ({
   Form: {
     name: 'Form',
     props: ['navigation', 'namespace', 'validData', 'showBanner', 'showNavHeader', 'showFileActions', 'autoStart'],
+    setup() {
+      followUpHolder.provider = require('vue').inject(followUpKey)
+    },
     template: '<div class="form-stub" :data-namespace="namespace" />',
   },
   FormType: FormTypeMock,
@@ -161,6 +171,7 @@ vi.mock('@overheid-assessment/core', () => ({
   exportToMarkdown,
   exportToPdf,
   PERSISTENCE_KEY: Symbol('persistence'),
+  FOLLOW_UP_KEY: followUpKey,
   sanitizeAnswers,
   applySourceForm,
   // Pass-throughs: the editor's own tests only check which state goes where.
@@ -423,8 +434,12 @@ describe('AssessmentEditor — onMounted initialization', () => {
 
     it('loads no sources for a pre-scan, which shows none', async () => {
       assessmentsApi.get.mockResolvedValueOnce(makeAssessment({ assessmentType: 'prescan', state: {} }))
+      assessmentsApi.links.mockResolvedValueOnce({ links: [{ assessmentId: 'd1', assessmentType: 'dpia' }] })
       const wrapper = await mountEditor()
-      expect(assessmentsApi.links).not.toHaveBeenCalled()
+      // Its links are only looked up for the buttons in its outcome.
+      expect(assessmentsApi.links).toHaveBeenCalledTimes(1)
+      expect(assessmentsApi.get).toHaveBeenCalledTimes(1)
+      expect(applySourceForm).not.toHaveBeenCalled()
       wrapper.unmount()
     })
 
@@ -1567,5 +1582,95 @@ describe('AssessmentEditor — unload guard', () => {
     wrapper.unmount()
 
     expect(unloadEvent().defaultPrevented).toBe(false)
+  })
+})
+
+describe('AssessmentEditor — going on from the outcome of a pre-scan', () => {
+  const link = (assessmentId: string, assessmentType: string) => ({
+    assessmentId, assessmentType, name: assessmentId, updatedAt: '2026-01-01T00:00:00Z', direction: 'incoming',
+  })
+  const mountPrescan = async (overrides: Record<string, unknown> = {}, links: unknown[] = []) => {
+    schemaStore.isInitialized = true
+    assessmentsApi.get.mockResolvedValueOnce(makeAssessment({ assessmentType: 'prescan', state: {}, ...overrides }))
+    assessmentsApi.links.mockResolvedValueOnce({ links })
+    return mountEditor()
+  }
+  const labels = () => followUpHolder.provider.actions.value.map((action: { label: string }) => action.label)
+
+  it('offers to start a DPIA and an IAMA when none is linked yet', async () => {
+    const wrapper = await mountPrescan()
+    expect(followUpHolder.provider.actions.value).toEqual([
+      { type: 'dpia', label: 'Start DPIA' },
+      { type: 'iama', label: 'Start IAMA' },
+    ])
+    wrapper.unmount()
+  })
+
+  it('opens the linked DPIA instead of starting another, after saving the pre-scan', async () => {
+    const wrapper = await mountPrescan({}, [link('d1', 'dpia'), link('d0', 'dpia')])
+    expect(labels()).toEqual(['Open gekoppelde DPIA', 'Start IAMA'])
+    const persistence = createApiPersistence.mock.results.at(-1)!.value
+    await followUpHolder.provider.go('dpia')
+    expect(persistence.flushSave).toHaveBeenCalled()
+    expect(assessmentsApi.create).not.toHaveBeenCalled()
+    expect(routerPush).toHaveBeenCalledWith('/assessment/d1')
+    wrapper.unmount()
+  })
+
+  it('starts an IAMA linked to the pre-scan and to what is linked to it', async () => {
+    const wrapper = await mountPrescan({}, [link('d1', 'dpia')])
+    assessmentsApi.links.mockResolvedValueOnce({ links: [link('d1', 'dpia')] })
+    assessmentsApi.create.mockResolvedValueOnce(makeAssessment({ id: 'i-new', assessmentType: 'iama' }))
+    await followUpHolder.provider.go('iama')
+    expect(assessmentsApi.create).toHaveBeenCalledWith('p1', 'iama')
+    expect(assessmentsApi.setLinks).toHaveBeenCalledWith('i-new', ['a1', 'd1'])
+    expect(routerPush).toHaveBeenCalledWith('/assessment/i-new')
+    expect(followUpHolder.provider.busy.value).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('reports a start that failed, and lets you try again', async () => {
+    const wrapper = await mountPrescan()
+    assessmentsApi.create.mockRejectedValueOnce(new Error('netwerk'))
+    await followUpHolder.provider.go('dpia')
+    expect(followUpHolder.provider.error.value).toBe('De DPIA kon niet worden gestart. Probeer het later opnieuw.')
+    expect(followUpHolder.provider.busy.value).toBe(false)
+    expect(routerPush).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('only lets a reader open what is already linked', async () => {
+    const wrapper = await mountPrescan({ role: 'viewer' }, [link('i1', 'iama')])
+    expect(labels()).toEqual(['Open gekoppelde IAMA'])
+    wrapper.unmount()
+  })
+
+  it('still offers to start when the links of the pre-scan could not be loaded', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    schemaStore.isInitialized = true
+    assessmentsApi.get.mockResolvedValueOnce(makeAssessment({ assessmentType: 'prescan', state: {} }))
+    assessmentsApi.links.mockRejectedValueOnce(new Error('netwerk'))
+    const wrapper = await mountEditor()
+    expect(labels()).toEqual(['Start DPIA', 'Start IAMA'])
+    expect(warn).toHaveBeenCalledWith('Links of the pre-scan not loaded:', expect.any(Error))
+    warn.mockRestore()
+    wrapper.unmount()
+  })
+
+  it('reloads the links after they were changed via "Koppelen aan…"', async () => {
+    const wrapper = await mountPrescan()
+    assessmentsApi.links.mockResolvedValueOnce({ links: [link('d1', 'dpia')] })
+    wrapper.findComponent({ name: 'LinkAssessmentsDialog' }).vm.$emit('saved')
+    await flushPromises()
+    expect(labels()).toEqual(['Open gekoppelde DPIA', 'Start IAMA'])
+    wrapper.unmount()
+  })
+
+  it('offers nothing in a DPIA', async () => {
+    schemaStore.isInitialized = true
+    assessmentsApi.get.mockResolvedValueOnce(makeAssessment())
+    const wrapper = await mountEditor()
+    expect(followUpHolder.provider.actions.value).toEqual([])
+    wrapper.unmount()
   })
 })

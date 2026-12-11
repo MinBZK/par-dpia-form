@@ -12,13 +12,16 @@ import {
   exportToMarkdown,
   exportToPdf,
   PERSISTENCE_KEY,
+  FOLLOW_UP_KEY,
   applySourceForm,
   migrateStateV1toV2,
   normalizeToState,
   type AssessmentState,
   type NavigationFunctions,
+  type FollowUpAction,
 } from '@overheid-assessment/core'
-import { assessments as assessmentsApi, type AssessmentInstance } from '../api'
+import { assessments as assessmentsApi, type AssessmentInstance, type AssessmentLink } from '../api'
+import { startLinked } from '../utils/startLinked'
 import { createApiPersistence } from '../ApiPersistence'
 import { IconArrowLeft, IconDotsVertical } from '@tabler/icons-vue'
 import AppHeader from '../components/AppHeader.vue'
@@ -282,6 +285,62 @@ const loadLinkedForms = async (current: AssessmentInstance) => {
   }
 }
 
+// From the outcome of a pre-scan you go on with a DPIA or an IAMA: the one
+// already linked to this pre-scan, or a new one in its group (see startLinked).
+// Starting one takes the right to edit; opening a linked one only to read.
+const FOLLOW_UPS = [
+  { type: FormType.DPIA, assessmentType: 'dpia', label: 'DPIA' },
+  { type: FormType.IAMA, assessmentType: 'iama', label: 'IAMA' },
+] as const
+const prescanLinks = ref<AssessmentLink[]>([])
+const followUpBusy = ref(false)
+const followUpError = ref<string | null>(null)
+
+const loadPrescanLinks = async (current: AssessmentInstance) => {
+  if (current.assessmentType !== 'prescan') return
+  try {
+    prescanLinks.value = (await assessmentsApi.links(current.id)).links
+  } catch (e) {
+    // Without the links every button reads "Start": still a way on.
+    console.warn('Links of the pre-scan not loaded:', e)
+  }
+}
+
+// Links come newest first, so this is the most recently edited one.
+const linkedFollowUp = (assessmentType: string) =>
+  prescanLinks.value.find((link) => link.assessmentType === assessmentType)
+
+const followUpActions = computed<FollowUpAction[]>(() => {
+  if (assessment.value?.assessmentType !== 'prescan') return []
+  return FOLLOW_UPS
+    .filter(({ assessmentType }) => canEdit.value || linkedFollowUp(assessmentType))
+    .map(({ type, assessmentType, label }) => ({
+      type,
+      label: linkedFollowUp(assessmentType) ? `Open gekoppelde ${label}` : `Start ${label}`,
+    }))
+})
+
+const goFollowUp = async (type: FollowUpAction['type']) => {
+  const { assessmentType, label } = FOLLOW_UPS.find((followUp) => followUp.type === type)!
+  const current = assessment.value!
+  followUpBusy.value = true
+  followUpError.value = null
+  try {
+    persistence.flushSave()
+    const linked = linkedFollowUp(assessmentType)
+    const targetId = linked
+      ? linked.assessmentId
+      : (await startLinked(current.projectId, assessmentType, current.id)).id
+    router.push(`/assessment/${targetId}`)
+  } catch {
+    followUpError.value = `De ${label} kon niet worden gestart. Probeer het later opnieuw.`
+  } finally {
+    followUpBusy.value = false
+  }
+}
+
+provide(FOLLOW_UP_KEY, { actions: followUpActions, busy: followUpBusy, error: followUpError, go: goFollowUp })
+
 onMounted(async () => {
   try {
     // Reset stores to clear state from any previously opened assessment
@@ -304,7 +363,7 @@ onMounted(async () => {
     taskStore.setActiveNamespace(namespace)
     answerStore.setActiveNamespace(namespace)
 
-    await loadLinkedForms(assessment.value)
+    await Promise.all([loadLinkedForms(assessment.value), loadPrescanLinks(assessment.value)])
     // Load comments and sync state
     await collaborationStore.load(props.assessmentId)
     // Now that knownVersion is populated, it's safe to enable the remote-change watcher
@@ -600,7 +659,7 @@ const confirmDelete = async () => {
     :open="linkDialogOpen"
     :assessment="assessment"
     @close="linkDialogOpen = false"
-    @saved="loadLinkedForms(assessment)"
+    @saved="loadLinkedForms(assessment); loadPrescanLinks(assessment)"
   />
 
   <dialog ref="deleteDialogRef" class="confirm-dialog" @close="deleteModalOpen = false; deleteConfirmInput = ''">

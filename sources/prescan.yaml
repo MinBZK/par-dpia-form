@@ -57,6 +57,9 @@ tasks:
         DPIA:
         - id: "1.1"
           type: "one-to-one"
+        IAMA:
+        - id: "1.1.1"
+          type: "pre-view"
     - task: Doel gegevensverwerking
       description: >-
         Welk doel wil de organisatie bereiken met de gegevensverwerking?
@@ -70,6 +73,9 @@ tasks:
         DPIA:
         - id: "5.1.1"
           type: "one-to-many"
+        IAMA:
+        - id: "1.1.2"
+          type: "pre-view"
     - task: Wat is de grondslag voor de verwerking?
       description: De grondslag kan gebruikt worden voor paragraaf 11 van het <a href="https://www.kcbr.nl/sites/default/files/2026-08/088_T1_20260818%20Model%20DPIA%20Rijksdienst.pdf" target="_blank">Model DPIA Rijksdienst</a>.
       id: "0.4"
@@ -88,6 +94,9 @@ tasks:
         DPIA:
         - id: "11.1.1.1"
           type: "pre-fill"
+        IAMA:
+        - id: "1.3.4"
+          type: "pre-view"
     - task: "Cloudgebruik"
       id: "0.5"
       type:
@@ -242,6 +251,11 @@ tasks:
           DPIA:
           - id: "2.1.3" #Categorie Persoonsgegeven
             type: "pre-view"
+          IAMA:
+          - id: "2.3.1"
+            type: "pre-view"
+          - id: "4.2.2"
+            type: "pre-view"
       - task: Specificeer
         id: "1.1.3"
         type:
@@ -257,6 +271,11 @@ tasks:
         references:
           DPIA:
           - id: "2.1.3" #Categorie persoonsgegeven
+            type: "pre-view"
+          IAMA:
+          - id: "2.3.1"
+            type: "pre-view"
+          - id: "4.2.2"
             type: "pre-view"
   - task: Bijzondere persoonsgegevens
     id: "1.2"
@@ -320,6 +339,11 @@ tasks:
             type: "pre-view"
           - id: "12.1.2.4"
             type: "pre-fill"
+          IAMA:
+          - id: "2.3.1"
+            type: "pre-view"
+          - id: "4.2.2"
+            type: "pre-view"
   - task: Overige gevoelige persoonsgegevens
     id: "1.3"
     type:
@@ -378,6 +402,11 @@ tasks:
           DPIA:
           - id: "2.1.3" #Categorie persoonsgegevens
             type: "pre-view"
+          IAMA:
+          - id: "2.3.1"
+            type: "pre-view"
+          - id: "4.2.2"
+            type: "pre-view"
   - task: Categorieën betrokkene
     description: >-
       Er wordt ook vastgelegd welke categorie betrokkenen onderwerp zijn van de gegevens die worden verwerkt, evenals het aantal betrokkenen in die categorie.
@@ -421,6 +450,9 @@ tasks:
           DPIA:
           - id: "2.1.2"
             type: "pre-view"
+          IAMA:
+          - id: "3.5.1"
+            type: "pre-view"
       - task: Specificeer
         id: "1.4.2"
         type:
@@ -437,6 +469,9 @@ tasks:
           prescanModelId: "10"
           DPIA:
           - id: "2.1.2"
+            type: "pre-view"
+          IAMA:
+          - id: "3.5.1"
             type: "pre-view"
   - task: Wat is naar schatting de omvang van de gegevensset/de verwerking?
     id: "1.5"
@@ -761,6 +796,9 @@ tasks:
       DPIA:
       - id: "16.1.1"
         type: "many-to-many"
+      IAMA:
+      - id: "3.5.1"
+        type: "pre-view"
 - task: Lijst EDPB
   id: "4"
   type:
@@ -797,6 +835,9 @@ tasks:
       DPIA:
       - id: "16.1.1"
         type: "many-to-many"
+      IAMA:
+      - id: "3.5.1"
+        type: "pre-view"
 - task: Basisregistratie #should be removed, where can we find this info?
   id: "5"
   type:
@@ -919,6 +960,10 @@ tasks:
           operator: equals
           value: true
         action: show
+      references:
+        IAMA:
+        - id: "4.2.1"
+          type: "pre-view"
     - task: Kwalificeert het algoritme als een ander impactvol algoritme?
       description: De <a href="https://www.digitaleoverheid.nl/document/handreiking-algoritmeregister/" target="_blank">Handreiking Algoritmeregister</a>  hanteert de volgende definitie van impactvol algoritme&#58;
             <br><br>
