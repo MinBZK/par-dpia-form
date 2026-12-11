@@ -838,7 +838,7 @@ describe('TaskGroup instanceLabel: prefixQuestionIds', () => {
               task: 'Binnenste groep',
               type: ['task_group'],
               is_official_id: true,
-              description: 'Groepsuitleg',
+              description: 'Groepsuitleg\n\nTweede alinea',
               tasks: [{ id: '6.1.1', task: 'Veld', type: ['text_input'] }],
             },
           ],
@@ -851,8 +851,9 @@ describe('TaskGroup instanceLabel: prefixQuestionIds', () => {
     // isNestedGroup && prefixQuestionIds -> label-sized legend class.
     const legend = w.find('legend')
     expect(legend.classes()).toContain('rvo-label')
-    // Group description rendered (task.description && prefixQuestionIds).
-    expect(w.html()).toContain('Groepsuitleg')
+    const description = w.find('.utrecht-form-field-description')
+    expect(description.text()).toBe('Groepsuitleg\n\nTweede alinea')
+    expect(description.classes()).toContain('preserve-whitespace')
   })
 })
 
