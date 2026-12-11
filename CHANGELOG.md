@@ -15,6 +15,12 @@ build) staan kort onder "Onder de motorkap".
 
 ## [Unreleased]
 
+### Beveiliging
+
+* Onderliggende pakketten bijgewerkt waarvoor beveiligingsmeldingen openstonden
+  (pyasn1, fast-uri, glob, minimatch). Voor wie de invulhulp gebruikt verandert
+  er niets.
+
 ### Onder de motorkap
 
 * Dependencies bijgewerkt, waaronder Vue, Vite, vitest, marked en DOMPurify
