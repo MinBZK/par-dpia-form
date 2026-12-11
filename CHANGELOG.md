@@ -32,7 +32,7 @@ build) staan kort onder "Onder de motorkap".
   eisen in hoofdstuk III, afdeling 2 van de AI-verordening. Er stond hoofdstuk
   2, maar dat gaat over verboden AI-praktijken
   ([#635](https://github.com/MinBZK/par-dpia-form/issues/635)).
-  
+
 ### Beveiliging
 
 * Onderliggende pakketten bijgewerkt waarvoor beveiligingsmeldingen openstonden
