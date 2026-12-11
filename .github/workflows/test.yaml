@@ -92,8 +92,7 @@ jobs:
             --schema schemas/assessment-definition.v2.schema.json \
             --source sources/iama.yaml \
             --begrippen-yaml sources/begrippenkader_iama.yaml \
-            --output-json sources/generated/IAMA.json \
-            --definitions-once-per-page
+            --output-json sources/generated/IAMA.json
 
       - name: Run Python pipeline tests
         run: uv run --frozen pytest script/tests -q
