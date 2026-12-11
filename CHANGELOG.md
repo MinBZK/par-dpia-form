@@ -15,12 +15,30 @@ build) staan kort onder "Onder de motorkap".
 
 ## [Unreleased]
 
+
+### Gewijzigd
+
+* In de IAMA linkt vraag 4.2.1 nu rechtstreeks naar de eisen voor hoog-risico
+  AI-systemen in de AI-verordening op EUR-Lex. De link naar de Beslishulp
+  AI-verordening gaat naar de nieuwe plek op algoritmes.overheid.nl.
+
 ### Opgelost
 
 * In de uitkomst van de pre-scan sluiten de redenen onder "Een ... wordt
   aanbevolen omdat:" weer aan op die kop. Bij het IAMA stond er een regel die
   het advies herhaalde in plaats van een reden te geven
   ([#323](https://github.com/MinBZK/par-dpia-form/issues/323)).
+* In de IAMA verwijst vraag 4.2.1 over hoog-risico AI-systemen nu naar de
+  eisen in hoofdstuk III, afdeling 2 van de AI-verordening. Er stond hoofdstuk
+  2, maar dat gaat over verboden AI-praktijken
+  ([#635](https://github.com/MinBZK/par-dpia-form/issues/635)).
+  
+### Beveiliging
+
+* Onderliggende pakketten bijgewerkt waarvoor beveiligingsmeldingen openstonden
+  (pyasn1, fast-uri, glob, minimatch). Voor wie de invulhulp gebruikt verandert
+  er niets.
+
 ### Onder de motorkap
 
 * Dependencies bijgewerkt, waaronder Vue, Vite, vitest, marked en DOMPurify
