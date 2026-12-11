@@ -28,6 +28,8 @@ export type { ReferenceSuggestion, ReferenceMatch, ReferenceScope } from './comp
 // Persistence
 export { PERSISTENCE_KEY } from './persistence'
 export type { PersistenceProvider } from './persistence'
+export { FOLLOW_UP_KEY } from './followUp'
+export type { FollowUpProvider, FollowUpAction } from './followUp'
 
 // Utils
 export { migrateStateV1toV2 } from './utils/stateMigration'

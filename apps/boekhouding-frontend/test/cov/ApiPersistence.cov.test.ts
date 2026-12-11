@@ -1031,6 +1031,72 @@ describe('saveAppState — failure state and retry', () => {
     expect(mockUpdate).toHaveBeenCalledTimes(2)
   })
 
+  it('saveNow() sends a pending edit at once and drops the scheduled save', async () => {
+    vi.useFakeTimers()
+    mockUpdate.mockResolvedValue({ currentVersion: 2 })
+    const p = await persistenceWithPendingChange()
+    p.setupWatchers()
+    useAnswerStore().answers[FormType.DPIA]['1.2'] = { value: 'z', lastEditedAt: 't2' }
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(await p.sync.saveNow()).toBe(true)
+    expect(mockUpdate).toHaveBeenCalledTimes(1)
+
+    await vi.advanceTimersByTimeAsync(10000)
+    expect(mockUpdate).toHaveBeenCalledTimes(1)
+  })
+
+  it('saveNow() reports all saved when an edit was undone before it went out', async () => {
+    const p = await persistenceWithPendingChange()
+    delete useAnswerStore().answers[FormType.DPIA]['1.1']
+    expect(await p.sync.saveNow()).toBe(true)
+    expect(mockUpdate).not.toHaveBeenCalled()
+  })
+
+  it('saveNow() waits for a save under way, then sends what came after it', async () => {
+    vi.useFakeTimers()
+    let finishFirst: (v: unknown) => void = () => {}
+    mockUpdate
+      .mockImplementationOnce(() => new Promise((resolve) => { finishFirst = resolve }))
+      .mockResolvedValueOnce({ currentVersion: 3 })
+    const p = await persistenceWithPendingChange()
+
+    const first = p.saveAppState()
+    useAnswerStore().answers[FormType.DPIA]['1.2'] = { value: 'later', lastEditedAt: 't2' }
+    const now = p.sync.saveNow()
+    finishFirst({ currentVersion: 2 })
+    await first
+
+    expect(await now).toBe(true)
+    expect(mockUpdate).toHaveBeenCalledTimes(2)
+    expect(mockUpdate.mock.calls[1][2]).toMatchObject({ expectedVersion: 2 })
+  })
+
+  it('saveNow() reports not saved while a slow save is still under way', async () => {
+    vi.useFakeTimers()
+    mockUpdate.mockImplementationOnce(() => new Promise(() => {}))
+    const p = await persistenceWithPendingChange()
+    void p.saveAppState()
+    const now = p.sync.saveNow()
+    await vi.advanceTimersByTimeAsync(2500)
+    expect(await now).toBe(false)
+  })
+
+  it('saveNow() reports not saved when the server refused the save', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    mockUpdate.mockRejectedValueOnce(new MockApiError('Serverfout', 500))
+    const p = await persistenceWithPendingChange()
+    expect(await p.sync.saveNow()).toBe(false)
+  })
+
+  it('saveNow() reports not saved while a conflict waits for the user', async () => {
+    const p = await persistenceWithPendingChange()
+    p.conflictState.active = true
+    mockUpdate.mockResolvedValueOnce({ currentVersion: 2 })
+    expect(await p.sync.saveNow()).toBe(false)
+  })
+
   it('retrySaveNow() simply saves when no retry is pending', async () => {
     vi.useFakeTimers()
     mockUpdate.mockResolvedValue({ currentVersion: 2 })
@@ -1898,6 +1964,41 @@ describe('saveAppState with deferred changes (handles them first)', () => {
     await p.saveAppState()
     await vi.runAllTimersAsync()
     expect(fixtures.answerStore.answers[FormType.DPIA]['1.1']).toEqual({ value: 'collega' })
+  })
+})
+
+describe('saveNow with a deferred change of a colleague', () => {
+  it('merges it and sends the user\'s own edit in the same call', async () => {
+    const fixtures = initStores()
+    mockGet.mockResolvedValueOnce(getResponse({ currentVersion: 1 }))
+    const { createApiPersistence } = await loadModule()
+    const p = createApiPersistence('a1')
+    await p.loadAppState(FormType.DPIA)
+    p.snapshotBaseline()
+
+    mockGet.mockResolvedValueOnce(getResponse({
+      currentVersion: 8,
+      state: {
+        metadata: { createdAt: '2026-01-01', urn: 'urn:nl:dpia:3.0' },
+        answers: { '1.1': { value: 'collega' } },
+      },
+    }))
+    await p.sync.handleRemoteChange('1')
+    expect(p.sync.hasDeferredChanges()).toBe(true)
+    fixtures.answerStore.answers[FormType.DPIA]['1.2'] = { value: 'eigen', lastEditedAt: 't' }
+
+    mockUpdate.mockResolvedValue({ currentVersion: 9 })
+    expect(await p.sync.saveNow()).toBe(true)
+    expect(mockUpdate).toHaveBeenCalledTimes(1)
+    expect(fixtures.answerStore.answers[FormType.DPIA]['1.1']).toEqual({ value: 'collega' })
+  })
+
+  it('reports not saved before the form has a baseline to compare with', async () => {
+    initStores()
+    const { createApiPersistence } = await loadModule()
+    const p = createApiPersistence('a1')
+    expect(await p.sync.saveNow()).toBe(false)
+    expect(mockUpdate).not.toHaveBeenCalled()
   })
 })
 

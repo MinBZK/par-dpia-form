@@ -6,8 +6,11 @@ import {
   useTaskStore,
   useAnswerStore,
   useSchemaStore,
+  FOLLOW_UP_KEY,
   type NavigationFunctions,
+  type FollowUpProvider,
 } from '@overheid-assessment/core'
+import { inject } from 'vue'
 import App from '../../src/App.vue'
 import dpiaJson from '../../../../sources/generated/DPIA.json'
 import preScanJson from '../../../../sources/generated/PreScanDPIA.json'
@@ -24,9 +27,14 @@ function storageKey(ns: string): string {
   return `app_state_${ns}`
 }
 
+// The Form stub picks up what the app provides for the outcome of the pre-scan.
+let followUp: FollowUpProvider | undefined
 const FormStub = {
   name: 'Form',
   props: ['navigation', 'namespace', 'validData', 'autoStart', 'bannerTitle'],
+  setup() {
+    followUp = inject(FOLLOW_UP_KEY)
+  },
   template: '<div class="form-stub" :data-namespace="namespace" />',
 }
 
@@ -291,6 +299,113 @@ describe('App.vue — cached sessions (#322)', () => {
       nav.goToDPIA()
 
       expect(answerStore.answers[FormType.IAMA]).toEqual({})
+    })
+  })
+
+  describe('going on from the outcome of the pre-scan', () => {
+    const save = (ns: FormType, answers: Record<string, unknown>) =>
+      localStorage.setItem(storageKey(ns), JSON.stringify({ metadata: { createdAt: 't' }, answers }))
+
+    beforeEach(() => {
+      useSchemaStore().init({ preScan: preScanJson, dpia: dpiaJson, iama: iamaJson })
+      followUp = undefined
+    })
+
+    const openPrescan = async () => {
+      const wrapper = mountApp()
+      const nav = wrapper.findComponent(LandingStub).props('navigation') as NavigationFunctions
+      nav.goToPreScanDPIA()
+      await wrapper.vm.$nextTick()
+      return { wrapper, nav }
+    }
+
+    it('offers to start the DPIA and the IAMA, or to go on with one that is saved', async () => {
+      save(FormType.IAMA, { '1.1.2': { value: 'Sneller beslissen' } })
+      await openPrescan()
+      expect(followUp!.actions.value).toEqual([
+        { type: FormType.DPIA, label: 'Start DPIA' },
+        { type: FormType.IAMA, label: 'Ga verder met IAMA' },
+      ])
+      expect(followUp!.busy.value).toBe(false)
+      expect(followUp!.error.value).toBeNull()
+    })
+
+    it('opens the IAMA with the pre-scan as its source, also the next time', async () => {
+      save(FormType.PRE_SCAN, { '0.3': { value: 'Aanvragen sneller afhandelen' } })
+      const { wrapper, nav } = await openPrescan()
+
+      followUp!.go(FormType.IAMA)
+      await wrapper.vm.$nextTick()
+      expect(useTaskStore().activeNamespace).toBe(FormType.IAMA)
+      expect(useAnswerStore().answers[FormType.PRE_SCAN]['0.3']).toMatchObject({ value: 'Aanvragen sneller afhandelen' })
+
+      save(FormType.IAMA, { '1.1.1': { value: 'Aanleiding' } })
+      nav.goToLanding()
+      useAnswerStore().answers[FormType.PRE_SCAN] = {}
+      nav.goToIAMA!()
+      expect(useAnswerStore().answers[FormType.PRE_SCAN]['0.3']).toMatchObject({ value: 'Aanvragen sneller afhandelen' })
+    })
+
+    it('forgets the pre-scan for a form left without an answer, so a later start is fresh', async () => {
+      save(FormType.PRE_SCAN, { '0.3': { value: 'Aanvragen sneller afhandelen' } })
+      const { wrapper, nav } = await openPrescan()
+      followUp!.go(FormType.DPIA)
+      await wrapper.vm.$nextTick()
+
+      nav.goToLanding()
+      expect(localStorage.getItem('linked_prescan_dpia')).toBeNull()
+      nav.goToDPIA()
+      expect(useAnswerStore().answers[FormType.PRE_SCAN]).toEqual({})
+    })
+
+    it('forgets the pre-scan for a form left without an answer, also after a reload', () => {
+      localStorage.setItem('linked_prescan_dpia', 'true')
+      localStorage.setItem('linked_prescan_iama', 'true')
+      save(FormType.IAMA, { '1.1.1': { value: 'Aanleiding' } })
+      mountApp()
+      expect(localStorage.getItem('linked_prescan_dpia')).toBeNull()
+      expect(localStorage.getItem('linked_prescan_iama')).toBe('true')
+    })
+
+    it('goes on with a DPIA saved before without making the pre-scan its source', async () => {
+      save(FormType.DPIA, { '1.1': { value: 'Klantportaal' } })
+      const { wrapper } = await openPrescan()
+      followUp!.go(FormType.DPIA)
+      await wrapper.vm.$nextTick()
+      expect(useTaskStore().activeNamespace).toBe(FormType.DPIA)
+      expect(localStorage.getItem('linked_prescan_dpia')).toBeNull()
+    })
+
+    it('knows a form saved meanwhile by the time the pre-scan is opened again', async () => {
+      const { wrapper, nav } = await openPrescan()
+      expect(followUp!.actions.value[0].label).toBe('Start DPIA')
+      save(FormType.DPIA, { '1.1': { value: 'Klantportaal' } })
+      nav.goToPreScanDPIA()
+      await wrapper.vm.$nextTick()
+      expect(followUp!.actions.value[0].label).toBe('Ga verder met DPIA')
+    })
+
+    it('keeps the pre-scan out of a DPIA that was not started from it', async () => {
+      save(FormType.PRE_SCAN, { '0.3': { value: 'Aanvragen sneller afhandelen' } })
+      const { nav } = await openPrescan()
+      useAnswerStore().answers[FormType.PRE_SCAN] = { '0.3': { value: 'nog in het geheugen' } } as never
+
+      nav.goToDPIA()
+      expect(useAnswerStore().answers[FormType.PRE_SCAN]).toEqual({})
+    })
+
+    it('forgets the pre-scan when the DPIA is started anew', async () => {
+      save(FormType.PRE_SCAN, { '0.3': { value: 'Aanvragen sneller afhandelen' } })
+      const { wrapper } = await openPrescan()
+      followUp!.go(FormType.DPIA)
+      await wrapper.vm.$nextTick()
+
+      const nav = wrapper.findComponent(FormStub).props('navigation') as NavigationFunctions
+      nav.goToLanding()
+      await wrapper.vm.$nextTick()
+      wrapper.findComponent(LandingStub).vm.$emit('startFresh', FormType.DPIA)
+      await wrapper.vm.$nextTick()
+      expect(useAnswerStore().answers[FormType.PRE_SCAN]).toEqual({})
     })
   })
 })

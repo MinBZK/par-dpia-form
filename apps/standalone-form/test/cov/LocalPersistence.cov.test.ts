@@ -353,6 +353,52 @@ describe('createLocalPersistence — clearSavedState', () => {
   })
 })
 
+describe('createLocalPersistence — pre-scan as source', () => {
+  it('remembers per form that it was started from the pre-scan', () => {
+    const provider = createLocalPersistence()
+    expect(provider.isPrescanLinked(FormType.IAMA)).toBe(false)
+    provider.linkPrescan(FormType.IAMA)
+    expect(provider.isPrescanLinked(FormType.IAMA)).toBe(true)
+    expect(provider.isPrescanLinked(FormType.DPIA)).toBe(false)
+    provider.unlinkPrescan(FormType.IAMA)
+    expect(provider.isPrescanLinked(FormType.IAMA)).toBe(false)
+  })
+
+  it('forgets it when that form is cleared', () => {
+    const provider = createLocalPersistence()
+    provider.linkPrescan(FormType.DPIA)
+    provider.clearSavedState(FormType.DPIA)
+    expect(provider.isPrescanLinked(FormType.DPIA)).toBe(false)
+  })
+
+  it('unlinks the DPIA and the IAMA when the pre-scan is cleared', () => {
+    const provider = createLocalPersistence()
+    provider.linkPrescan(FormType.DPIA)
+    provider.linkPrescan(FormType.IAMA)
+    provider.clearSavedState(FormType.PRE_SCAN)
+    expect(provider.isPrescanLinked(FormType.DPIA)).toBe(false)
+    expect(provider.isPrescanLinked(FormType.IAMA)).toBe(false)
+  })
+
+  it('drops the pre-scan from memory when the open form is started anew', () => {
+    const answerStore = useAnswerStore()
+    useTaskStore().setActiveNamespace(FormType.DPIA)
+    answerStore.answers[FormType.PRE_SCAN] = { '0.3': { value: 'doel' } } as never
+    const provider = createLocalPersistence()
+    provider.clearSavedState(FormType.DPIA)
+    expect(answerStore.answers[FormType.PRE_SCAN]).toEqual({})
+  })
+
+  it('leaves the pre-scan in memory when another form is cleared', () => {
+    const answerStore = useAnswerStore()
+    useTaskStore().setActiveNamespace(FormType.PRE_SCAN)
+    answerStore.answers[FormType.PRE_SCAN] = { '0.3': { value: 'doel' } } as never
+    const provider = createLocalPersistence()
+    provider.clearSavedState(FormType.DPIA)
+    expect(answerStore.answers[FormType.PRE_SCAN]).toEqual({ '0.3': { value: 'doel' } })
+  })
+})
+
 describe('createLocalPersistence — setupWatchers', () => {
   it('saves on change only once the active namespace is initialized', async () => {
     stubUrns()

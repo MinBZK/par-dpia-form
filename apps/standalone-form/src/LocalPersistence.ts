@@ -27,6 +27,11 @@ export interface LocalPersistence extends PersistenceProvider {
   hasSavedState(namespace: FormType): boolean
   /** Reads localStorage synchronously, so no promise. */
   loadAppState(namespace?: FormType): AssessmentState | null
+  /** Remember that this form was started from the pre-scan in this browser. */
+  linkPrescan(namespace: FormType): void
+  /** Whether this form shows the pre-scan in this browser as its source. */
+  isPrescanLinked(namespace: FormType): boolean
+  unlinkPrescan(namespace: FormType): void
 }
 
 function getStorageKey(namespace: string): string {
@@ -35,6 +40,10 @@ function getStorageKey(namespace: string): string {
 
 function getUiStorageKey(namespace: string): string {
   return `ui_state_${namespace}`
+}
+
+function getPrescanLinkKey(namespace: string): string {
+  return `linked_prescan_${namespace}`
 }
 
 export function createLocalPersistence(): LocalPersistence {
@@ -147,6 +156,30 @@ export function createLocalPersistence(): LocalPersistence {
     const ns = namespace ?? taskStore.activeNamespace
     localStorage.removeItem(getStorageKey(ns))
     localStorage.removeItem(getUiStorageKey(ns))
+    // A form started anew no longer comes from the pre-scan.
+    localStorage.removeItem(getPrescanLinkKey(ns))
+    if (ns === FormType.PRE_SCAN) {
+      // A new pre-scan is about another processing: the DPIA and IAMA started
+      // from the old one must not show its answers.
+      localStorage.removeItem(getPrescanLinkKey(FormType.DPIA))
+      localStorage.removeItem(getPrescanLinkKey(FormType.IAMA))
+    } else if (taskStore.activeNamespace === ns) {
+      // Started anew from within the form (Form.vue, handleReset): the pre-scan
+      // still in memory would otherwise prefill the empty form right away.
+      answerStore.answers[FormType.PRE_SCAN] = {}
+    }
+  }
+
+  function linkPrescan(namespace: FormType): void {
+    localStorage.setItem(getPrescanLinkKey(namespace), 'true')
+  }
+
+  function unlinkPrescan(namespace: FormType): void {
+    localStorage.removeItem(getPrescanLinkKey(namespace))
+  }
+
+  function isPrescanLinked(namespace: FormType): boolean {
+    return localStorage.getItem(getPrescanLinkKey(namespace)) === 'true'
   }
 
   function setupWatchers(): void {
@@ -190,6 +223,9 @@ export function createLocalPersistence(): LocalPersistence {
     applyAppState,
     hasSavedState,
     clearSavedState,
+    linkPrescan,
+    isPrescanLinked,
+    unlinkPrescan,
     setupWatchers,
     restoreUiState,
   }

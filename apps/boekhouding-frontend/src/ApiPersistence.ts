@@ -288,6 +288,30 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     await saveAppState()
   }
 
+  /** Save what is pending right away and wait for it: for leaving this form for
+   *  one that reads it, such as a DPIA opened from its pre-scan. A save already
+   *  under way goes first, so the last edits are not left in its queue.
+   *  Resolves true only when nothing is left to send: no difference with what
+   *  the server has, no save still running and no conflict waiting for the user. */
+  async function saveNow(): Promise<boolean> {
+    if (debounceTimer) {
+      clearTimeout(debounceTimer)
+      debounceTimer = null
+    }
+    await waitForSaveComplete()
+    await saveAppState()
+    if (debounceTimer && !conflictState.active) {
+      // A colleague's deferred changes were merged first; the merge scheduled
+      // the save of the user's own edits. Send it now.
+      clearTimeout(debounceTimer)
+      debounceTimer = null
+      await saveAppState()
+    }
+    if (!lastSavedState || saveInProgress || conflictState.active) return false
+    updatePendingChanges()
+    return pendingChanges.size === 0 && !instancesDirty
+  }
+
   /** Wait for an in-flight save to complete, with a timeout to prevent hangs. */
   async function waitForSaveComplete(timeoutMs = 2000): Promise<void> {
     if (!saveInProgress) return
@@ -973,6 +997,7 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     saveFailing,
     hasUnsavedChanges,
     retrySaveNow,
+    saveNow,
   }
 
   return { ...persistence, conflictState, sync }

@@ -30,6 +30,18 @@ build) staan kort onder "Onder de motorkap".
 * Het blok met informatie uit een ander formulier noemt nu de bron: pre-scan,
   DPIA of IAMA, en toont bij een herhaalbare vraag alle ingevulde antwoorden
   (bijvoorbeeld alle doeleinden), niet alleen het eerste.
+* In de uitkomst van de pre-scan staat bij de DPIA en het IAMA een knop om
+  ermee verder te gaan
+  ([#319](https://github.com/MinBZK/par-dpia-form/issues/319)). In een project
+  wordt de nieuwe DPIA of het nieuwe IAMA gekoppeld aan de pre-scan en aan wat
+  daar al aan gekoppeld is, zodat de DPIA en het IAMA de antwoorden uit de
+  pre-scan en uit elkaar tonen. Is er al een DPIA of IAMA aan de pre-scan
+  gekoppeld, dan opent de knop die.
+* Een IAMA kan je in een project ook starten bij een pre-scan, of met een
+  geïmporteerd pre-scan-bestand, zoals dat al kon bij de DPIA.
+* Het IAMA toont per deel de antwoorden uit de gekoppelde pre-scan, zoals de
+  beschrijving, het doel, de grondslag, de persoonsgegevens, de categorieën
+  betrokkenen en of het algoritme een hoog-risico AI-systeem is.
 
 ### Gewijzigd
 
@@ -44,6 +56,10 @@ build) staan kort onder "Onder de motorkap".
 
 ### Opgelost
 
+* In het formulier zonder account kwamen de antwoorden van een pre-scan die je
+  net had ingevuld, ongevraagd in een nieuwe DPIA terecht. De pre-scan is nu
+  alleen bron voor een DPIA of IAMA die je vanuit de uitkomst van de pre-scan
+  start.
 * In de uitkomst van de pre-scan sluiten de redenen onder "Een ... wordt
   aanbevolen omdat:" weer aan op die kop. Bij het IAMA stond er een regel die
   het advies herhaalde in plaats van een reden te geven

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { provide, ref } from 'vue'
+import { computed, provide, ref } from 'vue'
 import {
   FormType,
   ViewState,
@@ -9,7 +9,9 @@ import {
   useSchemaStore,
   applySourceForm,
   PERSISTENCE_KEY,
+  FOLLOW_UP_KEY,
   type NavigationFunctions,
+  type FollowUpAction,
 } from '@overheid-assessment/core'
 import LandingView from './components/LandingView.vue'
 import { createLocalPersistence } from './LocalPersistence'
@@ -38,10 +40,21 @@ const refreshCachedTypes = () => {
     persistence.hasSavedState(type),
   )
 }
+// A form started from the pre-scan but left without an answer: a later start
+// from the landing page is a fresh form, without the pre-scan. Checked whenever
+// the landing page shows, also after a reload.
+const dropUnstartedLinks = () => {
+  ;[FormType.DPIA, FormType.IAMA].forEach((type) => {
+    if (!cachedTypes.value.includes(type)) persistence.unlinkPrescan(type)
+  })
+}
 refreshCachedTypes()
+dropUnstartedLinks()
 
+// Also refreshed on the way to a form: the buttons in the outcome of the
+// pre-scan say whether a DPIA or IAMA is already saved.
 const navigateTo = (view: ViewState) => {
-  if (view === ViewState.Landing) refreshCachedTypes()
+  refreshCachedTypes()
   currentView.value = view
 }
 
@@ -64,13 +77,28 @@ const loadCounterpart = (counterpart: FormType) => {
   }
 }
 
+// The pre-scan is a source only for a form started from its outcome (see
+// goFollowUp): it prefills empty DPIA fields, which nobody should get unasked.
+// Otherwise its answers, still in memory after filling it in, are cleared.
+const loadPrescanIfLinked = (namespace: FormType) => {
+  if (persistence.isPrescanLinked(namespace)) {
+    loadCounterpart(FormType.PRE_SCAN)
+  } else {
+    answerStore.answers[FormType.PRE_SCAN] = {}
+  }
+}
+
 const navigationFunctions: NavigationFunctions = {
-  goToLanding: () => navigateTo(ViewState.Landing),
+  goToLanding: () => {
+    navigateTo(ViewState.Landing)
+    dropUnstartedLinks()
+  },
   goToDPIA: () => {
     taskStore.setActiveNamespace(FormType.DPIA)
     answerStore.setActiveNamespace(FormType.DPIA)
     taskStore.isInitialized[FormType.DPIA] = false
     loadCounterpart(FormType.IAMA)
+    loadPrescanIfLinked(FormType.DPIA)
     navigateTo(ViewState.DPIA)
   },
   goToPreScanDPIA: () => {
@@ -84,6 +112,7 @@ const navigationFunctions: NavigationFunctions = {
     answerStore.setActiveNamespace(FormType.IAMA)
     taskStore.isInitialized[FormType.IAMA] = false
     loadCounterpart(FormType.DPIA)
+    loadPrescanIfLinked(FormType.IAMA)
     navigateTo(ViewState.IAMA)
   },
 }
@@ -98,6 +127,23 @@ const startFresh = (type: FormType) => {
   persistence.clearSavedState(type)
   goByType[type]()
 }
+
+// From the outcome of the pre-scan you start the DPIA or the IAMA in this
+// browser, which from then on shows the pre-scan as its source. Going on with
+// one saved before leaves it as it was: the pre-scan would otherwise prefill
+// its empty fields unasked.
+const FOLLOW_UP_LABELS = { [FormType.DPIA]: 'DPIA', [FormType.IAMA]: 'IAMA' } as const
+const followUpActions = computed<FollowUpAction[]>(() =>
+  ([FormType.DPIA, FormType.IAMA] as const).map((type) => ({
+    type,
+    label: `${cachedTypes.value.includes(type) ? 'Ga verder met' : 'Start'} ${FOLLOW_UP_LABELS[type]}`,
+  })),
+)
+const goFollowUp = (type: FollowUpAction['type']) => {
+  if (!cachedTypes.value.includes(type)) persistence.linkPrescan(type)
+  goByType[type]()
+}
+provide(FOLLOW_UP_KEY, { actions: followUpActions, busy: ref(false), error: ref(null), go: goFollowUp })
 
 // Wiping every namespace at once, for someone leaving a shared computer.
 const clearAll = () => {
