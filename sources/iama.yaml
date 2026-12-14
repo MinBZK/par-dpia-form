@@ -121,6 +121,10 @@ tasks:
             type:
               - open_text
             repeatable: false
+            references:
+              AIIA:
+                - id: "1.1.1"
+                  type: inspiration
           - task: Wat is het doel dat bereikt dient te worden met de inzet van het algoritme? Wat is hierbij het hoofddoel en wat zijn subdoelen?
             id: "1.1.2"
             in_fria: true
@@ -137,6 +141,10 @@ tasks:
                   type: pre-view
                 - id: "2.1.2"
                   type: pre-view
+              AIIA:
+                - id: "1.1.1"
+                  type: suggestion
+                  message: "Vul aan met het beoogde resultaat van het AI-systeem, inclusief tijdsperiode, doelgroep en het proces waarin het systeem een rol speelt"
       - task: Publieke waarden
         description: >-
           Noteer maximaal 6 publieke waarden per vraag.
@@ -166,6 +174,10 @@ tasks:
               IAMA:
                 - id: "3.5.2"
                   type: pre-view
+              AIIA:
+                - id: "2.3.1"
+                  type: inspiration
+                  message: "Vul aan met andere mogelijke effecten"
 
       - task: Wettelijke grondslag
         id: "1.3"
@@ -204,7 +216,7 @@ tasks:
                   operator: equals
                   value: true
                 action: show
-          - task: Wordt het algoritme gebruikt om een wettelijke taak uit te voeren?
+          - task: Wordt het algoritme gebruikt  om een wettelijke taak uit te voeren?
             description: >-
                 NB: wanneer het algoritme slechts wordt gebruikt voor interne processen, is geen wettelijke grondslag vereist.
             id: "1.3.2"
@@ -224,6 +236,10 @@ tasks:
                   operator: equals
                   value: false
                 action: show
+            references:
+              AIIA:
+                - id: "2.1.1"
+                  type: inspiration
           - task: Toelichting (optioneel)
             id: "1.3.2.toelichting"
             is_official_id: false
@@ -255,6 +271,11 @@ tasks:
         type:
           - task_group
         repeatable: false
+        references:
+              AIIA:
+                - id: "1.3.1"
+                  type: inspiration
+                  message: "Vul aan met de AIIA-specifieke rollen, contractuele afspraken over eigenaarschap en beheer van het model."
         tasks:
           - task: Welke partijen en/of functies zijn er bij het algoritme betrokken? Hoe zijn de verantwoordelijkheden belegd?
             id: "1.4.1"
@@ -291,6 +312,10 @@ tasks:
             type:
               - open_text
             repeatable: false
+            references:
+              AIIA:
+                - id: "6.2.1"
+                  type: inspiration
       - task: Actiepunten Deel 1
         id: "1.actiepunten"
         is_official_id: false
@@ -370,12 +395,21 @@ tasks:
                 is_official_id: false
                 type:
                   - open_text
+                references:
+                  AIIA:
+                    - id: "1.1.2"
+                      type: inspiration
+                      message: "Vul aan met de gebruikte techniek en data"
                 repeatable: false
           - task: Welke alternatieven zijn er? Waarom is dit type algoritme het meest geschikt voor de geformuleerde doelstellingen? (zie vraag 1.1.2)
             id: "2.1.2"
             type:
               - open_text
             repeatable: false
+            references:
+              AIIA:
+                - id: "3.1"
+                  type: inspiration
       - task: Totstandkoming algoritme – Niet-zelflerend
         id: "2.2A"
         type:
@@ -399,6 +433,10 @@ tasks:
             type:
               - open_text
             repeatable: false
+            references:
+              AIIA:
+                - id: "4.1.1"
+                  type: inspiration
           - task: Hoe wordt dataminimalisatie gewaarborgd? Zijn alle indicatoren nodig om tot een goed resultaat te komen?
             id: "2.2A.3"
             type:
@@ -422,16 +460,33 @@ tasks:
             id: "2.2B.1"
             type:
               - open_text
+            references:
+              AIIA:
+                - id: "5.1.1"
+                  type: suggestion
+                  message: "Vul aan met het formaat van de data, de betrouwbaarheid, actualiteit en accuraatheid."
+
             repeatable: false
           - task: Zijn de kwaliteit en betrouwbaarheid van de trainingsdata en testdata voldoende voor de beoogde toepassing? Leg uit.
             id: "2.2B.2"
             type:
               - open_text
+            references:
+              AIIA:
+                - id: "5.1.2"
+                  type: inspiration
+                  message: "Vul aan: hoe is de datakwaliteit bepaald?"
             repeatable: false
           - task: Zijn de trainingsdata en testdata representatief voor de context waarin het algoritme ingezet gaat worden? Hoe verschillen de trainingsdata en testdata van de data die bij inzet als input dienen?
             id: "2.2B.3"
             type:
               - open_text
+            references:
+              AIIA:
+                - id: "4.1.1"
+                  type: inspiration
+                - id: "5.1.2"
+                  type: inspiration
             repeatable: false
           - task: Hoe wordt dataminimalisatie gewaarborgd? Zijn alle data nodig om tot een goed resultaat te komen?
             id: "2.2B.4"
@@ -467,16 +522,31 @@ tasks:
             id: "2.3.1"
             type:
               - open_text
+            references:
+              AIIA:
+                - id: "1.2.1"
+                  type: inspiration
+                - id: "5.1.1"
+                  type: inspiration
             repeatable: false
           - task: Zijn de kwaliteit en betrouwbaarheid van de data die als input worden gebruikt voor het algoritme voldoende voor de beoogde toepassing? Leg uit.
             id: "2.3.2"
             type:
               - open_text
+            references:
+              AIIA:
+                - id: "5.1.2"
+                  type: inspiration
             repeatable: false
           - task: Welke aannames en bias liggen besloten in de data die als input worden gebruikt voor het algoritme?
             id: "2.3.3"
             type:
               - open_text
+            references:
+              AIIA:
+                - id: "4.1.1"
+                  type: inspiration
+                  message: "Vul aan met de gevolgen van de bias en de maatregelen die ertegen genomen worden."
             repeatable: false
 
       - task: Kwaliteit en accuraatheid
@@ -489,11 +559,19 @@ tasks:
             id: "2.4.1"
             type:
               - open_text
+            references:
+              AIIA:
+                - id: "4.2.1"
+                  type: inspiration
             repeatable: false
           - task: Wanneer is de kwaliteit goed genoeg? Welke beoordelingen op de metrics horen daarbij? Leg uit.
             id: "2.4.2"
             type:
               - open_text
+            references:
+              AIIA:
+                - id: "4.2.1"
+                  type: inspiration
             repeatable: false
           - task: Tot welke ongewenste uitkomsten kunnen fouten van het algoritme
               leiden? Wat zijn de gevolgen van deze ongewenste uitkomsten?
@@ -521,11 +599,19 @@ tasks:
             id: "2.5.2"
             type:
               - open_text
+            references:
+              AIIA:
+                - id: "6.3.1"
+                  type: inspiration
             repeatable: false
           - task: Is er controle op de toegang tot de data? Maak hierin onderscheid tussen de inputdata en de outputdata en leg uit.
             id: "2.5.3"
             type:
               - open_text
+            references:
+              AIIA:
+                - id: "6.3.1"
+                  type: inspiration
             repeatable: false
       - task: Actiepunten Deel 2
         id: "2.actiepunten"
@@ -647,6 +733,10 @@ tasks:
             in_fria: true
             type:
               - open_text
+            references:
+              AIIA:
+                - id: "7.1.2"
+                  type: suggestion
             repeatable: false
           - task: >-
               Is het mogelijk voor de medewerker om af te wijken van de uitkomst
@@ -655,6 +745,10 @@ tasks:
             in_fria: true
             type:
               - open_text
+            references:
+              AIIA:
+                - id: "7.1.2"
+                  type: inspiration
             repeatable: false
           - task: >-
               Zijn de betrokken medewerkers voldoende AI-geletterd om met het
@@ -663,6 +757,10 @@ tasks:
             id: "3.2.3"
             type:
               - open_text
+            references:
+              AIIA:
+                - id: "7.1.1"
+                  type: inspiration
             repeatable: false
           - task: >-
               Vormt de inzet van het algoritme een risico voor de huidige kennis
@@ -691,6 +789,10 @@ tasks:
             id: "3.3.2"
             type:
               - open_text
+            references:
+              AIIA:
+                - id: "7.2.1"
+                  type: inspiration
             repeatable: false
           - task: >-
               Wie is/zijn verantwoordelijk voor deze communicatiestrategieën?
@@ -717,6 +819,10 @@ tasks:
               dat de geïdentificeerde risico's zich daadwerkelijk manifesteren?
             id: "3.4.1"
             in_fria: true
+            references:
+              AIIA:
+                - id: "7.3.1"
+                  type: inspiration
             type:
               - open_text
             repeatable: false
@@ -728,6 +834,10 @@ tasks:
             in_fria: true
             type:
               - open_text
+            references:
+              AIIA:
+                - id: "7.2.2"
+                  type: suggestion
             repeatable: false
           - task: >-
               Kunnen betrokkenen op een laagdrempelige manier melding maken
@@ -736,6 +846,10 @@ tasks:
             id: "3.4.3"
             type:
               - open_text
+            references:
+              AIIA:
+                - id: "7.2.2"
+                  type: suggestion
             repeatable: false
           - task: >-
               Bestaat er een risico dat het algoritme wordt ingezet voor andere
@@ -777,6 +891,9 @@ tasks:
               - open_text
             repeatable: false
             references:
+              AIIA:
+                - id: "2.3.1"
+                  type: inspiration
               IAMA:
                 - id: "5.A.2"
                   type: pre-view
@@ -786,6 +903,10 @@ tasks:
             id: "3.5.3"
             type:
               - open_text
+            references:
+              AIIA:
+                - id: "2.3.1"
+                  type: inspiration
             repeatable: false
           - task: >-
               Op welke manier hebben betrokkenen de mogelijkheid tot inspraak?
@@ -813,6 +934,9 @@ tasks:
               - open_text
             repeatable: false
             references:
+              AIIA:
+                - id: "2.2.1"
+                  type: inspiration
               IAMA:
                 - id: "5.A.2"
                   type: pre-view
@@ -1037,6 +1161,10 @@ tasks:
             type:
               - open_text
             repeatable: false
+            references:
+              AIIA:
+                - id: "7.2.3"
+                  type: suggestion
           - task: >-
               Maakt het algoritme gebruik van persoonsgegevens en is een DPIA
               verplicht? (Gebruik hiervoor bijvoorbeeld de <a href="#" data-form-link="PRE_SCAN">pre-scan DPIA</a>.) Zo
@@ -1048,6 +1176,10 @@ tasks:
             type:
               - open_text
             repeatable: false
+            references:
+              AIIA:
+                - id: "5.2.1"
+                  type: inspiration
           - task: >-
               Levert het algoritme een (direct of indirect) onderscheid of
               potentieel discriminatoir profiel op dat binnen het
@@ -1177,6 +1309,9 @@ tasks:
               IAMA:
                 - id: "5.A.2"
                   type: pre-view
+              AIIA:
+                - id: "3.1"
+                  type: inspiration
 
       - task: Doeltreffendheid/effectiviteit/geschiktheid
         id: "4.4"
@@ -1196,6 +1331,9 @@ tasks:
               IAMA:
                 - id: "5.A.5"
                   type: pre-view
+              AIIA:
+                - id: "3.1"
+                  type: inspiration
           - task: >-
               Is het redelijk om het algoritme in te zetten als rekening wordt
               gehouden met:
@@ -1228,6 +1366,11 @@ tasks:
               IAMA:
                 - id: "5.A.6"
                   type: pre-view
+              AIIA:
+                - id: "1.2.2"
+                  type: inspiration
+                - id: "3.1"
+                  type: inspiration
           - task: >-
               Kunnen er aanpassingen worden gemaakt aan het algoritme (of de
               inbedding/toepassing ervan) waardoor de inbreuk op het grondrecht
@@ -1378,6 +1521,10 @@ tasks:
         type:
           - open_text
         repeatable: false
+        references:
+          AIIA:
+            - id: "3.1"
+              type: inspiration
       - task: Restrisico's en acceptatie
         id: "5.C"
         description: >-
