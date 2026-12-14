@@ -50,11 +50,10 @@ def main() -> None:
     )
     parser.add_argument("--skip-validation", action="store_true", help="Skip the validation step")
     parser.add_argument(
-        "--definitions-once-per-page",
+        "--definitions-every-occurrence",
         action="store_true",
-        help="Inject each definition at most once per page (deel) instead of "
-        "at every occurrence. Used for the IAMA; DPIA and pre-scan enrich every "
-        "occurrence.",
+        help="Inject a definition at every occurrence instead of at most once "
+        "per page (deel), which is the default for all assessments.",
     )
 
     args = parser.parse_args()
@@ -81,7 +80,7 @@ def main() -> None:
             args.source,
             args.begrippen_yaml,
             args.output_json,
-            once_per_page=args.definitions_once_per_page,
+            once_per_page=not args.definitions_every_occurrence,
         )
 
         logger.info("Successfully processed data. Output saved to %s", args.output_json)

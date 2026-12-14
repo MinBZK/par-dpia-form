@@ -18,6 +18,10 @@ build) staan kort onder "Onder de motorkap".
 
 ### Gewijzigd
 
+* In de pre-scan en de DPIA krijgt een begrip nu één keer per deel uitleg, bij
+  de eerste keer dat het voorkomt. Dat was in de IAMA al zo. Lange delen worden
+  zo rustiger
+  ([#317](https://github.com/MinBZK/par-dpia-form/issues/317)).
 * In de IAMA linkt vraag 4.2.1 nu rechtstreeks naar de eisen voor hoog-risico
   AI-systemen in de AI-verordening op EUR-Lex. De link naar de Beslishulp
   AI-verordening gaat naar de nieuwe plek op algoritmes.overheid.nl.

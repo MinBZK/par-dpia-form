@@ -38,8 +38,7 @@ RUN mkdir -p /app/sources/generated && \
       --schema /app/schemas/assessment-definition.v2.schema.json \
       --source /app/sources/iama.yaml \
       --begrippen-yaml /app/sources/begrippenkader_iama.yaml \
-      --output-json /app/sources/generated/IAMA.json \
-      --definitions-once-per-page
+      --output-json /app/sources/generated/IAMA.json
 
 WORKDIR /app
 EXPOSE 5174

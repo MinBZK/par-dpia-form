@@ -7,10 +7,15 @@ Covers the core enrichment behavior:
 - terms inside existing HTML tags / URLs are not enriched,
 - definition/toelichting/voorbeelden fields are HTML-escaped before they are
   interpolated into tooltip markup (stored-XSS guard for synced content),
-- once_per_page injects a repeated term only once per top-level deel, while
-  the default mode enriches every occurrence.
+- by default a repeated term is injected only once per top-level deel;
+  once_per_page=False (CLI: --definitions-every-occurrence) enriches every
+  occurrence.
 """
 
+import json
+
+import definition_enricher
+import yaml
 from definition_enricher import (
     create_term_map,
     inject_terms,
@@ -234,6 +239,54 @@ def test_once_per_page_true_resets_between_deels():
     # Each deel starts fresh, so the term is enriched once in each.
     assert "aiv-definition" in result[0]["tasks"][0]["task"]
     assert "aiv-definition" in result[1]["tasks"][0]["task"]
+
+
+def test_default_enriches_only_first_occurrence_per_deel():
+    term_map = create_term_map(make_begrippenkader(("persoonsgegeven", "een gegeven")))
+
+    subtasks = process_dpia({"tasks": _deel_with_repeated_term()}, term_map)["tasks"][0]["tasks"]
+
+    assert "aiv-definition" in subtasks[0]["task"]
+    assert "aiv-definition" not in subtasks[1]["task"]
+
+
+def _run_cli(monkeypatch, tmp_path, *extra_args):
+    source = tmp_path / "bron.yaml"
+    source.write_text(yaml.safe_dump({"tasks": _deel_with_repeated_term()}), encoding="utf-8")
+    definitions = tmp_path / "begrippen.yaml"
+    definitions.write_text(
+        yaml.safe_dump(make_begrippenkader(("persoonsgegeven", "een gegeven"))), encoding="utf-8"
+    )
+    output = tmp_path / "uit.json"
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "definition_enricher.py",
+            "--source",
+            str(source),
+            "--definitions",
+            str(definitions),
+            "--output",
+            str(output),
+            *extra_args,
+        ],
+    )
+    definition_enricher.main()
+    return json.loads(output.read_text(encoding="utf-8"))["tasks"][0]["tasks"]
+
+
+def test_cli_enriches_once_per_deel_by_default(monkeypatch, tmp_path):
+    subtasks = _run_cli(monkeypatch, tmp_path)
+
+    assert "aiv-definition" in subtasks[0]["task"]
+    assert "aiv-definition" not in subtasks[1]["task"]
+
+
+def test_cli_every_occurrence_flag_enriches_each_occurrence(monkeypatch, tmp_path):
+    subtasks = _run_cli(monkeypatch, tmp_path, "--definitions-every-occurrence")
+
+    assert "aiv-definition" in subtasks[0]["task"]
+    assert "aiv-definition" in subtasks[1]["task"]
 
 
 def test_process_dpia_enriches_top_level_description():

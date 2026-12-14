@@ -21,5 +21,4 @@ uv run --frozen --no-dev python script/run_all.py \
   --schema schemas/assessment-definition.v2.schema.json \
   --source sources/iama.yaml \
   --begrippen-yaml sources/begrippenkader_iama.yaml \
-  --output-json sources/generated/IAMA.json \
-  --definitions-once-per-page
+  --output-json sources/generated/IAMA.json

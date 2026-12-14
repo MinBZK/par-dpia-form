@@ -134,7 +134,7 @@ Regenerate with:
 python script/convert_definitions_from_algoritmekader.py --output sources/begrippenkader_iama.yaml
 ```
 
-When generating `sources/generated/IAMA.json`, enrichment runs with the `--definitions-once-per-page` flag, so each term tooltip is injected at most once per "deel" instead of at every occurrence.
+For all three assessments, enrichment injects each term tooltip at most once per "deel" instead of at every occurrence. Pass `--definitions-every-occurrence` to enrich every occurrence.
 
 ## Statistics
 

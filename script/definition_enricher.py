@@ -355,7 +355,7 @@ def inject_terms(text, term_map, already_matched_terms=None):
     return "".join(chars)
 
 
-def process_dpia(dpia_data, term_map, once_per_page=False):
+def process_dpia(dpia_data, term_map, once_per_page=True):
     """Process the DPIA data and inject terms from the begrippenkader.
 
     Handles main structure elements and delegates to process_tasks for handling tasks.
@@ -363,8 +363,8 @@ def process_dpia(dpia_data, term_map, once_per_page=False):
     Args:
         dpia_data: The parsed YAML data to enrich.
         term_map: Dictionary mapping terms to their definitions.
-        once_per_page: When True, each definition is enriched at most once per
-            page (top-level task). When False (default), every occurrence is
+        once_per_page: When True (default), each definition is enriched at most
+            once per page (top-level task). When False, every occurrence is
             enriched.
     """
     if not dpia_data:
@@ -386,16 +386,16 @@ def process_dpia(dpia_data, term_map, once_per_page=False):
     return result
 
 
-def process_tasks(tasks, term_map, level=0, already_matched_terms=None, once_per_page=False):
+def process_tasks(tasks, term_map, level=0, already_matched_terms=None, once_per_page=True):
     """
     Process tasks recursively based on their level:
     - At level 0 (top level): Only process description
     - At deeper levels: Process both task and description
     - Process options values only for checkbox_option type tasks
 
-    When once_per_page is True, each top-level task (deel/page) gets its own
-    already_matched_terms set so that every definition tooltip appears at most
-    once per page. When False, every occurrence is enriched.
+    When once_per_page is True (default), each top-level task (deel/page) gets
+    its own already_matched_terms set so that every definition tooltip appears
+    at most once per page. When False, every occurrence is enriched.
 
     Args:
         tasks: List of task dictionaries
@@ -403,6 +403,7 @@ def process_tasks(tasks, term_map, level=0, already_matched_terms=None, once_per
         level: Current nesting level of tasks (0 for top level)
         already_matched_terms: Set of term keys already matched on this page
         once_per_page: Enrich each definition at most once per page when True
+            (default)
 
     Returns:
         Processed list of tasks with terms injected according to rules
@@ -483,7 +484,7 @@ class DefinitionEnricher:
         """
         self.script_dir = script_dir if script_dir else Path(__file__).parent
 
-    def enrich_and_export(self, source_path, begrippen_yaml_path, output_path, once_per_page=False):
+    def enrich_and_export(self, source_path, begrippen_yaml_path, output_path, once_per_page=True):
         """
         Enrich a DPIA YAML file with definitions and export as JSON.
 
@@ -491,8 +492,8 @@ class DefinitionEnricher:
             source_path: Path to the source YAML file
             begrippen_yaml_path: Path to the begrippenkader YAML file
             output_path: Path to write the enriched JSON output
-            once_per_page: When True, enrich each definition at most once per
-                page (top-level task). When False (default), enrich every
+            once_per_page: When True (default), enrich each definition at most
+                once per page (top-level task). When False, enrich every
                 occurrence.
 
         Returns:
@@ -567,10 +568,10 @@ def main():
     )
     parser.add_argument("--output", required=True, help="Pad naar output JSON bestand")
     parser.add_argument(
-        "--definitions-once-per-page",
+        "--definitions-every-occurrence",
         action="store_true",
-        help="Injecteer elke definitie maximaal één keer per pagina (deel) "
-        "in plaats van bij elke voorkomen.",
+        help="Injecteer een definitie bij elke voorkomen in plaats van "
+        "maximaal één keer per pagina (deel).",
     )
     args = parser.parse_args()
 
@@ -581,7 +582,7 @@ def main():
             args.source,
             args.definitions,
             args.output,
-            once_per_page=args.definitions_once_per_page,
+            once_per_page=not args.definitions_every_occurrence,
         )
 
     except Exception as e:
