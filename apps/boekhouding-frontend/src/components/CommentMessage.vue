@@ -87,7 +87,7 @@ function readFieldValue(event: Event): string {
           @click="emit('cancel')"></nldd-button>
       </nldd-container>
     </nldd-container>
-    <nldd-text v-else class="comment-item__body" size="sm">
+    <nldd-text v-else class="comment-item__body">
       <p><template v-for="(line, i) in lines" :key="i"><br v-if="i > 0">{{ line }}</template></p>
     </nldd-text>
   </nldd-container>

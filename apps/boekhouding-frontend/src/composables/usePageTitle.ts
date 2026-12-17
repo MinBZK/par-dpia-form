@@ -4,7 +4,7 @@ const SITE_NAME = 'Invulhulpen'
 
 // Page name first: a tab strip and a screen reader's window list cut off the end.
 export function setPageTitle(pageName?: string | null): void {
-  document.title = pageName ? `${pageName} – ${SITE_NAME}` : SITE_NAME
+  document.title = pageName ? `${pageName} - ${SITE_NAME}` : SITE_NAME
 }
 
 // For a view whose name is only known once its data has loaded. The route's own

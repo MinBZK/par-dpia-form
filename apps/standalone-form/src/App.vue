@@ -111,7 +111,7 @@ const currentStepTitle = computed(() => {
 // list cut the end off.
 const pageTitle = computed(() => {
   const step = formStarted.value ? currentStepTitle.value : ''
-  return [step, VIEW_NAMES[currentView.value], SITE_NAME].filter(Boolean).join(' – ')
+  return [step, VIEW_NAMES[currentView.value], SITE_NAME].filter(Boolean).join(' - ')
 })
 watchEffect(() => {
   document.title = pageTitle.value

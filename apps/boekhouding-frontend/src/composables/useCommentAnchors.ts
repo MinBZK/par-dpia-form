@@ -1,5 +1,6 @@
 import { onUnmounted, ref, watch, type Ref } from 'vue'
 import { useCollaborationStore } from '../stores/collaboration'
+import { COMMENT_ANCHORS_STORAGE_KEY } from '../storageKeys'
 
 /**
  * Try-out: a comment on an open-text answer can point at a stretch of that
@@ -7,8 +8,11 @@ import { useCollaborationStore } from '../stores/collaboration'
  * the comment itself is an ordinary thread on the field.
  *
  * The range is not part of the comment in the backend yet, so it is kept in
- * this browser (localStorage), by comment id.
+ * this browser (localStorage), by comment id. Colleagues would not see it,
+ * which is why it is off unless the build sets VITE_COMMENT_ANCHORS=true.
  */
+export const commentAnchorsEnabled = import.meta.env.VITE_COMMENT_ANCHORS === 'true'
+
 export interface CommentAnchor {
   start: number
   end: number
@@ -25,12 +29,17 @@ type TextEditorElement = HTMLElement & {
   getSelection?: () => { start: number; end: number; quote: string; empty: boolean }
 }
 
-const STORAGE_KEY = 'comment-anchors'
 const EDITOR_SELECTOR = 'nldd-text-editor'
 
+// Switched off, quotes a test build left behind are assessment text that has
+// no business staying on this machine.
 function load(): Record<string, CommentAnchor> {
   try {
-    return JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}')
+    if (!commentAnchorsEnabled) {
+      localStorage.removeItem(COMMENT_ANCHORS_STORAGE_KEY)
+      return {}
+    }
+    return JSON.parse(localStorage.getItem(COMMENT_ANCHORS_STORAGE_KEY) ?? '{}')
   } catch {
     return {}
   }
@@ -44,7 +53,7 @@ export const pendingAnchor = ref<{ fieldId: string; anchor: CommentAnchor } | nu
 
 function save() {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(commentAnchors.value))
+    localStorage.setItem(COMMENT_ANCHORS_STORAGE_KEY, JSON.stringify(commentAnchors.value))
   } catch {
     // Private window or blocked storage: the ranges last as long as the page.
   }
@@ -52,6 +61,13 @@ function save() {
 
 export function setCommentAnchor(commentId: string, anchor: CommentAnchor) {
   commentAnchors.value = { ...commentAnchors.value, [commentId]: anchor }
+  save()
+}
+
+export function removeCommentAnchor(commentId: string) {
+  if (!(commentId in commentAnchors.value)) return
+  const { [commentId]: _removed, ...rest } = commentAnchors.value
+  commentAnchors.value = rest
   save()
 }
 
@@ -66,6 +82,7 @@ export function useCommentAnchors(
   containerRef: Ref<HTMLElement | null>,
   onAnnotationClick: (fieldId: string) => void,
 ) {
+  if (!commentAnchorsEnabled) return { selectionIn: (_fieldId: string): CommentAnchor | null => null }
   const commentStore = useCollaborationStore()
   const wired = new WeakSet<Element>()
   let observer: MutationObserver | null = null

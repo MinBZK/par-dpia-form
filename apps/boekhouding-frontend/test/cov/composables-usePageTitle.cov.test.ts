@@ -7,13 +7,13 @@ import { mount } from '@vue/test-utils'
 import { setPageTitle, usePageTitle } from '../../src/composables/usePageTitle'
 
 beforeEach(() => {
-  document.title = 'Project – Invulhulpen'
+  document.title = 'Project - Invulhulpen'
 })
 
 describe('setPageTitle', () => {
   it('puts the page name before the site name', () => {
     setPageTitle('Projecten')
-    expect(document.title).toBe('Projecten – Invulhulpen')
+    expect(document.title).toBe('Projecten - Invulhulpen')
   })
 
   it('falls back to the site name alone', () => {
@@ -31,21 +31,21 @@ describe('usePageTitle', () => {
   it('keeps the route title until the name is known, then follows it', async () => {
     const name = ref<string | null>(null)
     mountWith(name)
-    expect(document.title).toBe('Project – Invulhulpen')
+    expect(document.title).toBe('Project - Invulhulpen')
 
     name.value = 'Subsidieregeling'
     await nextTick()
-    expect(document.title).toBe('Subsidieregeling – Invulhulpen')
+    expect(document.title).toBe('Subsidieregeling - Invulhulpen')
   })
 
   it('accepts a getter and stops following once the view is gone', async () => {
     const name = ref('Eerste')
     const wrapper = mountWith(() => name.value)
-    expect(document.title).toBe('Eerste – Invulhulpen')
+    expect(document.title).toBe('Eerste - Invulhulpen')
 
     wrapper.unmount()
     name.value = 'Tweede'
     await nextTick()
-    expect(document.title).toBe('Eerste – Invulhulpen')
+    expect(document.title).toBe('Eerste - Invulhulpen')
   })
 })

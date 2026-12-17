@@ -5,7 +5,8 @@ import { useCollaborationStore } from '../stores/collaboration'
 import type { CommentThread } from '../api'
 import { focusWhenReady } from '@overheid-assessment/core'
 import CommentMessage from './CommentMessage.vue'
-import { commentAnchors, pendingAnchor, setCommentAnchor } from '../composables/useCommentAnchors'
+import { commentAnchors, pendingAnchor, removeCommentAnchor, setCommentAnchor } from '../composables/useCommentAnchors'
+import { keepCommentDraft, takeCommentDraft } from '../commentDrafts'
 import '@nldd/design-system/button'
 import '@nldd/design-system/container'
 import '@nldd/design-system/divider'
@@ -28,16 +29,39 @@ const commentStore = useCollaborationStore()
 
 const bodyRef = ref<HTMLElement | null>(null)
 
-const newCommentBody = ref('')
+const draft = takeCommentDraft(props.fieldId)
 
-const replyingTo = ref<string | null>(null)
-const replyBody = ref('')
+const newCommentBody = ref(draft?.newComment ?? '')
+// A fresh selection wins over the one a draft was started on.
+const anchor = ref(pendingAnchor.value?.fieldId === props.fieldId
+  ? pendingAnchor.value.anchor
+  : draft?.anchor ?? null)
 
-const editingId = ref<string | null>(null)
-const editBody = ref('')
+const replyingTo = ref<string | null>(draft?.replyingTo ?? null)
+const replyBody = ref(draft?.replyBody ?? '')
+
+const editingId = ref<string | null>(draft?.editingId ?? null)
+const editBody = ref(draft?.editBody ?? '')
+
+onBeforeUnmount(() => keepCommentDraft(props.fieldId, {
+  newComment: newCommentBody.value,
+  anchor: anchor.value,
+  replyingTo: replyingTo.value,
+  replyBody: replyBody.value,
+  editingId: editingId.value,
+  editBody: editBody.value,
+}))
 
 // Shown as well as announced: what a screen reader is told, anyone may need to see.
 const statusMessage = ref('')
+
+// Emptied first: the same message twice in a row changes nothing in the DOM,
+// and a screen reader only speaks a change.
+async function announce(message: string) {
+  statusMessage.value = ''
+  await nextTick()
+  statusMessage.value = message
+}
 
 type MessageHandle = { focusActions: () => void }
 const messages = new Map<string, MessageHandle>()
@@ -105,10 +129,11 @@ async function submitComment() {
   const body = newCommentBody.value.trim()
   if (!body) return
 
-  const pending = pendingAnchor.value?.fieldId === props.fieldId ? pendingAnchor.value.anchor : null
+  const pending = anchor.value
   let created: CommentThread | undefined
   if (await succeeded(async () => { created = await commentStore.createComment(props.fieldId, body) })) {
     if (created && pending) setCommentAnchor(created.id, pending)
+    anchor.value = null
     pendingAnchor.value = null
     newCommentBody.value = ''
   }
@@ -219,20 +244,26 @@ function requestDelete(target: DeleteTarget) {
   deleteTarget.value = target
   deleteConfirmed = false
   deleteDialogOpen = true
-  window.addEventListener('keydown', onDeleteDialogEscape, true)
+  window.addEventListener('keydown', onDeleteDialogKeydown, true)
   deleteDialog.value?.show?.()
 }
 
-// The browser hands Escape to the card the dialog sits in, which would close
-// both and lose the focus. While the dialog is open, Escape means "Annuleer".
-function onDeleteDialogEscape(event: KeyboardEvent) {
+// The card the dialog sits in also hears its keys: Escape and Tab past the
+// last button would close the card, dialog and all, and drop the focus.
+// While the dialog is open, Escape means "Annuleer" and Tab stays the
+// browser's, which keeps it inside the modal dialog.
+function onDeleteDialogKeydown(event: KeyboardEvent) {
+  if (event.key === 'Tab') {
+    event.stopPropagation()
+    return
+  }
   if (event.key !== 'Escape') return
   event.preventDefault()
   event.stopPropagation()
   cancelDelete()
 }
 
-onBeforeUnmount(() => window.removeEventListener('keydown', onDeleteDialogEscape, true))
+onBeforeUnmount(() => window.removeEventListener('keydown', onDeleteDialogKeydown, true))
 
 function cancelDelete() {
   deleteDialog.value?.hide?.()
@@ -245,7 +276,7 @@ function whenDeleteDialogClosed(next: () => void) {
 
 function onDeleteDialogClose() {
   deleteDialogOpen = false
-  window.removeEventListener('keydown', onDeleteDialogEscape, true)
+  window.removeEventListener('keydown', onDeleteDialogKeydown, true)
   const target = deleteTarget.value
   // Escape and "Annuleer" leave the comment in place, and focus with it.
   const next = afterDeleteDialog
@@ -265,7 +296,8 @@ async function confirmDelete() {
     whenDeleteDialogClosed(() => messages.get(target.id)?.focusActions())
     return
   }
-  statusMessage.value = target.kind === 'opmerking' ? 'Opmerking verwijderd' : 'Reactie verwijderd'
+  removeCommentAnchor(target.id)
+  await announce(target.kind === 'opmerking' ? 'Opmerking verwijderd' : 'Reactie verwijderd')
   await nextTick()
   whenDeleteDialogClosed(() => target.id === target.threadId
     ? focusThreadAt(index)
@@ -277,7 +309,7 @@ async function confirmDelete() {
 async function handleResolve(threadId: string) {
   const index = visibleThreads.value.findIndex((t) => t.id === threadId)
   if (!(await succeeded(() => commentStore.resolveThread(threadId)))) return
-  statusMessage.value = 'Opmerking opgelost'
+  await announce('Opmerking opgelost')
   await nextTick()
   if (threadElement(threadId)) focusInThread(threadId, '.comment-thread__reopen')
   else focusThreadAt(index)
@@ -285,7 +317,7 @@ async function handleResolve(threadId: string) {
 
 async function handleReopen(threadId: string) {
   if (!(await succeeded(() => commentStore.reopenThread(threadId)))) return
-  statusMessage.value = 'Opmerking heropend'
+  await announce('Opmerking heropend')
   await nextTick()
   focusInThread(threadId, '.comment-thread__resolve')
 }
@@ -341,7 +373,7 @@ async function handleReopen(threadId: string) {
             <CommentMessage v-for="reply in thread.replies" :key="reply.id" :ref="trackMessage(reply.id)" kind="reactie"
               :author-name="reply.authorName" :created-at="reply.createdAt" :body="reply.body"
               :can-edit="isOwnComment(reply.authorId) && canComment"
-              :can-delete="canComment && canDeleteComment(reply.authorId)"
+              :can-delete="canDeleteComment(reply.authorId)"
               :editing="editingId === reply.id" v-model:edit-body="editBody"
               @edit="startEdit(reply.id, reply.body)"
               @delete="requestDelete({ id: reply.id, threadId: thread.id, kind: 'reactie', withReplies: false })"
@@ -411,8 +443,8 @@ async function handleReopen(threadId: string) {
       <template v-if="canComment">
         <nldd-divider v-if="visibleThreads.length > 0"></nldd-divider>
         <nldd-container class="comment-inline-form" padding-block="12" gap="8">
-          <nldd-text v-if="pendingAnchor?.fieldId === fieldId" size="sm" color="secondary">
-            <p>“{{ pendingAnchor.anchor.quote }}”</p>
+          <nldd-text v-if="anchor" size="sm" color="secondary">
+            <p>“{{ anchor.quote }}”</p>
           </nldd-text>
           <nldd-multi-line-text-field
             accessible-label="Nieuwe opmerking schrijven"

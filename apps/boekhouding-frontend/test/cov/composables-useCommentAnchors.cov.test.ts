@@ -6,6 +6,9 @@ import { setActivePinia, createPinia } from 'pinia'
 import { defineComponent, h, ref, nextTick, type Ref } from 'vue'
 import { mount, type VueWrapper } from '@vue/test-utils'
 
+// The try-out is off by default; these tests are about what it does when on.
+vi.hoisted(() => { vi.stubEnv('VITE_COMMENT_ANCHORS', 'true') })
+
 // Stub the API module so importing the collaboration store never makes real requests.
 vi.mock('../../src/api', () => ({
   commentsApi: { list: vi.fn(), create: vi.fn(), update: vi.fn(), delete: vi.fn(), resolve: vi.fn(), reopen: vi.fn() },
@@ -16,6 +19,7 @@ vi.mock('../../src/api', () => ({
 import {
   commentAnchors,
   pendingAnchor,
+  removeCommentAnchor,
   setCommentAnchor,
   useCommentAnchors,
   type CommentAnchor,
@@ -134,6 +138,30 @@ describe('useCommentAnchors', () => {
       localStorage.setItem(STORAGE_KEY, '{geen json')
       const fresh = await freshModule()
       expect(fresh.commentAnchors.value).toEqual({})
+    })
+
+    it('switched off, starts empty and clears what a test build stored', async () => {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ c1: anchor('bewaartermijn', 4) }))
+      vi.stubEnv('VITE_COMMENT_ANCHORS', 'false')
+      try {
+        const fresh = await freshModule()
+        expect(fresh.commentAnchorsEnabled).toBe(false)
+        expect(fresh.commentAnchors.value).toEqual({})
+        expect(localStorage.getItem(STORAGE_KEY)).toBeNull()
+        expect(fresh.useCommentAnchors(ref(null), vi.fn()).selectionIn('1.1')).toBeNull()
+      } finally {
+        vi.stubEnv('VITE_COMMENT_ANCHORS', 'true')
+      }
+    })
+
+    it('forgets the range of a removed comment, and leaves the rest', () => {
+      commentAnchors.value = { c1: anchor('een'), c2: anchor('twee', 10) }
+
+      removeCommentAnchor('c1')
+      removeCommentAnchor('onbekend')
+
+      expect(commentAnchors.value).toEqual({ c2: anchor('twee', 10) })
+      expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!)).toEqual(commentAnchors.value)
     })
 
     it('adds a range under its comment id and stores it', () => {

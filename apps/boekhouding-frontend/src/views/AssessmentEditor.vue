@@ -17,6 +17,8 @@ import {
   getPlainTextWithoutDefinitions,
   focusWhenReady,
   useNotification,
+  parseInstanceId,
+  shouldShowTask,
 } from '@overheid-assessment/core'
 import { assessments as assessmentsApi, type AssessmentInstance } from '../api'
 import { createApiPersistence } from '../ApiPersistence'
@@ -40,6 +42,7 @@ import { useBackLink } from '../composables/useBackLink'
 import { usePageTitle } from '../composables/usePageTitle'
 import { useFieldCommentIndicators } from '../composables/useFieldCommentIndicators'
 import { pendingAnchor, useCommentAnchors } from '../composables/useCommentAnchors'
+import { clearCommentDrafts } from '../commentDrafts'
 
 const props = defineProps<{
   assessmentId: string
@@ -75,6 +78,31 @@ const commentedRootTaskIds = computed(() => {
   return [...roots]
 })
 
+// A question can drop out of view while it has comments: another answer hides
+// it, or its instance of a repeating group was removed. Its button goes with
+// it, so this step lists those questions where the comments stay reachable.
+function isShown(instanceId: string): boolean {
+  let instance = taskStore.getInstanceById(instanceId)
+  if (!instance) return false
+  while (instance) {
+    if (!shouldShowTask(instance.taskId, instance.id, taskStore, answerStore)) return false
+    instance = instance.parentInstanceId ? taskStore.getInstanceById(instance.parentInstanceId) : null
+  }
+  return true
+}
+
+const hiddenCommentFields = computed(() => {
+  const step = taskStore.currentRootTaskId[taskStore.activeNamespace]
+  return [...collaborationStore.threadsByField.keys()]
+    .filter((fieldId) => taskStore.getRootTaskId(fieldId) === step && !isShown(fieldId))
+    .map((fieldId) => ({
+      fieldId,
+      // A schema update can drop a question that still has comments.
+      question: getPlainTextWithoutDefinitions(
+        taskStore.getTaskByIdFromNamespace(taskStore.activeNamespace, parseInstanceId(fieldId).taskId)?.task ?? fieldId),
+    }))
+})
+
 // The comments of one question open as a card at that question, so what is
 // said and what it is about stay in one glance.
 type PopoverElement = HTMLElement & { show?: () => void; hide?: () => void }
@@ -95,11 +123,11 @@ function questionOf(fieldId: string): string {
   return label ? getPlainTextWithoutDefinitions(label.innerHTML).replace(/\s+/g, ' ').trim() : ''
 }
 
-async function openCommentCard(fieldId: string, button: HTMLElement) {
+async function openCommentCard(fieldId: string, button: HTMLElement, question = questionOf(fieldId)) {
   commentCard.value?.hide?.()
   cardFieldId.value = fieldId
   cardAnchor.value = button
-  cardQuestion.value = questionOf(fieldId)
+  cardQuestion.value = question
   const selection = canComment.value ? selectionIn(fieldId) : null
   pendingAnchor.value = selection && { fieldId, anchor: selection }
   await nextTick()
@@ -414,6 +442,7 @@ onUnmounted(() => {
   unmounted = true
   window.removeEventListener('beforeunload', handleBeforeUnload)
   collaborationStore.reset()
+  clearCommentDrafts()
 })
 
 const namespace = computed(() =>
@@ -621,6 +650,29 @@ const confirmDelete = async () => {
             <nldd-spacer size="16"></nldd-spacer>
           </template>
 
+          <template v-if="hiddenCommentFields.length > 0">
+            <nldd-banner
+              variant="accent"
+              icon="comment"
+              text="Opmerkingen bij vragen die nu niet getoond worden"
+              supporting-text="Een ander antwoord verbergt deze vragen, of ze hoorden bij een onderdeel dat is verwijderd."
+            >
+              <nldd-button-group slot="actions">
+                <nldd-button
+                  v-for="field in hiddenCommentFields"
+                  :key="field.fieldId"
+                  appearance="neutral-tinted"
+                  size="sm"
+                  start-icon="comment"
+                  :text="field.question"
+                  :accessible-label="`Opmerkingen bij: ${field.question}`"
+                  @click="openCommentCard(field.fieldId, $event.currentTarget, field.question)"
+                ></nldd-button>
+              </nldd-button-group>
+            </nldd-banner>
+            <nldd-spacer size="16"></nldd-spacer>
+          </template>
+
           </template>
         </Form>
     </div>
@@ -629,7 +681,7 @@ const confirmDelete = async () => {
          toggle for the popover, which would close the card the button opens. -->
     <Teleport to="body">
       <nldd-popover ref="commentCard" class="comment-card" :anchorElement.prop="cardAnchor"
-        placement="bottom-end" width="400px" :accessible-label="cardLabel"
+        placement="bottom-end" width="var(--primitives-area-480)" :accessible-label="cardLabel"
         @open="onCommentCardOpen" @close="onCommentCardClose">
         <!-- Keyed: going straight from one question to the next must not carry
              a draft or the resolved filter along. -->

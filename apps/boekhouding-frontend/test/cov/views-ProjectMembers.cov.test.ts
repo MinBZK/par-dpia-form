@@ -7,8 +7,10 @@ import type { Member } from '../../src/api'
 
 // ProjectMembers calls useRouter() at setup time even though it never navigates, so a push spy is required for mount() to succeed.
 const routerPush = vi.fn()
+const routeLeaveGuards: Array<() => boolean> = []
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push: routerPush }),
+  onBeforeRouteLeave: (guard: () => boolean) => { routeLeaveGuards.push(guard) },
 }))
 
 const backLinkSet = vi.fn()
@@ -86,6 +88,7 @@ const modalButton = (wrapper: MountedPage, text: string) =>
   wrapper.find(`nldd-modal-dialog nldd-button[text="${text}"]`)
 
 beforeEach(() => {
+  routeLeaveGuards.length = 0
   routerPush.mockReset()
   backLinkSet.mockReset()
   membersList.mockReset()
@@ -357,6 +360,33 @@ describe('ProjectMembers', () => {
       // Back to the current role: nothing to save.
       await select.setValue('editor')
       expect(saveButton(wrapper).exists()).toBe(false)
+    })
+
+    it('asks before leaving with a role chosen but not saved', async () => {
+      const wrapper = await mountPage()
+      const leave = routeLeaveGuards.at(-1)!
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+      const unload = () => {
+        const event = new Event('beforeunload', { cancelable: true }) as BeforeUnloadEvent
+        window.dispatchEvent(event)
+        return event.defaultPrevented
+      }
+      expect(leave()).toBe(true)
+      expect(unload()).toBe(false)
+      expect(confirm).not.toHaveBeenCalled()
+
+      await wrapper.findAll('select.member-select')[1].setValue('viewer')
+
+      expect(leave()).toBe(false)
+      expect(confirm).toHaveBeenCalledWith(
+        'Je hebt een rol gewijzigd maar nog niet opgeslagen. Wil je deze pagina verlaten?')
+      confirm.mockReturnValue(true)
+      expect(leave()).toBe(true)
+      expect(unload()).toBe(true)
+
+      wrapper.unmount()
+      expect(unload()).toBe(false)
+      confirm.mockRestore()
     })
 
     it('saves, refreshes, confirms in a status banner and returns focus to the select', async () => {

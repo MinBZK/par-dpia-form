@@ -150,9 +150,9 @@ describe('router beforeEach guard', () => {
 describe('page title', () => {
   it('names the page first and the site last', async () => {
     await router.push('/projecten')
-    expect(document.title).toBe('Projecten – Invulhulpen')
+    expect(document.title).toBe('Projecten - Invulhulpen')
     await router.push('/toegankelijkheid')
-    expect(document.title).toBe('Toegankelijkheidsverklaring – Invulhulpen')
+    expect(document.title).toBe('Toegankelijkheidsverklaring - Invulhulpen')
   })
 
   it('gives every route a title', () => {
@@ -163,7 +163,7 @@ describe('page title', () => {
     await router.push('/privacy')
     mockIsAuthenticated.value = false
     await router.push('/projecten')
-    expect(document.title).toBe('Privacyverklaring – Invulhulpen')
+    expect(document.title).toBe('Privacyverklaring - Invulhulpen')
   })
 })
 

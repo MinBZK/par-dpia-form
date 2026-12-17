@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { onBeforeRouteLeave, useRouter } from 'vue-router'
 import { members as membersApi, type Member } from '../api'
 import { usePaginatedList } from '../composables/usePaginatedList'
 import { useBackLink } from '../composables/useBackLink'
@@ -60,6 +60,20 @@ const hasPendingRole = (member: Member) => {
 const onRoleInput = (member: Member, event: Event) => {
   pendingRoles.value = { ...pendingRoles.value, [member.userId]: (event.target as HTMLSelectElement).value }
 }
+
+// The select already shows the new role, so leaving would lose it unnoticed.
+const hasUnsavedRoles = () => memberList.value.some(hasPendingRole)
+const UNSAVED_ROLES = 'Je hebt een rol gewijzigd maar nog niet opgeslagen. Wil je deze pagina verlaten?'
+
+onBeforeRouteLeave(() => !hasUnsavedRoles() || window.confirm(UNSAVED_ROLES))
+
+function handleBeforeUnload(event: BeforeUnloadEvent) {
+  if (!hasUnsavedRoles()) return
+  event.preventDefault()
+  // Some browsers still only honour the legacy returnValue.
+  event.returnValue = ''
+}
+window.addEventListener('beforeunload', handleBeforeUnload)
 
 const ownerCount = computed(() => memberList.value.filter(m => m.role === 'owner').length)
 
@@ -162,6 +176,7 @@ const onDialogClose = () => {
 
 onBeforeUnmount(() => {
   deleteDialogRef.value?.hide?.()
+  window.removeEventListener('beforeunload', handleBeforeUnload)
 })
 
 const confirmRemove = async () => {

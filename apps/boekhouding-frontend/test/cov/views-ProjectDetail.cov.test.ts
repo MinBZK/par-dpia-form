@@ -312,7 +312,7 @@ describe('ProjectDetail', () => {
 
     it('refines the page title with the project name', async () => {
       await mountDetail({ project: makeProject({ name: 'Klantportaal' }) })
-      expect(document.title).toBe('Klantportaal – Invulhulpen')
+      expect(document.title).toBe('Klantportaal - Invulhulpen')
     })
 
     it('saves a changed name and updates the project', async () => {

@@ -11,8 +11,9 @@ import OpenTextToolbar from '../../src/components/task/OpenTextToolbar.vue'
 function fakeEditor(active: Record<string, boolean | number> = {}, doc = '') {
   const calls: string[] = []
   const el = document.createElement('div') as HTMLElement & Record<string, unknown>
-  // The caret sits at the end of `doc`; dispatch records where it is moved to.
-  const selection = { main: { to: doc.length } }
+  // A selection that ends at the end of `doc`; dispatch records where the
+  // caret is moved to.
+  const selection = { main: { empty: false, to: doc.length } }
   const moves: number[] = []
   el.view = {
     state: {
@@ -242,6 +243,16 @@ describe('OpenTextToolbar.vue', () => {
       const wrapper = mountToolbar(el)
       await emitValues(wrapper, 'Nadruk', ['strikethrough'])
       expect(moves).toEqual([6])
+    })
+
+    it('leaves the caret between the new markers when nothing was selected', async () => {
+      // Clicking Vet in an empty spot is a way to start typing bold text.
+      const { el, calls, moves, selection } = fakeEditor({}, '****')
+      selection.main = { empty: true, to: 2 }
+      const wrapper = mountToolbar(el)
+      await emitValues(wrapper, 'Nadruk', ['bold'])
+      expect(calls).toEqual(['bold'])
+      expect(moves).toEqual([])
     })
 
     it('does not touch the caret for a line command', async () => {

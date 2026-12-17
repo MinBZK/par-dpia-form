@@ -4,6 +4,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { nextTick } from 'vue'
 import { mount, flushPromises, DOMWrapper } from '@vue/test-utils'
+import { keepCommentDraft, takeCommentDraft } from '../../src/commentDrafts'
 
 const routerPush = vi.fn()
 vi.mock('vue-router', () => ({
@@ -37,6 +38,7 @@ const {
   anchorsHolder,
   selectionIn,
   pendingAnchor,
+  shouldShowTask,
 } = vi.hoisted(() => {
   const { reactive, ref } = require('vue')
   const FormTypeMock = { DPIA: 'dpia', PRE_SCAN: 'prescan', IAMA: 'iama' } as const
@@ -54,6 +56,8 @@ const {
     setActiveNamespace: vi.fn((ns: string) => { taskStore.activeNamespace = ns }),
     init: vi.fn(),
     getRootTaskId: vi.fn(),
+    getInstanceById: vi.fn(),
+    getTaskByIdFromNamespace: vi.fn(),
   })
   const answerStore: any = reactive({
     answers: {} as Record<string, unknown>,
@@ -106,6 +110,7 @@ const {
     syncFailing: false,
     commentActionError: null as { message: string; retryable: boolean } | null,
     unresolvedCountByField: new Map<string, number>(),
+    threadsByField: new Map<string, unknown[]>(),
     load: vi.fn().mockResolvedValue(undefined),
     startPolling: vi.fn(),
     reset: vi.fn(),
@@ -139,6 +144,7 @@ const {
     anchorsHolder.onAnnotationClick = onAnnotationClick
     return { selectionIn }
   })
+  const shouldShowTask = vi.fn(() => true)
 
   return {
     FormTypeMock,
@@ -162,6 +168,7 @@ const {
     anchorsHolder,
     selectionIn,
     pendingAnchor,
+    shouldShowTask,
   }
 })
 
@@ -205,6 +212,8 @@ vi.mock('@overheid-assessment/core', async () => ({
   exportToPdf,
   PERSISTENCE_KEY: Symbol('persistence'),
   sanitizeAnswers,
+  shouldShowTask,
+  parseInstanceId: (id: string) => ({ taskId: id.replace(/\[\d+\]$/, '') }),
   // The real one strips the definition panels a term carries.
   getPlainTextWithoutDefinitions: (html: string) => {
     const el = document.createElement('div')
@@ -320,6 +329,10 @@ beforeEach(async () => {
   taskStore.currentRootTaskId = { dpia: '0', prescan: '0' }
   taskStore.isInitialized = { dpia: false, prescan: false }
   taskStore.getRootTaskId.mockImplementation((id: string) => id)
+  taskStore.getInstanceById.mockImplementation((id: string) => ({ id, taskId: id, parentInstanceId: null }))
+  taskStore.getTaskByIdFromNamespace.mockReset()
+  shouldShowTask.mockReset()
+  shouldShowTask.mockReturnValue(true)
   answerStore.answers = {}
   conflictState.active = false
   conflictState.fields = []
@@ -341,6 +354,7 @@ beforeEach(async () => {
   collaborationStore.assessmentUpdatedAt = null
   collaborationStore.lastModifiedBySelf = true
   collaborationStore.unresolvedCountByField = new Map()
+  collaborationStore.threadsByField = new Map()
   collaborationStore.load.mockResolvedValue(undefined)
 
   assessmentsApi.get.mockResolvedValue(makeAssessment())
@@ -993,6 +1007,85 @@ describe('AssessmentEditor — comment card at a question', () => {
     expect(cardStub()!.getAttribute('data-field')).toBe('2.1')
     expect(card.show).toHaveBeenCalledTimes(1)
     wrapper.unmount()
+  })
+
+  describe('comments at a question that is not shown', () => {
+    // Step '0' holds every field below; '9.1' is in another step.
+    function setThreads(...fieldIds: string[]) {
+      collaborationStore.threadsByField = new Map(fieldIds.map((id) => [id, [{ id: `t-${id}` }]]))
+      taskStore.getRootTaskId.mockImplementation((id: string) => (id.startsWith('9.') ? '9' : '0'))
+      taskStore.getTaskByIdFromNamespace.mockImplementation((_ns: string, taskId: string) =>
+        ({ task: `Vraag <strong>${taskId}</strong>` }))
+    }
+
+    const banner = (wrapper: Awaited<ReturnType<typeof mountEditor>>) =>
+      wrapper.find('nldd-banner[icon="comment"]')
+
+    it('says nothing while every question with comments is on screen', async () => {
+      setThreads('2.1')
+      const { wrapper } = await mountWithCard()
+
+      expect(banner(wrapper).exists()).toBe(false)
+      wrapper.unmount()
+    })
+
+    it('names the questions of this step that an answer hides or that were removed', async () => {
+      setThreads('2.1', '2.2', '2.3[1]', '2.4', '9.1')
+      shouldShowTask.mockImplementation((taskId: string) => taskId !== '2.2' && taskId !== '9.1')
+      taskStore.getInstanceById.mockImplementation((id: string) => {
+        if (id === '2.3[1]') return null
+        if (id === '2.4') return { id, taskId: '2.4', parentInstanceId: '2.2' }
+        return { id, taskId: id, parentInstanceId: null }
+      })
+      const { wrapper } = await mountWithCard()
+
+      expect(banner(wrapper).attributes('text')).toBe('Opmerkingen bij vragen die nu niet getoond worden')
+      // 2.4 itself would show, but the group it is in does not.
+      expect(banner(wrapper).findAll('nldd-button').map((b) => [b.attributes('text'), b.attributes('accessible-label')]))
+        .toEqual([
+          ['Vraag 2.2', 'Opmerkingen bij: Vraag 2.2'],
+          ['Vraag 2.3', 'Opmerkingen bij: Vraag 2.3'],
+          ['Vraag 2.4', 'Opmerkingen bij: Vraag 2.4'],
+        ])
+      wrapper.unmount()
+    })
+
+    it('falls back to the field id for a question the schema no longer has', async () => {
+      setThreads('7.7')
+      taskStore.getInstanceById.mockReturnValue(null)
+      taskStore.getTaskByIdFromNamespace.mockReturnValue(null)
+      const { wrapper } = await mountWithCard()
+
+      expect(banner(wrapper).get('nldd-button').attributes('text')).toBe('7.7')
+      wrapper.unmount()
+    })
+
+    it('opens the comments of a hidden question at its button in the notice', async () => {
+      setThreads('2.2')
+      shouldShowTask.mockReturnValue(false)
+      const { wrapper, card } = await mountWithCard()
+      const button = banner(wrapper).get('nldd-button')
+
+      await button.trigger('click')
+      await nextTick()
+
+      expect(cardStub()!.getAttribute('data-field')).toBe('2.2')
+      expect(cardStub()!.getAttribute('data-question')).toBe('Vraag 2.2')
+      expect(card.anchorElement).toBe(button.element)
+      expect(card.getAttribute('accessible-label')).toBe('Opmerkingen bij: Vraag 2.2')
+      wrapper.unmount()
+    })
+  })
+
+  it('forgets unsent comment drafts when the editor closes', async () => {
+    const { wrapper } = await mountWithCard()
+    keepCommentDraft('2.1', {
+      newComment: 'Half af', anchor: null, replyingTo: null, replyBody: '', editingId: null, editBody: '',
+    })
+
+    wrapper.unmount()
+
+    expect(takeCommentDraft('2.1')).toBeUndefined()
   })
 
   it('ignores a click on a mark in a field that has no button', async () => {

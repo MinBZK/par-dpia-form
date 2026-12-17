@@ -9,6 +9,7 @@ import CommentCard from '../../src/components/CommentCard.vue'
 import { useCollaborationStore } from '../../src/stores/collaboration'
 import { commentAnchors, pendingAnchor } from '../../src/composables/useCommentAnchors'
 import type { CommentThread, CommentReply } from '../../src/api'
+import { clearCommentDrafts } from '../../src/commentDrafts'
 
 const mountedWrappers: Array<{ unmount: () => void }> = []
 
@@ -18,6 +19,7 @@ beforeEach(() => {
   localStorage.clear()
   commentAnchors.value = {}
   pendingAnchor.value = null
+  clearCommentDrafts()
 })
 
 afterEach(() => {
@@ -855,16 +857,19 @@ describe('CommentCard', () => {
       expect(spies.updateComment).toHaveBeenCalledWith('r1', 'reactie aangepast')
     })
 
-    it('gives a reply no actions when the user cannot comment', () => {
+    it('lets someone who can no longer comment delete, not edit, their own reply', () => {
       const { wrapper } = mountCard({
         role: 'viewer',
-        threads: [thread({ id: 'root', replies: [reply('r1', 'user-1', 'Sam')], resolvedAt: RESOLVED })],
+        threads: [thread({ id: 'root', replies: [
+          reply('r1', 'user-1', 'Sam'), reply('r2', 'other-user', 'Iemand'),
+        ], resolvedAt: RESOLVED })],
       })
 
-      const replyItem = wrapper.get('.comment-item--reply')
-      expect(replyItem.find('.comment-item__footer').exists()).toBe(false)
-      // Own reply, but a viewer: neither "Bewerk" nor "Verwijder", so no menu.
-      expect(replyItem.find('nldd-icon-button').exists()).toBe(false)
+      const [own, foreign] = wrapper.findAll('.comment-item--reply')
+      expect(own.find('.comment-item__footer').exists()).toBe(false)
+      // The same as for their own comment: taking back what you said stays possible.
+      expect(own.findAll('nldd-menu-item').map(i => i.attributes('text'))).toEqual(['Verwijder'])
+      expect(foreign.find('nldd-icon-button').exists()).toBe(false)
     })
 
     it('does not allow editing a foreign reply', () => {
@@ -981,6 +986,60 @@ describe('CommentCard', () => {
     })
   })
 
+  describe('a draft outlives the card', () => {
+    it('brings back a half-written comment and the text it points at', async () => {
+      const anchor = { start: 0, end: 5, quote: 'tekst' }
+      pendingAnchor.value = { fieldId: '1.1', anchor }
+      const first = mountCard()
+      await setFieldValue(first.wrapper.get('.comment-inline-form nldd-multi-line-text-field'), 'Half af')
+      first.wrapper.unmount()
+      pendingAnchor.value = null
+
+      const { wrapper } = mountCard()
+
+      expect(wrapper.get('.comment-inline-form nldd-multi-line-text-field').attributes('value')).toBe('Half af')
+      expect(wrapper.get('.comment-inline-form nldd-text').text()).toBe('“tekst”')
+    })
+
+    it('takes a fresh selection over the one the draft was started on', async () => {
+      pendingAnchor.value = { fieldId: '1.1', anchor: { start: 0, end: 3, quote: 'oud' } }
+      const first = mountCard()
+      await setFieldValue(first.wrapper.get('.comment-inline-form nldd-multi-line-text-field'), 'Half af')
+      first.wrapper.unmount()
+      pendingAnchor.value = { fieldId: '1.1', anchor: { start: 4, end: 8, quote: 'nieuw' } }
+
+      const { wrapper } = mountCard()
+
+      expect(wrapper.get('.comment-inline-form nldd-text').text()).toBe('“nieuw”')
+    })
+
+    it('brings back an open reply and an open edit', async () => {
+      const threads = [thread({ id: 'a' }), thread({ id: 'b' })]
+      const first = mountCard({ threads })
+      const replyForm = await openReply(first.wrapper)
+      await setFieldValue(replyForm.get('nldd-multi-line-text-field'), 'Mijn reactie')
+      first.wrapper.unmount()
+      expect(mountCard({ threads }).wrapper.get('.comment-reply-form nldd-multi-line-text-field')
+        .attributes('value')).toBe('Mijn reactie')
+
+      const third = mountCard({ threads })
+      await selectMenuItem(third.wrapper.findAll('.comment-thread')[1], 'Bewerk')
+      third.wrapper.unmount()
+      expect(mountCard({ threads }).wrapper.find('.comment-item__edit').exists()).toBe(true)
+    })
+
+    it('keeps nothing of a card that was left empty, or of another question', async () => {
+      const first = mountCard()
+      await setFieldValue(first.wrapper.get('.comment-inline-form nldd-multi-line-text-field'), '   ')
+      first.wrapper.unmount()
+      const other = mountCard({ fieldId: '1.2' })
+      await setFieldValue(other.wrapper.get('.comment-inline-form nldd-multi-line-text-field'), 'Elders')
+      other.wrapper.unmount()
+
+      expect(mountCard().wrapper.get('.comment-inline-form nldd-multi-line-text-field').attributes('value')).toBe('')
+    })
+  })
+
   describe('deleting asks first', () => {
     function stubDialog(wrapper: Card) {
       const host = deleteDialog(wrapper).element as HTMLElement & { show?: () => void; hide?: () => void }
@@ -1058,6 +1117,50 @@ describe('CommentCard', () => {
       const after = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true })
       window.dispatchEvent(after)
       expect(after.defaultPrevented).toBe(false)
+    })
+
+    it('keeps Tab from the card while the dialog is open, so the card stays', async () => {
+      const { wrapper } = mountCard({ threads: [thread({ id: 'a' })] })
+      const dialog = stubDialog(wrapper)
+      await selectMenuItem(wrapper, 'Verwijder')
+      const cardHears = vi.fn()
+      wrapper.element.parentElement!.addEventListener('keydown', cardHears)
+
+      const tab = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })
+      deleteDialog(wrapper).element.dispatchEvent(tab)
+      // The browser still moves the focus: inside a modal dialog it stays there.
+      expect(tab.defaultPrevented).toBe(false)
+      expect(cardHears).not.toHaveBeenCalled()
+      expect(dialog.hide).not.toHaveBeenCalled()
+
+      dialog.dispatchEvent(new Event('close'))
+      deleteDialog(wrapper).element.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }))
+      expect(cardHears).toHaveBeenCalledTimes(1)
+    })
+
+    it('forgets the text a deleted comment pointed at', async () => {
+      const anchor = { start: 0, end: 5, quote: 'tekst' }
+      commentAnchors.value = { a: anchor, b: anchor }
+      const { wrapper, store, spies } = mountCard({ threads: [thread({ id: 'a' }), thread({ id: 'b' })] })
+      removeOnDelete(store, spies.deleteComment)
+
+      await confirmDelete(wrapper.get('.comment-thread'), wrapper)
+
+      expect(commentAnchors.value).toEqual({ b: anchor })
+    })
+
+    it('reports a second deletion as well, though the message is the same', async () => {
+      const { wrapper, store, spies } = mountCard({ threads: [thread({ id: 'a' }), thread({ id: 'b' })] })
+      removeOnDelete(store, spies.deleteComment)
+      await confirmDelete(wrapper.get('.comment-thread'), wrapper)
+      const texts: string[] = []
+      new MutationObserver(() => texts.push(statusLine(wrapper).text()))
+        .observe(statusLine(wrapper).element, { childList: true, subtree: true, characterData: true })
+
+      await confirmDelete(wrapper.get('.comment-thread'), wrapper)
+
+      expect(texts).toEqual(['', 'Opmerking verwijderd'])
     })
 
     it('deletes once, however often the button is pressed', async () => {

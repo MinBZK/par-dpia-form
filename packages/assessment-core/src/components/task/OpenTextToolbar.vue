@@ -37,7 +37,7 @@ type TextEditorElement = HTMLElement & {
   /** CodeMirror's view, for placing the caret after an inline command. */
   view?: {
     state: {
-      selection: { main: { to: number } }
+      selection: { main: { empty: boolean; to: number } }
       doc: {
         lineAt: (pos: number) => { to: number }
         sliceString: (from: number, to: number) => string
@@ -86,9 +86,7 @@ onBeforeUnmount(() => {
  *
  * Reported to the NLDD team; see docs/nldd-feedback.md.
  */
-function collapseSelection() {
-  const view = props.editor?.view
-  if (!view) return
+function collapseSelection(view: NonNullable<TextEditorElement['view']>) {
   const { to } = view.state.selection.main
   const line = view.state.doc.lineAt(to)
   // Step over a run of closing marker characters directly after the selection.
@@ -114,9 +112,13 @@ const MARK_COMMANDS: Record<string, () => void> = {
   strikethrough: () => props.editor?.toggleStrikethrough?.(),
 }
 
+// Without a selection the command leaves an empty pair with the caret inside,
+// ready for typing; stepping past it would put the text outside the mark.
 function runMark(value: string) {
+  const view = props.editor?.view
+  const hadSelection = view?.state.selection.main.empty === false
   MARK_COMMANDS[value]?.()
-  collapseSelection()
+  if (hadSelection) collapseSelection(view!)
 }
 
 /** The marks on at the caret, in the space-separated form the control takes. */

@@ -256,7 +256,7 @@ describe('App.vue — page title and skip link', () => {
   it('names the overview page and skips past the banner to its heading', () => {
     const wrapper = mountApp()
 
-    expect(document.title).toBe('Overzicht – Invulhulpen')
+    expect(document.title).toBe('Overzicht - Invulhulpen')
     expect(skipLink(wrapper).attributes('slot')).toBe('header')
     expect(skipLink(wrapper).attributes('text')).toBe('Naar hoofdinhoud')
     expect(skipLink(wrapper).attributes('href')).toBe('#main-content')
@@ -265,9 +265,9 @@ describe('App.vue — page title and skip link', () => {
   })
 
   it.each([
-    ['goToPreScanDPIA', 'Pre-scan – Invulhulpen'],
-    ['goToDPIA', 'DPIA – Invulhulpen'],
-    ['goToIAMA', 'IAMA – Invulhulpen'],
+    ['goToPreScanDPIA', 'Pre-scan - Invulhulpen'],
+    ['goToDPIA', 'DPIA - Invulhulpen'],
+    ['goToIAMA', 'IAMA - Invulhulpen'],
   ] as const)('%s names the form in the title before its steps are loaded', async (navFn, title) => {
     const wrapper = mountApp()
     const nav = wrapper.findComponent(LandingStub).props('navigation') as NavigationFunctions
@@ -280,9 +280,9 @@ describe('App.vue — page title and skip link', () => {
   })
 
   it.each([
-    ['goToPreScanDPIA', FormType.PRE_SCAN, 'Inleiding – Pre-scan – Invulhulpen'],
-    ['goToDPIA', FormType.DPIA, 'Inleiding – DPIA – Invulhulpen'],
-    ['goToIAMA', FormType.IAMA, 'Inleiding – IAMA – Invulhulpen'],
+    ['goToPreScanDPIA', FormType.PRE_SCAN, 'Inleiding - Pre-scan - Invulhulpen'],
+    ['goToDPIA', FormType.DPIA, 'Inleiding - DPIA - Invulhulpen'],
+    ['goToIAMA', FormType.IAMA, 'Inleiding - IAMA - Invulhulpen'],
   ] as const)('%s adds the step to the title once the form has started', async (navFn, namespace, title) => {
     const wrapper = mountApp()
     const nav = wrapper.findComponent(LandingStub).props('navigation') as NavigationFunctions
@@ -309,7 +309,7 @@ describe('App.vue — page title and skip link', () => {
     wrapper.findComponent({ name: 'Form' }).vm.$emit('started')
     await wrapper.vm.$nextTick()
 
-    expect(document.title).toBe('DPIA – Invulhulpen')
+    expect(document.title).toBe('DPIA - Invulhulpen')
   })
 
   it('puts the current step first, as plain text, and follows a step change', async () => {
@@ -326,18 +326,18 @@ describe('App.vue — page title and skip link', () => {
     taskStore.currentRootTaskId[FormType.DPIA] = '1'
     await wrapper.vm.$nextTick()
     // The start page shows no step yet.
-    expect(document.title).toBe('DPIA – Invulhulpen')
+    expect(document.title).toBe('DPIA - Invulhulpen')
 
     wrapper.findComponent({ name: 'Form' }).vm.$emit('started')
     await wrapper.vm.$nextTick()
-    expect(document.title).toBe('Rechtsgrond x – DPIA – Invulhulpen')
+    expect(document.title).toBe('Rechtsgrond x - DPIA - Invulhulpen')
 
     taskStore.currentRootTaskId[FormType.DPIA] = '2'
     await wrapper.vm.$nextTick()
-    expect(document.title).toBe('Risico’s – DPIA – Invulhulpen')
+    expect(document.title).toBe('Risico’s - DPIA - Invulhulpen')
 
     nav.goToLanding()
     await wrapper.vm.$nextTick()
-    expect(document.title).toBe('Overzicht – Invulhulpen')
+    expect(document.title).toBe('Overzicht - Invulhulpen')
   })
 })
