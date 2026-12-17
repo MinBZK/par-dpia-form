@@ -23,17 +23,12 @@ build) staan kort onder "Onder de motorkap".
 * De pre-scan heeft een colofon, zoals de DPIA: versie, status, dossier,
   documentbeheerder en advies FG, en een onderdeel voor vaststelling en
   ondertekening.
-* Een geüploade afbeelding kan je nu ook verwijderen, niet alleen vervangen.
-  Bij meerdere afbeeldingen in één groep blijft de knop per afbeelding zoals
-  die was.
-* In de IAMA kan je bij vraag 2.2B.4 (dataminimalisatie) en vraag 3.1.1 (het
-  proces rond het algoritme) optioneel afbeeldingen toevoegen, zoals een
-  procesplaat.
-* In de IAMA staat onder vraag 1.3.1 en 1.3.2 een optioneel veld om je keuze
-  toe te lichten ([#567](https://github.com/MinBZK/par-dpia-form/issues/567)).
 
 ### Gewijzigd
 
+* In de IAMA linkt vraag 4.2.1 nu rechtstreeks naar de eisen voor hoog-risico
+  AI-systemen in de AI-verordening op EUR-Lex. De link naar de Beslishulp
+  AI-verordening gaat naar de nieuwe plek op algoritmes.overheid.nl.
 * In de DPIA heet het veld bij persoonsgegevens (vraag 2) nu "Bron
   persoonsgegevens" in plaats van "Bron betrokkenen", met de vraag of de
   persoonsgegevens via een derde partij zijn gekomen.
@@ -68,14 +63,16 @@ build) staan kort onder "Onder de motorkap".
   bij de Functionaris gegevensbescherming van BZK of de Autoriteit
   Persoonsgegevens.
 
-### Beveiliging
-
-* Bekende kwetsbaarheden in onderdelen van de server en de invulhulp zijn
-  verholpen door die onderdelen bij te werken (onder meer Fastify, dat
-  kwetsbaar was voor het omzeilen van aanmelding en validatie).
-
 ### Opgelost
 
+* In de uitkomst van de pre-scan sluiten de redenen onder "Een ... wordt
+  aanbevolen omdat:" weer aan op die kop. Bij het IAMA stond er een regel die
+  het advies herhaalde in plaats van een reden te geven
+  ([#323](https://github.com/MinBZK/par-dpia-form/issues/323)).
+* In de IAMA verwijst vraag 4.2.1 over hoog-risico AI-systemen nu naar de
+  eisen in hoofdstuk III, afdeling 2 van de AI-verordening. Er stond hoofdstuk
+  2, maar dat gaat over verboden AI-praktijken
+  ([#635](https://github.com/MinBZK/par-dpia-form/issues/635)).
 * Een nieuwe DPIA in het formulier zonder account neemt geen antwoorden meer
   over uit een pre-scan die je eerder in dezelfde sessie had ingevuld, en
   "Start nieuwe DPIA" begint echt leeg. Wil je de pre-scan meenemen, laad dan
@@ -92,6 +89,57 @@ build) staan kort onder "Onder de motorkap".
 * De tussenresultaten van de pre-scan noemen bij "DPIA verplicht" nu ook een
   enkele keuze uit de EDPB-lijst. Die viel weg zodra de DPIA om een andere
   reden verplicht was, bijvoorbeeld door de AP-lijst.
+
+### Beveiliging
+
+* Onderliggende pakketten bijgewerkt waarvoor beveiligingsmeldingen openstonden
+  (pyasn1, fast-uri, glob, minimatch). Voor wie de invulhulp gebruikt verandert
+  er niets.
+
+### Onder de motorkap
+
+* Dependencies bijgewerkt, waaronder Vue, Vite, vitest, marked en DOMPurify
+  (beveiligingsfix). De CSP-hashes van het zelfstandige formulier worden weer
+  ná het inlinen berekend. De RVO-stijlen blijven op 4.x: versie 5 laat
+  stijlen weg die de app nog gebruikt, en RVO maakt plaats voor NLDD (#537).
+
+## [2026.11.25]
+
+### Toegevoegd
+
+* Een geüploade afbeelding kan je nu ook verwijderen, niet alleen vervangen.
+  Bij meerdere afbeeldingen in één groep blijft de knop per afbeelding zoals
+  die was.
+* In de IAMA kan je bij vraag 2.2B.4 (dataminimalisatie) en vraag 3.1.1 (het
+  proces rond het algoritme) optioneel afbeeldingen toevoegen, zoals een
+  procesplaat.
+* In de IAMA staat onder vraag 1.3.1 en 1.3.2 een optioneel veld om je keuze
+  toe te lichten ([#567](https://github.com/MinBZK/par-dpia-form/issues/567)).
+
+### Beveiliging
+
+* Bekende kwetsbaarheden in onderdelen van de server en de invulhulp zijn
+  verholpen door die onderdelen bij te werken (onder meer Fastify, dat
+  kwetsbaar was voor het omzeilen van aanmelding en validatie).
+
+### Opgelost
+
+* Open je na een assessment een tweede assessment van hetzelfde soort zonder de
+  pagina te herladen, dan worden de antwoorden van de eerste niet langer
+  overschreven met die van de tweede. Dit kon de antwoorden van een assessment
+  ongemerkt wissen. Een eerdere versie is via de versiegeschiedenis terug te
+  zetten.
+* Heb je een assessment met hetzelfde account in twee tabbladen of op twee
+  apparaten open, dan overschrijft een wijziging in het ene tabblad niet langer
+  het werk uit het andere.
+* Werk je tegelijk met een collega in een assessment, dan wordt je eigen
+  wijziging weer opgeslagen nadat die van je collega is overgenomen. Dat gold
+  ook voor een keuze voor je eigen versie in het conflictvenster. Zo'n
+  wijziging bleef liggen tot je opnieuw iets aanpaste, en ging verloren als je
+  het venster eerder sloot.
+* Een wijziging die je vlak voor het wisselen van sectie of het verlaten van
+  het assessment maakt, wordt nu direct opgeslagen. Typte je binnen een halve
+  seconde voor zo'n klik, dan bleef die wijziging liggen of ging ze verloren.
 * De pre-scan weegt de vragen over categorieën betrokkenen en basisregistraties
   weer mee in de risicoscore. Die telden voor nul, ongeacht de aangevinkte
   antwoorden; een pre-scan kan nu op "DPIA verplicht" uitkomen waar eerder geen
@@ -102,6 +150,15 @@ build) staan kort onder "Onder de motorkap".
   valt ([#560](https://github.com/MinBZK/par-dpia-form/issues/560)).
 * De titelpagina van de PDF noemt de invulhulpen voor pre-scan, DPIA en IAMA,
   in plaats van de oude naam "DPIA Rapportagemodel Editor".
+
+### Onder de motorkap
+
+* Een editor slaat alleen nog op zolang de gegevens in beeld bij zijn eigen
+  assessment horen. Dat is een extra vangnet tegen het overschrijven van een
+  ander assessment.
+* De boekhouding-frontend doorstaat de volledige type-check weer. Achttien
+  typefouten in de opslaglogica en de versiegeschiedenis zijn opgelost, zonder
+  gedragsverandering.
 
 ## [2026.8.25]
 
@@ -555,7 +612,8 @@ build) staan kort onder "Onder de motorkap".
 
 * Projectopzet en eerste dependency-configuratie.
 
-[Unreleased]: https://github.com/MinBZK/par-dpia-form/compare/v2026.8.25...HEAD
+[Unreleased]: https://github.com/MinBZK/par-dpia-form/compare/v2026.11.25...HEAD
+[2026.11.25]: https://github.com/MinBZK/par-dpia-form/releases/tag/v2026.11.25
 [2026.8.25]: https://github.com/MinBZK/par-dpia-form/releases/tag/v2026.8.25
 [2026.8.24]: https://github.com/MinBZK/par-dpia-form/releases/tag/v2026.8.24
 [2026.6.20]: https://github.com/MinBZK/par-dpia-form/releases/tag/v2026.6.20

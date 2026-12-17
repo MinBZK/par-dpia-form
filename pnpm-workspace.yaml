@@ -11,16 +11,26 @@ allowBuilds:
 
 # Force patched versions of vulnerable transitives. pnpm 11 no longer reads the
 # package.json "pnpm" field, so overrides live here.
-# - fast-uri: host-confusion advisories; ajv, json-schema-resolver and
-#   fast-json-stringify are all on their latest release, so pin per major line.
+# - fast-uri: host-confusion, scheme-spoofing and path-equivalence advisories
+#   (fixed in 3.1.9 / 4.2.3); ajv, json-schema-resolver and fast-json-stringify
+#   are all on their latest release, so pin per major line.
 # - undici >=7.28.0 fixes 7 advisories; jsdom allows ^7.25.0, so this stays in range.
 # - the deprecated @esbuild-kit pins esbuild ~0.18.20 (dev-server SSRF advisory);
 #   scope the bump to that chain only so vite/vitest keep their own esbuild.
 # - source-map-js >=1.2.2 fixes an event-loop DoS (GHSA-68fv-2mgg-jv7q);
 #   @vue/compiler-* still allows the vulnerable 1.x range.
+# - glob >=14.0.6 fixes two ignore-pattern advisories; there is no 13.x fix.
+#   @fastify/static 10 (via @fastify/swagger-ui) calls glob exactly as
+#   @fastify/static 11 does, and 11 depends on glob ^14.
+# - js-beautify (via @vue/test-utils, tests only) uses glob and editorconfig
+#   only in its CLI. editorconfig 4 moves to minimatch 11 (minimatch 10 has
+#   advisories without a 10.x fix).
 overrides:
-  'fast-uri@3': '^3.1.6'
-  'fast-uri@4': '^4.1.3'
+  'fast-uri@3': '^3.1.9'
+  'fast-uri@4': '^4.2.3'
   undici: '^7.28.0'
   '@esbuild-kit/core-utils>esbuild': '^0.25.4'
   source-map-js: '^1.2.2'
+  '@fastify/static>glob': '^14.0.6'
+  'js-beautify>glob': '^14.0.6'
+  'js-beautify>editorconfig': '^4.0.3'
