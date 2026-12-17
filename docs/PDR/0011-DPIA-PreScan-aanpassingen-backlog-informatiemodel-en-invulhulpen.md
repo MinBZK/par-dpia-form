@@ -74,7 +74,7 @@ Waar de DPIA zichzelf noemt, staat in de pre-scan "pre-scan". De automatisch toe
 | Pre-scan, resultaatpagina (toegevoegd, geen voorstel uit de backlog) | "Dit advies is pas volledig als alle vragen zijn ingevuld." |
 | Startpagina, bij Inloggen | "Op dit moment is alleen het SSO-systeem van de Rijksoverheid aangesloten." |
 | Over Invulhulpen | "Heb je vragen of tips om de invulhulpen te verbeteren? Mail dan naar privacy-ciorijk@minbzk.nl." |
-| Privacyverklaring, klacht indienen | "Als je een klacht hebt over de verwerking van je persoonsgegevens, kun je deze indienen via privacy-ciorijk@minbzk.nl. Word je klacht niet naar tevredenheid opgelost, dan kun je een klacht indienen bij de Functionaris gegevensbescherming van het ministerie van Binnenlandse Zaken of bij de Autoriteit Persoonsgegevens." |
+| Privacyverklaring, klacht indienen | "Als je een klacht hebt over de verwerking van je persoonsgegevens, kun je deze indienen via privacy-ciorijk@minbzk.nl. Wordt je klacht niet naar tevredenheid opgelost, dan kun je een klacht indienen bij de Functionaris gegevensbescherming van het ministerie van Binnenlandse Zaken of bij de Autoriteit Persoonsgegevens." |
 
 Aangepast ten opzichte van het voorstel:
 
@@ -85,7 +85,6 @@ Aangepast ten opzichte van het voorstel:
 | Privacyverklaring | vai | via | spelling |
 | Privacyverklaring | RIG@rijksoverheid.nl | privacy-ciorijk@minbzk.nl | klachten gaan naar CIO Rijk |
 | Privacyverklaring | "…minbzk.nl ." | "…minbzk.nl." | spatie voor de punt |
-| Privacyverklaring | Wordt je klacht | Word je klacht | spelling |
 | Privacyverklaring | Binnenlandse zaken | Binnenlandse Zaken | spelling |
 | Pre-scan, inleiding | "DPIA  nodig" | "DPIA nodig" | dubbele spatie |
 | Pre-scan, inleiding | "…herbruikbare informatie" | "…herbruikbare informatie." | ontbrekende punt |
