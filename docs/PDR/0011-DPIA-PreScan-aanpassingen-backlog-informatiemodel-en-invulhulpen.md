@@ -90,7 +90,7 @@ Aangepast ten opzichte van het voorstel:
 | Pre-scan, inleiding | "DPIA  nodig" | "DPIA nodig" | dubbele spatie |
 | Pre-scan, inleiding | "…herbruikbare informatie" | "…herbruikbare informatie." | ontbrekende punt |
 | Pre-scan 0.5.2 | "…in een cloudregister" | "…in een cloudregister." | ontbrekende punt |
-| Over Invulhulpen | "…privacy-ciorijk@minbzk.nl" | "…privacy-ciorijk@minbzk.nl." | ontbrekende punt |
+| Over Invulhulpen | "…mail dan naar privacy-ciorijk@minbzk.nl" | "…mail dan naar privacy-ciorijk@minbzk.nl." | ontbrekende punt |
 
 Waar het voorstel de plek openliet, is gekozen voor: het mailadres op "Over Invulhulpen" (het voorstel noemde ook de startpagina), de SSO-zin alleen voor wie niet is ingelogd, en de cloudmelding als informatieblok dat alleen verschijnt bij "Ja" op 0.5.1.
 
