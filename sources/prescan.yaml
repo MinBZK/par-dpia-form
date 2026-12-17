@@ -709,7 +709,7 @@ tasks:
         repeatable: false
         calculation:
           scoreKey: "internationale_doorgifte"
-          expression: "(bool(answers('2.1.1')) == true && ((bool(answers('0.4.1')) == true && (answers('2.1.3') == 'Buiten EER' || answers('2.1.4') == 'Buiten EER')) || bool(answers('2.1.8')) == true)) ? 2 : ((bool(answers('2.1.1')) == true && bool(answers('2.1.8')) != true && (bool(answers('0.4.1')) != true || (bool(answers('0.4.1')) == true && answers('2.1.3') != 'Buiten EER' && answers('2.1.4') != 'Buiten EER'))) || (bool(answers('2.1.1')) != true && bool(answers('0.4.1')) == true && (answers('2.1.3') == 'Buiten EER' || answers('2.1.4') == 'Buiten EER'))) ? 1 : 0"
+          expression: "(bool(answers('2.1.1')) == true && ((bool(answers('0.5.1')) == true && (answers('2.1.3') == 'Buiten EER' || answers('2.1.4') == 'Buiten EER')) || bool(answers('2.1.8')) == true)) ? 2 : ((bool(answers('2.1.1')) == true && bool(answers('2.1.8')) != true && (bool(answers('0.5.1')) != true || (bool(answers('0.5.1')) == true && answers('2.1.3') != 'Buiten EER' && answers('2.1.4') != 'Buiten EER'))) || (bool(answers('2.1.1')) != true && bool(answers('0.5.1')) == true && (answers('2.1.3') == 'Buiten EER' || answers('2.1.4') == 'Buiten EER'))) ? 1 : 0"
           riskScore:
             - when: "internationale_doorgifte == 0"
               value: 0

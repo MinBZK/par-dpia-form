@@ -89,6 +89,13 @@ build) staan kort onder "Onder de motorkap".
 * De tussenresultaten van de pre-scan noemen bij "DPIA verplicht" nu ook een
   enkele keuze uit de EDPB-lijst. Die viel weg zodra de DPIA om een andere
   reden verplicht was, bijvoorbeeld door de AP-lijst.
+* In de pre-scan telt internationale doorgifte weer zwaarder mee in de
+  risicoscore als er een cloudoplossing wordt gebruikt en de opslag of de
+  support buiten de EER plaatsvindt. Die situatie telde voor 1 punt in plaats
+  van 2, omdat de berekening nog naar het oude nummer van de cloudvraag
+  verwees. Een pre-scan kan daardoor nu op "DPIA verplicht" uitkomen waar
+  eerder geen verplichting volgde
+  ([#281](https://github.com/MinBZK/par-dpia-form/issues/281)).
 
 ### Beveiliging
 
