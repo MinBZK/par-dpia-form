@@ -35,7 +35,6 @@ const {
 } = usePaginatedList<Member>((page, pageSize) => membersApi.list(props.projectId, page, pageSize), (m) => m.userId)
 const loading = ref(true)
 const inviteEmail = ref('')
-const inviteEmailError = ref('')
 const inviteRole = ref<'owner' | 'editor' | 'commenter' | 'viewer'>('editor')
 const error = ref<string | null>(null)
 const notice = ref<string | null>(null)
@@ -94,23 +93,10 @@ function fieldValue(event: Event): string {
   return (event as CustomEvent).detail?.value ?? (event.target as HTMLInputElement).value
 }
 
-// Own rules, DS presentation: nldd-form carries novalidate so the browser does
-// not intercept with its own bubble before this runs.
-const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-
 const handleInvite = async () => {
   error.value = null
   notice.value = null
   const address = inviteEmail.value.trim()
-  if (!address) {
-    inviteEmailError.value = 'Vul een e-mailadres in.'
-    return
-  }
-  if (!EMAIL_SHAPE.test(address)) {
-    inviteEmailError.value = 'Vul een geldig e-mailadres in, bijvoorbeeld naam@organisatie.nl.'
-    return
-  }
-  inviteEmailError.value = ''
 
   try {
     await membersApi.add(props.projectId, address, inviteRole.value)
@@ -318,26 +304,22 @@ const supportingText = (member: Member) => {
       <h2>Lid toevoegen</h2>
 
       <nldd-container max-width="32rem">
-      <nldd-form novalidate>
+      <nldd-form>
         <!-- Own <form> as direct child: that is the framework-friendly mode, so
              the component mirrors attributes instead of migrating Vue's nodes. -->
-        <!-- novalidate: the browser would stop an empty or malformed address
-             without a message; handleInvite says what is wrong. -->
-        <form novalidate @submit.prevent="handleInvite">
+        <form @submit.prevent="handleInvite">
         <nldd-form-field label="E-mailadres">
           <nldd-text-field
             input-id="inviteEmail"
             type="email"
             required
             :value="inviteEmail"
-            :invalid="inviteEmailError ? true : undefined"
-            :unmet="inviteEmailError ? 'invite-email-error' : undefined"
-            @input="inviteEmail = fieldValue($event); inviteEmailError = ''"
+            @input="inviteEmail = fieldValue($event)"
           ></nldd-text-field>
-          <!-- An item without a rule only shows once the field names its id in
-               `unmet`. Inside an nldd-form-field the list needs no `for`. -->
-          <nldd-validation-list v-if="inviteEmailError">
-            <nldd-validation-item id="invite-email-error">{{ inviteEmailError }}</nldd-validation-item>
+          <!-- ^$| lets an empty value pass: on a required field a failing item hides
+               the design system's own "Dit veld is verplicht." -->
+          <nldd-validation-list>
+            <nldd-validation-item id="invite-email-domain" match="^$|@[^@\s]+\.[^@\s]+">Een geldig e-mailadres zoals naam@voorbeeld.nl.</nldd-validation-item>
           </nldd-validation-list>
         </nldd-form-field>
         <nldd-form-field label="Rol">
