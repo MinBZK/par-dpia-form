@@ -19,6 +19,8 @@ build) staan kort onder "Onder de motorkap".
 
 * Diverse dependency-updates (o.a. Vite 8.4.3, vue-router 5.7, Fastify 5.12.9,
   Playwright 1.66, marked 18.4.2, pyyaml 6.0.5, zad-actions 4.5.1).
+* De markdown-renderer van de verdwenen leesweergave is opgeruimd. De
+  PDF-export verandert niet.
 
 ## [2026.12.18]
 

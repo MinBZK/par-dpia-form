@@ -1,43 +1,5 @@
-import { Marked, type Tokens, type Token, type MarkedToken } from 'marked'
+import { Marked, type Token, type MarkedToken } from 'marked'
 import type { Content } from 'pdfmake/interfaces'
-import { escapeHtml } from './escapeHtml'
-
-// Marked instance with a custom renderer that acts as an allowlist.
-// Only safe HTML tags are produced; raw HTML input and images are stripped.
-// Links are rendered with target="_blank" and rel="noopener noreferrer".
-const safeMarked = new Marked({
-  breaks: true,
-  renderer: {
-    html() { return '' },
-    image() { return '' },
-    link({ href, tokens }: Tokens.Link) {
-      const text = this.parser.parseInline(tokens)
-      if (!/^https?:\/\/|^mailto:/i.test(href)) return text
-      // Escape href: marked keeps quotes/spaces in <...> destinations (attribute-breakout XSS).
-      return `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${text}</a>`
-    },
-    checkbox({ checked }: Tokens.Checkbox) {
-      return checked ? '&#x2611; ' : '&#x2610; '
-    },
-    listitem(item: Tokens.ListItem) {
-      const content = this.parser.parse(item.tokens)
-      if (item.task) return `<li class="task-list-item">${content}</li>\n`
-      return `<li>${content}</li>\n`
-    },
-    // All remaining methods use the default renderer (safe tags only)
-  },
-})
-
-/**
- * Parse markdown to sanitized HTML for preview rendering.
- * Uses an allowlist renderer: only safe tags (p, strong, em, ul, ol, li, h1-h3,
- * code, pre, blockquote, hr, br, del, a) are produced. Raw HTML and images
- * are stripped. Links open in a new tab.
- */
-export function renderMarkdownToHtml(markdown: string): string {
-  if (!markdown) return ''
-  return safeMarked.parse(markdown, { async: false }) as string
-}
 
 // ---------------------------------------------------------------------------
 // Markdown → pdfmake Content
@@ -94,7 +56,7 @@ function processInlineTokens(tokens: Token[]): PdfText[] {
         parts.push(t.text)
         break
       case 'html':
-        // Mirrors the HTML renderer above, which drops raw HTML as well.
+        // Raw HTML is dropped, not printed as literal markup.
         break
       default:
         parts.push((t as { text: string }).text)
