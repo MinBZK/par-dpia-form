@@ -77,6 +77,17 @@ tasks:
         type:
           - task_group
         repeatable: false
+      - task: AI tools in dit assessment
+        id: "0.5"
+        is_official_id: false
+        description: |
+          In dit assessment kan er gebruik gemaakt worden van twee AI tools: "Tekst herformuleren" en "Krijg suggesties". Het AI model wat hiervoor wordt gebruikt is <a href = "https://docs.ssc-ict.nl/vlam-chat/" target = _blank> VLAM </a>. 
+
+          De knop "Text herformuleren" kan gebruikt worden om een antwoord anders te verwoorden of duidelijker te maken. U krijgt het opnieuw geformuleerde antwoord te zien en kan zelf beslissen of dit acceptabel is. AI modellen kunnen altijd fouten maken: controleer het antwoord goed.
+          De knop "Krijg suggesties" kan gebruikt worden om uw antwoord uit te breiden. Het AI systeem kijkt of er nog mogelijke toevoegingen zijn voor het antwoord en zal suggesties aanbieden op basis van bestaande bronnen; zo kunt u dus zien waar de informatie vandaan komt. Vertrouw nooit blind op de suggesties van een AI model.
+        type:
+          - task_group
+        repeatable: false
 
 
   - task: Doel en noodzaak van het systeem
