@@ -15,6 +15,11 @@ build) staan kort onder "Onder de motorkap".
 
 ## [Unreleased]
 
+### Opgelost
+
+* Vet en cursief in open tekstvelden komen weer in de PDF-export. Die tekst
+  verscheen eerder als gewone tekst.
+
 ### Onder de motorkap
 
 * Diverse dependency-updates (o.a. Vite 8.4.3, vue-router 5.7, Fastify 5.12.9,
