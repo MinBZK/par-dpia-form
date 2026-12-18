@@ -4,7 +4,7 @@
 |------------|----------|-------------------|------|---------|-------------------|
 | 0 | Inleiding | Dit is het rapportagemodel van het Rijksmodel DPIA. Een DPIA wordt uitgevoerd door de 17 paragraf... | open_text |  |  |
 | 1 | Voorstel | Beschrijf het voorstel waar de DPIA op toeziet op hoofdlijnen en benoem hoe het voorstel tot stan... | task_group |  |  |
-| 1.1 |   Voorstel |  | open_text |  | AIIA: [{'id': '1.1.1', 'type': 'suggestion'}] |
+| 1.1 |   Voorstel |  | open_text |  | AIIA: [{'id': '1.1.1', 'type': 'suggestion', 'message': 'Vul aan met titel, verwachte tijdsperiode, plaats, doelgroepen en domein.'}] |
 | 1.2 |   Afbeeldingen | Afbeeldingen | task_group |  |  |
 | 1.2.1 |     Afbeelding | Upload een afbeelding. Optioneel kan je een titel, omschrijving en bron toevoegen. | image |  |  |
 | 2 | Persoonsgegevens | Beschrijf alle persoonsgegevens die worden verwerkt. Classificeer deze persoonsgegevens naar: <br... | task_group |  |  |
@@ -19,7 +19,7 @@
 | 2.1.8 |     Bron tool/platform |  | text_input |  | Show if 2.1.6 |
 | 2.1.9 |     Rechtsgrond verstrekking |  | text_input |  | Show if 2.1.6 |
 | 2.3 |   Aanvullende informatie over de persoonsgegevens | Gebruik dit optionele tekstveld voor extra toelichting op de ingevulde vragen. | open_text |  |  |
-| 3 | Gegevensverwerking | Geef alle gegevensverwerkingen weer en geef aan welke persoonsgegevens van welke categorieën betr... | task_group |  |  |
+| 3 | Gegevensverwerking | Geef alle gegevensverwerkingen weer en geef aan welke persoonsgegevens van welke categorieën betr... | task_group |  | AIIA: [{'id': '5.1.1', 'type': 'inspiration', 'message': 'Vul aan met welke data wordt gebruikt, het formaat, de actualiteit en betrouwbaarheid van de data, pre-processing en data zonder persoonsgegevens.'}] |
 | 3.1 |   Gegevensverwerking, Categorieën betrokkenen & persoonsgegevens | Verwerk elke gegevensverwerking afzonderlijk en klik op '+ Voeg extra gegevensverwerking, categorieën betrokkenen & persoonsgegevens' om een nieuwe gegevensverwerking toe te voegen. | task_group |  |  |
 | 3.1.1 |     Gegevensverwerking naam |  | text_input |  |  |
 | 3.1.2 |     Gegevensverwerking beschrijving |  | text_input |  |  |
@@ -27,12 +27,12 @@
 | 3.2 |   Aanvullende informatie over de gegevensverwerking | Gebruik dit optionele tekstveld voor extra toelichting op de ingevulde vragen. | open_text |  |  |
 | 3.3 |   Samenhang gegevensverwerkingen |  | task_group |  |  |
 | 3.3.1 |     Samenhang tussen de gegevensverwerkingen | Voeg een link toe naar de plek waar de afbeelding is opgeslagen. Dit kan een link naar een samenwerkruimte, een gedeelde map of een andere specifieke opslaglocatie zijn. | text_input |  |  |
-| 4 | Technieken en methoden van de gegevensverwerkingen | Beschrijf op welke wijze en met gebruikmaking van welke technieken en methoden van gegevensverwer... | open_text |  | AIIA: [{'id': '1.2.1', 'type': 'suggestion'}, {'id': '4.3.2', 'type': 'inspiration', 'message': 'let op....'}] |
+| 4 | Technieken en methoden van de gegevensverwerkingen | Beschrijf op welke wijze en met gebruikmaking van welke technieken en methoden van gegevensverwer... | open_text |  | AIIA: [{'id': '1.2.1', 'type': 'inspiration', 'message': 'Vul aan met het type algoritme en data die geen persoonsgegevens zijn.'}, {'id': '4.3.2', 'type': 'inspiration', 'message': 'Vul aan met de architectuur, beveiliging, onderhoud, locatie en hard- en software-eisen.'}] |
 | 5 | Verwerkingsdoeleinden | Beschrijf de doeleinden van alle gegevensverwerkingen. | task_group |  |  |
 | 5.1 |   Gegevensverwerking & verwerkingsdoeleinde | De gegevensverwerking naam wordt overgenomen uit vraag 3. | task_group |  | Copy from 3.1.1 |
 | 5.1.1 |     Verwerkingsdoeleinde |  | open_text |  |  |
 | 5.2 |   Aanvullende informatie over de verwerkingsdoeleinden | Gebruik dit optionele tekstveld voor extra toelichting op de ingevulde vragen. | open_text |  |  |
-| 6 | Betrokken partijen | Benoem alle partijen die betrokken zijn en deel deze in per gegevensverwerking. Deel deze partije... | task_group |  | AIIA: [{'id': '1.3.1', 'type': 'inspiration'}, {'id': '1.3.2', 'type': 'inspiration'}] |
+| 6 | Betrokken partijen | Benoem alle partijen die betrokken zijn en deel deze in per gegevensverwerking. Deel deze partije... | task_group |  | AIIA: [{'id': '1.3.1', 'type': 'inspiration', 'message': 'Vul aan met de AIIA-specifieke rollen, contractuele afspraken over eigenaarschap en beheer van het model.'}, {'id': '1.3.2', 'type': 'suggestion', 'message': "Vul aan met de betrokkenen die impact ondervinden, ook groepen zonder persoonsgegevens (zoals organisaties), en de afstemming met stakeholders en verzamelde feedback. Let op: het AIIA begrip 'betrokkene' is breder dan binnen het DPIA"}] |
 | 6.1 |   Gegevensverwerking betrokken partijen |  | task_group |  | Copy from 3.1.1 |
 | 6.1.1 |     Betrokken partij |  | task_group |  |  |
 | 6.1.1.1 |       Partij naam |  | text_input |  |  |
@@ -58,7 +58,7 @@
 | 9.1.1.1 |       Juridisch en/of beleidsmatig kader |  | text_input |  |  |
 | 9.1.1.2 |       Wetsartikelen |  | text_input |  |  |
 | 9.2 |   Aanvullende informatie over het juridische en beleidsmatig kader | Gebruik dit optionele tekstveld voor extra toelichting op de ingevulde vragen. | open_text |  |  |
-| 10 | Bewaartermijnen | Bepaal de bewaartermijnen van de persoonsgegevens aan de hand van de gegevensverwerkingen en de v... | task_group |  |  |
+| 10 | Bewaartermijnen | Bepaal de bewaartermijnen van de persoonsgegevens aan de hand van de gegevensverwerkingen en de v... | task_group |  | AIIA: [{'id': '7.4.1', 'type': 'suggestion', 'message': 'Vul aan met opslag en versiebeheer van het model en data zonder persoonsgegevens; beschrijf waar en hoe de logs worden bewaard.'}] |
 | 10.1 |   Gegevensverwerking, verwerkingsdoeleinde, categorie betrokkene & persoonsgegevens, bewaartermijn archiveringsperiode & motivatie bewaartermijn |  | task_group |  | Copy from 3.1.1 |
 | 10.1.1 |     Bewaartermijnen |  | task_group |  |  |
 | 10.1.1.1 |       Verwerkingsdoeleinde |  | text_input |  | Copy from 5.1.1 |
@@ -67,7 +67,7 @@
 | 10.1.1.4 |       Bewaartermijn/archiveringsperiode |  | select_option | Aantal jaren; Jaar; Minder dan 1 maand; Minder dan 1 week; Minder dan 24 uur |  |
 | 10.1.1.5 |       Motivatie bewaartermijn |  | open_text |  |  |
 | 10.2 |   Aanvullende informatie over de bewaartermijnen | Gebruik dit optionele tekstveld voor extra toelichting op de ingevulde vragen. | open_text |  |  |
-| 11 | Rechtsgrond | Bepaal op welke rechtsgronden de gegevensverwerkingen worden gebaseerd. Voeg de rechtsgronden voo... | task_group |  | AIIA: [{'id': '2.1.1', 'type': 'inspiration'}] |
+| 11 | Rechtsgrond | Bepaal op welke rechtsgronden de gegevensverwerkingen worden gebaseerd. Voeg de rechtsgronden voo... | task_group |  | AIIA: [{'id': '2.1.1', 'type': 'inspiration', 'message': 'Let op: de AVG-rechtsgrond is niet zonder meer hetzelfde als de wettelijke grondslag voor inzet van het AI-systeem.'}] |
 | 11.1 |   Gegevensverwerking, Rechtsgrond, toelichting op de rechtsgrond |  | task_group |  | Copy from 3.1.1 |
 | 11.1.1 |     Rechtsgrond |  | task_group |  |  |
 | 11.1.1.1 |       Rechtsgrond |  | select_option | Rechtsgrond toestemming; Rechtsgrond noodzakelijk voor de uitvoering van een overeenkoms; Rechtsgrond wettelijke verplichting; Rechtsgrond vitaal belang; Rechtsgrond taak van algemeen belang; Rechtsgrond gerechtvaardigd belang |  |
@@ -108,9 +108,9 @@
 | 13.1.1.6 |       Specificatie van het wetsartikel voor "Toelaatbaar op grond van Unie- of lidstaatrechtelijk recht" |  | open_text |  | Show if 13.1.1.5 |
 | 13.2 |   Aanvullende informatie over de verenigbaarheid en toelaatbaarheid | Gebruik dit optionele tekstveld voor extra toelichting op de ingevulde vragen. | open_text |  |  |
 | 14 | Noodzaak en evenredigheid | Beoordeel of de voorgenomen gegevensverwerkingen noodzakelijk en evenredig zijn voor het verwezen... | task_group |  |  |
-| 14.1 |   De beoordeling van de subsidiariteit | Kunnen de verwerkingsdoeleinden in redelijkheid niet op een andere, voor de betrokkenen minder nadelige wijze, worden verwezenlijkt? | open_text |  | AIIA: [{'id': '3.1', 'type': 'pre-view'}] |
-| 14.2 |   De beoordeling van de proportionaliteit | Staat de inbreuk op de persoonlijke levenssfeer en de bescherming van de persoonsgegevens van de betrokkenen in evenredige verhouding tot de verwerkingsdoeleinden? | open_text |  | AIIA: [{'id': '3.1', 'type': 'pre-view'}] |
-| 15 | Rechten van de betrokkenen | Beschrijf de procedure waarmee invulling wordt gegeven aan de rechten van de betrokkenen. Als de ... | task_group |  |  |
+| 14.1 |   De beoordeling van de subsidiariteit | Kunnen de verwerkingsdoeleinden in redelijkheid niet op een andere, voor de betrokkenen minder nadelige wijze, worden verwezenlijkt? | open_text |  | AIIA: [{'id': '3.1', 'type': 'inspiration', 'message': 'Vul aan met de totale impact, andere grondrechten, milieu-impact, overige effecten en expliciet de niet-AI-alternatieven.'}] |
+| 14.2 |   De beoordeling van de proportionaliteit | Staat de inbreuk op de persoonlijke levenssfeer en de bescherming van de persoonsgegevens van de betrokkenen in evenredige verhouding tot de verwerkingsdoeleinden? | open_text |  | AIIA: [{'id': '3.1', 'type': 'inspiration', 'message': 'Vul aan met de totale impact, andere grondrechten, milieu-impact, overige effecten en expliciet de niet-AI-alternatieven.'}] |
+| 15 | Rechten van de betrokkenen | Beschrijf de procedure waarmee invulling wordt gegeven aan de rechten van de betrokkenen. Als de ... | task_group |  | AIIA: [{'id': '7.2.1', 'type': 'inspiration', 'message': 'Vul aan met transparantie over dat een AI-systeem wordt gebruikt, het doel en de beperkingen ervan.'}, {'id': '7.2.2', 'type': 'inspiration', 'message': 'Vul aan met mechanismen voor meldingen door medewerkers, de analyse en het opvolgen daarvan.'}] |
 | 15.1 |   Recht van inzage |  | task_group |  |  |
 | 15.1.1 |     Procedures ter uitvoering |  | radio_option | False; True; None |  |
 | 15.1.2 |     Toelichting op procedure ter invulling van het recht van de betrokkene |  | open_text |  | Show if 15.1.1 |
@@ -146,12 +146,12 @@
 | 15.7.2 |     Procedure toelichting |  | open_text |  | Show if 15.7.1 |
 | 15.7.3 |     Beperking op grond van wettelijke uitzondering |  | radio_option | True; None |  |
 | 15.7.4 |     Beperking toelichting |  | open_text |  | Show if 15.7.3 |
-| 15.8 |   Recht op duidelijke informatie |  | task_group |  | AIIA: [{'id': '4.2.3', 'type': 'inspiration'}] |
+| 15.8 |   Recht op duidelijke informatie |  | task_group |  | AIIA: [{'id': '4.2.3', 'type': 'inspiration', 'message': 'Vul aan met het proces rondom uitlegbaarheid, de gekozen inrichting en gebruikte tools.'}] |
 | 15.8.1 |     Procedures ter uitvoering |  | radio_option | False; True; None |  |
 | 15.8.2 |     Procedure toelichting |  | open_text |  | Show if 15.8.1 |
 | 15.8.3 |     Beperking op grond van wettelijke uitzondering |  | radio_option | True; None |  |
 | 15.8.4 |     Beperking toelichting |  | open_text |  | Show if 15.8.3 |
-| 16 | Risico’s voor betrokkenen | Beschrijf en beoordeel de risico’s van de gegevensverwerkingen voor de rechten en vrijheden van b... | task_group |  | AIIA: [{'id': '2.1.1', 'type': 'inspiration', 'message': 'Vul aan met alle andere grondrechten (zie bijlage 1 van het AIIA), de positieve impact en de zwaarte van de inbreuk.'}, {'id': '4.1.1', 'type': 'inspiration', 'message': 'Vul aan met onderzoek naar bias in input, model en output, de maatregelen en de controlemechanismen.'}] |
+| 16 | Risico’s voor betrokkenen | Beschrijf en beoordeel de risico’s van de gegevensverwerkingen voor de rechten en vrijheden van b... | task_group |  | AIIA: [{'id': '2.1.1', 'type': 'inspiration', 'message': 'Vul aan met alle andere grondrechten (zie bijlage 1 van het AIIA), de positieve impact en de zwaarte van de inbreuk.'}, {'id': '4.1.1', 'type': 'inspiration', 'message': 'Vul aan met onderzoek naar bias in input, model en output, de maatregelen en de controlemechanismen.'}, {'id': '6.1.1', 'type': 'inspiration', 'message': 'Vul aan met de overige risico’s zelf.'}, {'id': '6.3.1', 'type': 'inspiration', 'message': 'Vul aan met de BIO-scan, AI-specifieke dreigingen, toegang tot het model, rate limiting en zelfstandige acties.'}] |
 | 16.1 |   Risico's voor de betrokkenen |  | task_group |  |  |
 | 16.1.1 |     Beschrijving van het risico |  | open_text |  |  |
 | 16.1.2 |     Oorsprong |  | open_text |  |  |
@@ -162,7 +162,7 @@
 | 16.1.7 |     Risiconiveau |  | select_option | laag; midden; hoog |  |
 | 16.1.8 |     Motivatie van de risicoinschatting |  | text_input |  |  |
 | 16.2 |   Aanvullende informatie over de risico’s | Gebruik dit optionele tekstveld voor extra toelichting op de ingevulde vragen. | open_text |  |  |
-| 17 | Maatregelen | Beoordeel welke technische, organisatorische en juridische maatregelen in redelijkheid kunnen wor... | task_group |  | AIIA: [{'id': '2.1.1', 'type': 'inspiration'}, {'id': '3.1', 'type': 'inspiration'}, {'id': '4.1.1', 'type': 'inspiration'}] |
+| 17 | Maatregelen | Beoordeel welke technische, organisatorische en juridische maatregelen in redelijkheid kunnen wor... | task_group |  | AIIA: [{'id': '2.1.1', 'type': 'inspiration', 'message': 'Vul aan met alle andere grondrechten, de positieve impact en de zwaarte van de inbreuk.'}, {'id': '3.1', 'type': 'inspiration', 'message': 'Vul aan met de totale impact, het evenwicht tussen impact en doel en expliciet de niet-AI-alternatieven.'}, {'id': '4.1.1', 'type': 'inspiration', 'message': 'Vul aan met het onderzoek naar bias in input, model en output, maatregelen en controlemechanismen.'}, {'id': '6.1.1', 'type': 'inspiration', 'message': 'Vul aan met de overige risico’s zelf.'}, {'id': '6.3.1', 'type': 'inspiration', 'message': 'Vul aan met de BIO-scan, AI-specifieke dreigingen, toegang tot het model, rate limiting en zelfstandige acties.'}, {'id': '7.1.1', 'type': 'inspiration', 'message': 'Vul aan met hoe het systeem tot het resultaat komt en instructies of handleidingen voor gebruikers.'}, {'id': '7.1.2', 'type': 'inspiration', 'message': 'Vul aan met de rol van mensen in de besluitvorming en hoe zij een betekenisvolle invloed kunnen uitoefenen.'}, {'id': '7.3.1', 'type': 'inspiration', 'message': 'Vul aan met de rollen, frequentie en werkwijze van controle en monitoring.'}, {'id': '7.3.2', 'type': 'inspiration', 'message': 'Vul aan met de relevante evaluatie-aspecten, evaluatie-metrieken en use cases.'}, {'id': '7.3.3', 'type': 'inspiration', 'message': 'Vul aan met rapportage of dashboards, auditors en andere toezichthouders.'}] |
 | 17.1 |   Risico, Oorsprong, Maatregelen, Resterende risico en risico-inschatting & beheerder van maatregelen |  | task_group |  |  |
 | 17.1.1 |     Risico |  | checkbox_option |  | Options from 16.1.1 |
 | 17.1.2 |     Oorsprong |  | text_input |  |  |

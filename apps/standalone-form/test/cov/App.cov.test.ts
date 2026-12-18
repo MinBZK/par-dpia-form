@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import {
@@ -22,7 +22,7 @@ function storageKey(ns: string): string {
 
 const FormStub = {
   name: 'Form',
-  props: ['navigation', 'namespace', 'validData', 'autoStart', 'bannerTitle'],
+  props: ['navigation', 'namespace', 'validData', 'autoStart', 'bannerTitle', 'reformulateText', 'getSuggestions'],
   template: '<div class="form-stub" :data-namespace="namespace" />',
 }
 
@@ -142,6 +142,179 @@ describe('App.vue', () => {
     expect(form.exists()).toBe(true)
     expect(form.props('namespace')).toBe(FormType.AIIA)
     expect(form.props('validData')).toBeNull()
+    expect(typeof form.props('reformulateText')).toBe('function')
+    expect(typeof form.props('getSuggestions')).toBe('function')
+    expect(wrapper.find('#aiia-chat-key').exists()).toBe(false)
+  })
+
+  it('uses the shared AIIA prompt builder for web form requests', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ reply: 'Een heldere tekst.' }),
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    try {
+      const wrapper = mountApp()
+      const nav = wrapper.findComponent(LandingStub).props('navigation') as NavigationFunctions
+      nav.goToAIIA!()
+      await wrapper.vm.$nextTick()
+
+      const reformulateText = wrapper.findComponent(FormStub).props('reformulateText') as (
+        task: { id: string; task: string; description?: string },
+        answer: string,
+      ) => Promise<string>
+      await expect(reformulateText({ id: '1.1.1', task: 'Een taak' }, 'Een antwoord.'))
+        .resolves.toBe('Een heldere tekst.')
+
+      const request = JSON.parse(fetchMock.mock.calls[0][1].body)
+      expect(fetchMock.mock.calls[0][1].headers.authorization).toBeUndefined()
+      // Reformuleren gebruikt nu een getagde user-payload (<vraag>, <tekst>) i.p.v. een vrije tekst.
+      // Dit maakt de input voor het model duidelijker en voorkomt prompt-injectie.
+      expect(request.messages[0]).toEqual({
+        role: 'system',
+        content: expect.stringContaining('Herformuleer de tekst in helder, beknopt en professioneel Nederlands.'),
+      })
+      expect(request.messages[1].role).toBe('user')
+      const userContent: string = request.messages[1].content
+      expect(userContent).toContain('<vraag>')
+      expect(userContent).toContain('Vraag 1.1.1: Een taak')
+      expect(userContent).toContain('</vraag>')
+      expect(userContent).toContain('<tekst>')
+      expect(userContent).toContain('Een antwoord.')
+      expect(userContent).toContain('</tekst>')
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('reports provider and malformed-response errors for reformulation without a chat key', async () => {
+    const wrapper = mountApp()
+    const nav = wrapper.findComponent(LandingStub).props('navigation') as NavigationFunctions
+    nav.goToAIIA!()
+    await wrapper.vm.$nextTick()
+    const reformulateText = wrapper.findComponent(FormStub).props('reformulateText') as (
+      task: { id: string; task: string; description?: string },
+      answer: string,
+    ) => Promise<string>
+    const task = { id: '1.1.1', task: 'Een taak' }
+
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: false,
+      status: 503,
+      json: async () => ({ detail: 'Chat niet beschikbaar.' }),
+    }))
+    await expect(reformulateText(task, 'Een antwoord.')).rejects.toThrow('Chat niet beschikbaar.')
+
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: false,
+      status: 502,
+      json: async () => ({}),
+    }))
+    await expect(reformulateText(task, 'Een antwoord.')).rejects.toThrow('Chatverzoek mislukt (HTTP 502).')
+
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({}),
+    }))
+    await expect(reformulateText(task, 'Een antwoord.')).rejects.toThrow('Het chat-antwoord bevat geen tekst.')
+
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => { throw new Error('invalid JSON') },
+    }))
+    await expect(reformulateText(task, 'Een antwoord.')).rejects.toThrow('Het chat-antwoord bevat geen tekst.')
+    vi.unstubAllGlobals()
+  })
+
+  it('sends an answer to the AIIA corpus suggestion endpoint', async () => {
+    const matches = [{ id: '1', title: 'Bron', text: 'Een relevante passage.', similarity: 0.92 }]
+    const answerSuggestion = 'Een antwoord dat met de gevonden bron is onderbouwd.'
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ answer: answerSuggestion, matches }),
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    try {
+      const wrapper = mountApp()
+      const nav = wrapper.findComponent(LandingStub).props('navigation') as NavigationFunctions
+      nav.goToAIIA!()
+      await wrapper.vm.$nextTick()
+
+      const getSuggestions = wrapper.findComponent(FormStub).props('getSuggestions') as (
+        task: { task: string; description?: string },
+        answer: string,
+      ) => Promise<{ answer: string | null; matches: typeof matches }>
+      const task = { task: 'Wat is het doel?', description: 'Beschrijf het doel.' }
+      await expect(getSuggestions(task, 'Een antwoord dat lang genoeg is voor de test.'))
+        .resolves.toEqual({ answer: answerSuggestion, matches })
+
+      const [url, init] = fetchMock.mock.calls[0]
+      expect(url).toBe('/api/v1/chat/suggestions')
+      expect(init.headers.authorization).toBeUndefined()
+      expect(JSON.parse(init.body)).toEqual({
+        answer: 'Een antwoord dat lang genoeg is voor de test.',
+        task,
+      })
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('reports API errors and malformed suggestion responses without a chat key', async () => {
+    const wrapper = mountApp()
+    const nav = wrapper.findComponent(LandingStub).props('navigation') as NavigationFunctions
+    nav.goToAIIA!()
+    await wrapper.vm.$nextTick()
+    const getSuggestions = wrapper.findComponent(FormStub).props('getSuggestions') as (
+      task: { task: string; description?: string },
+      answer: string,
+    ) => Promise<unknown>
+    const task = { task: 'Wat is het doel?' }
+
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: false,
+      status: 503,
+      json: async () => ({ detail: 'Geen embeddingmodel gekozen.' }),
+    }))
+    await expect(getSuggestions(task, 'Een antwoord dat lang genoeg is voor de test.'))
+      .rejects.toThrow('Geen embeddingmodel gekozen.')
+
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: false,
+      status: 502,
+      json: async () => ({}),
+    }))
+    await expect(getSuggestions(task, 'Een antwoord dat lang genoeg is voor de test.'))
+      .rejects.toThrow('Suggestieverzoek mislukt (HTTP 502).')
+
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ answer: null, matches: null }),
+    }))
+    await expect(getSuggestions(task, 'Een antwoord dat lang genoeg is voor de test.'))
+      .rejects.toThrow('onverwachte indeling')
+
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => { throw new Error('invalid JSON') },
+    }))
+    await expect(getSuggestions(task, 'Een antwoord dat lang genoeg is voor de test.'))
+      .rejects.toThrow('onverwachte indeling')
+
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ answer: 42, matches: [] }),
+    }))
+    await expect(getSuggestions(task, 'Een antwoord dat lang genoeg is voor de test.'))
+      .rejects.toThrow('onverwachte indeling')
+
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ answer: null, matches: [{ id: '1', title: 'Bron', text: 'Passage', similarity: 0.9 }] }),
+    }))
+    await expect(getSuggestions(task, 'Een antwoord dat lang genoeg is voor de test.'))
+      .rejects.toThrow('bevat geen antwoordvoorstel')
+    vi.unstubAllGlobals()
   })
 
   it('returns to the LandingView via goToLanding', async () => {

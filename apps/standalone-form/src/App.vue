@@ -12,6 +12,7 @@ import {
 } from '@overheid-assessment/core'
 import LandingView from './components/LandingView.vue'
 import { createLocalPersistence } from './LocalPersistence'
+import { buildReformulationMessages } from '@experiment/aiia'
 
 import '@nl-rvo/assets/fonts/index.css'
 import '@nl-rvo/assets/icons/index.css'
@@ -28,6 +29,67 @@ const answerStore = useAnswerStore()
 const schemaStore = useSchemaStore()
 
 const currentView = ref<ViewState>(ViewState.Landing)
+
+type ReformulationTask = Parameters<typeof buildReformulationMessages>[0]['task']
+
+async function sendAiiaChat(
+  task: ReformulationTask,
+  answer: string,
+): Promise<string> {
+  const messages = buildReformulationMessages({ task, parents: [] }, answer)
+
+  const response = await fetch('/api/v1/chat', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({ messages }),
+  })
+  const result: { detail?: unknown; reply?: unknown } | null = await response.json().catch(() => null)
+  if (!response.ok) {
+    throw new Error(
+      typeof result?.detail === 'string' ? result.detail : `Chatverzoek mislukt (HTTP ${response.status}).`,
+    )
+  }
+  if (typeof result?.reply !== 'string') throw new Error('Het chat-antwoord bevat geen tekst.')
+  return result.reply
+}
+
+async function getAiiaSuggestions(
+  task: { task: string; description?: string },
+  answer: string,
+): Promise<{
+  answer: string | null
+  matches: Array<{ id: string; title: string; text: string; similarity: number }>
+}> {
+  const response = await fetch('/api/v1/chat/suggestions', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({ answer, task }),
+  })
+  const result: {
+    detail?: unknown
+    answer?: unknown
+    matches?: Array<{ id: string; title: string; text: string; similarity: number }>
+  } | null = await response.json().catch(() => null)
+  if (!response.ok) {
+    throw new Error(
+      typeof result?.detail === 'string' ? result.detail : `Suggestieverzoek mislukt (HTTP ${response.status}).`,
+    )
+  }
+  if (!Array.isArray(result?.matches)) {
+    throw new Error('Het suggestie-antwoord heeft een onverwachte indeling.')
+  }
+  if (result.answer !== null && typeof result.answer !== 'string') {
+    throw new Error('Het suggestie-antwoord heeft een onverwachte indeling.')
+  }
+  if (result.matches.length > 0 && !result.answer?.trim()) {
+    throw new Error('Het suggestie-antwoord bevat geen antwoordvoorstel.')
+  }
+  return { answer: result.answer, matches: result.matches }
+}
 
 // Which assessments have saved progress in localStorage. Recomputed whenever
 // the landing page is shown, since localStorage is not reactive.
@@ -92,6 +154,8 @@ const clearAll = () => {
 // Resuming (saved state present) jumps straight into the form; a fresh start
 // shows the intro/upload page. clearSavedState() runs before navigation, so
 // this reflects the right intent at mount time.
+
+ // AIIA form is for testing- not finished
 const isResume = (type: FormType) => persistence.hasSavedState(type)
 </script>
 
@@ -135,6 +199,7 @@ const isResume = (type: FormType) => persistence.hasSavedState(type)
     bannerTitle="Invulhulpen"
   />
 
+
   <!-- AIIA Form -->
   <Form
     v-if="currentView === ViewState.AIIA"
@@ -143,5 +208,7 @@ const isResume = (type: FormType) => persistence.hasSavedState(type)
     :validData="schemaStore.getSchema(FormType.AIIA)"
     :autoStart="isResume(FormType.AIIA)"
     bannerTitle="Invulhulpen"
+    :reformulate-text="sendAiiaChat"
+    :get-suggestions="getAiiaSuggestions"
   />
 </template>

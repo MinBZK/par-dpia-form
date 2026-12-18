@@ -1,5 +1,6 @@
 // config.ts runs all logic at module-evaluation, so each case sets env vars and
 // re-imports via vi.resetModules() + dynamic import() to re-trigger evaluation.
+import process from 'node:process'
 import { describe, it, expect, beforeEach, afterAll } from 'vitest'
 import { vi } from 'vitest'
 
@@ -9,6 +10,8 @@ const ENV_KEYS = [
   'OIDC_INTERNAL_URL',
   'OIDC_REALM',
   'OIDC_PUBLIC_CLIENT_ID',
+  'CHAT_KEY_SECRET',
+  'CHAT_KEY_TTL_HOURS',
   'CORS_ORIGIN',
   'PUBLIC_HOST',
   'PORT',
@@ -24,6 +27,12 @@ const ENV_KEYS = [
   'RATE_LIMIT_MAX',
   'RATE_LIMIT_USER_MAX',
   'OIDC_ALLOW_INSECURE_JWKS',
+  'VLAM_BASE_URL',
+  'VLAM_API_URL',
+  'VLAM_API_KEY',
+  'VLAM_MODEL_ID',
+  'VLAM_EMBEDDING_MODEL_ID',
+  'VLAM_TIMEOUT',
 ] as const
 
 const originalEnv: Record<string, string | undefined> = {}
@@ -67,6 +76,7 @@ describe('config — defaults when no env vars are set', () => {
       'http://localhost:8080/realms/invulhulpen/protocol/openid-connect/certs',
     )
     expect(config.keycloak.audience).toBe('boekhouding-frontend')
+    expect(config.chat.keys).toEqual({ secret: '', ttlHours: 8 })
   })
 })
 
@@ -76,6 +86,8 @@ describe('config — env vars override defaults', () => {
     process.env.HOST = '127.0.0.1'
     process.env.DATABASE_SERVER_FULL = 'postgresql://u:p@db:5432/mydb'
     process.env.OIDC_PUBLIC_CLIENT_ID = 'my-client'
+    process.env.CHAT_KEY_SECRET = 's'.repeat(40)
+    process.env.CHAT_KEY_TTL_HOURS = '48'
 
     const config = await loadConfig()
 
@@ -83,6 +95,7 @@ describe('config — env vars override defaults', () => {
     expect(config.host).toBe('127.0.0.1')
     expect(config.databaseUrl).toBe('postgresql://u:p@db:5432/mydb')
     expect(config.keycloak.audience).toBe('my-client')
+    expect(config.chat.keys).toEqual({ secret: 's'.repeat(40), ttlHours: 24 })
   })
 
   it('parses PORT with base 10 (leading zeros are decimal, not octal)', async () => {
@@ -369,5 +382,54 @@ describe('assertSecureJwksUri', () => {
     process.env.OIDC_INTERNAL_URL = 'https://keycloak.example.nl'
     const assertSecureJwksUri = await loadAssert()
     expect(() => assertSecureJwksUri()).not.toThrow()
+  })
+})
+
+// VLAM settings are server-side; both chat and embeddings use the same endpoint
+// and API key.
+describe('config — chat', () => {
+  it('is unconfigured when no chat env vars are set', async () => {
+    const config = await loadConfig()
+
+    expect(config.chat.vlam.baseUrl).toBe('')
+    expect(config.chat.vlam.modelId).toBe('')
+    expect(config.chat.vlam.apiKey).toBe('')
+    expect(config.chat.vlam.embeddingModelId).toBe('')
+    expect(config.chat.vlam.timeout).toBe(120)
+  })
+
+  it('reads the VLAM endpoint, model, key, embedding model and timeout', async () => {
+    process.env.VLAM_API_URL = 'https://vlam.example/'
+    process.env.VLAM_MODEL_ID = 'some-model'
+    process.env.VLAM_EMBEDDING_MODEL_ID = 'some-embedding-model'
+    process.env.VLAM_API_KEY = 'sleutel-'.repeat(4)
+    process.env.VLAM_TIMEOUT = '45'
+
+    const config = await loadConfig()
+
+    expect(config.chat.vlam.baseUrl).toBe('https://vlam.example/v1')
+    expect(config.chat.vlam.modelId).toBe('some-model')
+    expect(config.chat.vlam.embeddingModelId).toBe('some-embedding-model')
+    expect(config.chat.vlam.apiKey).toBe('sleutel-'.repeat(4))
+    expect(config.chat.vlam.timeout).toBe(45)
+  })
+
+  it('derives the base URL from the ZAD VLAM-API proxy', async () => {
+    process.env.VLAM_API_URL = 'http://vlam-proxy.example:8081/'
+    const config = await loadConfig()
+    expect(config.chat.vlam.baseUrl).toBe('http://vlam-proxy.example:8081/v1')
+  })
+
+  it('prefers an explicit VLAM_BASE_URL over the proxy', async () => {
+    process.env.VLAM_API_URL = 'http://vlam-proxy.example:8081/'
+    process.env.VLAM_BASE_URL = 'https://vlam.example/v1'
+    const config = await loadConfig()
+    expect(config.chat.vlam.baseUrl).toBe('https://vlam.example/v1')
+  })
+
+  it('clamps an absurd timeout to the ceiling', async () => {
+    process.env.VLAM_TIMEOUT = '99999'
+    const config = await loadConfig()
+    expect(config.chat.vlam.timeout).toBe(600)
   })
 })

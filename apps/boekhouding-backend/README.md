@@ -24,6 +24,14 @@ Tests draaien tegen een echte Postgres. Zet `TEST_DATABASE_URL`, of laat de defa
 | `OIDC_URL` / `OIDC_INTERNAL_URL` | `http://localhost:8080` | Publieke resp. in-cluster Keycloak-URL (JWKS gebruikt de interne) |
 | `OIDC_REALM` | `invulhulpen` | Keycloak-realm |
 | `OIDC_PUBLIC_CLIENT_ID` | `boekhouding-frontend` | Verwachte `azp`-claim |
+| `VLAM_API_KEY` | leeg (uit) | Server-side API-sleutel voor VLAM-chat en embeddings |
+| `VLAM_BASE_URL` | leeg | OpenAI-compatibele VLAM-basis-URL, bijvoorbeeld met `/v1`; heeft voorrang op `VLAM_API_URL` |
+| `VLAM_API_URL` | leeg | VLAM-URL waaraan automatisch `/v1` wordt toegevoegd als `VLAM_BASE_URL` leeg is |
+| `VLAM_MODEL_ID` | leeg | Standaard chatmodel |
+| `VLAM_EMBEDDING_MODEL_ID` | leeg | Embeddingmodel voor AIIA-suggesties |
+| `VLAM_TIMEOUT` | `120` | Timeout voor modelaanroepen in seconden (max. 600) |
+| `CHAT_KEY_SECRET` | leeg (uit) | Geheim van minstens 32 tekens waarmee de backend chat-sleutels ondertekent; vervangen maakt alle bestaande sleutels ongeldig |
+| `CHAT_KEY_TTL_HOURS` | `8` (max. 24) | Geldigheid van een chat-sleutel voor de CLI in uren |
 | `CORS_ORIGIN` / `PUBLIC_HOST` | `http://localhost:5174` | Toegestane origin(s), comma-gescheiden lijst mogelijk |
 | `TRUST_PROXY` | `uniquelocal` | Welke directe peer een proxy is (voor `req.ip` / rate-limit): benoemd bereik of CIDR, `0` om uit te zetten |
 | `EXPOSE_API_DOCS` | `false` | Swagger UI + `/api/openapi.json` |
@@ -37,6 +45,18 @@ Tests draaien tegen een echte Postgres. Zet `TEST_DATABASE_URL`, of laat de defa
 | `SHUTDOWN_DELAY` | `5` | Seconden wachten na SIGTERM voordat de server sluit (zie onder) |
 
 Ongeldige/ontbrekende waarden vallen veilig terug op de default.
+
+De knop **Krijg suggesties** stuurt AIIA-antwoorden (minimaal 40 tekens) naar
+VLAM voor embeddings, rangschikt de dichtstbijzijnde passages uit
+`src/data/aiia-corpus.json` en laat het ingestelde VLAM-chatmodel daarmee één
+antwoordvoorstel maken. De corpus is momenteel leeg, dus er wordt nog geen
+antwoord gegenereerd. Een gevuld item bevat `id`, `title`, `text` en een
+vooraf met hetzelfde embeddingmodel berekende `embedding`-vector. De embedding
+wordt op de ongewijzigde tekst berekend; gebruik eventuele model-specifieke
+prefixes alleen als het gekozen VLAM-embeddingmodel die vereist. Retrieval
+combineert BM25 op de passage-titel en -tekst met cosine-similariteit van de embeddings
+via reciprocal-rank fusion; scores met verschillende schalen worden niet
+rechtstreeks bij elkaar opgeteld.
 
 ## Schalen en de connectie-limiet
 

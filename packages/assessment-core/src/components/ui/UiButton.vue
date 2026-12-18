@@ -56,8 +56,7 @@ defineEmits<{
         'rvo-icon--md',
         'rvo-icon--hemelblauw',
       ]"
-      role="img"
-      aria-label="icon"
+      aria-hidden="true"
     ></span>
   </template>
   <template v-else>
@@ -70,8 +69,7 @@ defineEmits<{
         'rvo-icon--md',
         'rvo-icon--hemelblauw',
       ]"
-      role="img"
-      aria-label="icon"
+      aria-hidden="true"
     ></span>
     {{ label ? label : '' }}
   </template>

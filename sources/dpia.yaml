@@ -257,7 +257,7 @@ tasks:
    references:
     AIIA:
       - id: "1.2.1"
-        type: suggestion
+        type: inspiration
         message: "Vul aan met het type algoritme en data die geen persoonsgegevens zijn."
       - id: "4.3.2"
         type: inspiration
@@ -308,10 +308,9 @@ tasks:
       - id: "1.3.1"
         type: inspiration
         message: "Vul aan met de AIIA-specifieke rollen, contractuele afspraken over eigenaarschap en beheer van het model."
-        message: "Vul aan met de AIIA-specifieke rollen, contractuele afspraken over eigenaarschap en beheer van het model."
       - id: "1.3.2"
         type: suggestion
-        message: "Vul aan met de betrokkenen die impact ondervinden, ook groepen zonder persoonsgegevens (zoals organisaties), en de afstemming met stakeholders en verzamelde feedback."
+        message: "Vul aan met de betrokkenen die impact ondervinden, ook groepen zonder persoonsgegevens (zoals organisaties), en de afstemming met stakeholders en verzamelde feedback. Let op: het AIIA begrip 'betrokkene' is breder dan binnen het DPIA"
    repeatable: false
    tasks:
       - task: Gegevensverwerking betrokken partijen
@@ -1396,6 +1395,10 @@ tasks:
           type:
            - task_group
           repeatable: false
+          reference:
+            AIIA:
+              - id: "7.1.2"
+                type: inspiration
           tasks:
           - task: Procedures ter uitvoering
             id: "15.6.1"

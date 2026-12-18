@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { nextTick } from 'vue'
@@ -25,10 +25,24 @@ type MountProps = {
   description?: string
 }
 
-function mountField(props: MountProps) {
+function mountField(
+  props: MountProps,
+  reformulateText?: (task: Pick<FlatTask, 'id' | 'task' | 'description'>, answer: string) => Promise<string>,
+  getSuggestions?: (
+    task: { task: string; description?: string },
+    answer: string,
+  ) => Promise<{
+    answer: string | null
+    matches: Array<{ id: string; title: string; text: string; similarity: number }>
+  }>,
+) {
   return mount(FormField, {
     props,
     global: {
+      provide: {
+        ...(reformulateText ? { 'aiia-reformulate-text': reformulateText } : {}),
+        ...(getSuggestions ? { 'aiia-rag-suggest-text': getSuggestions } : {}),
+      },
       // Stub ImageField to keep the image-upload component out of the mount.
       stubs: {
         ImageField: { name: 'ImageField', props: ['task', 'instanceId', 'label', 'description'], template: '<div class="image-field-stub" />' },
@@ -257,6 +271,448 @@ describe('FormField.vue', () => {
       await textarea.setValue('regel een\nregel twee')
       await textarea.trigger('input')
       expect(answerStore.getAnswer('1.1[0]')).toBe('regel een\nregel twee')
+    })
+
+    it('shows a Dutch reformulation proposal in the AIIA without replacing the original until adopted', async () => {   //all tests utai "does not show reformulation action"
+      taskStore.setActiveNamespace(FormType.AIIA)
+      answerStore.setActiveNamespace(FormType.AIIA)
+      answerStore.setAnswer('1.1[0]', 'Een lange, onduidelijke tekst met meer dan veertig tekens.')
+      const reformulateText = vi.fn(async () => 'Een heldere tekst.')
+      const wrapper = mountField({
+        task: flatTask({ type: ['open_text'] }),
+        instanceId: '1.1[0]',
+        label: 'Toelichting',
+      }, reformulateText)
+
+      expect(wrapper.text()).toContain('Vul minimaal 40 tekens in.')
+      await wrapper.find('button.rvo-button').trigger('click')
+      // The suggestion is shown as a word-level diff: the part the model added
+      // ('heldere tekst.') is marked up with <ins>, the removed part with <del>.
+      await vi.waitFor(() => expect(wrapper.find('.reformulation-diff').exists()).toBe(true))
+      expect(wrapper.find('.rvo-card').text()).toContain('Een heldere tekst.')
+      const diff = wrapper.find('.reformulation-diff')
+      expect(diff.find('ins.reformulation-diff__added').text()).toContain('heldere tekst.')
+      expect(diff.findAll('del.reformulation-diff__removed').length).toBeGreaterThan(0)
+      // The original answer stays in the store until the user accepts the proposal.
+      expect(answerStore.getAnswer('1.1[0]')).toBe('Een lange, onduidelijke tekst met meer dan veertig tekens.')
+      expect(reformulateText).toHaveBeenCalledWith(
+        expect.objectContaining({ id: '1.1', task: 'Een taak' }),
+        'Een lange, onduidelijke tekst met meer dan veertig tekens.',
+      )
+
+      await wrapper.findAll('button.rvo-button').find((button) => button.text().includes('Accepteren'))!.trigger('click')
+      expect(answerStore.getAnswer('1.1[0]')).toBe('Een heldere tekst.')
+    })
+
+    it('shows the reformulation button disabled until the answer reaches 40 characters', async () => {
+      taskStore.setActiveNamespace(FormType.AIIA)
+      answerStore.setActiveNamespace(FormType.AIIA)
+      answerStore.setAnswer('1.1[0]', 'x'.repeat(39))
+      const reformulateText = vi.fn().mockResolvedValue('Voorstel')
+      const wrapper = mountField({
+        task: flatTask({ type: ['open_text'] }),
+        instanceId: '1.1[0]',
+      }, reformulateText)
+      const button = wrapper.find('button.rvo-button')
+
+      expect(button.exists()).toBe(true)
+      expect((button.element as HTMLButtonElement).disabled).toBe(true)
+      const setupState = (wrapper.vm as unknown as {
+        $: { setupState: { requestReformulation: () => Promise<void> } }
+      }).$.setupState
+      await setupState.requestReformulation()
+      expect(reformulateText).not.toHaveBeenCalled()
+      await wrapper.find('textarea').setValue('x'.repeat(40))
+      expect((button.element as HTMLButtonElement).disabled).toBe(false)
+    })
+
+    it('shows corpus matches after an AIIA answer is embedded and searched', async () => {
+      taskStore.setActiveNamespace(FormType.AIIA)
+      answerStore.setActiveNamespace(FormType.AIIA)
+      answerStore.setAnswer('1.1[0]', 'Een antwoord dat ten minste veertig tekens bevat voor zoeken.')
+      const suggestions = [{
+        id: 'bron-1',
+        title: 'Relevante bron',
+        text: 'Een passage uit de kennisbank.',
+        similarity: 0.9,
+      }]
+      const answerSuggestion = 'Een antwoord dat met de gevonden bron is onderbouwd.'
+      const getSuggestions = vi.fn(async () => ({ answer: answerSuggestion, matches: suggestions }))
+      const wrapper = mountField({
+        task: flatTask({ type: ['open_text'] }),
+        instanceId: '1.1[0]',
+      }, undefined, getSuggestions)
+
+      const button = wrapper.findAll('button.rvo-button').find((item) => item.text().includes('Krijg suggesties'))!
+      expect(button.exists()).toBe(true)
+      expect(button.find('.rvo-icon-lamp').exists()).toBe(true)
+      expect(button.element.parentElement?.className).toContain('open-text-field__actions')
+      expect(wrapper.find('.open-text-field__actions').findAll('button')).toHaveLength(1)
+      await button.trigger('click')
+      await vi.waitFor(() => expect(wrapper.text()).toContain(answerSuggestion))
+      expect(wrapper.text()).toContain('Gebruikte bronnen (1)')
+      expect(wrapper.text()).toContain('Relevante bron')
+      expect(wrapper.find('.rvo-card').text()).toContain('Een passage uit de kennisbank.')
+      expect(answerStore.getAnswer('1.1[0]')).toBe('Een antwoord dat ten minste veertig tekens bevat voor zoeken.')
+      expect(getSuggestions).toHaveBeenCalledWith(
+        { task: 'Een taak', description: undefined },
+        'Een antwoord dat ten minste veertig tekens bevat voor zoeken.',
+      )
+
+      await wrapper.findAll('button.rvo-button').find((item) => item.text().includes('Accepteren'))!.trigger('click')
+      expect(answerStore.getAnswer('1.1[0]')).toBe(answerSuggestion)
+      expect(wrapper.find('.rvo-card').exists()).toBe(false)
+    })
+
+    it('shows a no-match message when the corpus has no relevant passages', async () => {
+      taskStore.setActiveNamespace(FormType.AIIA)
+      answerStore.setActiveNamespace(FormType.AIIA)
+      answerStore.setAnswer('1.1[0]', 'Een antwoord dat ten minste veertig tekens bevat voor zoeken.')
+      const getSuggestions = vi.fn(async () => ({ answer: null, matches: [] }))
+      const wrapper = mountField({
+        task: flatTask({ type: ['open_text'] }),
+        instanceId: '1.1[0]',
+      }, undefined, getSuggestions)
+
+      await wrapper.findAll('button.rvo-button').find((item) => item.text().includes('Krijg suggesties'))!.trigger('click')
+      await vi.waitFor(() =>
+        expect(wrapper.text()).toContain('Er zijn geen passende suggesties gevonden in de kennisbank.'),
+      )
+    })
+
+    it('rejects a RAG answer without changing the user answer', async () => {
+      taskStore.setActiveNamespace(FormType.AIIA)
+      answerStore.setActiveNamespace(FormType.AIIA)
+      const originalAnswer = 'Een antwoord dat ten minste veertig tekens bevat voor zoeken.'
+      answerStore.setAnswer('1.1[0]', originalAnswer)
+      const getSuggestions = vi.fn(async () => ({
+        answer: 'Een nieuw antwoord op basis van bronnen.',
+        matches: [{
+          id: 'bron-1',
+          title: 'Relevante bron',
+          text: 'Een passage uit de kennisbank.',
+          similarity: 0.9,
+        }],
+      }))
+      const wrapper = mountField({
+        task: flatTask({ type: ['open_text'] }),
+        instanceId: '1.1[0]',
+      }, undefined, getSuggestions)
+
+      await wrapper.findAll('button.rvo-button').find((item) => item.text().includes('Krijg suggesties'))!.trigger('click')
+      await vi.waitFor(() => expect(wrapper.text()).toContain('Een nieuw antwoord op basis van bronnen.'))
+      await wrapper.findAll('button.rvo-button').find((item) => item.text().includes('Verwerpen'))!.trigger('click')
+
+      expect(answerStore.getAnswer('1.1[0]')).toBe(originalAnswer)
+      expect(wrapper.find('.rvo-card').exists()).toBe(false)
+    })
+
+    it('reports an empty generated answer and ignores an attempt to adopt it', async () => {
+      taskStore.setActiveNamespace(FormType.AIIA)
+      answerStore.setActiveNamespace(FormType.AIIA)
+      const originalAnswer = 'Een antwoord dat ten minste veertig tekens bevat voor zoeken.'
+      answerStore.setAnswer('1.1[0]', originalAnswer)
+      const getSuggestions = vi.fn(async () => ({
+        answer: '   ',
+        matches: [{ id: 'bron-1', title: 'Bron', text: 'Ondersteunende passage.', similarity: 0.9 }],
+      }))
+      const wrapper = mountField({
+        task: flatTask({ type: ['open_text'] }),
+        instanceId: '1.1[0]',
+      }, undefined, getSuggestions)
+
+      await wrapper.findAll('button.rvo-button').find((item) => item.text().includes('Krijg suggesties'))!.trigger('click')
+      await vi.waitFor(() => expect(wrapper.find('[role="alert"]').text()).toContain('geen antwoordvoorstel'))
+      const setupState = (wrapper.vm as unknown as {
+        $: { setupState: { adoptRagSuggestion: () => void } }
+      }).$.setupState
+      setupState.adoptRagSuggestion()
+      expect(answerStore.getAnswer('1.1[0]')).toBe(originalAnswer)
+    })
+
+    it('disables corpus search below 40 trimmed characters', async () => {
+      taskStore.setActiveNamespace(FormType.AIIA)
+      answerStore.setActiveNamespace(FormType.AIIA)
+      answerStore.setAnswer('1.1[0]', 'x'.repeat(39))
+      const getSuggestions = vi.fn(async () => ({ answer: null, matches: [] }))
+      const wrapper = mountField({
+        task: flatTask({ type: ['open_text'] }),
+        instanceId: '1.1[0]',
+      }, undefined, getSuggestions)
+      const button = wrapper.findAll('button.rvo-button').find((item) => item.text().includes('Krijg suggesties'))!
+
+      expect((button.element as HTMLButtonElement).disabled).toBe(true)
+      const setupState = (wrapper.vm as unknown as {
+        $: { setupState: { requestCorpusSuggestions: () => Promise<void> } }
+      }).$.setupState
+      await setupState.requestCorpusSuggestions()
+      expect(getSuggestions).not.toHaveBeenCalled()
+      await wrapper.find('textarea').setValue(` ${'x'.repeat(40)} `)
+      expect((button.element as HTMLButtonElement).disabled).toBe(false)
+    })
+
+    it('shows stale-answer and service errors without replacing the answer', async () => {
+      taskStore.setActiveNamespace(FormType.AIIA)
+      answerStore.setActiveNamespace(FormType.AIIA)
+      const answer = 'Een antwoord dat ten minste veertig tekens bevat voor zoeken.'
+      answerStore.setAnswer('1.1[0]', answer)
+      const staleSearch = vi.fn(async () => {
+        answerStore.setAnswer('1.1[0]', null)
+        await nextTick()
+        return { answer: null, matches: [] }
+      })
+      const wrapper = mountField({
+        task: flatTask({ type: ['open_text'] }),
+        instanceId: '1.1[0]',
+      }, undefined, staleSearch)
+
+      await wrapper.findAll('button.rvo-button').find((item) => item.text().includes('Krijg suggesties'))!.trigger('click')
+      await vi.waitFor(() => expect(wrapper.find('[role="alert"]').text()).toContain('ondertussen gewijzigd'))
+      expect(wrapper.find('[role="status"]').exists()).toBe(false)
+
+      answerStore.setAnswer('1.1[0]', answer)
+      const failedSearch = vi.fn().mockRejectedValue(new Error('Embeddingdienst niet beschikbaar'))
+      wrapper.unmount()
+      const failedWrapper = mountField({
+        task: flatTask({ type: ['open_text'] }),
+        instanceId: '1.1[0]',
+      }, undefined, failedSearch)
+      await failedWrapper.findAll('button.rvo-button').find((item) => item.text().includes('Krijg suggesties'))!.trigger('click')
+      await vi.waitFor(() => expect(failedWrapper.find('[role="alert"]').text()).toContain('Embeddingdienst niet beschikbaar'))
+    })
+
+    it('shows a generic corpus-search error for non-Error rejections and ignores duplicate requests', async () => {
+      taskStore.setActiveNamespace(FormType.AIIA)
+      answerStore.setActiveNamespace(FormType.AIIA)
+      answerStore.setAnswer('1.1[0]', 'Een antwoord dat ten minste veertig tekens bevat voor zoeken.')
+      const failedSearch = vi.fn().mockRejectedValue('unexpected rejection')
+      const wrapper = mountField({
+        task: flatTask({ type: ['open_text'] }),
+        instanceId: '1.1[0]',
+      }, undefined, failedSearch)
+
+      await wrapper.findAll('button.rvo-button').find((item) => item.text().includes('Krijg suggesties'))!.trigger('click')
+      await vi.waitFor(() =>
+        expect(wrapper.find('[role="alert"]').text()).toContain('onbekende fout'),
+      )
+
+      let resolve!: (result: { answer: string | null; matches: [] }) => void
+      const delayedSearch = vi.fn(() => new Promise<{ answer: string | null; matches: [] }>(res => { resolve = res }))
+      const pendingWrapper = mountField({
+        task: flatTask({ type: ['open_text'] }),
+        instanceId: '1.1[0]',
+      }, undefined, delayedSearch)
+      const search = pendingWrapper.findAll('button.rvo-button').find((item) => item.text().includes('Krijg suggesties'))!
+      await search.trigger('click')
+      const setupState = (pendingWrapper.vm as unknown as {
+        $: { setupState: { requestCorpusSuggestions: () => Promise<void> } }
+      }).$.setupState
+      await setupState.requestCorpusSuggestions()
+      expect(delayedSearch).toHaveBeenCalledTimes(1)
+      resolve({ answer: null, matches: [] })
+      await vi.waitFor(() => expect(pendingWrapper.find('[role="status"]').exists()).toBe(true))
+    })
+
+    // Nieuwe UI: 'Verwerpen' wist het voorstel en laat het oorspronkelijke antwoord staan.
+    it('discards the reformulation proposal and clears the diff when Verwerpen is clicked', async () => {
+      taskStore.setActiveNamespace(FormType.AIIA)
+      answerStore.setActiveNamespace(FormType.AIIA)
+      answerStore.setAnswer('1.1[0]', 'Een lange, onduidelijke tekst met meer dan veertig tekens.')
+      const reformulateText = vi.fn(async () => 'Een heldere tekst.')
+      const wrapper = mountField({
+        task: flatTask({ type: ['open_text'] }),
+        instanceId: '1.1[0]',
+        label: 'Toelichting',
+      }, reformulateText)
+
+      await wrapper.find('button.rvo-button').trigger('click')
+      await vi.waitFor(() => expect(wrapper.find('.reformulation-diff').exists()).toBe(true))
+
+      // Click Verwerpen — the diff and both action buttons should disappear.
+      await wrapper.findAll('button.rvo-button').find((b) => b.text().includes('Verwerpen'))!.trigger('click')
+      expect(wrapper.find('.reformulation-diff').exists()).toBe(false)
+      // The original answer is preserved.
+      expect(answerStore.getAnswer('1.1[0]')).toBe('Een lange, onduidelijke tekst met meer dan veertig tekens.')
+    })
+
+    // Als de tekst hetzelfde blijft, toont de UI een korte melding i.p.v. wijzigingen.
+    it('shows a "no changes" notice when the model returns the same text', async () => {
+      taskStore.setActiveNamespace(FormType.AIIA)
+      answerStore.setActiveNamespace(FormType.AIIA)
+      const original = 'Een lange, onduidelijke tekst met meer dan veertig tekens.'
+      answerStore.setAnswer('1.1[0]', original)
+      // The model echoes the input back unchanged.
+      const reformulateText = vi.fn(async () => original)
+      const wrapper = mountField({
+        task: flatTask({ type: ['open_text'] }),
+        instanceId: '1.1[0]',
+        label: 'Toelichting',
+      }, reformulateText)
+
+      await wrapper.find('button.rvo-button').trigger('click')
+      await vi.waitFor(() => expect(wrapper.find('.rvo-card').text()).toContain(original))
+      expect(wrapper.find('.reformulation-diff').exists()).toBe(false)
+      expect(wrapper.text()).toContain('Het taalmodel stelt geen wijzigingen voor.')
+      answerStore.setAnswer('1.1[0]', null)
+      await nextTick()
+      expect(wrapper.find('.reformulation-diff').exists()).toBe(true)
+    })
+
+    // Race-conditie: als de gebruiker ondertussen door typt, vragen we om opnieuw te herformuleren.
+    it('shows a stale-answer warning when the text changes while the model is thinking', async () => {
+      taskStore.setActiveNamespace(FormType.AIIA)
+      answerStore.setActiveNamespace(FormType.AIIA)
+      answerStore.setAnswer('1.1[0]', 'Een lange, onduidelijke tekst met meer dan veertig tekens.')
+      // The mock changes the stored answer mid-flight to simulate a concurrent edit.
+      const reformulateText = vi.fn(async () => {
+        answerStore.setAnswer('1.1[0]', null)
+        await nextTick()
+        return 'Een heldere tekst.'
+      })
+      const wrapper = mountField({
+        task: flatTask({ type: ['open_text'] }),
+        instanceId: '1.1[0]',
+      }, reformulateText)
+
+      await wrapper.find('button.rvo-button').trigger('click')
+      await vi.waitFor(() =>
+        expect(wrapper.find('[role="alert"]').text()).toContain('ondertussen gewijzigd'),
+      )
+      // No suggestion card should appear.
+      expect(wrapper.find('.reformulation-diff').exists()).toBe(false)
+    })
+
+    // Defensief: leeg of whitespace-only voorstel geeft een duidelijke foutmelding.
+    it('shows an error when the model returns an empty reply', async () => {
+      taskStore.setActiveNamespace(FormType.AIIA)
+      answerStore.setActiveNamespace(FormType.AIIA)
+      answerStore.setAnswer('1.1[0]', 'Een lange, onduidelijke tekst met meer dan veertig tekens.')
+      const reformulateText = vi.fn(async () => '   ')  // whitespace-only = empty
+      const wrapper = mountField({
+        task: flatTask({ type: ['open_text'] }),
+        instanceId: '1.1[0]',
+      }, reformulateText)
+
+      await wrapper.find('button.rvo-button').trigger('click')
+      await vi.waitFor(() =>
+        expect(wrapper.find('[role="alert"]').text()).toContain('geen tekstvoorstel'),
+      )
+      expect(wrapper.find('.reformulation-diff').exists()).toBe(false)
+    })
+
+    it('shows API errors and preserves the existing answer', async () => {
+      taskStore.setActiveNamespace(FormType.AIIA)
+      answerStore.setActiveNamespace(FormType.AIIA)
+      answerStore.setAnswer('1.1[0]', 'Bestaande tekst met meer dan veertig tekens.')
+      const reformulateText = vi.fn().mockRejectedValue(new Error('Chat niet beschikbaar'))
+      const wrapper = mountField({
+        task: flatTask({ type: ['open_text'] }),
+        instanceId: '1.1[0]',
+      }, reformulateText)
+
+      await wrapper.find('button.rvo-button').trigger('click')
+      await vi.waitFor(() => expect(wrapper.find('[role="alert"]').text()).toContain('Chat niet beschikbaar'))
+
+      expect(answerStore.getAnswer('1.1[0]')).toBe('Bestaande tekst met meer dan veertig tekens.')
+    })
+
+    // Defensief: ook niet-Error rejections (bv. string) geven een generieke foutmelding.
+    it('shows a generic error when the rejection value is not an Error instance', async () => {
+      taskStore.setActiveNamespace(FormType.AIIA)
+      answerStore.setActiveNamespace(FormType.AIIA)
+      answerStore.setAnswer('1.1[0]', 'Bestaande tekst met meer dan veertig tekens.')
+      // Reject with a plain string, not an Error object.
+      const reformulateText = vi.fn().mockRejectedValue('string-rejection')
+      const wrapper = mountField({
+        task: flatTask({ type: ['open_text'] }),
+        instanceId: '1.1[0]',
+      }, reformulateText)
+
+      await wrapper.find('button.rvo-button').trigger('click')
+      await vi.waitFor(() =>
+        expect(wrapper.find('[role="alert"]').text()).toContain('onbekende fout'),
+      )
+    })
+
+    // Dubbelklik terwijl de call loopt: het tweede verzoek wordt genegeerd.
+    it('ignores a second click while a reformulation is already in flight', async () => {
+      taskStore.setActiveNamespace(FormType.AIIA)
+      answerStore.setActiveNamespace(FormType.AIIA)
+      answerStore.setAnswer('1.1[0]', 'Een lange, onduidelijke tekst met meer dan veertig tekens.')
+      let resolve!: (v: string) => void
+      const reformulateText = vi.fn(
+        () => new Promise<string>((res) => { resolve = res }),
+      )
+      const wrapper = mountField({
+        task: flatTask({ type: ['open_text'] }),
+        instanceId: '1.1[0]',
+      }, reformulateText)
+
+      const button = wrapper.find('button.rvo-button')
+      await button.trigger('click')      // first click — starts the request
+      await button.trigger('click')      // second click — ignored (isReformulating)
+      const setupState = (wrapper.vm as unknown as {
+        $: { setupState: { requestReformulation: () => Promise<void> } }
+      }).$.setupState
+      await setupState.requestReformulation()
+      resolve('Een heldere tekst.')
+      await vi.waitFor(() => expect(wrapper.find('.reformulation-diff').exists()).toBe(true))
+      // The mock should only have been called once.
+      expect(reformulateText).toHaveBeenCalledTimes(1)
+    })
+
+    it('reformulationDiff is empty and adoptReformulation is a no-op without a suggestion', () => {
+      taskStore.setActiveNamespace(FormType.AIIA)
+      answerStore.setActiveNamespace(FormType.AIIA)
+      answerStore.setAnswer('1.1[0]', 'Een lange, onduidelijke tekst met meer dan veertig tekens.')
+      const reformulateText = vi.fn()
+      const wrapper = mountField({
+        task: flatTask({ type: ['open_text'] }),
+        instanceId: '1.1[0]',
+      }, reformulateText)
+
+      // No suggestion has been requested, so the diff computed returns [] and
+      // adopting is a guarded no-op (defensive branches not reachable via the UI).
+      const setupState = (wrapper.vm as unknown as {
+        $: { setupState: { reformulationDiff: unknown[]; adoptReformulation: () => void } }
+      }).$.setupState
+      expect(setupState.reformulationDiff).toEqual([])
+      setupState.adoptReformulation()
+      // The stored answer is untouched.
+      expect(answerStore.getAnswer('1.1[0]')).toBe('Een lange, onduidelijke tekst met meer dan veertig tekens.')
+    })
+
+    it('does not show the reformulation action outside AIIA open-text fields', async () => {
+      const reformulateText = vi.fn().mockResolvedValue('Voorstel')
+      const wrapper = mountField({
+        task: flatTask({ type: ['open_text'] }),
+        instanceId: '1.1[0]',
+      }, reformulateText)
+      expect(wrapper.find('button.rvo-button').exists()).toBe(false)
+      const setupState = (wrapper.vm as unknown as {
+        $: {
+          setupState: {
+            requestCorpusSuggestions: () => Promise<void>
+            requestReformulation: () => Promise<void>
+          }
+        }
+      }).$.setupState
+      await setupState.requestCorpusSuggestions()
+      await setupState.requestReformulation()
+
+      taskStore.setActiveNamespace(FormType.AIIA)
+      const ragOnly = mountField({
+        task: flatTask({ type: ['open_text'] }),
+        instanceId: '1.1[0]',
+      }, undefined, vi.fn().mockResolvedValue({ answer: null, matches: [] }))
+      expect(ragOnly.find('button.rvo-button').exists()).toBe(true)
+
+      taskStore.setActiveNamespace(FormType.AIIA)
+      const textInput = mountField({
+        task: flatTask({ type: ['text_input'] }),
+        instanceId: '1.2[0]',
+      }, reformulateText)
+      expect(textInput.find('button.rvo-button').exists()).toBe(false)
     })
   })
 

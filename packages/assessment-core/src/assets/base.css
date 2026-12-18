@@ -315,6 +315,12 @@
   margin-inline-start: 0;
 }
 
+.rvo-theme .open-text-field__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--rvo-space-sm);
+}
+
 /* RVO 4.20 stripte de standaard onder-marge van koppen (utrecht-heading-*),
    waardoor koppen tegen de tekst eronder kleven. Herstel de 4.8-spacing, maar
    respecteer expliciete margin-utilities (rvo-margin*, rvo-heading--no-margins)
@@ -611,4 +617,24 @@
   vertical-align: middle;
   text-decoration: none;
   gap: 0.25em;
+}
+
+/* Reformulation diff: show what the language model changed before the user
+   accepts or discards it. Removed text is struck through in a muted red,
+   added text is underlined in a muted green; both keep a faint background so
+   the change is visible without relying on colour alone. */
+.rvo-theme .reformulation-diff {
+  line-height: 1.6;
+}
+
+.rvo-theme .reformulation-diff__removed {
+  text-decoration: line-through;
+  background-color: #fbe3e3;
+  color: #8a1f1f;
+}
+
+.rvo-theme .reformulation-diff__added {
+  text-decoration: underline;
+  background-color: #e3f3e6;
+  color: #1f5a2c;
 }
