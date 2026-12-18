@@ -235,34 +235,32 @@ De `?=` is de URN r-component (resolution), niet een typo voor `?`.
 
 ## Markdown in open tekstvelden
 
-Open tekstvelden (`open_text` type) ondersteunen markdown-opmaak via [marked](https://marked.js.org/). Gebruikers schakelen tussen bewerken en lezen via een toggle-button naast het label.
+Open tekstvelden (`open_text` type) bewaren hun waarde als markdown. Het invoerveld is `nldd-text-editor`: die toont de opmaak terwijl je typt, dus er is geen leesweergave en geen schakelaar. De werkbalk erboven staat in `OpenTextToolbar.vue`.
 
 ### Architectuur
 
-- `packages/assessment-core/src/utils/markdown.ts` — twee outputs:
-  - `renderMarkdownToHtml()` — sanitized HTML voor de preview in de browser
-  - `markdownToPdfContent()` — pdfmake Content-objecten voor PDF-export
-- De HTML-renderer gebruikt een **allowlist-aanpak**: een custom `Marked` renderer produceert alleen veilige tags. Er is geen DOMPurify of andere post-processing sanitizer nodig.
+- `packages/assessment-core/src/utils/markdown.ts` — één output: `markdownToPdfContent()` levert pdfmake Content-objecten voor de PDF-export (`pdfExport.ts`). Er is geen HTML-renderer meer: die hoorde bij de verdwenen preview-modus.
+- De Markdown-export schrijft de opgeslagen markdown ongewijzigd weg.
+- Wat de editor zelf opmaakt, bepaalt het design system, niet deze repo. Een markdown-tabel hoort daar niet bij: die blijft in de editor staan als kale pijp-regels.
 
-### Beveiligingsmaatregelen
+### Beveiligingsmaatregelen in het PDF-pad
 
 | Maatregel | Implementatie |
 |-----------|---------------|
-| Raw HTML stripping | `html()` renderer retourneert `''` — alle HTML-tags in invoer worden genegeerd |
-| Image stripping | `image()` renderer retourneert `''` — zowel `<img>` als `![alt](url)` |
-| Protocol allowlist (links) | Alleen `https:`, `http:` en `mailto:` toegestaan. `javascript:`, `data:`, `vbscript:` etc. worden gestript (link-tekst blijft, `<a>` tag wordt verwijderd). Geldt voor zowel HTML-preview als PDF-export. |
-| Task list sanitization | GFM task list `<input type="checkbox">` elementen worden vervangen door unicode tekens (☐/☑) |
-| Links openen in nieuw tabblad | `target="_blank"` met `rel="noopener noreferrer"` op alle links |
+| Raw HTML dropping | `html`-tokens worden overgeslagen, inline en als blok — ook niet als letterlijke tekst |
+| Image stripping | een image-token levert alleen zijn alt-tekst, de URL verdwijnt |
+| Protocol allowlist (links) | Alleen `https:`, `http:` en `mailto:` worden klikbaar. `javascript:`, `data:`, `vbscript:` etc. worden gestript: de link-tekst blijft, de link niet. |
 
-### Ondersteunde markdown-features
+### Ondersteunde markdown-features in de PDF
 
-Paragraphs, headings, bold, italic, strikethrough, ordered/unordered lists, task lists, code (inline + block), blockquotes, horizontal rules, links. GFM is standaard ingeschakeld (tabellen worden in de preview gerenderd maar niet in de PDF).
+Paragraphs, headings, bold, italic, ordered/unordered lists, code (inline + block), blockquotes, horizontal rules, links. Strikethrough komt als platte tekst.
 
 ### Bekende beperkingen
 
-- Tabellen verschijnen in de preview maar worden niet omgezet naar PDF-tabellen (vallen terug op platte tekst)
+- Tabellen verdwijnen uit de PDF (onbekend blok-token, `default`-tak van `processBlockTokens`)
+- Task lists verliezen hun vakje, dus afgevinkt en niet-afgevinkt zien er identiek uit
+- Een regel die met vier spaties inspringt wordt in de PDF een codeblok, terwijl de editor hem als tekst toont
 - Afbeeldingen worden bewust gestript (security-first beslissing)
-- Unicode checkbox-tekens (☐ vs ☑) renderen op macOS in verschillende stijlen door emoji/text rendering
 
 ## Debugging en verificatie
 

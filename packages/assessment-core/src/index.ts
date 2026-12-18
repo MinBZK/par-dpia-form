@@ -73,7 +73,7 @@ export { focusWhenReady } from './utils/focus'
 export type { ImageResizeOptions } from './utils/imageResize'
 
 // Markdown
-export { renderMarkdownToHtml, markdownToPdfContent } from './utils/markdown'
+export { markdownToPdfContent } from './utils/markdown'
 
 // Security
 export { installTrustedTypesPolicy } from './security/trustedTypes'

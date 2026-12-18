@@ -1,71 +1,10 @@
 import { describe, it, expect } from 'vitest'
-import { renderMarkdownToHtml, markdownToPdfContent } from '../../src/utils/markdown'
+import { markdownToPdfContent } from '../../src/utils/markdown'
 
 // Helper: normalize the `text` field of a pdfmake content node into an array.
 function textArray(content: any): any[] {
   return Array.isArray(content.text) ? content.text : [content.text]
 }
-
-describe('renderMarkdownToHtml', () => {
-  it('returns empty string for empty input (falsy branch)', () => {
-    expect(renderMarkdownToHtml('')).toBe('')
-  })
-
-  it('renders plain text (truthy branch)', () => {
-    expect(renderMarkdownToHtml('Hello world')).toContain('<p>Hello world</p>')
-  })
-
-  it('strips raw HTML via the html() renderer', () => {
-    const html = renderMarkdownToHtml('<script>alert("xss")</script>')
-    expect(html).not.toContain('<script>')
-    expect(html).not.toContain('alert')
-  })
-
-  it('strips images via the image() renderer (markdown image)', () => {
-    const html = renderMarkdownToHtml('![alt](https://example.com/img.png)')
-    expect(html).not.toContain('<img')
-    expect(html).not.toContain('src')
-  })
-
-  it('renders https links with target/rel (allowlisted protocol branch)', () => {
-    const html = renderMarkdownToHtml('[click me](https://example.com)')
-    expect(html).toContain('<a href="https://example.com"')
-    expect(html).toContain('target="_blank"')
-    expect(html).toContain('rel="noopener noreferrer"')
-    expect(html).toContain('click me')
-  })
-
-  it('allows mailto links (allowlisted protocol branch)', () => {
-    const html = renderMarkdownToHtml('[mail](mailto:test@example.com)')
-    expect(html).toContain('href="mailto:test@example.com"')
-  })
-
-  it('strips disallowed protocol links keeping only text (rejected branch)', () => {
-    const html = renderMarkdownToHtml('[click](javascript:alert(1))')
-    expect(html).not.toContain('<a ')
-    expect(html).not.toContain('javascript:')
-    expect(html).toContain('click')
-  })
-
-  it('renders unchecked task list checkbox as ☐ (false branch)', () => {
-    const html = renderMarkdownToHtml('- [ ] todo')
-    expect(html).not.toContain('<input')
-    expect(html).toContain('&#x2610;')
-    expect(html).toContain('task-list-item')
-  })
-
-  it('renders checked task list checkbox as ☑ (true branch)', () => {
-    const html = renderMarkdownToHtml('- [x] done')
-    expect(html).toContain('&#x2611;')
-    expect(html).toContain('task-list-item')
-  })
-
-  it('renders a regular (non-task) list item without task class', () => {
-    const html = renderMarkdownToHtml('- plain item')
-    expect(html).toContain('<li>plain item</li>')
-    expect(html).not.toContain('task-list-item')
-  })
-})
 
 describe('markdownToPdfContent — empty and aggregation branches', () => {
   it('returns empty text for empty input (falsy branch)', () => {
@@ -142,6 +81,22 @@ describe('markdownToPdfContent — inline token handling (processInlineTokens)',
     expect(parts.some((t: any) => typeof t === 'string' && t.includes('plain link text'))).toBe(true)
   })
 
+  // The protocol allowlist used to be proven on the HTML renderer as well; these
+  // two cases moved here when that renderer was removed.
+  it('rejects a data: link', () => {
+    const content = markdownToPdfContent('[klik](data:text/html,<script>alert(1)</script>)') as any
+    const parts = textArray(content)
+    expect(parts.find((t: any) => typeof t === 'object' && t.link)).toBeUndefined()
+    expect(parts.every((t: any) => typeof t !== 'string' || !t.includes('data:'))).toBe(true)
+  })
+
+  it('rejects a vbscript: link', () => {
+    const content = markdownToPdfContent('[klik](vbscript:alert(1))') as any
+    const parts = textArray(content)
+    expect(parts.find((t: any) => typeof t === 'object' && t.link)).toBeUndefined()
+    expect(parts.every((t: any) => typeof t !== 'string' || !t.includes('vbscript:'))).toBe(true)
+  })
+
   it('handles br as a newline', () => {
     const content = markdownToPdfContent('line one\nline two') as any
     expect(textArray(content)).toContain('\n')
@@ -174,7 +129,9 @@ describe('markdownToPdfContent — inline token handling (processInlineTokens)',
 
   it('handles an unknown inline token with text via the default branch (inline image)', () => {
     const content = markdownToPdfContent('see ![the alt](https://example.com/x.png) here') as any
-    expect(textArray(content).some((t: any) => typeof t === 'string' && t.includes('the alt'))).toBe(true)
+    const parts = textArray(content)
+    expect(parts.some((t: any) => typeof t === 'string' && t.includes('the alt'))).toBe(true)
+    expect(parts.every((t: any) => typeof t !== 'string' || !t.includes('example.com'))).toBe(true)
   })
 })
 

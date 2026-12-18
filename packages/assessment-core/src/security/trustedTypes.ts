@@ -17,8 +17,8 @@ interface TrustedTypesFactory {
  * Types policy named `vue` (a no-op passthrough, `createHTML: (v) => v`) and
  * wraps every `v-html`/innerHTML assignment through it, so the browser never
  * falls back to this `default` policy for those sinks. v-html output must
- * therefore be sanitized at the call site (escapeHtml/stripHtml or the markdown
- * allowlist renderer); do not rely on this policy as a v-html safety net.
+ * therefore be sanitized at the call site (escapeHtml/stripHtml); do not rely on
+ * this policy as a v-html safety net.
  *
  * No-op where Trusted Types is unsupported, so it is safe to call unconditionally
  * at bootstrap. Idempotent: a second call (e.g. HMR) does not re-register.
@@ -33,7 +33,8 @@ export function installTrustedTypesPolicy(): void {
   if (!tt || typeof tt.createPolicy !== 'function') return
   if (tt.defaultPolicy) return
   tt.createPolicy('default', {
-    // `target` (and its paired `rel`) are used by rendered markdown links.
+    // `target` (and its paired `rel`) are used by the links in the assessment
+    // content from sources/*.yaml.
     createHTML: (input) => DOMPurify.sanitize(input, { ADD_ATTR: ['target'] }),
   })
 }
