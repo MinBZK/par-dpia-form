@@ -8,7 +8,12 @@ repos:
     -   id: end-of-file-fixer
     -   id: check-json
     -   id: check-yaml
-        # Syntax only: compose files use the !override and !reset tags.
+        exclude: ^containers/compose\..*\.yaml$
+    -   id: check-yaml
+        name: check yaml (compose, syntax only)
+        # Compose files use the !override and !reset tags, which a full load
+        # rejects. --unsafe also skips the duplicate-key check, so keep it here.
+        files: ^containers/compose\..*\.yaml$
         args: [--unsafe]
     -   id: check-added-large-files
     -   id: check-merge-conflict

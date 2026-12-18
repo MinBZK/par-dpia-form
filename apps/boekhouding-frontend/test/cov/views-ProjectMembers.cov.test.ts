@@ -239,7 +239,7 @@ describe('ProjectMembers', () => {
 
       const items = wrapper.findAll('nldd-validation-list nldd-validation-item')
       expect(items.map(i => [i.attributes('id'), i.attributes('match'), i.text()])).toEqual([
-        ['invite-email-domain', '^$|@[^@\\s]+\\.[^@\\s]+', 'Een geldig e-mailadres, zoals naam@organisatie.nl'],
+        ['invite-email-domain', '^$|@[^@\\s]+\\.[^@\\s]+', 'Een geldig e-mailadres zoals naam@voorbeeld.nl.'],
       ])
       const match = new RegExp(items[0].attributes('match')!)
       expect(match.test('naam@organisatie.nl')).toBe(true)

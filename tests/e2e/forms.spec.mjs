@@ -1,12 +1,11 @@
-// End-to-end test voor de formulieren die NLDD's eigen validatie gebruiken:
-// een nieuw project (/projecten) en een lid toevoegen (/project/<id>/leden).
-// Gebruik: node tests/e2e/forms.spec.mjs (zie tests/e2e/README.md)
+// End-to-end test for the forms that use NLDD's own validation: a new project
+// (/projecten) and adding a member (/project/<id>/leden).
+// Usage: node tests/e2e/forms.spec.mjs (see tests/e2e/README.md)
 //
-// Een ongeldige invoer mag geen API-call opleveren, en de melding moet in de
-// toegankelijke beschrijving van het invoerveld staan: dat is wat een
-// schermlezer voorleest. De invoervelden zitten in de shadow root van
-// nldd-text-field, dus de beschrijving komt uit de accessibility tree van
-// Chromium zelf (CDP), niet uit de DOM.
+// Invalid input must not reach the API, and the message must be in the input's
+// accessible description, which is what a screen reader reads. The inputs sit
+// in the shadow root of nldd-text-field, so the description comes from
+// Chromium's own accessibility tree (CDP), not from the DOM.
 
 import { FRONTEND_URL, SAM, login, runSuite } from './helpers.mjs'
 
@@ -110,9 +109,11 @@ runSuite('E2E formulieren', async ({ test, newContext }) => {
 
     const projectName = `E2E formulier ${Date.now()}`
     await name.fill(projectName)
+    // Through Enter: the empty-field step above can't tell an Enter that does
+    // nothing from one that is rejected, a real submit can.
     await Promise.all([
       page.waitForURL(/\/project\/[^/]+$/, { timeout: 10_000 }),
-      submit.click(),
+      name.press('Enter'),
     ])
     if (posts.length !== 1) throw new Error(`Verwacht 1 POST, kreeg ${posts.length}`)
     projectId = new URL(page.url()).pathname.split('/').pop()
@@ -142,7 +143,7 @@ runSuite('E2E formulieren', async ({ test, newContext }) => {
     node = await expectRejected(page, 'inviteEmail')
     await expectInvalidAttribute(page, 'inviteEmail')
     await expectNoPost(page, posts, 'naam@host')
-    if (!node.description.includes('naam@organisatie.nl')) throw new Error(`naam@host meldt "${node.description}"`)
+    if (!node.description.includes('naam@voorbeeld.nl')) throw new Error(`naam@host meldt "${node.description}"`)
 
     const address = `e2e-${Date.now()}@example.org`
     await email.fill(address)

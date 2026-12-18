@@ -17,10 +17,10 @@ export async function login(context, email, password = PASSWORD) {
   await page.goto(FRONTEND_URL)
   await page.waitForLoadState('networkidle')
 
-  // Frontend gebruikt onLoad='check-sso': je moet zelf op de knop "Inloggen" klikken
+  // The frontend uses onLoad='check-sso', so the "Inloggen" button starts the login
   await page.getByRole('button', { name: /inloggen/i }).first().click()
 
-  // Nu zit je op Keycloak login
+  // Keycloak's login page
   await page.waitForURL(/\/realms\/invulhulpen\/protocol\/openid-connect\/auth/, { timeout: 15_000 })
 
   await page.fill('input[name="username"]', email)
@@ -42,7 +42,7 @@ function slug(text) {
 export async function runSuite(title, body) {
   console.log(`${title}: ${FRONTEND_URL}\n`)
 
-  // Ignore cert errors voor self-signed / dev certs
+  // Accept self-signed dev certificates
   const browser = await chromium.launch({
     headless: true,
     args: ['--ignore-certificate-errors'],

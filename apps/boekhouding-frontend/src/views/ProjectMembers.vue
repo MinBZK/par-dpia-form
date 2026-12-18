@@ -319,7 +319,7 @@ const supportingText = (member: Member) => {
           <!-- ^$| lets an empty value pass: on a required field a failing item hides
                the design system's own "Dit veld is verplicht." -->
           <nldd-validation-list>
-            <nldd-validation-item id="invite-email-domain" match="^$|@[^@\s]+\.[^@\s]+">Een geldig e-mailadres, zoals naam@organisatie.nl</nldd-validation-item>
+            <nldd-validation-item id="invite-email-domain" match="^$|@[^@\s]+\.[^@\s]+">Een geldig e-mailadres zoals naam@voorbeeld.nl.</nldd-validation-item>
           </nldd-validation-list>
         </nldd-form-field>
         <nldd-form-field label="Rol">
