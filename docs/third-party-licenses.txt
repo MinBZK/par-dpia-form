@@ -117,7 +117,7 @@ Licenties van gebruikte bibliotheken
 ├── package.json:  MIT
 └── license files: MIT
 
-@fastify/compress@9.3.1 [license(s): MIT]
+@fastify/compress@9.4.2 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
@@ -161,7 +161,7 @@ Licenties van gebruikte bibliotheken
 ├── package.json:  MIT
 └── license files: MIT
 
-@fastify/swagger@9.9.5 [license(s): MIT]
+@fastify/swagger@9.10.0 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
@@ -281,7 +281,7 @@ Licenties van gebruikte bibliotheken
 ├── package.json:  MIT
 └── license files: MIT
 
-@oxc-project/types@0.156.0 [license(s): MIT]
+@oxc-project/types@0.161.0 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
@@ -305,7 +305,7 @@ Licenties van gebruikte bibliotheken
 ├── package.json:  MIT
 └── license files: MIT
 
-@rolldown/pluginutils@1.0.1 [license(s): MIT]
+@rolldown/pluginutils@1.1.1 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
@@ -313,7 +313,7 @@ Licenties van gebruikte bibliotheken
 ├── package.json:  MIT
 └── license files: MIT
 
-@types/node@26.6.11 [license(s): MIT]
+@types/node@26.6.12 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
@@ -557,7 +557,7 @@ fast-uri@3.1.9 [license(s): BSD-3-Clause]
 ├── package.json:  BSD-3-Clause
 └── license files: BSD-3-Clause
 
-fastify@5.12.8 [license(s): MIT]
+fastify@5.12.9 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
@@ -641,7 +641,7 @@ jiti@2.7.0 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
-jose@6.3.0 [license(s): MIT]
+jose@6.3.1 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
@@ -701,7 +701,7 @@ magic-string-ast@1.0.3 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
-marked@18.4.0 [license(s): MIT]
+marked@18.4.2 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
@@ -821,7 +821,7 @@ postcss@8.5.34 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
-postgres@4.2.0 [license(s): Unlicense]
+postgres@4.3.0 [license(s): Unlicense]
 ├── package.json:  Unlicense
 └── license files: Unlicense
 
@@ -865,7 +865,7 @@ rfdc@1.4.1 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
-rolldown@1.2.19 [license(s): MIT]
+rolldown@1.4.0 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
@@ -945,7 +945,7 @@ toidentifier@1.0.1 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
-tsx@4.23.15 [license(s): MIT]
+tsx@4.23.16 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
@@ -977,7 +977,7 @@ unplugin-utils@0.3.2 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
-vite@8.4.1 [license(s): MIT]
+vite@8.4.3 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
@@ -985,7 +985,7 @@ vue@3.5.47 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
-vue-router@5.6.1 [license(s): MIT]
+vue-router@5.7.1 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
