@@ -16,7 +16,7 @@
     "fp-ts": "^2.16.11",
     "io-ts": "^2.2.22",
     "jexl": "^2.3.0",
-    "marked": "^18.4.0",
+    "marked": "^18.4.2",
     "nanoid": "^6.0.2",
     "pdfmake": "^0.3.16",
     "pinia": "^4.1.0",
@@ -28,14 +28,14 @@
   },
   "devDependencies": {
     "@types/jexl": "^2.3.4",
-    "@types/pdfmake": "^0.3.5",
+    "@types/pdfmake": "^0.3.6",
     "@vitejs/plugin-vue": "^6.1.1",
     "@vitest/coverage-istanbul": "^5.1.2",
     "@vue/test-utils": "^2.6.0",
     "@vue/tsconfig": "^0.9.1",
     "ajv": "^8.20.0",
     "ajv-formats": "^3.0.1",
-    "jsdom": "^31.0.0",
+    "jsdom": "^31.3.0",
     "typescript": "~5.9.3",
     "vitest": "^5.1.2"
   }
