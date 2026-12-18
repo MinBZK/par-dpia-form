@@ -12,6 +12,7 @@ import ImageField from './ImageField.vue'
 import UiButton from '../ui/UiButton.vue'
 import { autoGrowTextarea } from '../../utils/autoGrowTextarea'
 import { renderMarkdownToHtml } from '../../utils/markdown'
+import { diffWords, hasChanges } from '../../utils/textDiff'
 import { computed, ref, onMounted, nextTick, watch, inject } from 'vue'
 
 const props = defineProps<{
@@ -25,7 +26,13 @@ const answerStore = useAnswerStore()
 const taskStore = useTaskStore()
 type ReformulationTask = { id: string; task: string; description?: string }
 type ReformulateText = (task: ReformulationTask, answer: string) => Promise<string>  //for testing...
+type CorpusSuggestion = { id: string; title: string; text: string; similarity: number }
+type GetSuggestions = (
+  task: Pick<FlatTask, 'task' | 'description'>,
+  answer: string,
+) => Promise<{ answer: string | null; matches: CorpusSuggestion[] }>
 const reformulateText = inject<ReformulateText | undefined>('aiia-reformulate-text', undefined)
+const getSuggestions = inject<GetSuggestions | undefined>('aiia-rag-suggest-text', undefined)
 const { getSourceOptions, getDependencySourceTaskId } = useTaskDependencies()
 const { getPrefillValueForTask } = useReferences()
 
@@ -128,8 +135,16 @@ const showPreview = ref(false)
 const isReformulating = ref(false)   //testing,,,
 const reformulationSuggestion = ref('')
 const reformulationError = ref<string | null>(null)
+const isSuggesting = ref(false)
+const ragAnswerSuggestion = ref<string | null>(null)
+const corpusSuggestions = ref<CorpusSuggestion[]>([])
+const showCorpusSuggestions = ref(false)
+const corpusSuggestionError = ref<string | null>(null)
 const canReformulate = computed(() =>
   taskStore.activeNamespace === FormType.AIIA && Boolean(reformulateText),
+)
+const canSuggest = computed(() =>
+  taskStore.activeNamespace === FormType.AIIA && Boolean(getSuggestions),
 )
 const hasMinimumReformulationLength = computed(() =>
   Array.from(String(currentValue.value ?? '').trim()).length >= 40,
@@ -187,6 +202,10 @@ const handleTextInput = (event: Event) => {
   answerStore.setAnswer(props.instanceId, target.value)
   reformulationSuggestion.value = ''
   reformulationError.value = null
+  ragAnswerSuggestion.value = null
+  corpusSuggestions.value = []
+  showCorpusSuggestions.value = false
+  corpusSuggestionError.value = null
   if (target instanceof HTMLTextAreaElement) {
     autoGrowTextarea(target)
   }
@@ -218,10 +237,74 @@ const requestReformulation = async () => { //testing...
   }
 }
 
+const requestCorpusSuggestions = async () => {
+  const answer = String(currentValue.value ?? '').trim()
+  if (!getSuggestions || !hasMinimumReformulationLength.value || isSuggesting.value) return
+
+  isSuggesting.value = true
+  ragAnswerSuggestion.value = null
+  corpusSuggestions.value = []
+  showCorpusSuggestions.value = false
+  corpusSuggestionError.value = null
+  try {
+    const result = await getSuggestions(
+      { task: props.task.task, description: props.task.description },
+      answer,
+    )
+    if (String(currentValue.value ?? '').trim() !== answer) {
+      corpusSuggestionError.value = 'Je tekst is ondertussen gewijzigd. Vraag opnieuw om suggesties voor de bijgewerkte tekst.'
+      return
+    }
+    if (result.matches.length > 0 && !result.answer?.trim()) {
+      throw new Error('Het taalmodel heeft geen antwoordvoorstel teruggegeven.')
+    }
+    ragAnswerSuggestion.value = result.answer?.trim() || null
+    corpusSuggestions.value = result.matches
+    showCorpusSuggestions.value = true
+  } catch (error) {
+    corpusSuggestionError.value = error instanceof Error
+      ? `Suggesties ophalen is niet gelukt: ${error.message}`
+      : 'Suggesties ophalen is niet gelukt door een onbekende fout.'
+  } finally {
+    isSuggesting.value = false
+  }
+}
+
+// word level diff; zie wat er veranderd is in het antwoord
+const reformulationDiff = computed(() => {
+  if (!reformulationSuggestion.value) return []
+  return diffWords(String(currentValue.value ?? ''), reformulationSuggestion.value)
+})
+
+const reformulationHasChanges = computed(() => hasChanges(reformulationDiff.value))
+
 const adoptReformulation = () => {
   if (!reformulationSuggestion.value) return
   answerStore.setAnswer(props.instanceId, reformulationSuggestion.value)
   reformulationSuggestion.value = ''
+  reformulationError.value = null
+  nextTick(() => textareaRef.value?.focus())
+}
+
+const discardReformulation = () => {
+  reformulationSuggestion.value = ''
+  reformulationError.value = null
+  nextTick(() => textareaRef.value?.focus())
+}
+
+const adoptRagSuggestion = () => {
+  if (!ragAnswerSuggestion.value) return
+  answerStore.setAnswer(props.instanceId, ragAnswerSuggestion.value)
+  ragAnswerSuggestion.value = null
+  corpusSuggestions.value = []
+  showCorpusSuggestions.value = false
+  nextTick(() => textareaRef.value?.focus())
+}
+
+const discardRagSuggestion = () => {
+  ragAnswerSuggestion.value = null
+  corpusSuggestions.value = []
+  showCorpusSuggestions.value = false
   nextTick(() => textareaRef.value?.focus())
 }
 
@@ -306,22 +389,78 @@ const handleCheckboxInput = (event: Event) => {
       :value="currentValue as string | number | readonly string[] | null | undefined"
       @input="handleTextInput"></textarea>
 
-    <div v-if="canReformulate && !showPreview" class="rvo-margin-block-start--sm">
-      <UiButton
-        variant="secondary"
-        :label="isReformulating ? 'Tekst wordt herformuleerd...' : 'Tekst herformuleren'"
-        :disabled="isReformulating || !hasMinimumReformulationLength"
-        @click="requestReformulation"
-      />
+    <div v-if="(canReformulate || canSuggest) && !showPreview" class="rvo-margin-block-start--sm">
+      <div class="open-text-field__actions" role="group" aria-label="AI-hulp">
+        <UiButton
+          v-if="canReformulate"
+          variant="secondary"
+          icon="document-met-potlood"
+          :label="isReformulating ? 'Tekst wordt herformuleerd...' : 'Tekst herformuleren'"
+          :disabled="isReformulating || !hasMinimumReformulationLength"
+          @click="requestReformulation"
+        />
+        <UiButton
+          v-if="canSuggest"
+          variant="secondary"
+          icon="lamp"
+          :label="isSuggesting ? 'Suggesties ophalen...' : 'Krijg suggesties'"
+          :disabled="isSuggesting || !hasMinimumReformulationLength"
+          @click="requestCorpusSuggestions"
+        />
+      </div>
       <p class="small-text rvo-margin-block-start--xs">
-        Vul minimaal 40 tekens in. Je tekst wordt naar het taalmodel gestuurd; gebruik geen echte persoonsgegevens.
+        Vul minimaal 40 tekens in. Je tekst wordt verwerkt door een AI-dienst. AI kan fouten maken; controleer altijd zelf of het antwoord klopt.
       </p>
       <div v-if="reformulationError" class="rvo-alert rvo-alert--warning rvo-alert--padding-sm" role="alert">
         {{ reformulationError }}
       </div>
+      <div v-if="corpusSuggestionError" class="rvo-alert rvo-alert--warning rvo-alert--padding-sm" role="alert">
+        {{ corpusSuggestionError }}
+      </div>
+      <div v-if="showCorpusSuggestions" class="rvo-card rvo-margin-block-start--sm" role="status">
+        <p v-if="!ragAnswerSuggestion">
+          Er zijn geen passende suggesties gevonden in de kennisbank.
+        </p>
+        <template v-else>
+          <p class="small-text rvo-margin-block-end--xs">Voorstel op basis van het antwoord en gevonden bronnen</p>
+          <p class="preserve-whitespace rvo-margin-block-end--sm">{{ ragAnswerSuggestion }}</p>
+          <details class="rvo-margin-block-end--sm">
+            <summary class="rvo-margin-block-end--xs">Gebruikte bronnen ({{ corpusSuggestions.length }})</summary>
+            <ul>
+              <li v-for="suggestion in corpusSuggestions" :key="suggestion.id">
+                <strong>{{ suggestion.title }}</strong>
+                <p class="preserve-whitespace">{{ suggestion.text }}</p>
+              </li>
+            </ul>
+          </details>
+          <div class="open-text-field__actions" role="group" aria-label="Voorstel uit de kennisbank">
+            <UiButton variant="primary" label="Accepteren" @click="adoptRagSuggestion" />
+            <UiButton variant="secondary" label="Verwerpen" @click="discardRagSuggestion" />
+          </div>
+        </template>
+      </div>
       <div v-if="reformulationSuggestion" class="rvo-card rvo-margin-block-start--sm" role="status">
-        <p class="rvo-margin-block-end--sm preserve-whitespace">{{ reformulationSuggestion }}</p>
-        <UiButton variant="tertiary" label="Voorstel gebruiken" @click="adoptReformulation" />
+        <p class="small-text rvo-margin-block-end--xs">
+          Voorstel herformulering
+        </p>
+        <p class="preserve-whitespace rvo-margin-block-end--sm">{{ reformulationSuggestion }}</p>
+        <details v-if="reformulationHasChanges" class="rvo-margin-block-end--sm">
+          <summary class="rvo-margin-block-end--xs">Bekijk wijzigingen</summary>
+          <p class="reformulation-diff preserve-whitespace">
+            <template v-for="(segment, index) in reformulationDiff" :key="index">
+              <del v-if="segment.type === 'removed'" class="reformulation-diff__removed">{{ segment.value }}</del>
+              <ins v-else-if="segment.type === 'added'" class="reformulation-diff__added">{{ segment.value }}</ins>
+              <span v-else>{{ segment.value }}</span>
+            </template>
+          </p>
+        </details>
+        <p v-if="!reformulationHasChanges" class="small-text rvo-margin-block-end--sm">
+          Het taalmodel stelt geen wijzigingen voor.
+        </p>
+        <div class="open-text-field__actions" role="group" aria-label="Voorstel voor herformulering">
+          <UiButton variant="primary" label="Accepteren" @click="adoptReformulation" />
+          <UiButton variant="secondary" label="Verwerpen" @click="discardReformulation" />
+        </div>
       </div>
     </div>
 

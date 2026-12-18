@@ -39,6 +39,13 @@ const props = withDefaults(defineProps<{
     task: { id: string; task: string; description?: string },
     answer: string,
   ) => Promise<string>
+  getSuggestions?: (
+    task: { task: string; description?: string },
+    answer: string,
+  ) => Promise<{
+    answer: string | null
+    matches: Array<{ id: string; title: string; text: string; similarity: number }>
+  }>
 }>(), {
   showBanner: true,
   showNavHeader: true,
@@ -48,6 +55,7 @@ const props = withDefaults(defineProps<{
 })
 
 provide('aiia-reformulate-text', props.reformulateText)
+provide('aiia-rag-suggest-text', props.getSuggestions)
 
 // State
 const error = ref<string | null>(null)
