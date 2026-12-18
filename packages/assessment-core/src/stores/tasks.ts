@@ -380,6 +380,22 @@ export const useTaskStore = defineStore('TaskStore', () => {
     }
   })
 
+  // The chapter a task, instance or completion id belongs to. Task ids are
+  // display numbers, not a hierarchy: the IAMA's part 1 is "1.0" and holds
+  // "1.1", so the first dot-segment is not the root.
+  const getRootTaskId = computed(() => {
+    return (id: string): string => {
+      const base = id.startsWith('completed.') ? id.slice('completed.'.length) : id
+      let current = parseInstanceId(base).taskId
+      // Before the schema has loaded there is no parent chain to walk.
+      if (!flatTasks.value[activeNamespace.value][current]) return current.split('.')[0]
+      for (let parent = getParentTaskId.value(current); parent; parent = getParentTaskId.value(parent)) {
+        current = parent
+      }
+      return current
+    }
+  })
+
   const getChildTaskIds = computed(() => {
     return (taskId: string): string[] => {
       return flatTasks.value[activeNamespace.value][taskId]?.childrenIds || []
@@ -466,6 +482,7 @@ export const useTaskStore = defineStore('TaskStore', () => {
     taskById,
     getRootTasks,
     getParentTaskId,
+    getRootTaskId,
     getChildTaskIds,
     getInstanceById,
     getTasksFromNamespace,

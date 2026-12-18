@@ -24,6 +24,9 @@ import yaml
 
 logger = logging.getLogger(__name__)
 
+TERM_OPEN_TAG = '<span class="aiv-definition" tabindex="0" role="button">'
+PROTECTED_PATTERN = r"<a\b[^>]*>.*?</a>|<[^>]+>"
+
 
 def load_yaml(file_path):
     """Load YAML file and return its content as a dictionary."""
@@ -205,7 +208,9 @@ def inject_terms(text, term_map, already_matched_terms=None):
     chars = list(text)
 
     # Find all existing aiv-definition spans first and mark their positions as matched
-    span_pattern = r'<span class="aiv-definition">.*?</span></span>'
+    # Tolerate attributes after the class (tabindex), so already-enriched
+    # markup is still recognised and not wrapped a second time.
+    span_pattern = r'<span class="aiv-definition"[^>]*>.*?</span></span>'
     for match in re.finditer(span_pattern, text, re.DOTALL):
         start, end = match.span()
         # Mark all positions in this span as already matched
@@ -213,8 +218,9 @@ def inject_terms(text, term_map, already_matched_terms=None):
             matched_positions.add(pos)
 
     # Mark positions inside any HTML tag (<...>) so terms in attributes
-    # (e.g. href URLs) are not enriched.
-    for match in re.finditer(r"<[^>]+>", text, re.DOTALL):
+    # (e.g. href URLs) are not enriched, and inside link text: the term is a
+    # focusable button, which may not sit inside a link.
+    for match in re.finditer(PROTECTED_PATTERN, text, re.DOTALL):
         start, end = match.span()
         for pos in range(start, end):
             matched_positions.add(pos)
@@ -279,10 +285,15 @@ def inject_terms(text, term_map, already_matched_terms=None):
                 definition = html.escape(term_data["definition"])
                 hoofdterm = html.escape(term_data.get("hoofdterm") or "")
 
-                # Create the HTML with the original matched text
+                # tabindex="0" makes the term reachable without a mouse: the
+                # panel opens on :focus-within as well as :hover. A focusable
+                # element needs a role; the app links the panel to the term
+                # with aria-describedby, and aria-hidden keeps the panel out of
+                # the term's name once it shows.
                 term_html = (
-                    f'<span class="aiv-definition">{html.escape(matched_text)}'
-                    f'<span class="aiv-definition-text">{definition}'
+                    f"{TERM_OPEN_TAG}"
+                    f"{html.escape(matched_text)}"
+                    f'<span class="aiv-definition-text" aria-hidden="true">{definition}'
                 )
 
                 # Add toelichting if available
@@ -331,8 +342,8 @@ def inject_terms(text, term_map, already_matched_terms=None):
                     for pos in range(s, e):
                         updated_matched_positions.add(pos)
 
-                # Re-mark positions inside HTML tags to keep protecting URLs in attributes
-                for html_match in re.finditer(r"<[^>]+>", current_text, re.DOTALL):
+                # Re-mark tags and link text, which shifted with the insertion.
+                for html_match in re.finditer(PROTECTED_PATTERN, current_text, re.DOTALL):
                     s, e = html_match.span()
                     for pos in range(s, e):
                         updated_matched_positions.add(pos)

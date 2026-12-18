@@ -21,16 +21,12 @@ export const TaskTypeValue = t.union([
 ])
 export type TaskTypeValue = t.TypeOf<typeof TaskTypeValue>
 
-export const Source = t.intersection([
-  // Required properties
-  t.type({
-    source: t.string,
-  }),
-  // Optional properties
-  t.partial({
-    description: t.string,
-  }),
-])
+// The description is the alt text of a source image, so a source without one
+// would render an image a screen reader can only name by its file.
+export const Source = t.type({
+  source: t.string,
+  description: t.string,
+})
 export type Source = t.TypeOf<typeof Source>
 
 export const Option = t.intersection([

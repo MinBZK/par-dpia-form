@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { mount } from '@vue/test-utils'
+import { ref } from 'vue'
+import { HEADING_LEVEL_KEY } from '../../src/injectionKeys'
 import { createPinia, setActivePinia } from 'pinia'
 import ActionPointsOverview from '../../src/components/ActionPointsOverview.vue'
 import { useTaskStore } from '../../src/stores/tasks'
@@ -21,8 +23,10 @@ function initTasks(tasks: Task[]) {
   taskStore.init(tasks as Task[], true)
 }
 
-function mountOverview() {
-  return mount(ActionPointsOverview)
+function mountOverview(headingLevel?: 1 | 2) {
+  return mount(ActionPointsOverview, {
+    global: { provide: headingLevel === undefined ? {} : { [HEADING_LEVEL_KEY as symbol]: ref(headingLevel) } },
+  })
 }
 
 describe('ActionPointsOverview.vue', () => {
@@ -33,8 +37,8 @@ describe('ActionPointsOverview.vue', () => {
 
     const wrapper = mountOverview()
     expect(wrapper.text()).toContain('Overzicht actiepunten')
-    expect(wrapper.text()).toContain('Er zijn nog geen actiepunten ingevuld in de voorgaande delen.')
-    expect(wrapper.find('h3').exists()).toBe(false)
+    expect(wrapper.find('nldd-inline-dialog').attributes('text')).toBe('Nog geen actiepunten')
+    expect(wrapper.find('h2').exists()).toBe(false)
   })
 
   it('renders the empty-state message when action groups exist but have no filled-in answers', () => {
@@ -57,7 +61,7 @@ describe('ActionPointsOverview.vue', () => {
 
     // No answer set for 1.actiepunten.1 -> getAnswer returns falsy -> filtered out.
     const wrapper = mountOverview()
-    expect(wrapper.text()).toContain('Er zijn nog geen actiepunten ingevuld in de voorgaande delen.')
+    expect(wrapper.find('nldd-inline-dialog').attributes('text')).toBe('Nog geen actiepunten')
   })
 
   it('groups filled-in action points under the parent deel label and lists them', () => {
@@ -86,10 +90,10 @@ describe('ActionPointsOverview.vue', () => {
 
     const wrapper = mountOverview()
     // Deel label resolved from task '1'.
-    const heading = wrapper.find('h3')
+    const heading = wrapper.find('h2')
     expect(heading.text()).toBe('Eerste deel')
 
-    const items = wrapper.findAll('.utrecht-unordered-list__item')
+    const items = wrapper.findAll('ul > li')
     expect(items).toHaveLength(2)
     // Values are trimmed.
     expect(items[0].text()).toBe('Eerste actiepunt')
@@ -123,7 +127,7 @@ describe('ActionPointsOverview.vue', () => {
     answerStore.setAnswer('1.actiepunten.3', ['x', 'y']) // non-string -> skipped
 
     const wrapper = mountOverview()
-    const items = wrapper.findAll('.utrecht-unordered-list__item')
+    const items = wrapper.findAll('ul > li')
     expect(items).toHaveLength(1)
     expect(items[0].text()).toBe('Bewaar mij')
   })
@@ -151,7 +155,7 @@ describe('ActionPointsOverview.vue', () => {
     answerStore.setAnswer('9.actiepunten.1', 'Een actiepunt')
 
     const wrapper = mountOverview()
-    expect(wrapper.find('h3').text()).toBe('Deel 9')
+    expect(wrapper.find('h2').text()).toBe('Deel 9')
   })
 
   it('hides a group section whose items are empty while showing another group that has items', () => {
@@ -190,9 +194,14 @@ describe('ActionPointsOverview.vue', () => {
     answerStore.setAnswer('2.actiepunten.1', 'Actiepunt deel 2')
 
     const wrapper = mountOverview()
-    const headings = wrapper.findAll('h3')
+    const headings = wrapper.findAll('h2')
     // Deel 1 group has no items -> its inner template (v-if items.length>0) is hidden.
     expect(headings).toHaveLength(1)
     expect(headings[0].text()).toBe('Deel 2')
+
+    // One level further down under a step title that is an h2.
+    const nested = mountOverview(2)
+    expect(nested.find('h2').exists()).toBe(false)
+    expect(nested.find('h3').text()).toBe('Deel 2')
   })
 })

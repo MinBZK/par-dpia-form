@@ -342,6 +342,7 @@ describe('logout()', () => {
     localStorage.setItem('ui:assessment-2', '{"currentRootTaskId":"2"}')
     // Written by keycloak-js: OAuth callback state including the PKCE verifier.
     localStorage.setItem('kc-callback-abc123', '{"pkceCodeVerifier":"secret"}')
+    localStorage.setItem('comment-anchors', '{"c1":{"start":0,"end":5,"quote":"tekst"}}')
     localStorage.setItem('unrelated', 'keep-me')
     sessionStorage.setItem('pending:assessment-1', '[]')
     sessionStorage.setItem('pending:assessment-2', '[]')
@@ -355,6 +356,7 @@ describe('logout()', () => {
     expect(localStorage.getItem('ui:assessment-1')).toBeNull()
     expect(localStorage.getItem('ui:assessment-2')).toBeNull()
     expect(localStorage.getItem('kc-callback-abc123')).toBeNull()
+    expect(localStorage.getItem('comment-anchors')).toBeNull()
     expect(sessionStorage.getItem('pending:assessment-1')).toBeNull()
     expect(sessionStorage.getItem('pending:assessment-2')).toBeNull()
     expect(sessionStorage.getItem('auth:relogin')).toBeNull()

@@ -28,6 +28,9 @@ export function getPlainTextWithoutDefinitions(html: string | undefined | null):
   const tempElement = document.createElement('div');
   // Safe: cleanedHtml comes from trusted schema definitions
   tempElement.innerHTML = cleanedHtml; // nosec: trusted schema content
+  // Screen-reader-only text such as "(opent in nieuw tabblad)" describes a link
+  // on screen; in an export or a plain label it is noise.
+  tempElement.querySelectorAll('.sr-only').forEach(element => element.remove());
   return tempElement.textContent || '';
 }
 

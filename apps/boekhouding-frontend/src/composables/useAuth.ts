@@ -2,6 +2,7 @@ import { ref, computed } from 'vue'
 import Keycloak from 'keycloak-js'
 import { getConfig } from '../config'
 import {
+  COMMENT_ANCHORS_STORAGE_KEY,
   KEYCLOAK_CALLBACK_PREFIX,
   PENDING_STORAGE_PREFIX,
   RELOGIN_STORAGE_KEY,
@@ -126,7 +127,8 @@ export function useAuth() {
 
   function clearAssessmentStorage() {
     removeMatchingKeys(localStorage, key =>
-      key.startsWith(UI_STORAGE_PREFIX) || key.startsWith(KEYCLOAK_CALLBACK_PREFIX))
+      key.startsWith(UI_STORAGE_PREFIX) || key.startsWith(KEYCLOAK_CALLBACK_PREFIX)
+      || key === COMMENT_ANCHORS_STORAGE_KEY)
     removeMatchingKeys(sessionStorage, key =>
       key.startsWith(PENDING_STORAGE_PREFIX) || key === RELOGIN_STORAGE_KEY)
   }

@@ -121,7 +121,7 @@ afterEach(() => {
 })
 
 describe('computed getters', () => {
-  it('groups threads by field and counts unresolved per field + total', async () => {
+  it('groups threads by field and counts unresolved per field', async () => {
     const store = await freshStore()
     store.threads = [
       makeThread({ id: 't1', fieldId: 'field-a', resolvedAt: null }),
@@ -136,15 +136,12 @@ describe('computed getters', () => {
     const unresolved = store.unresolvedCountByField
     expect(unresolved.get('field-a')).toBe(2)
     expect(unresolved.has('field-b')).toBe(false)
-
-    expect(store.totalUnresolvedCount).toBe(2)
   })
 
-  it('returns empty maps and zero for no threads', async () => {
+  it('returns empty maps for no threads', async () => {
     const store = await freshStore()
     expect(store.threadsByField.size).toBe(0)
     expect(store.unresolvedCountByField.size).toBe(0)
-    expect(store.totalUnresolvedCount).toBe(0)
   })
 })
 
