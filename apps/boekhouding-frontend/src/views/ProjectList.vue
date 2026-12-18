@@ -37,7 +37,6 @@ watch(showCreateForm, (open) => {
   else createDialogRef.value?.hide?.()
 })
 const newProjectName = ref('')
-const newProjectNameError = ref('')
 const newProjectDescription = ref('')
 const createError = ref<string | null>(null)
 
@@ -63,10 +62,6 @@ function fieldValue(event: Event): string {
 
 const handleCreate = async () => {
   const name = newProjectName.value.trim()
-  if (!name) {
-    newProjectNameError.value = 'Vul een naam in.'
-    return
-  }
   createError.value = null
   try {
     const project = await projectsApi.create(name, newProjectDescription.value)
@@ -146,19 +141,20 @@ const handleCreate = async () => {
     <nldd-form>
       <!-- Own <form> as direct child: that is the framework-friendly mode, so
            the component mirrors attributes instead of migrating Vue's nodes. -->
-      <form id="createProjectForm" novalidate @submit.prevent="handleCreate">
+      <form id="createProjectForm" @submit.prevent="handleCreate">
       <nldd-form-field label="Naam">
         <nldd-text-field
           input-id="projectName"
           type="text"
           required
           :value="newProjectName"
-          :invalid="newProjectNameError ? true : undefined"
-          :unmet="newProjectNameError ? 'project-name-error' : undefined"
-          @input="newProjectName = fieldValue($event); newProjectNameError = ''"
+          @input="newProjectName = fieldValue($event)"
         ></nldd-text-field>
-        <nldd-validation-list v-if="newProjectNameError">
-          <nldd-validation-item id="project-name-error">{{ newProjectNameError }}</nldd-validation-item>
+        <!-- ^$| lets an empty value pass: on a required field a failing item hides
+             the design system's own "Dit veld is verplicht." -->
+        <nldd-validation-list>
+          <nldd-validation-item id="project-name-not-blank" match="^$|\S">Niet alleen spaties</nldd-validation-item>
+          <nldd-validation-item id="project-name-maxlength" maxlength="200">Maximaal 200 tekens</nldd-validation-item>
         </nldd-validation-list>
       </nldd-form-field>
       <nldd-form-field label="Beschrijving" optional>
@@ -174,7 +170,7 @@ const handleCreate = async () => {
     </nldd-form>
     <nldd-banner v-if="createError" variant="critical" :text="createError"></nldd-banner>
     <nldd-button slot="actions" appearance="primary" text="Project toevoegen"
-      @click="handleCreate"></nldd-button>
+      type="submit" form="createProjectForm"></nldd-button>
     <nldd-button slot="actions" appearance="secondary" text="Annuleer"
       @click="showCreateForm = false"></nldd-button>
   </nldd-modal-dialog>

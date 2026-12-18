@@ -229,46 +229,31 @@ describe('ProjectMembers', () => {
   })
 
   describe('handleInvite()', () => {
-    it('returns early without calling add() when the email is empty', async () => {
+    it('leaves validation to the design system', async () => {
       const wrapper = await mountPage()
-      await wrapper.find('form').trigger('submit.prevent')
-      await flushPromises()
-      expect(membersAdd).not.toHaveBeenCalled()
+      expect(wrapper.find('form').attributes('novalidate')).toBeUndefined()
+      expect(wrapper.find('nldd-form').attributes('novalidate')).toBeUndefined()
       const field = wrapper.find('[input-id="inviteEmail"]')
-      expect(field.attributes('invalid')).toBe('true')
-      expect(field.attributes('unmet')).toBe('invite-email-error')
-      expect(wrapper.find('form').attributes('novalidate')).toBeDefined()
-      expect(wrapper.find('nldd-validation-item#invite-email-error').text()).toBe('Vul een e-mailadres in.')
+      expect(field.attributes('type')).toBe('email')
+      expect(field.attributes('required')).toBeDefined()
+
+      const items = wrapper.findAll('nldd-validation-list nldd-validation-item')
+      expect(items.map(i => [i.attributes('id'), i.attributes('match'), i.text()])).toEqual([
+        ['invite-email-domain', '^$|@[^@\\s]+\\.[^@\\s]+', 'Een geldig e-mailadres, zoals naam@organisatie.nl'],
+      ])
+      const match = new RegExp(items[0].attributes('match')!)
+      expect(match.test('naam@organisatie.nl')).toBe(true)
+      expect(match.test('naam@organisatie')).toBe(false)
+      expect(match.test('')).toBe(true)
     })
 
-    it('rejects an address that is not shaped like an email', async () => {
+    it('submits from a button inside the form', async () => {
       const wrapper = await mountPage()
-      wrapper.find('[input-id="inviteEmail"]').element
-        .dispatchEvent(new CustomEvent('input', { detail: { value: 'geen-adres' } }))
-      await wrapper.find('form').trigger('submit.prevent')
-      await flushPromises()
-      expect(membersAdd).not.toHaveBeenCalled()
-      expect(wrapper.find('nldd-validation-item').text())
-        .toBe('Vul een geldig e-mailadres in, bijvoorbeeld naam@organisatie.nl.')
+      const button = wrapper.find('form nldd-button[type="submit"]')
+      expect(button.exists()).toBe(true)
     })
 
-    it('clears the error as soon as the field is edited again', async () => {
-      const wrapper = await mountPage()
-      await wrapper.find('form').trigger('submit.prevent')
-      await flushPromises()
-      expect(wrapper.find('nldd-validation-item').text()).not.toBe('')
-
-      wrapper.find('[input-id="inviteEmail"]').element
-        .dispatchEvent(new CustomEvent('input', { detail: { value: 'a@b.nl' } }))
-      await flushPromises()
-      // The list is only rendered while there is something to say, so editing
-      // the field takes it away rather than leaving an empty one behind.
-      expect(wrapper.find('nldd-validation-item').exists()).toBe(false)
-      expect(wrapper.find('[input-id="inviteEmail"]').attributes('invalid')).toBeUndefined()
-      expect(wrapper.find('[input-id="inviteEmail"]').attributes('unmet')).toBeUndefined()
-    })
-
-    it('trims surrounding whitespace before validating and sending', async () => {
+    it('trims surrounding whitespace before sending', async () => {
       const wrapper = await mountPage()
       wrapper.find('[input-id="inviteEmail"]').element
         .dispatchEvent(new CustomEvent('input', { detail: { value: '  ruimte@example.com  ' } }))
