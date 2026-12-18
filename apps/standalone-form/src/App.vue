@@ -29,7 +29,6 @@ const answerStore = useAnswerStore()
 const schemaStore = useSchemaStore()
 
 const currentView = ref<ViewState>(ViewState.Landing)
-const aiiaChatKey = ref('')    // this + send AiiaChat is for testing purposes!!
 
 type ReformulationTask = Parameters<typeof buildReformulationMessages>[0]['task']
 
@@ -37,14 +36,11 @@ async function sendAiiaChat(
   task: ReformulationTask,
   answer: string,
 ): Promise<string> {
-  const key = aiiaChatKey.value.trim()
-  if (!key) throw new Error('Vul eerst je chat-sleutel in.')
   const messages = buildReformulationMessages({ task, parents: [] }, answer)
 
   const response = await fetch('/api/v1/chat', {
     method: 'POST',
     headers: {
-      authorization: `Bearer ${key}`,
       'content-type': 'application/json',
     },
     body: JSON.stringify({ messages }),
@@ -59,6 +55,42 @@ async function sendAiiaChat(
   return result.reply
 }
 
+async function getAiiaSuggestions(
+  task: { task: string; description?: string },
+  answer: string,
+): Promise<{
+  answer: string | null
+  matches: Array<{ id: string; title: string; text: string; similarity: number }>
+}> {
+  const response = await fetch('/api/v1/chat/suggestions', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({ answer, task }),
+  })
+  const result: {
+    detail?: unknown
+    answer?: unknown
+    matches?: Array<{ id: string; title: string; text: string; similarity: number }>
+  } | null = await response.json().catch(() => null)
+  if (!response.ok) {
+    throw new Error(
+      typeof result?.detail === 'string' ? result.detail : `Suggestieverzoek mislukt (HTTP ${response.status}).`,
+    )
+  }
+  if (!Array.isArray(result?.matches)) {
+    throw new Error('Het suggestie-antwoord heeft een onverwachte indeling.')
+  }
+  if (result.answer !== null && typeof result.answer !== 'string') {
+    throw new Error('Het suggestie-antwoord heeft een onverwachte indeling.')
+  }
+  if (result.matches.length > 0 && !result.answer?.trim()) {
+    throw new Error('Het suggestie-antwoord bevat geen antwoordvoorstel.')
+  }
+  return { answer: result.answer, matches: result.matches }
+}
+
 // Which assessments have saved progress in localStorage. Recomputed whenever
 // the landing page is shown, since localStorage is not reactive.
 const ALL_TYPES: FormType[] = [FormType.PRE_SCAN, FormType.DPIA, FormType.IAMA, FormType.AIIA]
@@ -70,7 +102,6 @@ refreshCachedTypes()
 
 const navigateTo = (view: ViewState) => {
   if (view === ViewState.Landing) refreshCachedTypes()
-  if (view !== ViewState.AIIA) aiiaChatKey.value = ''
   currentView.value = view
 }
 
@@ -170,21 +201,6 @@ const isResume = (type: FormType) => persistence.hasSavedState(type)
 
 
   <!-- AIIA Form -->
-  <div
-    v-if="currentView === ViewState.AIIA"
-    class="rvo-max-width-layout rvo-max-width-layout--lg rvo-max-width-layout-inline-padding--md"
-  >
-    <label class="rvo-label" for="aiia-chat-key">Chat-sleutel</label>
-    <input
-      id="aiia-chat-key"
-      v-model="aiiaChatKey"
-      type="password"
-      autocomplete="off"
-      class="utrecht-textbox utrecht-textbox--html-input utrecht-textbox--lg" />
-    <p class="small-text">
-        Maak een tijdelijke chat-sleutel in de ingelogde boekhouding-app via /chat-sleutel. De sleutel blijft alleen in het geheugen van deze pagina.
-    </p>
-  </div>
   <Form
     v-if="currentView === ViewState.AIIA"
     :navigation="navigationFunctions"
@@ -193,5 +209,6 @@ const isResume = (type: FormType) => persistence.hasSavedState(type)
     :autoStart="isResume(FormType.AIIA)"
     bannerTitle="Invulhulpen"
     :reformulate-text="sendAiiaChat"
+    :get-suggestions="getAiiaSuggestions"
   />
 </template>

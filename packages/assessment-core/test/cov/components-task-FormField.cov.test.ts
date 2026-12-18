@@ -513,6 +513,7 @@ describe('FormField.vue', () => {
       await vi.waitFor(() => expect(pendingWrapper.find('[role="status"]').exists()).toBe(true))
     })
 
+    // Nieuwe UI: 'Verwerpen' wist het voorstel en laat het oorspronkelijke antwoord staan.
     it('discards the reformulation proposal and clears the diff when Verwerpen is clicked', async () => {
       taskStore.setActiveNamespace(FormType.AIIA)
       answerStore.setActiveNamespace(FormType.AIIA)
@@ -534,6 +535,7 @@ describe('FormField.vue', () => {
       expect(answerStore.getAnswer('1.1[0]')).toBe('Een lange, onduidelijke tekst met meer dan veertig tekens.')
     })
 
+    // Als de tekst hetzelfde blijft, toont de UI een korte melding i.p.v. wijzigingen.
     it('shows a "no changes" notice when the model returns the same text', async () => {
       taskStore.setActiveNamespace(FormType.AIIA)
       answerStore.setActiveNamespace(FormType.AIIA)
@@ -556,6 +558,7 @@ describe('FormField.vue', () => {
       expect(wrapper.find('.reformulation-diff').exists()).toBe(true)
     })
 
+    // Race-conditie: als de gebruiker ondertussen door typt, vragen we om opnieuw te herformuleren.
     it('shows a stale-answer warning when the text changes while the model is thinking', async () => {
       taskStore.setActiveNamespace(FormType.AIIA)
       answerStore.setActiveNamespace(FormType.AIIA)
@@ -579,6 +582,7 @@ describe('FormField.vue', () => {
       expect(wrapper.find('.reformulation-diff').exists()).toBe(false)
     })
 
+    // Defensief: leeg of whitespace-only voorstel geeft een duidelijke foutmelding.
     it('shows an error when the model returns an empty reply', async () => {
       taskStore.setActiveNamespace(FormType.AIIA)
       answerStore.setActiveNamespace(FormType.AIIA)
@@ -612,6 +616,7 @@ describe('FormField.vue', () => {
       expect(answerStore.getAnswer('1.1[0]')).toBe('Bestaande tekst met meer dan veertig tekens.')
     })
 
+    // Defensief: ook niet-Error rejections (bv. string) geven een generieke foutmelding.
     it('shows a generic error when the rejection value is not an Error instance', async () => {
       taskStore.setActiveNamespace(FormType.AIIA)
       answerStore.setActiveNamespace(FormType.AIIA)
@@ -629,6 +634,7 @@ describe('FormField.vue', () => {
       )
     })
 
+    // Dubbelklik terwijl de call loopt: het tweede verzoek wordt genegeerd.
     it('ignores a second click while a reformulation is already in flight', async () => {
       taskStore.setActiveNamespace(FormType.AIIA)
       answerStore.setActiveNamespace(FormType.AIIA)

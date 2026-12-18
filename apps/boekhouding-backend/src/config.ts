@@ -118,6 +118,7 @@ export const config = {
         || (process.env.VLAM_API_URL ? `${process.env.VLAM_API_URL.replace(/\/+$/, '')}/v1` : ''),
       modelId: process.env.VLAM_MODEL_ID || '',
       apiKey: process.env.VLAM_API_KEY || '',
+      embeddingModelId: process.env.VLAM_EMBEDDING_MODEL_ID || '',
       // Seconds. VLAM answers in ~1s without tools but takes tens of seconds
       // once tools are in play, so the ceiling is generous.
       timeout: parsePositiveInt(process.env.VLAM_TIMEOUT, 120, 600),

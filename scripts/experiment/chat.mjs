@@ -9,6 +9,7 @@
 //   node scripts/experiment/chat.mjs gesprek
 //   node scripts/experiment/chat.mjs toets 1.1.1
 //   node scripts/experiment/chat.mjs herformuleer 1.1.1
+//   node scripts/experiment/chat.mjs rag 1.1.1
 //
 // It asks for a chat key, which you make in the web app (see login.mjs); the
 // AIIA questions come from sources/aiia.yaml (see aiia.mjs).
@@ -28,7 +29,7 @@ const DEFAULT_SYSTEM = 'Je helpt bij het invullen van het AIIA.'
 const MAX_MESSAGES = 50
 const MAX_CONTENT = 8000
 
-const PRIVACY_NOTE = 'Je tekst gaat naar het taalmodel. Gebruik geen echte persoonsgegevens.'
+const PRIVACY_NOTE = 'Je tekst gaat naar het taalmodel. AI kan fouten maken: controleer altijd zelf of het antwoord klopt.'
 
 const USAGE = `Gebruik:
   node scripts/experiment/chat.mjs modellen
@@ -36,14 +37,15 @@ const USAGE = `Gebruik:
   node scripts/experiment/chat.mjs gesprek
   node scripts/experiment/chat.mjs toets <vraagnummer>
   node scripts/experiment/chat.mjs herformuleer <vraagnummer>
+  node scripts/experiment/chat.mjs rag <vraagnummer>
 
 Opties:
   --model <id>               een id uit 'modellen'; zonder: het standaardmodel van de omgeving
   --systeem "<instructie>"   eigen systeembericht; standaard: "${DEFAULT_SYSTEM}"
                              (bij toets/herformuleer: de instructie uit aiia.mjs)
-  --antwoord "<tekst>"       bij toets/herformuleer: het antwoord om te verwerken
-  --bestand <pad>            bij toets/herformuleer: lees het antwoord uit een bestand
-  --bron <pad>               bij toets/herformuleer: een ander AIIA-bestand dan sources/aiia.yaml
+  --antwoord "<tekst>"       bij toets/herformuleer/rag: het antwoord om te verwerken
+  --bestand <pad>            bij toets/herformuleer/rag: lees het antwoord uit een bestand
+  --bron <pad>               bij toets/herformuleer/rag: een ander AIIA-bestand dan sources/aiia.yaml
 
 Het script vraagt om een chat-sleutel; die maak je in de webapp op /chat-sleutel.
 AIIA_API_URL kiest een ander API-adres; standaard ${API_URL}.`
@@ -159,6 +161,54 @@ async function reformulate(apiUrl, key, id, options, io, fetchImpl) {
   io.log(`\n${model}> ${reply}`)
 }
 
+async function rag(apiUrl, key, id, options, io, fetchImpl) {
+  const found = findTask(await loadAiia(options.bron), id)
+  const answer = await readAnswer(options, io)
+  const trimmedAnswer = answer.trim()
+  if (!trimmedAnswer) throw new ChatError('Geen antwoord opgegeven; er is niets verstuurd.')
+  if (Array.from(trimmedAnswer).length < 40) {
+    throw new ChatError('Antwoord te kort; vul minimaal 40 tekens in om RAG-suggesties op te halen.')
+  }
+  if (trimmedAnswer.length > MAX_CONTENT) {
+    throw new ChatError(`Antwoord is te lang (meer dan ${MAX_CONTENT} tekens); maak het korter.`)
+  }
+
+  io.log(`${PRIVACY_NOTE}\nVerwante bronnen en een antwoordvoorstel worden opgehaald...`)
+  const result = await callApi(apiUrl, key, '/api/v1/chat/suggestions', fetchImpl, {
+    method: 'POST',
+    body: JSON.stringify({
+      answer: trimmedAnswer,
+      task: {
+        task: found.task.task,
+        ...(found.task.description && { description: found.task.description }),
+      },
+    }),
+  })
+  if (result.answer !== null && typeof result.answer !== 'string') {
+    throw new ChatError('De RAG-route gaf geen geldig antwoordvoorstel terug.')
+  }
+  if (!Array.isArray(result.matches)) {
+    throw new ChatError('De RAG-route gaf geen geldige bronnenlijst terug.')
+  }
+  if (!result.matches.every((match) =>
+    match
+    && typeof match.id === 'string'
+    && typeof match.title === 'string'
+    && typeof match.text === 'string'
+    && typeof match.similarity === 'number'
+    && Number.isFinite(match.similarity))) {
+    throw new ChatError('De RAG-route gaf een ongeldige bron terug.')
+  }
+  if (result.answer) io.log(`\nRAG-antwoordvoorstel:\n${result.answer}`)
+  else io.log('\nGeen antwoordvoorstel gevonden.')
+  if (result.matches.length) {
+    io.log('\nGebruikte bronnen:')
+    for (const match of result.matches) {
+      io.log(`${match.title} [${match.id}] (${match.similarity.toFixed(3)})\n${match.text}`)
+    }
+  }
+}
+
 export async function runCli(argv, { env = process.env, fetchImpl = fetch, io, readKey } = {}) {
   io ??= { stdin: process.stdin, stdout: process.stdout, log: console.log }
   const { values, positionals } = parseArgs({
@@ -178,7 +228,7 @@ export async function runCli(argv, { env = process.env, fetchImpl = fetch, io, r
     io.log(USAGE)
     return
   }
-  if (!['modellen', 'vraag', 'gesprek', 'toets', 'herformuleer'].includes(command)) {
+  if (!['modellen', 'vraag', 'gesprek', 'toets', 'herformuleer', 'rag'].includes(command)) {
     throw new ChatError(`Onbekend commando "${command}".\n\n${USAGE}`)
   }
   const argument = rest.join(' ').trim()
@@ -191,8 +241,13 @@ export async function runCli(argv, { env = process.env, fetchImpl = fetch, io, r
   if (command === 'herformuleer' && !argument) {
     throw new ChatError('Geef een vraagnummer mee, bijvoorbeeld: herformuleer 1.1.1')
   }
+  if (command === 'rag' && !argument) {
+    throw new ChatError('Geef een vraagnummer mee, bijvoorbeeld: rag 1.1.1')
+  }
   // Check the question before asking for the key, so a typo costs no paste.
-  if (command === 'toets' || command === 'herformuleer') findTask(await loadAiia(values.bron), argument)
+  if (command === 'toets' || command === 'herformuleer' || command === 'rag') {
+    findTask(await loadAiia(values.bron), argument)
+  }
 
   const apiUrl = (env.AIIA_API_URL || API_URL).replace(/\/+$/, '')
   const key = await getKey(env, apiUrl, readKey)
@@ -214,6 +269,7 @@ export async function runCli(argv, { env = process.env, fetchImpl = fetch, io, r
   }
   if (command === 'toets') return review(apiUrl, key, argument, values, io, fetchImpl)
   if (command === 'herformuleer') return reformulate(apiUrl, key, argument, values, io, fetchImpl)
+  if (command === 'rag') return rag(apiUrl, key, argument, values, io, fetchImpl)
   return converse(apiUrl, key, values, io, fetchImpl)
 }
 

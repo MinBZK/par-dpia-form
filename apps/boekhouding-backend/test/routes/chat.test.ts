@@ -5,12 +5,14 @@
 // and make the suite depend on an external service.
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest'
 import type { FastifyInstance } from 'fastify'
+import Fastify from 'fastify'
 import { buildApp } from '../../src/app.js'
 import { config } from '../../src/config.js'
 import { getJwks } from '../helpers/testContext.js'
 import { truncateAll } from '../helpers/testDb.js'
 import { createUser, type SeededUser } from '../helpers/fixtures.js'
 import { issueChatKey } from '../../src/utils/chatKeys.js'
+import { chatRoutes, rankCorpus, rankCorpusHybrid } from '../../src/routes/chat.js'
 
 // Built rather than written as a literal, and deliberately low-entropy: a
 // realistic-looking fixture trips the gitleaks pre-commit hook.
@@ -31,9 +33,12 @@ function headers() {
 
 const body = { messages: [{ role: 'user', content: 'Wat is een AIIA?' }] }
 
-/** Stub global fetch with a single canned outcome. */
-function stubFetch(outcome: Response | Error) {
+/** Stub global fetch with canned outcomes. */
+function stubFetch(...outcomes: (Response | Error)[]) {
+  let outcomeIndex = 0
   const fn = vi.fn(async () => {
+    const outcome = outcomes[Math.min(outcomeIndex, outcomes.length - 1)]
+    outcomeIndex += 1
     if (outcome instanceof Error) throw outcome
     return outcome
   })
@@ -64,6 +69,7 @@ beforeEach(async () => {
   token = await jwks.signToken({ sub: user.oidcSub, email: user.email })
   config.chat.vlam.baseUrl = 'https://vlam.example/v1'
   config.chat.vlam.modelId = 'test-model'
+  config.chat.vlam.embeddingModelId = 'vlam-embedding-test'
   config.chat.vlam.apiKey = KEY
   config.chat.vlam.timeout = 30
 })
@@ -80,9 +86,17 @@ describe('POST /api/v1/chat', () => {
   })
 
   it('reports 503 when the environment has no VLAM configured', async () => {
+    config.chat.vlam.apiKey = ''
     config.chat.vlam.baseUrl = ''
     const res = await app.inject({ method: 'POST', url: CHAT_URL, headers: headers(), payload: body })
     expect(res.statusCode).toBe(503)
+  })
+
+  it('reports 503 when the VLAM key is missing', async () => {
+    config.chat.vlam.apiKey = ''
+    const res = await app.inject({ method: 'POST', url: CHAT_URL, headers: headers(), payload: body })
+    expect(res.statusCode).toBe(503)
+    expect(res.json().title).toBe('Chat niet geconfigureerd')
   })
 
   it('asks for a model when neither the request nor the environment names one', async () => {
@@ -114,12 +128,6 @@ describe('POST /api/v1/chat', () => {
       payload: { ...body, model: 'model"; drop' },
     })
     expect(res.statusCode).toBe(400)
-  })
-
-  it('reports 503 when the key is missing', async () => {
-    config.chat.vlam.apiKey = ''
-    const res = await app.inject({ method: 'POST', url: CHAT_URL, headers: headers(), payload: body })
-    expect(res.statusCode).toBe(503)
   })
 
   it('rejects a body that is not a conversation', async () => {
@@ -193,6 +201,149 @@ describe('POST /api/v1/chat', () => {
   })
 })
 
+describe('POST /api/v1/chat/suggestions', () => {
+  const SUGGESTIONS_URL = `${CHAT_URL}/suggestions`
+  const answer = 'Een antwoord dat lang genoeg is om de ingestelde minimumlengte te halen.'
+  const task = { task: 'Wat is het doel van het systeem?', description: 'Beschrijf het beoogde doel.' }
+
+  it('requires authentication', async () => {
+    const res = await app.inject({ method: 'POST', url: SUGGESTIONS_URL, payload: { answer, task } })
+    expect(res.statusCode).toBe(401)
+  })
+
+  it('requires an answer of at least 40 characters', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: SUGGESTIONS_URL,
+      headers: headers(),
+      payload: { answer: 'x'.repeat(39), task },
+    })
+    expect(res.statusCode).toBe(400)
+  })
+
+  it('rejects whitespace-only answers after trimming', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: SUGGESTIONS_URL,
+      headers: headers(),
+      payload: { answer: ' '.repeat(40), task },
+    })
+    expect(res.statusCode).toBe(400)
+    expect(res.json().title).toBe('Antwoord te kort')
+  })
+
+  it('requires a configured embedding model', async () => {
+    config.chat.vlam.embeddingModelId = ''
+    const res = await app.inject({
+      method: 'POST',
+      url: SUGGESTIONS_URL,
+      headers: headers(),
+      payload: { answer, task },
+    })
+    expect(res.statusCode).toBe(503)
+    expect(res.json().title).toBe('Geen embeddingmodel gekozen')
+  })
+
+  it('embeds the answer and returns no answer when the corpus has no matches', async () => {
+    const fetchMock = stubFetch(vlamResponse({ data: [{ embedding: [0.8, 0.6] }] }))
+    const res = await app.inject({
+      method: 'POST',
+      url: SUGGESTIONS_URL,
+      headers: headers(),
+      payload: { answer, task },
+    })
+    expect(res.statusCode).toBe(200)
+    expect(res.json()).toEqual({ answer: null, matches: [] })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
+    expect(url).toBe('https://vlam.example/v1/embeddings')
+    expect((init.headers as Record<string, string>).authorization).toBe(`Bearer ${KEY}`)
+    expect(JSON.parse(init.body as string)).toEqual({
+      model: 'vlam-embedding-test',
+      input: answer,
+    })
+  })
+
+  it.each([
+    ['missing vector data', {}],
+    ['an empty vector', { data: [{ embedding: [] }] }],
+    ['a nonnumeric vector', { data: [{ embedding: [1, null] }] }],
+  ])('rejects %s from the embedding provider', async (_label, payload) => {
+    stubFetch(vlamResponse(payload))
+    const res = await app.inject({
+      method: 'POST',
+      url: SUGGESTIONS_URL,
+      headers: headers(),
+      payload: { answer, task },
+    })
+    expect(res.statusCode).toBe(502)
+    expect(res.json().detail).toContain('geldige vector')
+  })
+
+  it('rejects an all-zero embedding from the provider', async () => {
+    stubFetch(vlamResponse({ data: [{ embedding: [0, 0] }] }))
+    const res = await app.inject({
+      method: 'POST',
+      url: SUGGESTIONS_URL,
+      headers: headers(),
+      payload: { answer, task },
+    })
+    expect(res.statusCode).toBe(502)
+    expect(res.json().detail).toContain('lege vector')
+  })
+})
+
+describe('rankCorpus', () => {
+  it('ranks by cosine similarity, limits results to five, and handles zero vectors', () => {
+    const entries = [
+      { id: 'zero', title: 'Zero', text: 'Geen vector', embedding: [0, 0] },
+      { id: 'low', title: 'Laag', text: 'Lage score', embedding: [0, 1] },
+      { id: 'high', title: 'Hoog', text: 'Hoge score', embedding: [1, 0] },
+      { id: 'middle', title: 'Midden', text: 'Middenscore', embedding: [1, 1] },
+      { id: 'low-2', title: 'Laag 2', text: 'Lage score 2', embedding: [0, 2] },
+      { id: 'middle-2', title: 'Midden 2', text: 'Middenscore 2', embedding: [2, 2] },
+    ]
+
+    const matches = rankCorpus([1, 0], entries)
+
+    expect(matches).toHaveLength(5)
+    expect(matches[0].id).toBe('high')
+    expect(matches.find((match) => match.id === 'zero')?.similarity).toBe(0)
+    expect(matches.some((match) => match.id === 'low')).toBe(true)
+    expect(matches.some((match) => match.id === 'low-2')).toBe(false)
+  })
+})
+
+describe('rankCorpusHybrid', () => {
+  it('combines lexical BM25 relevance with vector ranking', () => {
+    const entries = [
+      { id: 'lexical', title: 'Medewerker verlof', text: 'Aanvraag voor verlof van medewerkers.', embedding: [0.8, 0.6] },
+      { id: 'vector', title: 'Onverwante tekst', text: 'Een andere inhoud.', embedding: [1, 0] },
+    ]
+
+    expect(rankCorpus([1, 0], entries)[0].id).toBe('vector')
+    expect(rankCorpusHybrid('medewerker verlof', [1, 0], entries)[0].id).toBe('lexical')
+  })
+
+  it('falls back to vector ranking when BM25 finds no matching terms', () => {
+    const entries = [
+      { id: 'lower', title: 'Ander onderwerp', text: 'Tekst zonder zoektermen.', embedding: [0.8, 0.6] },
+      { id: 'higher', title: 'Nog iets', text: 'Ook zonder zoektermen.', embedding: [1, 0] },
+    ]
+
+    expect(rankCorpusHybrid('unieke zoekwoorden', [1, 0], entries).map(({ id }) => id))
+      .toEqual(['higher', 'lower'])
+  })
+
+  it('returns no matches for an empty query or corpus', () => {
+    const entries = [{ id: 'one', title: 'Bron', text: 'Een passage.', embedding: [1, 0] }]
+
+    expect(rankCorpusHybrid('', [1, 0], entries)).toEqual([])
+    expect(rankCorpusHybrid('zoekterm', [1, 0], [])).toEqual([])
+  })
+})
+
 describe('GET /api/v1/chat/models', () => {
   const MODELS_URL = `${CHAT_URL}/models`
 
@@ -202,11 +353,12 @@ describe('GET /api/v1/chat/models', () => {
   })
 
   it('lists the model ids VLAM offers, with the environment default', async () => {
-    const fetchMock = stubFetch(vlamResponse({ data: [{ id: 'mistral-medium' }, { id: 'mistral-small' }, { id: 7 }, {}] }))
+    const fetchMock = stubFetch(vlamResponse({
+      data: [{ id: 'mistral-medium' }, { id: 'mistral-small' }, { id: 7 }, {}],
+    }))
     const res = await app.inject({ method: 'GET', url: MODELS_URL, headers: headers() })
     expect(res.statusCode).toBe(200)
     expect(res.json()).toEqual({ models: ['mistral-medium', 'mistral-small'], defaultModel: 'test-model' })
-
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
     expect(url).toBe('https://vlam.example/v1/models')
     expect(init.method).toBe('GET')
@@ -235,11 +387,128 @@ describe('GET /api/v1/chat/models', () => {
   })
 })
 
+describe('RAG answer generation', () => {
+  const originalKeys = { ...config.chat.keys }
+  let chatKey: string
+
+  beforeEach(async () => {
+    config.chat.keys.secret = KEY
+    chatKey = (await issueChatKey('rag-test-user')).key
+  })
+
+  afterEach(() => {
+    Object.assign(config.chat.keys, originalKeys)
+  })
+
+  it('generates an answer from the retrieved corpus passages', async () => {
+    const fetchMock = stubFetch(
+      vlamResponse({ data: [{ embedding: [1, 0] }] }),
+      vlamResponse({ model: 'test-model', choices: [{ message: { content: 'Een onderbouwd antwoord.' } }] }),
+    )
+    const corpusEntries = [{
+      id: 'bron-1',
+      title: 'Relevante bron',
+      text: 'Het systeem ondersteunt de verwerking van aanvragen.',
+      embedding: [1, 0],
+    }]
+    const ragApp = Fastify({ logger: false })
+    try {
+      await ragApp.register(chatRoutes, { corpusEntries })
+      await ragApp.ready()
+      const res = await ragApp.inject({
+        method: 'POST',
+        url: '/suggestions',
+        headers: { authorization: `Bearer ${chatKey}` },
+        payload: {
+          answer: 'Een lang genoeg antwoord om de suggesties te kunnen testen.',
+          task: { task: 'Wat doet het systeem?', description: 'Beschrijf de functie.' },
+        },
+      })
+      expect(res.statusCode).toBe(200)
+      expect(res.json()).toEqual({
+        answer: 'Een onderbouwd antwoord.',
+        matches: [{
+          id: 'bron-1',
+          title: 'Relevante bron',
+          text: 'Het systeem ondersteunt de verwerking van aanvragen.',
+          similarity: 1,
+        }],
+      })
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+      const [embeddingUrl, embeddingInit] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
+      expect(embeddingUrl).toBe('https://vlam.example/v1/embeddings')
+      expect((embeddingInit.headers as Record<string, string>).authorization).toBe(`Bearer ${KEY}`)
+      const [chatUrl, chatInit] = fetchMock.mock.calls[1] as unknown as [string, RequestInit]
+      expect(chatUrl).toBe('https://vlam.example/v1/chat/completions')
+      expect((chatInit.headers as Record<string, string>).authorization).toBe(`Bearer ${KEY}`)
+      const chatBody = JSON.parse(chatInit.body as string)
+      expect(chatBody.messages[1].content).toContain('Wat doet het systeem?')
+      expect(chatBody.messages[1].content).toContain('Een lang genoeg antwoord')
+      expect(chatBody.messages[1].content).toContain('Het systeem ondersteunt de verwerking van aanvragen.')
+    } finally {
+      await ragApp.close()
+    }
+  })
+
+  it('reports an invalid model answer when retrieved passages cannot be synthesized', async () => {
+    stubFetch(
+      vlamResponse({ data: [{ embedding: [1, 0] }] }),
+      vlamResponse({ choices: [{ message: { content: '  ' } }] }),
+    )
+    const ragApp = Fastify({ logger: false })
+    try {
+      await ragApp.register(chatRoutes, {
+        corpusEntries: [{ id: 'bron-1', title: 'Bron', text: 'Ondersteunende bron.', embedding: [1, 0] }],
+      })
+      await ragApp.ready()
+      const res = await ragApp.inject({
+        method: 'POST',
+        url: '/suggestions',
+        headers: { authorization: `Bearer ${chatKey}` },
+        payload: {
+          answer: 'Een lang genoeg antwoord om de foutafhandeling te kunnen testen.',
+          task: { task: 'Wat is het doel?' },
+        },
+      })
+      expect(res.statusCode).toBe(502)
+      expect(res.json().title).toBe('Onverwacht antwoord van VLAM')
+    } finally {
+      await ragApp.close()
+    }
+  })
+
+  it('reports an unconfigured VLAM service when the corpus has matches', async () => {
+    config.chat.vlam.apiKey = ''
+    stubFetch(vlamResponse({ data: [{ embedding: [1, 0] }] }))
+    const ragApp = Fastify({ logger: false })
+    try {
+      await ragApp.register(chatRoutes, {
+        corpusEntries: [{ id: 'bron-1', title: 'Bron', text: 'Ondersteunende bron.', embedding: [1, 0] }],
+      })
+      await ragApp.ready()
+      const res = await ragApp.inject({
+        method: 'POST',
+        url: '/suggestions',
+        headers: { authorization: `Bearer ${chatKey}` },
+        payload: {
+          answer: 'Een lang genoeg antwoord om de ontbrekende provider te testen.',
+          task: { task: 'Wat is het doel?' },
+        },
+      })
+      expect(res.statusCode).toBe(503)
+      expect(res.json().title).toBe('Chat niet geconfigureerd')
+    } finally {
+      await ragApp.close()
+    }
+  })
+})
+
 // Every route a chat key may use, or that needs no login at all.
 const OPEN_TO_CHAT_KEYS = new Set([
   'POST /api/v1/chat',
   'POST /api/v1/chat/',
   'GET /api/v1/chat/models',
+  'POST /api/v1/chat/suggestions',
   'GET /api/health',
   'GET /.well-known/security.txt',
 ])
@@ -298,6 +567,17 @@ describe('chat keys (command line)', () => {
     stubFetch(vlamResponse({ data: [{ id: 'm' }] }))
     const models = await app.inject({ method: 'GET', url: '/api/v1/chat/models', headers: keyHeader(key) })
     expect(models.statusCode).toBe(200)
+    stubFetch(vlamResponse({ data: [{ embedding: [1, 0] }] }))
+    const suggestions = await app.inject({
+      method: 'POST',
+      url: `${CHAT_URL}/suggestions`,
+      headers: keyHeader(key),
+      payload: {
+        answer: 'Een antwoord lang genoeg voor de route om een embedding op te halen.',
+        task: { task: 'Wat doet het systeem?' },
+      },
+    })
+    expect(suggestions.statusCode).toBe(200)
   })
 
   it('keeps a key away from every other route, including making a new key', async () => {

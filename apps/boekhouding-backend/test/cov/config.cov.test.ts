@@ -1,5 +1,6 @@
 // config.ts runs all logic at module-evaluation, so each case sets env vars and
 // re-imports via vi.resetModules() + dynamic import() to re-trigger evaluation.
+import process from 'node:process'
 import { describe, it, expect, beforeEach, afterAll } from 'vitest'
 import { vi } from 'vitest'
 
@@ -28,8 +29,9 @@ const ENV_KEYS = [
   'OIDC_ALLOW_INSECURE_JWKS',
   'VLAM_BASE_URL',
   'VLAM_API_URL',
-  'VLAM_MODEL_ID',
   'VLAM_API_KEY',
+  'VLAM_MODEL_ID',
+  'VLAM_EMBEDDING_MODEL_ID',
   'VLAM_TIMEOUT',
 ] as const
 
@@ -383,9 +385,8 @@ describe('assertSecureJwksUri', () => {
   })
 })
 
-// The chat block reads VLAM's endpoint, model and key from the deployment and
-// has no defaults for them (see the chat route, which answers 503 without
-// them). These cases pin both halves of every branch in that block.
+// VLAM settings are server-side; both chat and embeddings use the same endpoint
+// and API key.
 describe('config — chat', () => {
   it('is unconfigured when no chat env vars are set', async () => {
     const config = await loadConfig()
@@ -393,12 +394,14 @@ describe('config — chat', () => {
     expect(config.chat.vlam.baseUrl).toBe('')
     expect(config.chat.vlam.modelId).toBe('')
     expect(config.chat.vlam.apiKey).toBe('')
+    expect(config.chat.vlam.embeddingModelId).toBe('')
     expect(config.chat.vlam.timeout).toBe(120)
   })
 
-  it('reads the VLAM endpoint, model, key and timeout', async () => {
-    process.env.VLAM_BASE_URL = 'https://vlam.example/v1'
+  it('reads the VLAM endpoint, model, key, embedding model and timeout', async () => {
+    process.env.VLAM_API_URL = 'https://vlam.example/'
     process.env.VLAM_MODEL_ID = 'some-model'
+    process.env.VLAM_EMBEDDING_MODEL_ID = 'some-embedding-model'
     process.env.VLAM_API_KEY = 'sleutel-'.repeat(4)
     process.env.VLAM_TIMEOUT = '45'
 
@@ -406,6 +409,7 @@ describe('config — chat', () => {
 
     expect(config.chat.vlam.baseUrl).toBe('https://vlam.example/v1')
     expect(config.chat.vlam.modelId).toBe('some-model')
+    expect(config.chat.vlam.embeddingModelId).toBe('some-embedding-model')
     expect(config.chat.vlam.apiKey).toBe('sleutel-'.repeat(4))
     expect(config.chat.vlam.timeout).toBe(45)
   })
@@ -417,7 +421,7 @@ describe('config — chat', () => {
   })
 
   it('prefers an explicit VLAM_BASE_URL over the proxy', async () => {
-    process.env.VLAM_API_URL = 'http://vlam-proxy.example:8081'
+    process.env.VLAM_API_URL = 'http://vlam-proxy.example:8081/'
     process.env.VLAM_BASE_URL = 'https://vlam.example/v1'
     const config = await loadConfig()
     expect(config.chat.vlam.baseUrl).toBe('https://vlam.example/v1')

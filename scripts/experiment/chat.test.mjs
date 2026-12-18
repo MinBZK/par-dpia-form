@@ -37,6 +37,14 @@ function createFakeApi() {
       const question = messages.at(-1).content
       return json(200, { reply: `antwoord op "${question}" (${messages.length} berichten)`, model })
     }
+    if (req.method === 'POST' && req.url === '/api/v1/chat/suggestions') {
+      const { answer } = JSON.parse(raw)
+      if (answer.startsWith('Geen bronnen')) return json(200, { answer: null, matches: [] })
+      return json(200, {
+        answer: 'Een antwoordvoorstel op basis van de bron.',
+        matches: [{ id: 'bron-1', title: 'Testbron', text: 'Onderbouwing uit de corpus.', similarity: 0.91 }],
+      })
+    }
     return json(404, {})
   })
 }
@@ -237,6 +245,43 @@ test('herformuleer accepts a custom system prompt and reads text from a file or 
   assert.match(lastChat().messages[1].content, /Te herformuleren tekst:\nRegel een\nRegel twee$/)
 })
 
+test('rag sends the answer and AIIA question, then shows the proposal and retrieved sources', async () => {
+  const answer = 'Een antwoord dat lang genoeg is om de RAG-route uit te proberen.'
+  const lines = await run(['rag', '1.1.1', '--bron', bron, '--antwoord', answer])
+  const request = requests.find(({ url }) => url === '/api/v1/chat/suggestions')
+  const sent = JSON.parse(request.body)
+
+  assert.equal(request.method, 'POST')
+  assert.equal(sent.answer, answer)
+  assert.deepEqual(sent.task, {
+    task: 'Geef een korte beschrijving van het beoogde doel.',
+    description: 'Denk aan doelgroepen en het werkproces.',
+  })
+  assert.match(lines.join('\n'), /RAG-antwoordvoorstel:\nEen antwoordvoorstel op basis van de bron\./)
+  assert.match(lines.join('\n'), /Testbron \[bron-1\] \(0\.910\)\nOnderbouwing uit de corpus\./)
+})
+
+test('rag reports when retrieval has no matching sources', async () => {
+  const lines = await run([
+    'rag',
+    '1.1.1',
+    '--bron',
+    bron,
+    '--antwoord',
+    'Geen bronnen gevonden in deze lange antwoordtekst voor de RAG-test.',
+  ])
+  assert.match(lines.join('\n'), /Geen antwoordvoorstel gevonden/)
+  assert.equal(requests.some(({ url }) => url === '/api/v1/chat/suggestions'), true)
+})
+
+test('rag rejects short answers before calling the API', async () => {
+  await assert.rejects(
+    run(['rag', '1.1.1', '--bron', bron, '--antwoord', 'Te kort']),
+    /Antwoord te kort; vul minimaal 40 tekens in/,
+  )
+  assert.equal(requests.length, 0)
+})
+
 test('toets checks the question before asking for the key', async () => {
   const readKey = async () => assert.fail('should not ask for a key')
   const env = { AIIA_API_URL: apiUrl }
@@ -245,6 +290,7 @@ test('toets checks the question before asking for the key', async () => {
   await assert.rejects(run(['toets', '1.1', '--bron', bron], { env, readKey }), /1\.1 is een onderdeel, geen vraag\. Kies een vraag daarbinnen: 1\.1\.1, 1\.1\.2\./)
   await assert.rejects(run(['toets', '1.1.1', '--bron', join(fixtureDir, 'weg.yaml')], { env, readKey }), /niet te lezen/)
   await assert.rejects(run(['herformuleer', '9.9', '--bron', bron], { env, readKey }), /Vraag 9\.9 staat niet in het AIIA/)
+  await assert.rejects(run(['rag', '9.9', '--bron', bron], { env, readKey }), /Vraag 9\.9 staat niet in het AIIA/)
   assert.equal(requests.length, 0)
 })
 
