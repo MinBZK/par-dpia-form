@@ -45,7 +45,7 @@ tasks:
         Geef een korte beschrijving van de verwerking of het geheel van verwerkingen: om welk proces/systeem/applicatie gaat het.
         Besteed daarbij aandacht aan de context waarin de verwerking plaatsvindt, door wie, waar, waarom en hoe.
         Om wat voor bedrijfsproces(sen) gaat het en om hoeveel gegevens over wie.
-        Deze input kun je hergebruiken voor paragraaf 1 van het <a href="https://www.kcbr.nl/sites/default/files/2026-08/088_T1_20260818%20Model%20DPIA%20Rijksdienst.pdf" target="_blank">Model DPIA Rijksdienst</a>.<br>
+        Deze input kun je hergebruiken voor paragraaf 1 van het <a href="https://www.kcbr.nl/sites/default/files/2026-08/088_T1_20260818%20Model%20DPIA%20Rijksdienst.pdf" target="_blank" rel="noopener noreferrer">Model DPIA Rijksdienst<span class="sr-only"> (opent in nieuw tabblad)</span></a>.<br>
         Beschrijf het proces waar de beoogde verwerkingen van persoonsgegevens deel van uitmaken.
         Noem daarbij de stappen op hoofdlijnen, betrokken partijen, en welke systemen of applicaties gebruikt zullen worden.
       id: "0.2"
@@ -60,7 +60,7 @@ tasks:
     - task: Doel gegevensverwerking
       description: >-
         Welk doel wil de organisatie bereiken met de gegevensverwerking?
-        Dit kan hergebruikt worden in paragraaf 5 van het <a href="https://www.kcbr.nl/sites/default/files/2026-08/088_T1_20260818%20Model%20DPIA%20Rijksdienst.pdf" target="_blank">Model DPIA Rijksdienst</a>.
+        Dit kan hergebruikt worden in paragraaf 5 van het <a href="https://www.kcbr.nl/sites/default/files/2026-08/088_T1_20260818%20Model%20DPIA%20Rijksdienst.pdf" target="_blank" rel="noopener noreferrer">Model DPIA Rijksdienst<span class="sr-only"> (opent in nieuw tabblad)</span></a>.
       id: "0.3"
       repeatable: false
       type:
@@ -71,7 +71,7 @@ tasks:
         - id: "5.1.1"
           type: "one-to-many"
     - task: Wat is de grondslag voor de verwerking?
-      description: De grondslag kan gebruikt worden voor paragraaf 11 van het <a href="https://www.kcbr.nl/sites/default/files/2026-08/088_T1_20260818%20Model%20DPIA%20Rijksdienst.pdf" target="_blank">Model DPIA Rijksdienst</a>.
+      description: De grondslag kan gebruikt worden voor paragraaf 11 van het <a href="https://www.kcbr.nl/sites/default/files/2026-08/088_T1_20260818%20Model%20DPIA%20Rijksdienst.pdf" target="_blank" rel="noopener noreferrer">Model DPIA Rijksdienst<span class="sr-only"> (opent in nieuw tabblad)</span></a>.
       id: "0.4"
       repeatable: false
       type:
@@ -111,7 +111,7 @@ tasks:
             Met Infrastructure as a Service (IaaS) huurt u een IT-infrastructuur (servers en virtuele machines (VM's)), opslag, netwerken, besturingssystemen) bij een cloudprovider op basis van betaling per gebruik.
             Platform as a Service (PaaS) verwijst naar diensten die bestaan uit de levering op aanvraag van een omgeving voor het ontwikkelen, testen, leveren en beheren van softwaretoepassingen.
             Software-as-a-Service (SaaS) is een methode voor de levering op aanvraag van softwaretoepassingen via het internet, en doorgaans op basis van een abonnement.
-            Zie ook <a href="https://www.pianoo.nl/nl/sectoren/ict/ict-categorieen/cloudoplossingen-iaas-paas-saas" target="_blank">Pianoo</a>.
+            Zie ook <a href="https://www.pianoo.nl/nl/sectoren/ict/ict-categorieen/cloudoplossingen-iaas-paas-saas" target="_blank" rel="noopener noreferrer">Pianoo<span class="sr-only"> (opent in nieuw tabblad)</span></a>.
          id: "0.5.2"
          type:
            - checkbox_option
@@ -901,7 +901,7 @@ tasks:
       repeatable: false
     - task: Kwalificeert het algoritme als (een onderdeel van) een ‘hoog-risico AI-systeem’ volgens de EU AI-verordening?
       description: Artikel 27 van de EU AI-verordening verplicht bepaalde gebruikers van een AI-systeem met een hoog risico  die worden ingezet voor publieke taken om voorafgaand aan ingebruikneming een grondrechteneffectbeoordeling  (Fundamental Rights Impact Assessment, FRIA) uit te voeren. <br><br>
-       Raadpleeg artikel 6 en Annex III uit de AI Verordening, of de <a href="https://minbzk.github.io/Algoritmekader/ai-verordening/" target="_blank">Beslishulp AI-verordening</a> om te bepalen wanneer sprake is van een hoog-risico AI-systeem waarvoor deze verplichting geldt.
+       Raadpleeg artikel 6 en Annex III uit de AI Verordening, of de <a href="https://minbzk.github.io/Algoritmekader/ai-verordening/" target="_blank" rel="noopener noreferrer">Beslishulp AI-verordening<span class="sr-only"> (opent in nieuw tabblad)</span></a> om te bepalen wanneer sprake is van een hoog-risico AI-systeem waarvoor deze verplichting geldt.
       id: "6.1.2"
       type:
       - radio_option
@@ -920,7 +920,7 @@ tasks:
           value: true
         action: show
     - task: Kwalificeert het algoritme als een ander impactvol algoritme?
-      description: De <a href="https://www.digitaleoverheid.nl/document/handreiking-algoritmeregister/" target="_blank">Handreiking Algoritmeregister</a>  hanteert de volgende definitie van impactvol algoritme&#58;
+      description: De <a href="https://www.digitaleoverheid.nl/document/handreiking-algoritmeregister/" target="_blank" rel="noopener noreferrer">Handreiking Algoritmeregister<span class="sr-only"> (opent in nieuw tabblad)</span></a>  hanteert de volgende definitie van impactvol algoritme&#58;
             <br><br>
             - Het proces waarin het algoritme wordt gebruikt heeft directe rechtsgevolgen voor betrokkenen of draagt bij aan hoe de overheid een betrokkene of groep categoriseert of benadert, en
             <br>

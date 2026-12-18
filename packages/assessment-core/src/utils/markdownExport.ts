@@ -141,12 +141,12 @@ function buildAnswerContent(
       const prefix = '#'.repeat(Math.min(headingLevel, 6))
       lines.push(`${prefix} ${getPlainTextWithoutDefinitions(childTask.task)}`)
       lines.push('')
-      processTaskWithInstances(lines, childTask, null, taskStore, answerStore, 0)
+      processTaskWithInstances(lines, childTask, null, taskStore, answerStore, 0, headingLevel + 1)
     }
   } else {
     const instanceId = taskStore.getRootTaskInstanceIds(task.id)[0]
     const answer = answerStore.getAnswer(instanceId)
-    lines.push(formatAnswerValue(answer))
+    lines.push(nestHeadings(formatAnswerValue(answer), headingLevel))
     lines.push('')
   }
 }
@@ -158,6 +158,7 @@ function processTaskWithInstances(
   taskStore: TaskStoreType,
   answerStore: AnswerStoreType,
   nestingLevel: number,
+  answerHeadingLevel: number,
 ) {
   let instanceIds: string[]
 
@@ -184,7 +185,7 @@ function processTaskWithInstances(
         }
         continue
       }
-      lines.push(formatAnswerValue(answerStore.getAnswer(instanceId)))
+      lines.push(nestHeadings(formatAnswerValue(answerStore.getAnswer(instanceId)), answerHeadingLevel))
       lines.push('')
     }
     return
@@ -248,7 +249,7 @@ function processTaskWithInstances(
     for (const childId of task.childrenIds) {
       const childTask = taskStore.taskById(childId)
       if (!childTask.childrenIds || childTask.childrenIds.length === 0) continue
-      processTaskWithInstances(lines, childTask, instanceId, taskStore, answerStore, nestingLevel + 1)
+      processTaskWithInstances(lines, childTask, instanceId, taskStore, answerStore, nestingLevel + 1, answerHeadingLevel)
     }
   }
 }
@@ -264,6 +265,32 @@ function formatImageValue(value: ImageValue): string {
   if (value.description) parts.push(`*${value.description}*\n`)
   if (value.source) parts.push(`*Bron: ${value.source}*\n`)
   return parts.join('\n')
+}
+
+/**
+ * Move the headings in an open-text answer below the question it answers.
+ *
+ * The editor stores "Kop" as `##` whatever the question's depth, so copied
+ * as-is an answer's heading would rank with the section it sits in. The
+ * shallowest heading lands on `minLevel`, the rest keep their distance to it.
+ */
+function nestHeadings(text: string, minLevel: number): string {
+  const lines = text.split('\n')
+  let inFence = false
+  const headings: number[] = []
+  for (const [i, line] of lines.entries()) {
+    if (/^\s*(```|~~~)/.test(line)) inFence = !inFence
+    else if (!inFence && /^#{1,6}(\s|$)/.test(line)) headings.push(i)
+  }
+  if (headings.length === 0) return text
+  const depth = (line: string) => line.match(/^#+/)![0].length
+  const shift = minLevel - Math.min(...headings.map(i => depth(lines[i])))
+  if (shift <= 0) return text
+  for (const i of headings) {
+    const level = depth(lines[i])
+    lines[i] = '#'.repeat(Math.min(level + shift, 6)) + lines[i].slice(level)
+  }
+  return lines.join('\n')
 }
 
 function formatAnswerValue(value: unknown): string {

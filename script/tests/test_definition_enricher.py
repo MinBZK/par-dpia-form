@@ -12,6 +12,7 @@ Covers the core enrichment behavior:
 """
 
 from definition_enricher import (
+    TERM_OPEN_TAG,
     create_term_map,
     inject_terms,
     process_dpia,
@@ -70,10 +71,19 @@ def test_inject_terms_wraps_known_term_once():
 
     result = inject_terms("Dit is een persoonsgegeven hier.", term_map)
 
-    assert '<span class="aiv-definition">persoonsgegeven' in result
+    assert TERM_OPEN_TAG + "persoonsgegeven" in result
     assert "een gegeven" in result
     # Exactly one enrichment span was added.
-    assert result.count('<span class="aiv-definition">') == 1
+    assert result.count(TERM_OPEN_TAG) == 1
+
+
+def test_inject_terms_gives_the_term_a_role_and_hides_the_panel_from_its_name():
+    term_map = create_term_map(make_begrippenkader(("persoonsgegeven", "een gegeven")))
+
+    result = inject_terms("Een persoonsgegeven.", term_map)
+
+    assert 'role="button"' in TERM_OPEN_TAG
+    assert '<span class="aiv-definition-text" aria-hidden="true">een gegeven' in result
 
 
 def test_inject_terms_is_case_insensitive_for_normal_terms():
@@ -82,7 +92,7 @@ def test_inject_terms_is_case_insensitive_for_normal_terms():
     result = inject_terms("Het PERSOONSGEGEVEN telt.", term_map)
 
     # Matched even though the casing differs, and the original casing is kept.
-    assert '<span class="aiv-definition">PERSOONSGEGEVEN' in result
+    assert TERM_OPEN_TAG + "PERSOONSGEGEVEN" in result
 
 
 def test_inject_terms_leaves_unknown_text_untouched():
@@ -100,7 +110,7 @@ def test_uppercase_term_only_matches_uppercase():
 
     # Uppercase occurrence IS enriched.
     upper = inject_terms("Wij gebruiken DAT systeem.", term_map)
-    assert '<span class="aiv-definition">DAT' in upper
+    assert TERM_OPEN_TAG + "DAT" in upper
 
     # The common Dutch word "dat" is NOT enriched.
     lower = inject_terms("Wij weten dat dit werkt.", term_map)
@@ -123,6 +133,19 @@ def test_inject_terms_does_not_enrich_inside_html_tag_or_url():
     assert 'href="https://example.com/dpia-info"' in result
 
 
+def test_inject_terms_keeps_terms_out_of_link_text():
+    term_map = create_term_map(make_begrippenkader(("dpia", "een beoordeling")))
+
+    text = 'Lees het <a href="https://example.com">Model DPIA</a>. Een DPIA helpt.'
+    result = inject_terms(text, term_map)
+
+    # A button inside a link is nested interactive content: only the term
+    # outside the link is enriched.
+    assert '<a href="https://example.com">Model DPIA</a>' in result
+    assert result.count(TERM_OPEN_TAG) == 1
+    assert TERM_OPEN_TAG + "DPIA" in result.split("</a>", 1)[1]
+
+
 def test_inject_terms_does_not_double_wrap_existing_definition_span():
     term_map = create_term_map(make_begrippenkader(("term", "uitleg")))
 
@@ -131,8 +154,10 @@ def test_inject_terms_does_not_double_wrap_existing_definition_span():
     )
     result = inject_terms(pre_enriched, term_map)
 
-    # No additional nested span was introduced.
-    assert result.count('<span class="aiv-definition">') == 1
+    # Already-enriched markup is left exactly as it was: no second wrap, and
+    # no rewrite of spans that predate the tabindex.
+    assert result == pre_enriched
+    assert result.count("aiv-definition-text") == 1
 
 
 def test_inject_terms_escapes_html_in_definition_fields():
@@ -157,7 +182,7 @@ def test_inject_terms_escapes_html_in_definition_fields():
     result = inject_terms("Wij gebruiken de cloud.", term_map)
 
     # The tooltip markup itself is still produced...
-    assert '<span class="aiv-definition">cloud' in result
+    assert TERM_OPEN_TAG + "cloud" in result
     # ...but the externally sourced fields are escaped, not raw HTML.
     assert "<img" not in result
     assert "<script>" not in result
