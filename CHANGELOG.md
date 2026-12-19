@@ -15,6 +15,12 @@ build) staan kort onder "Onder de motorkap".
 
 ## [Unreleased]
 
+### Opgelost
+
+* De PDF toont nu wat je in het tekstveld zag: een tabel verdwijnt niet meer,
+  een ingesprongen regel wordt geen codeblok, een afvinklijstje houdt zijn
+  vinkje en doorgehaalde tekst is doorgehaald.
+
 ### Onder de motorkap
 
 * Diverse dependency-updates (o.a. Vite 8.4.3, vue-router 5.7, Fastify 5.12.9,
