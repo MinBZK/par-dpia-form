@@ -1,4 +1,4 @@
-import { Marked, type Token, type MarkedToken } from 'marked'
+import { Marked, type Tokens, type Token, type MarkedToken } from 'marked'
 import type { Content } from 'pdfmake/interfaces'
 
 // ---------------------------------------------------------------------------
@@ -28,8 +28,7 @@ function processInlineTokens(tokens: Token[]): PdfText[] {
         parts.push({ text: processInlineTokens(t.tokens), italics: true })
         break
       case 'del':
-        // Strikethrough has no pdfmake equivalent — render as plain text
-        parts.push({ text: processInlineTokens(t.tokens) })
+        parts.push({ text: processInlineTokens(t.tokens), decoration: 'lineThrough' })
         break
       case 'codespan':
         parts.push({ text: t.text, background: '#e8e8e8' } as PdfText)
@@ -58,10 +57,35 @@ function processInlineTokens(tokens: Token[]): PdfText[] {
       case 'html':
         // Raw HTML is dropped, not printed as literal markup.
         break
+      case 'checkbox':
+        // Not ☑/☐: RijksoverheidSansText carries 231 glyphs and no symbols, so a
+        // unicode box comes out as a notdef block. The markdown markers render
+        // and stay unambiguous.
+        parts.push(t.checked ? '[x] ' : '[ ] ')
+        break
       default:
         parts.push((t as { text: string }).text)
         break
     }
+  }
+  return parts
+}
+
+// A loose list item wraps its content in paragraphs, a tight one hands over the
+// inline tokens directly. Unwrapping makes both shapes reach the inline
+// handling, which is where a task marker becomes a checkbox; marked also keeps
+// the literal marker in a loose paragraph's `text`, so that field must not be
+// used as a fallback here.
+function processListItemTokens(tokens: Token[]): PdfText[] {
+  const parts: PdfText[] = []
+  for (const token of tokens) {
+    if (token.type === 'space') continue
+    if (token.type === 'paragraph') {
+      if (parts.length > 0) parts.push('\n')
+      parts.push(...processInlineTokens((token as Tokens.Paragraph).tokens))
+      continue
+    }
+    parts.push(...processInlineTokens([token]))
   }
   return parts
 }
@@ -83,14 +107,14 @@ function processBlockTokens(tokens: Token[]): Content[] {
         if (t.ordered) {
           content.push({
             ol: t.items.map(item => ({
-              text: processInlineTokens(item.tokens) as any,
+              text: processListItemTokens(item.tokens) as any,
             })),
             margin: [0, 0, 0, 5],
           } as Content)
         } else {
           content.push({
             ul: t.items.map(item => ({
-              text: processInlineTokens(item.tokens) as any,
+              text: processListItemTokens(item.tokens) as any,
             })),
             margin: [0, 0, 0, 5],
           } as Content)
@@ -131,27 +155,38 @@ function processBlockTokens(tokens: Token[]): Content[] {
           margin: [0, 5, 0, 5],
         } as Content)
         break
+      case 'table':
+        // No pdfmake table: the editor does not render a markdown table either,
+        // so the PDF shows the same pipe lines the user typed.
+        content.push({ text: t.raw.trimEnd(), margin: [0, 0, 0, 5] })
+        break
       case 'space':
       case 'html':
         break
       default:
-        // Unknown block token (e.g. a table): no pdfmake equivalent.
+        // A link reference definition produces no output of its own.
         break
     }
   }
   return content
 }
 
+// A line indented four spaces is prose here, not a code block: nldd-text-editor
+// shows it as text, and the PDF has to show what the editor showed. Marked has
+// no disable(), so the tokenizer for indented code never matches; a fenced block
+// is still code.
+const noIndentedCode = { code: () => undefined }
+
 /**
  * Parse markdown into pdfmake Content objects.
- * Handles paragraphs, bold, italic, ordered/unordered lists, headings,
- * code blocks, blockquotes and horizontal rules.
- * Unsupported tokens fall back to plain text.
+ * Handles paragraphs, bold, italic, ordered/unordered lists, task lists,
+ * headings, fenced code blocks, blockquotes and horizontal rules. A table keeps
+ * the pipe lines as plain text, which is what the editor shows too.
  */
 export function markdownToPdfContent(markdown: string): Content {
   if (!markdown) return { text: '' }
 
-  const tokens = new Marked({ breaks: true }).lexer(markdown)
+  const tokens = new Marked({ breaks: true, tokenizer: noIndentedCode }).lexer(markdown)
   const content = processBlockTokens(tokens)
 
   if (content.length === 0) return { text: '' }
