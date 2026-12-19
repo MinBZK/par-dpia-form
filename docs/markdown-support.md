@@ -17,17 +17,17 @@ De Markdown-export schrijft de opgeslagen markdown ongewijzigd weg en heeft dus 
 | Paragrafen | Tekst met lege regel ertussen | ✅ |
 | **Vet** | `**vet**` | ✅ |
 | *Cursief* | `*cursief*` | ✅ |
-| ~~Doorgehaald~~ | `~~doorgehaald~~` | Als platte tekst |
+| ~~Doorgehaald~~ | `~~doorgehaald~~` | ✅ |
 | Kopjes | `## Kop 2` | ✅ |
 | Ongeordende lijsten | `- item` | ✅ |
 | Geordende lijsten | `1. item` | ✅ |
-| Task lists | `- [x] klaar` | Als gewone lijst, het vakje gaat verloren |
+| Task lists | `- [x] klaar` | Als lijst met `[x]` / `[ ]` ervoor |
 | Links | `[tekst](url)` | ✅ (klikbaar) |
 | Code (inline) | `` `code` `` | ✅ (grijze achtergrond) |
 | Code (blok) | ` ``` code ``` ` | ✅ (grijze achtergrond) |
 | Blockquotes | `> citaat` | ✅ (grijze achtergrond) |
 | Horizontale lijn | `---` | ✅ |
-| Tabellen | GFM tabel-syntax | Verdwijnt |
+| Tabellen | GFM tabel-syntax | De pijp-regels als platte tekst |
 | Afbeeldingen | `![alt](url)` | Alleen de alt-tekst blijft |
 
 ## Beveiliging
@@ -52,8 +52,14 @@ Invoer:  [website](https://example.com)
 PDF:     website                (klikbaar, onderstreept)
 ```
 
+## De PDF volgt de tekstverwerker
+
+Drie gevallen zijn bewust zo geregeld dat de PDF toont wat de invuller in de tekstverwerker zag:
+
+- **Een tabel** wordt geen pdfmake-tabel. De tekstverwerker maakt een markdown-tabel niet op (het design system ondersteunt dat niet), dus de PDF houdt de pijp-regels als platte tekst aan. Een getekende tabel zou juist afwijken van het scherm.
+- **Een regel die met vier spaties inspringt** blijft gewone tekst. De tokenizer voor ingesprongen code staat uit (`noIndentedCode`), omdat de tekstverwerker zo'n regel ook als tekst toont. Een blok tussen ``` blijft wel code.
+- **Een afvinklijstje** krijgt `[x]` of `[ ]` voor het item. Geen ☑ of ☐: RijksoverheidSansText bevat 231 glyphs en geen symbolen, dus een unicode-vakje komt als leeg blokje uit de PDF.
+
 ## Bekende beperkingen
 
-- **Tabellen** verdwijnen uit de PDF: er is geen pdfmake-equivalent aangemaakt, en het onbekende blok-token valt in de `default`-tak van `processBlockTokens`
-- **Task lists** verliezen hun vakje, waardoor afgevinkt en niet-afgevinkt in de PDF identiek zijn
-- **Een regel die met vier spaties inspringt** wordt in de PDF een codeblok, terwijl de editor hem als gewone tekst toont
+- **Afbeeldingen** leveren alleen hun alt-tekst op (bewuste securitykeuze)
