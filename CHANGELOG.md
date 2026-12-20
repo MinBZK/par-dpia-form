@@ -17,6 +17,8 @@ build) staan kort onder "Onder de motorkap".
 
 ### Onder de motorkap
 
+* De tests en builds in CI draaien nu op dezelfde Node-versie (26) als
+  productie. Een controle voorkomt dat die twee weer uit elkaar lopen.
 * pnpm wordt nu geïnstalleerd vanuit een lockfile met een gecontroleerde
   hash, in CI en in de containers. Dependabot houdt de versie bij.
 * Diverse dependency-updates (o.a. Vite 8.4.3, vue-router 5.7, Fastify 5.12.9,

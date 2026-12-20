@@ -40,7 +40,7 @@ pnpm monorepo:
 ### Vereisten
 
 - **Volledige stack**: Podman of Docker
-- **Standalone formulier**: Node.js 22+ en [pnpm](https://pnpm.io/installation) in de versie uit `containers/package.json` (zie hieronder)
+- **Standalone formulier**: Node.js in de versie uit `.node-version` en [pnpm](https://pnpm.io/installation) in de versie uit `containers/package.json` (zie hieronder)
 
 ### Volledige stack
 
@@ -64,7 +64,7 @@ De seed maakt drie projecten aan (een pre-scan met antwoorden, een DPIA met vers
 
 ### Standalone formulier
 
-Voor ontwikkeling zonder backend (vereist Node.js 22+ en [pnpm](https://pnpm.io/installation)):
+Voor ontwikkeling zonder backend (vereist Node.js in de versie uit `.node-version` en [pnpm](https://pnpm.io/installation)):
 
 ```bash
 npm ci --prefix containers   # pnpm uit containers/package-lock.json, met gecontroleerde hash
