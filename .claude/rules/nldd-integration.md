@@ -1,9 +1,11 @@
 # NLDD in een Vue-SPA
 
 De componenten van `@nldd/design-system` zijn Lit web components met een shadow
-root. Deze repo rendert ze vanuit Vue-templates. De officiële `nldd`-skill is
-op client-side apps geschreven en dekt dat grotendeels; wat hieronder staat is
-wat we in *deze* repo zijn tegengekomen en niet uit die referentie volgt.
+root. Deze repo rendert ze vanuit Vue-templates. De officiële skills
+`nldd-design` (naslag) en `nldd-design-build` (bouwen) zijn de bron voor
+attributen, slots, tokens en patronen. Wat hieronder staat, is alleen wat we in
+*deze* repo zijn tegengekomen en niet uit die skills volgt. Spreekt iets hier de
+skill tegen, dan wint de skill.
 
 Zusterproject: Wies (`~/wies`) gebruikt hetzelfde design system server-gerenderd
 met htmx. De lessen daar over swap-timing (`await el.updateComplete` voor
@@ -36,7 +38,7 @@ waarschuwing. De naam die logisch klinkt is vaak net niet de echte
 Twee bronnen die niet kunnen liegen, allebei in het geïnstalleerde package:
 
 - `custom-elements.json` — per component alle attributen, slots en events.
-- `dist/components/content/icon/icon-registry.js` — de 353 geldige icoonnamen.
+- `dist/components/content/icon/icon-registry.js` — de geldige icoonnamen.
 
 ```js
 // alle geldige icoonnamen
@@ -46,30 +48,42 @@ console.log([...iconRegistry.keys()])
 
 Niet gissen in de geminificeerde bundle.
 
-### `accessible-label` bestaat niet op elk component
+### Een menu heet naar zijn knop
 
-`nldd-menu-bar`, `nldd-menu-bar-item` en `nldd-icon-button` hebben het;
-**`nldd-menu` niet** — daar wordt het genegeerd en belandt het nergens in de
-shadow DOM. Het menu ontleent zijn naam aan de trigger die het opent, dus zet
-het label daar (`text` of `accessible-label` op de knop).
+Zonder eigen `accessible-label` neemt `nldd-menu` de naam van de knop waar het
+aan hangt (de `text` of `accessible-label` van die knop), en een submenu de
+tekst van het item dat het opent. Geef dus vooral de knop een naam. Zet
+`accessible-label` op het menu alleen als het menu anders moet heten dan zijn
+knop.
 
-## Formuliervalidatie koppelt zichzelf niet
+## Foutmeldingen: geen `error-message` meer
 
-De foutweergave werkt op `invalid` op het veld **plus** `error-message` met de
-id van de fouttekst:
+`error-message` en `nldd-form-field-error-text` bestaan niet meer. Een melding
+is een `nldd-validation-item` in een `nldd-validation-list`, en een fout die
+alleen de app kan vaststellen noemt het veld in `unmet`. Het patroon staat in de
+skill (`nldd-validation-list` in `nldd-design`). Een achtergebleven
+`error-message` of `nldd-form-field-error-text` geeft geen waarschuwing: de
+melding verschijnt dan stil niet, of juist altijd.
 
-```html
-<nldd-form-field label="E-mailadres">
-  <nldd-text-field :invalid="err ? true : undefined" error-message="emailError" />
-  <nldd-form-field-error-text id="emailError">{{ err }}</nldd-form-field-error-text>
-</nldd-form-field>
-```
+## Begrippen: `nldd-term`
 
-Zonder `error-message` krijgt de melding **hoogte 0** en is ze onzichtbaar —
-ook voor een screenreader, want `nldd-form-field` zet dan geen
-`aria-describedby`. Dat is gemeten, niet aangenomen. `error-message` staat niet
-in `custom-elements.json` (het is geen property), maar `nldd-form-field` leest
-het wel degelijk uit het DOM-attribuut.
+Een begrip in lopende tekst is een `nldd-term`. Bouw geen eigen tooltip. Een
+korte uitleg in platte tekst gaat in `definition`, een uitleg met opmaak in een
+eigen `nldd-popover` via `popovertarget`.
+
+De begrippen uit de YAML komen als `span.aiv-definition` binnen via `v-html`
+(`script/definition_enricher.py`). `useDefinitionTerms` (in `Form.vue`) zet die
+om naar een `nldd-term` met een gedeelde popover. Nieuwe tekst met begrippen
+hoeft daar niets voor te doen.
+
+Een `nldd-term` kan nog niet in het `label` van `nldd-form-field`,
+`nldd-radio-button-field` of `nldd-checkbox-field` (upstream
+[#549](https://github.com/NederlandseDigitaleDienst/design-system/issues/549)).
+Daarom heeft een vraag of antwoord met een begrip een eigen `<label>` met een
+kaal `nldd-radio-button` of `nldd-checkbox` en een platte `accessible-label`
+(`FormField.vue`). Een klik op een begrip in zo'n `<label>` zet anders ook de
+keuze om: `keepTermClickFromLabel` houdt hem tegen. Gaat #549 dicht, dan kan dit
+terug naar de `*-field`-componenten.
 
 ## Gebruik wat het DS al heeft
 
@@ -91,8 +105,9 @@ het verkeerde component gebruikt.
 Mag, maar alleen met een comment erboven die uitlegt **waarom het component het
 zelf niet kan** (render-timing, shadow-DOM-grens, of een gat in het DS). Lukt
 die zin niet, dan is het smaak-styling en hoort de regel weg. Stuur bij
-voorkeur via attributen, slots en `--components-*`-tokens; die lees je op de
-host en ze cascaderen de shadow DOM in. Grijp nooit in de shadow DOM zelf.
+voorkeur via attributen en slots. De paar `--components-*`-tokens die er zijn,
+zijn themahaken die een thema zet. Een tokenset per component is er niet, dus
+zoek er geen. Grijp nooit in de shadow DOM zelf.
 
 Kan iets écht niet via die weg, meld het als issue bij het design system (skill
 `nldd-design-contribute`) in plaats van er stil omheen te werken.
