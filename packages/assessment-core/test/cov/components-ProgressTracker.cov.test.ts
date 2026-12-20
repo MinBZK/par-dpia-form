@@ -65,8 +65,13 @@ function mountTracker(
 function items(wrapper: ReturnType<typeof mountTracker>) {
   return wrapper.findAll('.toc-item')
 }
+// The visible title: the first text node of the title's <p>, without the
+// screen-reader-only words that follow it.
+function titleOf(el: { find: ReturnType<typeof mountTracker>['find'] }): string | undefined {
+  return el.find('.toc-title > p').element?.firstChild?.textContent ?? undefined
+}
 function titles(wrapper: ReturnType<typeof mountTracker>): (string | undefined)[] {
-  return wrapper.findAll('.toc-title').map(t => t.attributes('text'))
+  return wrapper.findAll('.toc-item').map(titleOf)
 }
 function nodeKind(item: ReturnType<typeof items>[number]): string {
   return ['done', 'current', 'progress', 'open'].find(k => item.classes().includes(`toc-item--${k}`)) ?? '?'
@@ -125,7 +130,7 @@ describe('ProgressTracker.vue', () => {
       const wrapper = mountTracker({ props: { navigable: true } })
       const last = items(wrapper)[items(wrapper).length - 1]
 
-      expect(last.find('.toc-title').attributes('text')).toBe('Proces voltooid')
+      expect(titleOf(last)).toBe('Proces voltooid')
       expect(markerText(last)).toBeUndefined()
       expect(nodeKind(last)).toBe('open')
       expect(markerIcon(last)).toBeUndefined()
@@ -182,7 +187,7 @@ describe('ProgressTracker.vue', () => {
 
       const wrapper = mountTracker()
       expect(markerText(items(wrapper)[0])).toBeUndefined()
-      expect(items(wrapper)[0].find('.toc-title').attributes('text')).toBe('Zonder prefix')
+      expect(titleOf(items(wrapper)[0])).toBe('Zonder prefix')
     })
 
     it('zet het nummer voor een officieel id voor de titel van een gewone taak', () => {
@@ -191,7 +196,7 @@ describe('ProgressTracker.vue', () => {
       const wrapper = mountTracker()
       // The marker is the state; the number reads with the title.
       expect(markerText(items(wrapper)[0])).toBeUndefined()
-      expect(items(wrapper)[0].find('.toc-title').attributes('text')).toBe('3. Met nummer')
+      expect(titleOf(items(wrapper)[0])).toBe('3. Met nummer')
     })
 
     it('toont geen nummer voor een informational taak met officieel id (rechter OR-tak)', () => {
@@ -199,7 +204,7 @@ describe('ProgressTracker.vue', () => {
 
       const wrapper = mountTracker()
       expect(markerText(items(wrapper)[0])).toBeUndefined()
-      expect(items(wrapper)[0].find('.toc-title').attributes('text')).toBe('Toelichting')
+      expect(titleOf(items(wrapper)[0])).toBe('Toelichting')
     })
 
     it('toont geen nummer voor een signing-taak met officieel id', () => {
@@ -211,7 +216,7 @@ describe('ProgressTracker.vue', () => {
       const wrapper = mountTracker()
       const last = items(wrapper)[items(wrapper).length - 1]
       expect(markerText(last)).toBeUndefined()
-      expect(last.find('.toc-title').attributes('text')).toBe('Slot')
+      expect(titleOf(last)).toBe('Slot')
     })
   })
 
@@ -236,10 +241,10 @@ describe('ProgressTracker.vue', () => {
       expect(markerIcon(done)).toBe('check-mark')
       expect(markerText(done)).toBeUndefined()
       expect(done.find('.toc-done').exists()).toBe(false)
-      // No word under it: the check mark already says finished. A screen
-      // reader cannot see that check, so it still hears it.
+      // No word under it: the check mark already says finished, and the step
+      // cell announces it ("Afgerond"), so nothing extra for a screen reader.
       expect(stateLabel(done)).toBeUndefined()
-      expect(done.findAll('.sr-only').some(s => s.text() === ', voltooid')).toBe(true)
+      expect(done.findAll('.toc-title > p .sr-only')).toHaveLength(0)
       expect(done.attributes('current')).toBeUndefined()
 
       expect(nodeKind(open)).toBe('open')
@@ -264,9 +269,10 @@ describe('ProgressTracker.vue', () => {
       expect(markerText(current)).toBeUndefined()
       // The marker says where you are; the row keeps the page's own surface.
       expect(current.attributes('current')).toBeUndefined()
-      // No word under it: the tinted row says it, and a screen reader hears it.
+      // No word under it: the marker says it, and the step cell announces it
+      // ("Huidige stap"), so the title adds nothing.
       expect(stateLabel(current)).toBeUndefined()
-      expect(current.findAll('.sr-only').some(s => s.text() === ', huidige stap')).toBe(true)
+      expect(current.findAll('.toc-title > p .sr-only')).toHaveLength(0)
       expect(markerIcon(current)).toBeUndefined()
     })
 
@@ -285,6 +291,8 @@ describe('ProgressTracker.vue', () => {
       expect(first.attributes('current')).toBeUndefined()
       // Done and current at once: the check mark carries done, so no word.
       expect(stateLabel(first)).toBeUndefined()
+      // The step cell announces "Afgerond", so the title says you are here.
+      expect(first.findAll('.toc-title > p .sr-only').map(s => s.text())).toEqual([', huidige stap'])
     })
 
     it('toont geen done/current wanneer disabled: alles open (future) zonder current-attribuut', () => {

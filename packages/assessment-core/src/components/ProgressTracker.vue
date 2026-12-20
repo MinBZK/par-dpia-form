@@ -192,8 +192,13 @@ function positionOf(index: number): 'only' | 'first' | 'between' | 'last' {
         <!-- The state in words under the title: an icon in a dot asks to be
              decoded, and this reads the same for everyone. It replaces the
              screen-reader-only spans that used to say it. -->
-        <nldd-text-cell class="toc-title" :text="step.label"
+        <nldd-text-cell class="toc-title"
           :supporting-text="step.comment ? undefined : step.stateLabel">
+          <!-- The step cell announces its status ("Afgerond", "Huidige stap").
+               A finished current step shows as finished, so only then is
+               "huidige stap" left unsaid. A row takes only cells, so the words
+               ride in the title. -->
+          <p>{{ step.label }}<span v-if="step.current && step.done" class="sr-only">, huidige stap</span></p>
           <!-- Open comments go under the title too: an icon beside it would
                cost a long title a line. -->
           <p v-if="step.comment" slot="supporting-text">
@@ -202,11 +207,6 @@ function positionOf(index: number): 'only' | 'first' | 'between' | 'last' {
               aria-hidden="false" aria-label="Open opmerkingen"></nldd-icon>
           </p>
         </nldd-text-cell>
-        <!-- What only a colour or an icon says on screen still has to be said
-             out loud: this list is not a `navigation` parent, so nldd-list-item
-             sets no aria-current either. -->
-        <span v-if="step.current" class="sr-only">, huidige stap</span>
-        <span v-if="step.done" class="sr-only">, voltooid</span>
       </nldd-list-item>
     </nldd-list>
   </nldd-container>
