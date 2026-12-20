@@ -116,9 +116,9 @@ en werkende voorbeelden. Houd de plugin-versie gelijk aan de
 `@nldd/design-system`-versie in `package.json`; de referentie hoort bij precies
 die release.
 
-Kom je iets tegen dat niet via attributen of tokens kan, noteer het dan in
-[`docs/nldd-feedback.md`](../docs/nldd-feedback.md). Die lijst gaat voor de merge
-langs het NLDD-team.
+Kom je iets tegen dat niet via attributen of tokens kan, meld het dan als issue
+bij het design system: de skill `nldd-design-contribute` zegt hoe. Een eigen
+lijst in de repo houden we niet bij.
 
 Wat de plugin niet dekt — de valkuilen die we in *deze* repo tegenkwamen
 (importeren per component, namen verifiëren tegen het package, foutmeldingen
