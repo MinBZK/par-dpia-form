@@ -2,7 +2,10 @@ version: 2
 updates:
   # GitHub Actions — also bumps hash-pinned actions
   - package-ecosystem: "github-actions"
-    directory: "/"
+    # The local composite actions are not under .github/workflows
+    directories:
+      - "/"
+      - "/.github/actions/*"
     schedule:
       interval: "weekly"
     groups:
@@ -30,6 +33,19 @@ updates:
       # typescript <7) and typescript-eslint (<6.1.0) build on.
       - dependency-name: "typescript"
         versions: [">=7.0.0"]
+
+  # npm: the pnpm that the Containerfiles and CI install (containers/package.json)
+  - package-ecosystem: "npm"
+    directory: "/containers"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 3
+      semver-major-days: 7
+    groups:
+      toolchain:
+        patterns:
+          - "*"
 
   # Python build pipeline (uv lockfile)
   - package-ecosystem: "uv"
