@@ -25,6 +25,7 @@ build) staan kort onder "Onder de motorkap".
   Playwright 1.66, marked 18.4.2, pyyaml 6.0.5, zad-actions 4.5.1).
 * De markdown-renderer van de verdwenen leesweergave is opgeruimd. De
   PDF-export verandert niet.
+* TypeScript 6.0. Dependabot stelt TypeScript-updates weer voor, tot 7.0.
 
 ## [2026.12.18]
 

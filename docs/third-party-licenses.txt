@@ -817,7 +817,7 @@ png-js@3.0.0 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
-postcss@8.5.34 [license(s): MIT]
+postcss@8.5.35 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
@@ -949,7 +949,7 @@ tsx@4.23.16 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
-typescript@5.9.3 [license(s): Apache-2.0]
+typescript@6.0.3 [license(s): Apache-2.0]
 ├── package.json:  Apache-2.0
 └── license files: Apache-2.0
 
