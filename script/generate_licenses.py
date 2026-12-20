@@ -2,11 +2,14 @@
 """Generate docs/third-party-licenses.txt from pnpm production dependencies.
 
 Usage:
-    pnpm licenses list --prod --json | python script/generate_licenses.py
-    pnpm licenses list --prod --json | python script/generate_licenses.py --check
+    pnpm -r licenses list --prod --json | python script/generate_licenses.py
+    pnpm -r licenses list --prod --json | python script/generate_licenses.py --check
 
 --check writes nothing and exits non-zero when the file is out of date, so CI
 can guard it.
+
+Keep -r: since pnpm 11.28 `licenses list` covers only the project it runs in,
+which at the repo root is the workspace root and not the apps.
 """
 
 import argparse
@@ -108,7 +111,7 @@ def main() -> None:
                 lineterm="",
             )
             logger.error(
-                "%s is niet actueel. Draai: pnpm licenses list --prod --json"
+                "%s is niet actueel. Draai: pnpm -r licenses list --prod --json"
                 " | python script/generate_licenses.py\n%s",
                 relative,
                 "\n".join(diff),

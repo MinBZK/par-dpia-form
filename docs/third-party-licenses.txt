@@ -313,10 +313,6 @@ Licenties van gebruikte bibliotheken
 ├── package.json:  MIT
 └── license files: MIT
 
-@types/node@26.6.12 [license(s): MIT]
-├── package.json:  MIT
-└── license files: MIT
-
 @types/trusted-types@2.0.7 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
@@ -485,10 +481,6 @@ dequal@2.0.3 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
-detect-libc@2.1.2 [license(s): Apache-2.0]
-├── package.json:  Apache-2.0
-└── license files: Apache-2.0
-
 dfa@2.0.0 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
@@ -637,10 +629,6 @@ jexl@2.3.0 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
-jiti@2.7.0 [license(s): MIT]
-├── package.json:  MIT
-└── license files: MIT
-
 jose@6.3.1 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
@@ -664,10 +652,6 @@ keycloak-js@26.2.5 [license(s): Apache-2.0]
 light-my-request@6.6.0 [license(s): BSD-3-Clause]
 ├── package.json:  BSD-3-Clause
 └── license files: BSD-3-Clause
-
-lightningcss@1.33.0 [license(s): MPL-2.0]
-├── package.json:  MPL-2.0
-└── license files: MPL-2.0
 
 linebreak@2.1.0 [license(s): MIT]
 ├── package.json:  MIT
@@ -945,19 +929,7 @@ toidentifier@1.0.1 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
-tsx@4.23.16 [license(s): MIT]
-├── package.json:  MIT
-└── license files: MIT
-
-typescript@5.9.3 [license(s): Apache-2.0]
-├── package.json:  Apache-2.0
-└── license files: Apache-2.0
-
 ufo@1.6.4 [license(s): MIT]
-├── package.json:  MIT
-└── license files: MIT
-
-undici-types@8.9.0 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
@@ -974,10 +946,6 @@ unplugin@3.7.0 [license(s): MIT]
 └── license files: MIT
 
 unplugin-utils@0.3.2 [license(s): MIT]
-├── package.json:  MIT
-└── license files: MIT
-
-vite@8.4.3 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
@@ -1005,4 +973,4 @@ yaml@2.9.0 [license(s): ISC]
 ├── package.json:  ISC
 └── license files: ISC
 
-LICENSES: (MIT AND Zlib), (MPL-2.0 OR Apache-2.0), Apache-2.0, BSD-2-Clause, BSD-3-Clause, BlueOak-1.0.0, EUPL-1.2, ISC, MIT, MPL-2.0, Unlicense
+LICENSES: (MIT AND Zlib), (MPL-2.0 OR Apache-2.0), Apache-2.0, BSD-2-Clause, BSD-3-Clause, BlueOak-1.0.0, EUPL-1.2, ISC, MIT, Unlicense
