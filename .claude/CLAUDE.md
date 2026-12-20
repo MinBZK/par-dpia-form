@@ -19,7 +19,7 @@ pnpm monorepo met workspaces:
 - Comments in code: Engels
 - Styling: NLDD Design System (`@nldd/design-system`, Lit web components met `nldd-*` tags), geen `<style scoped>` in Vue-componenten. Vue moet `nldd-*` als custom elements herkennen (`isCustomElement` in de vite- en vitest-configs).
 - Package scope: `@overheid-assessment/*`
-- Node 22, pnpm (via `corepack enable`)
+- Node 22. pnpm staat vast in `containers/package.json` + `package-lock.json` en Dependabot bumpt die. CI en de Containerfiles installeren hem met `npm ci --prefix containers`. Geen corepack: dat zit vanaf Node 25 niet meer in Node
 - Transitive dependencies van `assessment-core` (zoals `pdfmake`) moeten ook in de consumerende app staan als Vite ze niet resolved via de workspace-link. In de container-omgeving worden ze automatisch mee-geïnstalleerd via `pnpm install`.
 - Geen eenregelige wrapper-functies — roep de oorspronkelijke functie direct aan
 
@@ -37,7 +37,8 @@ podman compose -f containers/compose.dev.yaml up -d
 pnpm db:seed  # testdata laden (idempotent, na eerste keer optioneel)
 
 # Alleen standalone formulier (geen backend nodig)
-corepack enable   # activeert pnpm via Node.js
+npm ci --prefix containers   # pnpm in de vastgezette versie
+export PATH="$PWD/containers/node_modules/.bin:$PATH"
 pnpm install
 pnpm dev
 ```

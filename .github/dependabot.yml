@@ -30,6 +30,19 @@ updates:
       # deliberate PR instead of an automatic major TypeScript update.
       - dependency-name: "typescript"
 
+  # npm: the pnpm that the Containerfiles and CI install (containers/package.json)
+  - package-ecosystem: "npm"
+    directory: "/containers"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 3
+      semver-major-days: 7
+    groups:
+      toolchain:
+        patterns:
+          - "*"
+
   # Python build pipeline (uv lockfile)
   - package-ecosystem: "uv"
     directory: "/"

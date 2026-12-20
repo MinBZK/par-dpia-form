@@ -40,7 +40,7 @@ pnpm monorepo:
 ### Vereisten
 
 - **Volledige stack**: Podman of Docker
-- **Standalone formulier**: Node.js 22+ en [pnpm](https://pnpm.io/installation) (via `corepack enable`)
+- **Standalone formulier**: Node.js 22+ en [pnpm](https://pnpm.io/installation) in de versie uit `containers/package.json` (zie hieronder)
 
 ### Volledige stack
 
@@ -67,10 +67,13 @@ De seed maakt drie projecten aan (een pre-scan met antwoorden, een DPIA met vers
 Voor ontwikkeling zonder backend (vereist Node.js 22+ en [pnpm](https://pnpm.io/installation)):
 
 ```bash
-corepack enable
+npm ci --prefix containers   # pnpm uit containers/package-lock.json, met gecontroleerde hash
+export PATH="$PWD/containers/node_modules/.bin:$PATH"
 pnpm install
 pnpm dev
 ```
+
+De pnpm-versie staat in `containers/package.json` en Dependabot houdt die bij. CI en de Containerfiles installeren pnpm op dezelfde manier. Een globale pnpm van precies die versie werkt ook.
 
 ### Bouwen
 
