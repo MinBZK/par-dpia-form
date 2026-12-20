@@ -143,6 +143,10 @@ const handleCreate = async () => {
        under the "no projects yet" notice while you were typing. -->
   <nldd-modal-dialog ref="createDialogRef" data-test="create-project-dialog"
     text="Nieuw project" @close="showCreateForm = false">
+    <nldd-button slot="actions" appearance="primary" text="Project toevoegen"
+      @click="handleCreate"></nldd-button>
+    <nldd-button slot="actions" appearance="secondary" text="Annuleer"
+      @click="showCreateForm = false"></nldd-button>
     <nldd-form>
       <!-- Own <form> as direct child: that is the framework-friendly mode, so
            the component mirrors attributes instead of migrating Vue's nodes. -->
@@ -173,9 +177,5 @@ const handleCreate = async () => {
       </form>
     </nldd-form>
     <nldd-banner v-if="createError" variant="critical" :text="createError"></nldd-banner>
-    <nldd-button slot="actions" appearance="primary" text="Project toevoegen"
-      @click="handleCreate"></nldd-button>
-    <nldd-button slot="actions" appearance="secondary" text="Annuleer"
-      @click="showCreateForm = false"></nldd-button>
   </nldd-modal-dialog>
 </template>

@@ -15,8 +15,16 @@ build) staan kort onder "Onder de motorkap".
 
 ## [Unreleased]
 
+### Opgelost
+
+* Dialogen tonen hun knoppen weer. Bij "Project verwijderen", "Assessment
+  verwijderen" en "Versie herstellen" ontbraken de knoppen helemaal, in
+  andere dialogen soms de tweede knop, zoals "Annuleer" als je bij het
+  starten van een DPIA voor importeren kiest.
+
 ### Onder de motorkap
 
+* Een controle in CI zorgt dat de knoppen van een dialoog zichtbaar blijven.
 * De tests en builds in CI draaien nu op dezelfde Node-versie (26) als
   productie. Een controle voorkomt dat die twee weer uit elkaar lopen.
 * pnpm wordt nu geïnstalleerd vanuit een lockfile met een gecontroleerde
