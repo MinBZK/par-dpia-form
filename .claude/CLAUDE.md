@@ -89,36 +89,34 @@ De tsconfigs in `apps/*` en `packages/*` erven gedeelde instellingen via `extend
 - Auth: `keycloak-js` met `onLoad: 'check-sso'` (publieke pagina's zonder login, router guard voor beschermde routes)
 - API-calls via `api.ts` naar `/api/v1/`, Bearer token via `useAuth().getToken()`
 - Gedeelde componenten komen uit `@overheid-assessment/core`
-- Dialogen: `nldd-modal-dialog` via het show()/hide()-spiegelpatroon (ref op de host, `watch(open)` → `show?.()`/`hide?.()`, `@close` → emit; voor non-dismissable dialogen heropenen-op-close). Veilige actie is de primary, destructieve de `destructive`-variant (NLDD-richtlijn).
-- Knoppen: direct `nldd-button` met `variant` (`primary`/`secondary`/`accent-transparent`/`neutral-transparent`/`destructive`), `size` (`xs`/`sm`/`md`), `start-icon`/`end-icon`. Iconen: `nldd-icon name="..."` (namen uit de NLDD-registry). Kebab-menu's: gedeeld `KebabMenu` (nldd-icon-button met een `nldd-menu` in het `popup`-slot; de knop ankert en togglet de menu zelf). Let op: `nldd-menu` is zelf de popover (niet nesten in `nldd-popover`).
-- NLDD-componenten renderen in shadow DOM: aria-labelledby/for koppelt niet over de grens, gebruik `accessible-label` (plain text). Veld-labels met schema-HTML (begrippen-tooltips) en radio/checkbox-opties blijven native inputs in light DOM. NLDD-velden leveren hun waarde in `event.detail` - lees `event.detail?.value ?? event.target.value`.
+- Dialogen: `nldd-modal-dialog` via het show()/hide()-spiegelpatroon (ref op de host, `watch(open)` → `show?.()`/`hide?.()`, `@close` → emit; voor non-dismissable dialogen heropenen-op-close).
+- Kebab-menu's: gedeeld `KebabMenu`.
+- Veld-labels met schema-HTML (begrippen-tooltips) en radio/checkbox-opties blijven native inputs in light DOM: opmaak in een label kan niet door de shadow-DOM-grens.
 
-## NLDD-plugin voor Claude Code
+## NLDD Design System: plugin verplicht
 
-Het NLDD-team publiceert een Claude Code-plugin met de componentreferentie, de
-changelog per versie en de ontwerprichtlijnen van het design system. Gebruik die
-bij elke UI-wijziging: hij zegt welke attributen, slots en tokens een component
-echt heeft, in plaats van dat je het gokt.
+Raak je `nldd-*`-markup, een token of de versie van `@nldd/design-system` aan,
+gebruik dan de plugin `nldd-design-system` van het NLDD-team. Niet je geheugen,
+en niet deze file: attributen, slots, events, icoonnamen, patronen en
+richtlijnen staan in de plugin, bij precies de release die we draaien. Een naam
+die logisch klinkt is vaak net niet de echte (`variant` heet `appearance`).
 
-Draait de plugin nog niet, installeer hem dan zo (de marketplace is de
-Storybook-repo van het design system zelf):
+- `nldd-design`: opzoeken (componenten, attributen, slots, events, iconen, changelog)
+- `nldd-design-build`: bouwen volgens de patronen
+- `nldd-design-validate`: `nldd lint` op wat je schreef, vóór je klaar zegt te zijn
+- `nldd-design-upgrade`: een versie verhogen (lees elke `Breaking`-sectie)
+- `nldd-design-contribute`: een gat in het design system melden als issue; een eigen lijst in de repo houden we niet bij
+
+`.claude/settings.json` zet de plugin aan, uit de marketplace
+`NederlandseDigitaleDienst/ai-plugins`. Installeren doe je eenmalig per clone:
 
 ```
-/plugin marketplace add MinBZK/storybook
-/plugin install nldd@nldd-plugins
+claude plugin install nldd-design-system@nldd --scope project
 ```
 
-Daarna is de skill `nldd` beschikbaar. Wat erin zit: `reference.md` (alle
-`nldd-*`-elementen met attributen, slots en events), `changelog.md` (leidend bij
-een versiebump: lees elke `Breaking`-sectie tussen jouw versie en de doelversie),
-`design-guidelines.md` (de ontwerpkeuzes: invoer, navigatie, feedback, microcopy)
-en werkende voorbeelden. Houd de plugin-versie gelijk aan de
-`@nldd/design-system`-versie in `package.json`; de referentie hoort bij precies
-die release.
-
-Kom je iets tegen dat niet via attributen of tokens kan, meld het dan als issue
-bij het design system: de skill `nldd-design-contribute` zegt hoe. Een eigen
-lijst in de repo houden we niet bij.
+Meldt `/plugin` dat hij niet geïnstalleerd is, installeer hem dan voordat je UI
+aanraakt. Houd de plugin-versie gelijk aan de `@nldd/design-system`-versie in
+`package.json`.
 
 Wat de plugin niet dekt — de valkuilen die we in *deze* repo tegenkwamen
 (importeren per component, namen verifiëren tegen het package, foutmeldingen

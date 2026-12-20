@@ -4,6 +4,15 @@ import { eq, and, lte, asc } from 'drizzle-orm'
 import { rebuildCacheKey, getCachedRebuild, setCachedRebuild } from './rebuildStateCache.js'
 import { parseFieldUrn, parseInstanceId } from './fieldId.js'
 
+type GroupedElement = { _index: number; [childTaskId: string]: unknown }
+
+type ReplayState = {
+  answers?: Record<string, unknown>
+  metadata?: { completedTasks?: string[]; [key: string]: unknown }
+  taskState?: Record<string, { completedRootTaskIds?: string[] } | undefined>
+  [key: string]: unknown
+}
+
 /**
  * Rebuild the full assessment state by replaying edits from version 1 up to `upToVersion`.
  * Used for version restore — normal reads use cachedState on the instance.
@@ -52,15 +61,15 @@ export async function rebuildState(
     return instance?.cachedState ?? {}
   }
 
-  let state: any = {}
+  let state: ReplayState = {}
 
   for (const row of rows) {
     if (row.editType === 'initial_state') {
-      state = structuredClone(row.newValue) ?? {}
+      state = (structuredClone(row.newValue) ?? {}) as ReplayState
       // Normalize old namespace-wrapped format so subsequent flat-key edits align
       if (state.answers?.dpia || state.answers?.prescan) {
         const ns = state.answers.dpia ? 'dpia' : 'prescan'
-        state.answers = state.answers[ns]
+        state.answers = state.answers[ns] as Record<string, unknown>
       }
       if (state.taskState) {
         const tsNs = Object.keys(state.taskState)[0]
@@ -89,12 +98,12 @@ export async function rebuildState(
         if (index !== undefined) {
           const parentKey = findGroupedParent(state.answers, childTaskId)
           if (parentKey) {
-            const arr = state.answers[parentKey]
-            let element = arr.find((el: any) => el._index === index)
+            const arr = state.answers[parentKey] as GroupedElement[]
+            let element = arr.find((el) => el._index === index)
             if (!element) {
               element = { _index: index }
               arr.push(element)
-              arr.sort((a: any, b: any) => a._index - b._index)
+              arr.sort((a, b) => a._index - b._index)
             }
             if (row.newValue === null) {
               delete element[childTaskId]
@@ -132,15 +141,15 @@ export async function rebuildState(
           if (!Array.isArray(state.answers[parentKey])) {
             state.answers[parentKey] = []
           }
-          const arr = state.answers[parentKey]
-          if (!arr.find((el: any) => el._index === index)) {
-            const element: any = { _index: index }
+          const arr = state.answers[parentKey] as GroupedElement[]
+          if (!arr.find((el) => el._index === index)) {
+            const element: GroupedElement = { _index: index }
             // Bundled field values (new format)
             if (row.newValue && typeof row.newValue === 'object') {
               Object.assign(element, row.newValue)
             }
             arr.push(element)
-            arr.sort((a: any, b: any) => a._index - b._index)
+            arr.sort((a, b) => a._index - b._index)
           }
         }
         break
@@ -151,8 +160,9 @@ export async function rebuildState(
         if (index !== undefined) {
           const arr = state.answers[parentKey]
           if (Array.isArray(arr)) {
-            state.answers[parentKey] = arr.filter((el: any) => el._index !== index)
-            if (state.answers[parentKey].length === 0) {
+            const remaining = arr.filter((el: GroupedElement) => el._index !== index)
+            state.answers[parentKey] = remaining
+            if (remaining.length === 0) {
               delete state.answers[parentKey]
             }
           }

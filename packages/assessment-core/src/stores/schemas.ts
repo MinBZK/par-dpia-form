@@ -22,7 +22,7 @@ export const useSchemaStore = defineStore('SchemaStore', () => {
     schemaType: FormType
   ): boolean {
     try {
-      const validation = DPIA.decode(jsonData as any)
+      const validation = DPIA.decode(jsonData)
 
       if (isRight(validation)) {
         const validData = validation.right

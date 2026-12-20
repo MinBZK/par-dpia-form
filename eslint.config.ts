@@ -15,10 +15,30 @@ export default defineConfigWithVueTs(
 
   {
     name: 'app/files-to-ignore',
-    ignores: ['**/dist/**', '**/dist-ssr/**', '**/coverage/**'],
+    ignores: ['**/dist/**', '**/dist-ssr/**', '**/coverage/**', '.claude/worktrees/**'],
   },
 
   pluginVue.configs['flat/essential'],
   vueTsConfigs.recommended,
+
+  {
+    name: 'app/nldd-web-components',
+    rules: {
+      // `slot` on an nldd-* element, or on any element directly inside one, is the
+      // native shadow-DOM slot, not Vue 2 slot syntax. The rule's autofix would
+      // rewrite it to v-slot and break it.
+      'vue/no-deprecated-slot-attribute': ['error', { ignore: ['/^nldd-/'], ignoreParents: ['/^nldd-/'] }],
+    },
+  },
+
+  {
+    name: 'app/core-component-names',
+    rules: {
+      // Exported by @overheid-assessment/core and only used in compiled SFC
+      // templates, where <Form> cannot collide with the native <form>.
+      'vue/multi-word-component-names': ['error', { ignores: ['Form', 'Results'] }],
+    },
+  },
+
   skipFormatting,
 )

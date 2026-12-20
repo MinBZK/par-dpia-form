@@ -14,12 +14,15 @@ import {
   flattenGroupedAnswers,
   parseInstanceId,
   type GroupedAnswerValue,
+  type AnswerStoreType,
 } from '@overheid-assessment/core'
 import { assessments, ApiError, SessionExpiredError } from './api'
 import { computeFieldDiff } from './utils/fieldDiff'
 import { escapeHtml, stripHtml } from './utils/html'
 import { PENDING_STORAGE_PREFIX, UI_STORAGE_PREFIX } from './storageKeys'
 import type { ConflictField } from './components/ConflictResolutionDialog.vue'
+
+type StoredAnswers = AnswerStoreType['answers'][FormType]
 
 const DEBOUNCE_MS = 500
 const RETRY_DELAYS_MS = [5_000, 15_000, 45_000]
@@ -100,7 +103,7 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
       $schema: OUTPUT_SCHEMA_URL,
       metadata: state.metadata,
       answers: Object.keys(flatTasks).length > 0
-        ? groupAnswers(state.answers as Record<string, any>, flatTasks, taskStore.taskInstances[ns])
+        ? groupAnswers(state.answers as StoredAnswers, flatTasks, taskStore.taskInstances[ns])
         : state.answers,
     }
 
@@ -437,7 +440,7 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
       if (value === null) {
         delete answerStore.answers[ns][key]
       } else {
-        answerStore.answers[ns][key] = value as any
+        answerStore.answers[ns][key] = value as StoredAnswers[string]
       }
     }
   }
@@ -448,8 +451,9 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
    * Returns answers in their original format (grouped arrays preserved)
    * so that rebuildRepeatableInstances can discover empty instances.
    */
-  function normalizeServerResponse(serverData: any): AssessmentState {
-    if (!serverData?.metadata) {
+  function normalizeServerResponse(serverData: unknown): AssessmentState {
+    const data = serverData as Partial<AssessmentState> | null | undefined
+    if (!data?.metadata) {
       return { metadata: { createdAt: new Date().toISOString() }, answers: {} }
     }
 
@@ -458,24 +462,25 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     try { urnLookup[FormType.DPIA] = schemaStore.getUrn(FormType.DPIA) } catch { /* */ }
     try { urnLookup[FormType.PRE_SCAN] = schemaStore.getUrn(FormType.PRE_SCAN) } catch { /* */ }
 
-    const migrated = migrateStateV1toV2(serverData as any, urnLookup)
+    const migrated = migrateStateV1toV2(data as AssessmentState, urnLookup)
 
-    const answers = (migrated as any).answers || {}
+    const answers: Record<string, unknown> = migrated.answers || {}
     const metadata = migrated.metadata
     const ns = taskStore.activeNamespace
 
     // Old format: answers wrapped in namespace key
     const isNamespaced = answers[FormType.DPIA] || answers[FormType.PRE_SCAN]
 
-    let resolvedAnswers: Record<string, any>
+    let resolvedAnswers: Record<string, GroupedAnswerValue>
     let completedTasks: string[]
 
     if (isNamespaced) {
-      resolvedAnswers = answers[ns] || {}
-      completedTasks = (migrated as any).taskState?.[ns]?.completedRootTaskIds
+      resolvedAnswers = (answers[ns] || {}) as Record<string, GroupedAnswerValue>
+      const legacy = migrated as AssessmentState & { taskState?: Record<string, { completedRootTaskIds?: string[] }> }
+      completedTasks = legacy.taskState?.[ns]?.completedRootTaskIds
         || metadata.completedTasks || []
     } else {
-      resolvedAnswers = answers
+      resolvedAnswers = answers as Record<string, GroupedAnswerValue>
       completedTasks = metadata.completedTasks || []
     }
 
@@ -505,8 +510,8 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
   }
 
   function extractAnswerValue(val: unknown): unknown {
-    if (val && typeof val === 'object' && 'value' in (val as any)) {
-      return (val as any).value
+    if (val && typeof val === 'object' && 'value' in val) {
+      return val.value
     }
     return val
   }
@@ -531,8 +536,8 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
   function formatConflictValue(val: unknown): string {
     if (val === null || val === undefined) return 'Leeg'
     if (typeof val === 'boolean') return val ? 'Ja' : 'Nee'
-    if (typeof val === 'object' && 'value' in (val as any)) {
-      const v = (val as any).value
+    if (typeof val === 'object' && 'value' in val) {
+      const v = val.value
       if (typeof v === 'boolean' || v === 'true' || v === 'false') return (v === true || v === 'true') ? 'Ja' : 'Nee'
       if (Array.isArray(v)) {
         if (v.length === 0) return 'Geen selectie'
@@ -814,7 +819,7 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     }
   }
 
-  async function loadAppState(namespace: FormType): Promise<AssessmentState | null> {
+  async function loadAppState(): Promise<AssessmentState | null> {
     claimStores()
     try {
       // Pin the namespace at first load — all subsequent saves, UI state,

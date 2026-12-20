@@ -1,12 +1,12 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { useSchemaStore } from '../../src/stores/schemas'
-import { FormType } from '../../src/models/dpia'
+import { FormType, type Task } from '../../src/models/dpia'
 
 function buildSchema(opts: {
   urn?: string
   version?: string
-  tasks?: any[]
+  tasks?: Task[]
 } = {}) {
   return {
     name: 'DPIA-assessment',
@@ -164,7 +164,6 @@ describe('useSchemaStore', () => {
         version: '2.0',
         description: 'Voorafgaande toets',
         get tasks(): never {
-          // eslint-disable-next-line no-throw-literal
           throw 'plain string failure'
         },
       }

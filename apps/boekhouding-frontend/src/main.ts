@@ -1,7 +1,7 @@
 import { createPinia } from 'pinia'
 import { createApp } from 'vue'
 import App from './App.vue'
-import { useSchemaStore, installTrustedTypesPolicy } from '@overheid-assessment/core'
+import { installTrustedTypesPolicy } from '@overheid-assessment/core'
 import { loadConfig } from './config'
 import { useAuth } from './composables/useAuth'
 import { PENDING_STORAGE_PREFIX, RELOGIN_STORAGE_KEY } from './storageKeys'
@@ -47,7 +47,5 @@ const pinia = createPinia()
 
 app.use(pinia)
 app.use(router)
-
-const schemaStore = useSchemaStore(pinia)
 
 app.mount('#app')

@@ -3,6 +3,7 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
+import type { CommentThread, CommentReply, CommentsResponse, SyncResponse } from '../../src/api'
 
 const mockCommentsList = vi.fn()
 const mockCommentsCreate = vi.fn()
@@ -44,7 +45,7 @@ vi.mock('../../src/api', () => ({
   ApiError: FakeApiError,
 }))
 
-function makeThread(overrides: Record<string, unknown> = {}): any {
+function makeThread(overrides: Partial<CommentThread> = {}): CommentThread {
   return {
     id: 't1',
     fieldId: 'field-a',
@@ -62,7 +63,7 @@ function makeThread(overrides: Record<string, unknown> = {}): any {
   }
 }
 
-function makeReply(overrides: Record<string, unknown> = {}): any {
+function makeReply(overrides: Partial<CommentReply> = {}): CommentReply {
   return {
     id: 'r1',
     parentId: 't1',
@@ -75,7 +76,7 @@ function makeReply(overrides: Record<string, unknown> = {}): any {
   }
 }
 
-function commentsResponse(overrides: Record<string, unknown> = {}): any {
+function commentsResponse(overrides: Partial<CommentsResponse> = {}): CommentsResponse {
   return {
     comments: [],
     lastModifiedAt: null,
@@ -84,7 +85,7 @@ function commentsResponse(overrides: Record<string, unknown> = {}): any {
   }
 }
 
-function syncResponse(overrides: Record<string, unknown> = {}): any {
+function syncResponse(overrides: Partial<SyncResponse> = {}): SyncResponse {
   return {
     version: 1,
     updatedAt: '2026-04-12T12:00:00.000Z',
@@ -193,8 +194,8 @@ describe('pollForUpdates()', () => {
   })
 
   it('skips re-entrant polls while one is already in flight (isPolling guard)', async () => {
-    let release: (v: any) => void = () => {}
-    const gate = new Promise<any>((r) => { release = r })
+    let release: (v: unknown) => void = () => {}
+    const gate = new Promise<unknown>((r) => { release = r })
     mockSyncGet.mockReturnValueOnce(gate)
 
     const store = await freshStore()
@@ -319,7 +320,7 @@ describe('pollForUpdates() via visibility handler', () => {
           makeReply({ id: 'r1', parentId: 'parent', body: 'nieuw' }),
           makeReply({ id: 'r2', parentId: 'parent', body: 'extra' }),
           makeReply({ id: 'rX', parentId: 'onbekend', body: 'wees' }),
-        ],
+        ] as unknown as CommentThread[],
       }),
     )
 
@@ -411,8 +412,8 @@ describe('resolve while a poll is in flight (issue #440)', () => {
     store.threads = [makeThread({ id: 't1', replies: [] })]
     store.lastModifiedAt = null
 
-    let releaseList: (v: any) => void = () => {}
-    const listGate = new Promise<any>((r) => { releaseList = r })
+    let releaseList: (v: unknown) => void = () => {}
+    const listGate = new Promise<unknown>((r) => { releaseList = r })
     mockSyncGet.mockResolvedValueOnce(syncResponse({ commentCount: 1 }))
     mockCommentsList.mockReturnValueOnce(listGate)
 
@@ -446,14 +447,14 @@ describe('resolve while a poll is in flight (issue #440)', () => {
     store.lastModifiedAt = null
 
     // The resolve goes out first and is still awaiting its response.
-    let releaseResolve: (v: any) => void = () => {}
-    const resolveGate = new Promise<any>((r) => { releaseResolve = r })
+    let releaseResolve: (v: unknown) => void = () => {}
+    const resolveGate = new Promise<unknown>((r) => { releaseResolve = r })
     mockCommentsResolve.mockReturnValueOnce(resolveGate)
     const resolving = store.resolveThread('t1')
 
     // A poll starts during that window and reads the server before the PATCH commits.
-    let releaseList: (v: any) => void = () => {}
-    const listGate = new Promise<any>((r) => { releaseList = r })
+    let releaseList: (v: unknown) => void = () => {}
+    const listGate = new Promise<unknown>((r) => { releaseList = r })
     mockSyncGet.mockResolvedValueOnce(syncResponse({ commentCount: 1, version: 9 }))
     mockCommentsList.mockReturnValueOnce(listGate)
 
@@ -485,8 +486,8 @@ describe('resolve while a poll is in flight (issue #440)', () => {
     store.threads = []
     store.lastModifiedAt = null
 
-    let releaseList: (v: any) => void = () => {}
-    const listGate = new Promise<any>((r) => { releaseList = r })
+    let releaseList: (v: unknown) => void = () => {}
+    const listGate = new Promise<unknown>((r) => { releaseList = r })
     mockSyncGet.mockResolvedValueOnce(syncResponse({ commentCount: 0, version: 42 }))
     mockCommentsList.mockReturnValueOnce(listGate)
 
@@ -516,12 +517,12 @@ describe('resolve while a poll is in flight (issue #440)', () => {
     store.lastModifiedAt = null
 
     let rejectResolve: (e: unknown) => void = () => {}
-    const resolveGate = new Promise<any>((_r, reject) => { rejectResolve = reject })
+    const resolveGate = new Promise<unknown>((_r, reject) => { rejectResolve = reject })
     mockCommentsResolve.mockReturnValueOnce(resolveGate)
     const resolving = store.resolveThread('t1')
 
-    let releaseList: (v: any) => void = () => {}
-    const listGate = new Promise<any>((r) => { releaseList = r })
+    let releaseList: (v: unknown) => void = () => {}
+    const listGate = new Promise<unknown>((r) => { releaseList = r })
     mockSyncGet.mockResolvedValueOnce(syncResponse({ commentCount: 1 }))
     mockCommentsList.mockReturnValueOnce(listGate)
 

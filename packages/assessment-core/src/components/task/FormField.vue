@@ -94,7 +94,7 @@ const dependencyTaskName = computed(() => {
   try {
     const sourceTask = taskStore.taskById(sourceId);
     return sourceTask.task;
-  } catch (error) {
+  } catch {
     return '';
   }
 });

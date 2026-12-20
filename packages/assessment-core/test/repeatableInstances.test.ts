@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import { useTaskStore, buildInstanceId, parseInstanceId } from '../src/stores/tasks'
+import { useTaskStore } from '../src/stores/tasks'
 import { FormType, type Task } from '../src/models/dpia'
 
 /**

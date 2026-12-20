@@ -374,7 +374,7 @@ onMounted(async () => {
           taskStore.init(preScanSchema.tasks)
           // These bypass applyStateToStores, so they need the same key and
           // image check every other loaded answer gets.
-          answerStore.answers[FormType.PRE_SCAN] = sanitizeAnswers(prescanAnswers).answers as any
+          answerStore.answers[FormType.PRE_SCAN] = sanitizeAnswers(prescanAnswers).answers as (typeof answerStore.answers)[FormType.PRE_SCAN]
           taskStore.setActiveNamespace(prevNamespace)
           answerStore.setActiveNamespace(prevNamespace)
         }
@@ -386,8 +386,8 @@ onMounted(async () => {
     // Now that knownVersion is populated, it's safe to enable the remote-change watcher
     syncReady.value = true
     collaborationStore.startPolling()
-  } catch (e: any) {
-    error.value = e.message
+  } catch (e) {
+    error.value = (e as Error).message
   } finally {
     loading.value = false
   }

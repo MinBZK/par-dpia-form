@@ -15,6 +15,11 @@ build) staan kort onder "Onder de motorkap".
 
 ## [Unreleased]
 
+### Opgelost
+
+* Een screenreader leest de stand van een hoofdstuk in de inhoudsopgave nog
+  maar één keer voor.
+
 ### Onder de motorkap
 
 * De tests en builds in CI draaien nu op dezelfde Node-versie (26) als
@@ -25,6 +30,9 @@ build) staan kort onder "Onder de motorkap".
   Playwright 1.66, marked 18.4.2, pyyaml 6.0.5, zad-actions 4.5.1).
 * De markdown-renderer van de verdwenen leesweergave is opgeruimd. De
   PDF-export verandert niet.
+* ESLint controleert in CI de hele repo. De code heeft geen `any` en geen
+  ongebruikte variabelen meer. Een bestand met een kapotte `taskState` wordt
+  bij importeren strenger gelezen.
 
 ## [2026.12.18]
 

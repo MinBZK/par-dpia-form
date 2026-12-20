@@ -3,7 +3,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { useTaskStore, type FlatTask } from '../src/stores/tasks'
 import { useAnswerStore } from '../src/stores/answers'
 import { buildOutputData } from '../src/utils/jsonExport'
-import { OUTPUT_SCHEMA_URL } from '../src/models/assessmentState'
+import { OUTPUT_SCHEMA_URL, type IndexedGroupElement } from '../src/models/assessmentState'
 import { FormType } from '../src/models/dpia'
 
 // Mock useSchemaStore — getUrn requires loaded schemas which need full DPIA JSON
@@ -71,7 +71,7 @@ describe('buildOutputData', () => {
     // Repeatable children are grouped
     const grouped = output.answers['2.1']
     expect(Array.isArray(grouped)).toBe(true)
-    const arr = grouped as any[]
+    const arr = grouped as IndexedGroupElement[]
     expect(arr).toHaveLength(2)
     expect(arr[0]._index).toBe(0)
     expect(arr[0]['2.1.1']).toEqual({ value: 'Email', lastEditedAt: '2026-01-01' })

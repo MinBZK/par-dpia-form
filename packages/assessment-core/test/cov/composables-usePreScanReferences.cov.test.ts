@@ -26,7 +26,7 @@ function makePreScanTask(
 
 function seed(opts: {
   tasks: FlatTask[]
-  answers?: Record<string, ReturnType<typeof rawAnswer>['value']>
+  answers?: Record<string, string>
   withoutInstance?: string[]
   activeNamespace?: FormType
 }) {
@@ -61,10 +61,6 @@ function seed(opts: {
   }
 
   taskStore.activeNamespace = opts.activeNamespace ?? FormType.DPIA
-}
-
-function rawAnswer(value: string) {
-  return { value, lastEditedAt: '2026-01-01T00:00:00Z' }
 }
 
 describe('usePreScanReferences.getRootTaskId', () => {

@@ -66,7 +66,8 @@ export function setCommentAnchor(commentId: string, anchor: CommentAnchor) {
 
 export function removeCommentAnchor(commentId: string) {
   if (!(commentId in commentAnchors.value)) return
-  const { [commentId]: _removed, ...rest } = commentAnchors.value
+  const rest = { ...commentAnchors.value }
+  delete rest[commentId]
   commentAnchors.value = rest
   save()
 }
@@ -82,7 +83,7 @@ export function useCommentAnchors(
   containerRef: Ref<HTMLElement | null>,
   onAnnotationClick: (fieldId: string) => void,
 ) {
-  if (!commentAnchorsEnabled) return { selectionIn: (_fieldId: string): CommentAnchor | null => null }
+  if (!commentAnchorsEnabled) return { selectionIn: (): CommentAnchor | null => null }
   const commentStore = useCollaborationStore()
   const wired = new WeakSet<Element>()
   let observer: MutationObserver | null = null

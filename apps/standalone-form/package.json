@@ -10,7 +10,6 @@
     "type-check": "vue-tsc --build --force",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
-    "lint": "eslint . --ext .vue,.js,.jsx,.cjs,.mjs,.ts,.tsx,.cts,.mts --fix",
     "format": "prettier --write src/"
   },
   "dependencies": {
@@ -26,13 +25,8 @@
     "@types/node": "^26.6.12",
     "@vitejs/plugin-vue": "^6.1.1",
     "@vitest/coverage-istanbul": "^5.1.2",
-    "@vue/eslint-config-prettier": "^10.2.0",
-    "@vue/eslint-config-typescript": "^14.9.0",
     "@vue/test-utils": "^2.6.0",
     "@vue/tsconfig": "^0.9.1",
-    "eslint": "^10.17.0",
-    "eslint-plugin-vue": "^10.13.0",
-    "jiti": "^2.7.0",
     "jsdom": "^31.3.0",
     "npm-run-all2": "^9.1.0",
     "prettier": "^3.10.3",

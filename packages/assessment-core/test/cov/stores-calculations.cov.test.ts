@@ -5,15 +5,24 @@ import { useCalculationStore } from '../../src/stores/calculations'
 import { useAnswerStore } from '../../src/stores/answers'
 import { useTaskStore } from '../../src/stores/tasks'
 import { useSchemaStore } from '../../src/stores/schemas'
-import { FormType, type Task } from '../../src/models/dpia'
+import { FormType, type Assessment, type Task } from '../../src/models/dpia'
+
+interface TestSchema {
+  name: string
+  urn: string
+  version: string
+  description: string
+  tasks: Task[]
+  assessments?: Assessment[]
+}
 
 // Minimum fields the io-ts DPIA codec requires; only those used by calculations.ts matter.
 function buildSchema(opts: {
   urn?: string
-  tasks?: any[]
-  assessments?: any[] | undefined
+  tasks?: Task[]
+  assessments?: Assessment[] | undefined
 }) {
-  const schema: any = {
+  const schema: TestSchema = {
     name: 'Test schema',
     urn: opts.urn ?? 'urn:nl:test',
     version: '1.0',
@@ -43,7 +52,7 @@ afterEach(() => {
   consoleLogSpy.mockRestore()
 })
 
-function setupStores(namespace: FormType, schemaJson: any, taskTree: Task[]) {
+function setupStores(namespace: FormType, schemaJson: TestSchema, taskTree: Task[]) {
   const schemaStore = useSchemaStore()
   const taskStore = useTaskStore()
   const answerStore = useAnswerStore()
@@ -65,7 +74,7 @@ function setupStores(namespace: FormType, schemaJson: any, taskTree: Task[]) {
 
 describe('useCalculationStore - setupJexl transforms & functions', () => {
   it('count transform: counts array length and returns 0 for null/non-array', async () => {
-    const tasks: any[] = [
+    const tasks: Task[] = [
       {
         id: '1',
         task: 'Count selected',
@@ -81,7 +90,7 @@ describe('useCalculationStore - setupJexl transforms & functions', () => {
       },
     ]
     const schema = buildSchema({ tasks })
-    const { answerStore } = setupStores(FormType.DPIA, schema, tasks as Task[])
+    const { answerStore } = setupStores(FormType.DPIA, schema, tasks)
 
     answerStore.answers[FormType.DPIA]['1'] = {
       value: ['a', 'b', 'c'],
@@ -100,7 +109,7 @@ describe('useCalculationStore - setupJexl transforms & functions', () => {
   })
 
   it('weightedCountMap: returns 0 for null/non-array, weighted sum otherwise', async () => {
-    const tasks: any[] = [
+    const tasks: Task[] = [
       {
         id: '1',
         task: 'Weighted',
@@ -116,7 +125,7 @@ describe('useCalculationStore - setupJexl transforms & functions', () => {
       },
     ]
     const schema = buildSchema({ tasks })
-    const { answerStore } = setupStores(FormType.DPIA, schema, tasks as Task[])
+    const { answerStore } = setupStores(FormType.DPIA, schema, tasks)
 
     answerStore.answers[FormType.DPIA]['1'] = {
       value: ['x', 'y', 'z', 'unknown'],
@@ -135,7 +144,7 @@ describe('useCalculationStore - setupJexl transforms & functions', () => {
   })
 
   it('answers function: returns null when no instances exist for a task id', async () => {
-    const tasks: any[] = [
+    const tasks: Task[] = [
       {
         id: '1',
         task: 'Uses missing id',
@@ -148,7 +157,7 @@ describe('useCalculationStore - setupJexl transforms & functions', () => {
       },
     ]
     const schema = buildSchema({ tasks })
-    setupStores(FormType.DPIA, schema, tasks as Task[])
+    setupStores(FormType.DPIA, schema, tasks)
 
     const store = useCalculationStore()
     store.init()
@@ -158,7 +167,7 @@ describe('useCalculationStore - setupJexl transforms & functions', () => {
   })
 
   it('bool function: true for true/"true", false for null/undefined/other', async () => {
-    const tasks: any[] = [
+    const tasks: Task[] = [
       {
         id: '1',
         task: 'Bool of true-string',
@@ -181,7 +190,7 @@ describe('useCalculationStore - setupJexl transforms & functions', () => {
       },
     ]
     const schema = buildSchema({ tasks })
-    const { answerStore } = setupStores(FormType.DPIA, schema, tasks as Task[])
+    const { answerStore } = setupStores(FormType.DPIA, schema, tasks)
 
     answerStore.answers[FormType.DPIA]['1'] = { value: 'true', lastEditedAt: '2024-01-01' }
 
@@ -198,7 +207,7 @@ describe('useCalculationStore - setupJexl transforms & functions', () => {
   })
 
   it('countSelectedOptions: 0 for no instance, 0 for non-array answer, length otherwise', async () => {
-    const tasks: any[] = [
+    const tasks: Task[] = [
       {
         id: '1',
         task: 'Count options',
@@ -231,7 +240,7 @@ describe('useCalculationStore - setupJexl transforms & functions', () => {
       },
     ]
     const schema = buildSchema({ tasks })
-    const { answerStore } = setupStores(FormType.DPIA, schema, tasks as Task[])
+    const { answerStore } = setupStores(FormType.DPIA, schema, tasks)
 
     answerStore.answers[FormType.DPIA]['1'] = { value: ['a', 'b'], lastEditedAt: '2024-01-01' }
     answerStore.answers[FormType.DPIA]['3'] = { value: 'plain', lastEditedAt: '2024-01-01' }
@@ -246,7 +255,7 @@ describe('useCalculationStore - setupJexl transforms & functions', () => {
   })
 
   it('countSelectedOptions: 0 when instance exists but answer is null (no value stored)', async () => {
-    const tasks: any[] = [
+    const tasks: Task[] = [
       {
         id: '1',
         task: 'No answer stored',
@@ -259,7 +268,7 @@ describe('useCalculationStore - setupJexl transforms & functions', () => {
       },
     ]
     const schema = buildSchema({ tasks })
-    setupStores(FormType.DPIA, schema, tasks as Task[])
+    setupStores(FormType.DPIA, schema, tasks)
 
     const store = useCalculationStore()
     store.init()
@@ -269,7 +278,7 @@ describe('useCalculationStore - setupJexl transforms & functions', () => {
   })
 
   it('criteriaCheck: true when any value is true, used inside assessment criteria', async () => {
-    const tasks: any[] = []
+    const tasks: Task[] = []
     const assessments = [
       {
         id: 'DPIA',
@@ -288,7 +297,7 @@ describe('useCalculationStore - setupJexl transforms & functions', () => {
       },
     ]
     const schema = buildSchema({ tasks, assessments })
-    setupStores(FormType.DPIA, schema, tasks as Task[])
+    setupStores(FormType.DPIA, schema, tasks)
 
     const store = useCalculationStore()
     store.init()
@@ -302,9 +311,9 @@ describe('useCalculationStore - setupJexl transforms & functions', () => {
 
 describe('useCalculationStore - calculateTaskScore', () => {
   it('returns null (no score stored) when a task has no calculation', async () => {
-    const tasks: any[] = [{ id: '1', task: 'Plain', type: ['text_input'] }]
+    const tasks: Task[] = [{ id: '1', task: 'Plain', type: ['text_input'] }]
     const schema = buildSchema({ tasks })
-    setupStores(FormType.DPIA, schema, tasks as Task[])
+    setupStores(FormType.DPIA, schema, tasks)
 
     const store = useCalculationStore()
     store.init()
@@ -315,7 +324,7 @@ describe('useCalculationStore - calculateTaskScore', () => {
   })
 
   it('riskScore: stores value when scoreKey present and condition met', async () => {
-    const tasks: any[] = [
+    const tasks: Task[] = [
       {
         id: '1',
         task: 'Risk',
@@ -331,7 +340,7 @@ describe('useCalculationStore - calculateTaskScore', () => {
       },
     ]
     const schema = buildSchema({ tasks })
-    setupStores(FormType.DPIA, schema, tasks as Task[])
+    setupStores(FormType.DPIA, schema, tasks)
 
     const store = useCalculationStore()
     store.init()
@@ -341,7 +350,7 @@ describe('useCalculationStore - calculateTaskScore', () => {
   })
 
   it('riskScore: condition met but no scoreKey -> returns value without storing', async () => {
-    const tasks: any[] = [
+    const tasks: Task[] = [
       {
         id: '1',
         task: 'Risk no scoreKey',
@@ -353,7 +362,7 @@ describe('useCalculationStore - calculateTaskScore', () => {
       },
     ]
     const schema = buildSchema({ tasks })
-    setupStores(FormType.DPIA, schema, tasks as Task[])
+    setupStores(FormType.DPIA, schema, tasks)
 
     const store = useCalculationStore()
     store.init()
@@ -364,7 +373,7 @@ describe('useCalculationStore - calculateTaskScore', () => {
   })
 
   it('riskScore: no condition met -> returns the raw evaluated value', async () => {
-    const tasks: any[] = [
+    const tasks: Task[] = [
       {
         id: '1',
         task: 'No match',
@@ -377,7 +386,7 @@ describe('useCalculationStore - calculateTaskScore', () => {
       },
     ]
     const schema = buildSchema({ tasks })
-    setupStores(FormType.DPIA, schema, tasks as Task[])
+    setupStores(FormType.DPIA, schema, tasks)
 
     const store = useCalculationStore()
     store.init()
@@ -387,7 +396,7 @@ describe('useCalculationStore - calculateTaskScore', () => {
   })
 
   it('no riskScore array -> returns raw value (skips the loop)', async () => {
-    const tasks: any[] = [
+    const tasks: Task[] = [
       {
         id: '1',
         task: 'Just expression',
@@ -396,7 +405,7 @@ describe('useCalculationStore - calculateTaskScore', () => {
       },
     ]
     const schema = buildSchema({ tasks })
-    setupStores(FormType.DPIA, schema, tasks as Task[])
+    setupStores(FormType.DPIA, schema, tasks)
 
     const store = useCalculationStore()
     store.init()
@@ -407,7 +416,7 @@ describe('useCalculationStore - calculateTaskScore', () => {
   })
 
   it('catches evaluation errors and returns null', async () => {
-    const tasks: any[] = [
+    const tasks: Task[] = [
       {
         id: '1',
         task: 'Broken',
@@ -416,7 +425,7 @@ describe('useCalculationStore - calculateTaskScore', () => {
       },
     ]
     const schema = buildSchema({ tasks })
-    setupStores(FormType.DPIA, schema, tasks as Task[])
+    setupStores(FormType.DPIA, schema, tasks)
 
     const store = useCalculationStore()
     store.init()
@@ -429,7 +438,7 @@ describe('useCalculationStore - calculateTaskScore', () => {
 
 describe('useCalculationStore - processTaskScores recursion', () => {
   it('recurses into nested tasks and handles tasks that are not arrays', async () => {
-    const tasks: any[] = [
+    const tasks: Task[] = [
       {
         id: '1',
         task: 'Parent',
@@ -452,7 +461,7 @@ describe('useCalculationStore - processTaskScores recursion', () => {
       },
     ]
     const schema = buildSchema({ tasks })
-    setupStores(FormType.DPIA, schema, tasks as Task[])
+    setupStores(FormType.DPIA, schema, tasks)
 
     const store = useCalculationStore()
     store.init()
@@ -465,9 +474,9 @@ describe('useCalculationStore - processTaskScores recursion', () => {
 
 describe('useCalculationStore - evaluateAssessments & evaluateCriteria', () => {
   it('warns and returns when schema has no assessments', async () => {
-    const tasks: any[] = []
+    const tasks: Task[] = []
     const schema = buildSchema({ tasks, assessments: undefined })
-    setupStores(FormType.DPIA, schema, tasks as Task[])
+    setupStores(FormType.DPIA, schema, tasks)
 
     const store = useCalculationStore()
     store.init()
@@ -478,7 +487,7 @@ describe('useCalculationStore - evaluateAssessments & evaluateCriteria', () => {
   })
 
   it('evaluates a level with criteria (some met, some not) and builds met list', async () => {
-    const tasks: any[] = []
+    const tasks: Task[] = []
     const assessments = [
       {
         id: 'DPIA',
@@ -497,7 +506,7 @@ describe('useCalculationStore - evaluateAssessments & evaluateCriteria', () => {
       },
     ]
     const schema = buildSchema({ tasks, assessments })
-    setupStores(FormType.DPIA, schema, tasks as Task[])
+    setupStores(FormType.DPIA, schema, tasks)
 
     const store = useCalculationStore()
     store.init()
@@ -513,7 +522,7 @@ describe('useCalculationStore - evaluateAssessments & evaluateCriteria', () => {
   })
 
   it('formatExplanation: recommended level produces "wordt aanbevolen" text', async () => {
-    const tasks: any[] = []
+    const tasks: Task[] = []
     const assessments = [
       {
         id: 'DPIA',
@@ -529,7 +538,7 @@ describe('useCalculationStore - evaluateAssessments & evaluateCriteria', () => {
       },
     ]
     const schema = buildSchema({ tasks, assessments })
-    setupStores(FormType.DPIA, schema, tasks as Task[])
+    setupStores(FormType.DPIA, schema, tasks)
 
     const store = useCalculationStore()
     store.init()
@@ -542,7 +551,7 @@ describe('useCalculationStore - evaluateAssessments & evaluateCriteria', () => {
   })
 
   it('level without criteria: evaluates plain expression; uses default explanation', async () => {
-    const tasks: any[] = []
+    const tasks: Task[] = []
     const assessments = [
       {
         id: 'PRESCAN',
@@ -557,7 +566,7 @@ describe('useCalculationStore - evaluateAssessments & evaluateCriteria', () => {
       },
     ]
     const schema = buildSchema({ tasks, assessments })
-    setupStores(FormType.DPIA, schema, tasks as Task[])
+    setupStores(FormType.DPIA, schema, tasks)
 
     const store = useCalculationStore()
     store.init()
@@ -570,7 +579,7 @@ describe('useCalculationStore - evaluateAssessments & evaluateCriteria', () => {
   })
 
   it('level with empty criteria array goes through the else (no-criteria) branch', async () => {
-    const tasks: any[] = []
+    const tasks: Task[] = []
     const assessments = [
       {
         id: 'EMPTY',
@@ -586,7 +595,7 @@ describe('useCalculationStore - evaluateAssessments & evaluateCriteria', () => {
       },
     ]
     const schema = buildSchema({ tasks, assessments })
-    setupStores(FormType.DPIA, schema, tasks as Task[])
+    setupStores(FormType.DPIA, schema, tasks)
 
     const store = useCalculationStore()
     store.init()
@@ -596,7 +605,7 @@ describe('useCalculationStore - evaluateAssessments & evaluateCriteria', () => {
   })
 
   it('falls back to empty string when level.explanation is missing', async () => {
-    const tasks: any[] = []
+    const tasks: Task[] = []
     const assessments = [
       {
         id: 'NOEXP',
@@ -610,7 +619,7 @@ describe('useCalculationStore - evaluateAssessments & evaluateCriteria', () => {
       },
     ]
     const schema = buildSchema({ tasks, assessments })
-    setupStores(FormType.DPIA, schema, tasks as Task[])
+    setupStores(FormType.DPIA, schema, tasks)
 
     const store = useCalculationStore()
     store.init()
@@ -620,7 +629,7 @@ describe('useCalculationStore - evaluateAssessments & evaluateCriteria', () => {
   })
 
   it('first matching level wins (break) and falls through non-matching levels', async () => {
-    const tasks: any[] = []
+    const tasks: Task[] = []
     const assessments = [
       {
         id: 'MULTI',
@@ -647,7 +656,7 @@ describe('useCalculationStore - evaluateAssessments & evaluateCriteria', () => {
       },
     ]
     const schema = buildSchema({ tasks, assessments })
-    setupStores(FormType.DPIA, schema, tasks as Task[])
+    setupStores(FormType.DPIA, schema, tasks)
 
     const store = useCalculationStore()
     store.init()
@@ -658,7 +667,7 @@ describe('useCalculationStore - evaluateAssessments & evaluateCriteria', () => {
   })
 
   it('no level matches -> assessment produces no result entry', async () => {
-    const tasks: any[] = []
+    const tasks: Task[] = []
     const assessments = [
       {
         id: 'NONE',
@@ -668,7 +677,7 @@ describe('useCalculationStore - evaluateAssessments & evaluateCriteria', () => {
       },
     ]
     const schema = buildSchema({ tasks, assessments })
-    setupStores(FormType.DPIA, schema, tasks as Task[])
+    setupStores(FormType.DPIA, schema, tasks)
 
     const store = useCalculationStore()
     store.init()
@@ -678,7 +687,7 @@ describe('useCalculationStore - evaluateAssessments & evaluateCriteria', () => {
   })
 
   it('evaluateCriteria: criterion expression error is recorded in calculationErrors', async () => {
-    const tasks: any[] = []
+    const tasks: Task[] = []
     const assessments = [
       {
         id: 'CRITERR',
@@ -696,7 +705,7 @@ describe('useCalculationStore - evaluateAssessments & evaluateCriteria', () => {
       },
     ]
     const schema = buildSchema({ tasks, assessments })
-    setupStores(FormType.DPIA, schema, tasks as Task[])
+    setupStores(FormType.DPIA, schema, tasks)
 
     const store = useCalculationStore()
     store.init()
@@ -707,7 +716,7 @@ describe('useCalculationStore - evaluateAssessments & evaluateCriteria', () => {
   })
 
   it('evaluateAssessments: error while evaluating a level is caught per assessment', async () => {
-    const tasks: any[] = []
+    const tasks: Task[] = []
     const assessments = [
       {
         id: 'LEVELERR',
@@ -722,7 +731,7 @@ describe('useCalculationStore - evaluateAssessments & evaluateCriteria', () => {
       },
     ]
     const schema = buildSchema({ tasks, assessments })
-    setupStores(FormType.DPIA, schema, tasks as Task[])
+    setupStores(FormType.DPIA, schema, tasks)
 
     const store = useCalculationStore()
     store.init()
@@ -733,13 +742,13 @@ describe('useCalculationStore - evaluateAssessments & evaluateCriteria', () => {
   })
 
   it('sorts assessment results by id', async () => {
-    const tasks: any[] = []
+    const tasks: Task[] = []
     const assessments = [
       { id: 'B', levels: [{ level: 'x', result: 'rb', explanation: 'b', expression: 'true' }] },
       { id: 'A', levels: [{ level: 'x', result: 'ra', explanation: 'a', expression: 'true' }] },
     ]
     const schema = buildSchema({ tasks, assessments })
-    setupStores(FormType.DPIA, schema, tasks as Task[])
+    setupStores(FormType.DPIA, schema, tasks)
 
     const store = useCalculationStore()
     store.init()
@@ -764,7 +773,7 @@ describe('useCalculationStore - runCalculations', () => {
   })
 
   it('clears prior errors on each run and resets scores', async () => {
-    const tasks: any[] = [
+    const tasks: Task[] = [
       {
         id: '1',
         task: 'Risk',
@@ -773,7 +782,7 @@ describe('useCalculationStore - runCalculations', () => {
       },
     ]
     const schema = buildSchema({ tasks })
-    setupStores(FormType.DPIA, schema, tasks as Task[])
+    setupStores(FormType.DPIA, schema, tasks)
 
     const store = useCalculationStore()
     store.calculationErrors.push('stale')
@@ -790,9 +799,9 @@ describe('useCalculationStore - runCalculations', () => {
 
 describe('useCalculationStore - init', () => {
   it('initialises JEXL then runs calculations on first init', async () => {
-    const tasks: any[] = []
+    const tasks: Task[] = []
     const schema = buildSchema({ tasks, assessments: [] })
-    setupStores(FormType.DPIA, schema, tasks as Task[])
+    setupStores(FormType.DPIA, schema, tasks)
 
     const store = useCalculationStore()
     store.init()
@@ -802,9 +811,9 @@ describe('useCalculationStore - init', () => {
   })
 
   it('skips setupJexl on a second init but still runs calculations', async () => {
-    const tasks: any[] = []
+    const tasks: Task[] = []
     const schema = buildSchema({ tasks, assessments: [] })
-    setupStores(FormType.DPIA, schema, tasks as Task[])
+    setupStores(FormType.DPIA, schema, tasks)
 
     const store = useCalculationStore()
     store.init()
@@ -820,7 +829,7 @@ describe('useCalculationStore - init', () => {
 
 describe('useCalculationStore - reset', () => {
   it('clears all state back to defaults', async () => {
-    const tasks: any[] = [
+    const tasks: Task[] = [
       {
         id: '1',
         task: 'Risk',
@@ -829,7 +838,7 @@ describe('useCalculationStore - reset', () => {
       },
     ]
     const schema = buildSchema({ tasks })
-    setupStores(FormType.DPIA, schema, tasks as Task[])
+    setupStores(FormType.DPIA, schema, tasks)
 
     const store = useCalculationStore()
     store.init()
@@ -847,7 +856,7 @@ describe('useCalculationStore - reset', () => {
 
 describe('useCalculationStore - answers watch', () => {
   it('re-runs calculations when answers change in PRE_SCAN namespace (initialised)', async () => {
-    const tasks: any[] = [
+    const tasks: Task[] = [
       {
         id: '1',
         task: 'Risk',
@@ -870,7 +879,7 @@ describe('useCalculationStore - answers watch', () => {
   })
 
   it('does NOT re-run calculations when namespace is DPIA (right side of && false)', async () => {
-    const tasks: any[] = [
+    const tasks: Task[] = [
       {
         id: '1',
         task: 'Risk',
@@ -879,7 +888,7 @@ describe('useCalculationStore - answers watch', () => {
       },
     ]
     const schema = buildSchema({ tasks })
-    const { answerStore } = setupStores(FormType.DPIA, schema, tasks as Task[])
+    const { answerStore } = setupStores(FormType.DPIA, schema, tasks)
 
     const store = useCalculationStore()
     store.init()
@@ -892,7 +901,7 @@ describe('useCalculationStore - answers watch', () => {
   })
 
   it('does NOT re-run calculations when store is not initialised (left side of && false)', async () => {
-    const tasks: any[] = []
+    const tasks: Task[] = []
     const schema = buildSchema({ tasks })
     const { answerStore } = setupStores(FormType.PRE_SCAN, schema, tasks as Task[])
 

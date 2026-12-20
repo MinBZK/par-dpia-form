@@ -16,8 +16,8 @@ describe('database schema', () => {
 
   describe('assessmentVersions', () => {
     it('does not have a state column (state is rebuilt from edits)', () => {
-      expect((assessmentVersions as any).state).toBeUndefined()
-      expect((assessmentVersions as any).snapshot).toBeUndefined()
+      expect(assessmentVersions).not.toHaveProperty('state')
+      expect(assessmentVersions).not.toHaveProperty('snapshot')
     })
   })
 
@@ -30,17 +30,17 @@ describe('database schema', () => {
     it('has assessmentVersionId FK (not a bare version integer)', () => {
       expect(assessmentEdits.assessmentVersionId).toBeDefined()
       expect(assessmentEdits.assessmentVersionId.name).toBe('assessment_version_id')
-      expect((assessmentEdits as any).version).toBeUndefined()
+      expect(assessmentEdits).not.toHaveProperty('version')
     })
 
     it('does not have redundant assessmentInstanceId (derived via version FK)', () => {
-      expect((assessmentEdits as any).assessmentInstanceId).toBeUndefined()
+      expect(assessmentEdits).not.toHaveProperty('assessmentInstanceId')
     })
 
     it('has editedBy column (not userId)', () => {
       expect(assessmentEdits.editedBy).toBeDefined()
       expect(assessmentEdits.editedBy.name).toBe('edited_by')
-      expect((assessmentEdits as any).userId).toBeUndefined()
+      expect(assessmentEdits).not.toHaveProperty('userId')
     })
   })
 })

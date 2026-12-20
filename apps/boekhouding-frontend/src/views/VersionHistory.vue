@@ -71,6 +71,7 @@ const diffFields = ref<DiffField[]>([])
 // show/hide are optional: they only exist once the custom element is upgraded
 // (not in jsdom unit tests).
 type ModalDialogElement = HTMLElement & { show?: () => void; hide?: () => void }
+type GroupElement = { _index: number; [key: string]: unknown }
 
 // Description modal
 const descDialogRef = ref<ModalDialogElement | null>(null)
@@ -128,7 +129,7 @@ async function handleFieldRestore() {
           // Undo add = remove the instance
           const arr = currentState.answers[parentKey]
           if (Array.isArray(arr)) {
-            currentState.answers[parentKey] = arr.filter((el: any) => el._index !== index)
+            currentState.answers[parentKey] = arr.filter((el: GroupElement) => el._index !== index)
             if (currentState.answers[parentKey].length === 0) {
               delete currentState.answers[parentKey]
             }
@@ -138,14 +139,14 @@ async function handleFieldRestore() {
           if (!Array.isArray(currentState.answers[parentKey])) {
             currentState.answers[parentKey] = []
           }
-          const arr = currentState.answers[parentKey] as Array<Record<string, unknown>>
-          if (!arr.find((el: any) => el._index === index)) {
-            const element: Record<string, unknown> = { _index: index }
+          const arr = currentState.answers[parentKey] as GroupElement[]
+          if (!arr.find((el) => el._index === index)) {
+            const element: GroupElement = { _index: index }
             if (field.rawOldValue && typeof field.rawOldValue === 'object') {
               Object.assign(element, field.rawOldValue)
             }
             arr.push(element)
-            arr.sort((a: any, b: any) => a._index - b._index)
+            arr.sort((a, b) => a._index - b._index)
           }
         }
       }
@@ -169,12 +170,12 @@ async function handleFieldRestore() {
           if (!Array.isArray(currentState.answers[parentId])) {
             currentState.answers[parentId] = []
           }
-          const arr = currentState.answers[parentId] as Array<Record<string, unknown>>
-          let element = arr.find((el: any) => el._index === index)
+          const arr = currentState.answers[parentId] as GroupElement[]
+          let element = arr.find((el) => el._index === index)
           if (!element) {
             element = { _index: index }
             arr.push(element)
-            arr.sort((a: any, b: any) => a._index - b._index)
+            arr.sort((a, b) => a._index - b._index)
           }
           if (newAnswer) {
             element[taskId] = newAnswer
@@ -290,7 +291,7 @@ async function loadPage() {
       assessmentsApi.get(props.assessmentId),
       assessmentsApi.versions(props.assessmentId, 1, VERSIONS_PAGE_SIZE),
     ])
-    role.value = (assessment as any).role || null
+    role.value = (assessment as typeof assessment & { role?: string }).role || null
     projectId.value = assessment.projectId
     versions.value = v.items
     totalVersions.value = v.total
@@ -417,12 +418,6 @@ async function handleRestore() {
 }
 
 // Field label lookup
-const namespaceLabels: Record<string, string> = {
-  dpia: 'DPIA',
-  prescan: 'Pre-scan DPIA',
-  iama: 'IAMA',
-}
-
 function stripInstanceSuffix(taskId: string): string {
   return taskId.replace(/\[\d+\]$/, '').replace(/_.*$/, '')
 }

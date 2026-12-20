@@ -4,7 +4,7 @@ import { useAnswerStore } from './answers'
 import { useTaskStore } from './tasks'
 import { useSchemaStore } from './schemas'
 import * as jexl from 'jexl'
-import { FormType } from '../models/dpia'
+import { FormType, type Calculation, type Task } from '../models/dpia'
 
 
 export interface Criterion {
@@ -58,7 +58,7 @@ export const useCalculationStore = defineStore('calculationStore', () => {
   // Initialize JEXL with custom transforms and functions
   function setupJexl() {
     // Add transform for counting options
-    jexlInstance.addTransform('count', (value: any[] | null) => {
+    jexlInstance.addTransform('count', (value: unknown) => {
       if (!value || !Array.isArray(value)) return 0
       return value.length
     })
@@ -117,22 +117,22 @@ export const useCalculationStore = defineStore('calculationStore', () => {
   }
 
   // Calculate a score for a single task using JEXL expression evaluation
-  async function calculateTaskScore(task: any) {
+  async function calculateTaskScore(taskId: string, calculation: Calculation) {
     try {
       // Evaluate the main JEXL expression (safe domain-specific language, not arbitrary code)
-      const value = await jexlInstance.eval(task.calculation.expression) // nosec: JEXL is a safe expression language
+      const value = await jexlInstance.eval(calculation.expression) // nosec: JEXL is a safe expression language
 
       // Find the applicable risk score based on conditions
-      if (task.calculation.riskScore) {
-        for (const riskLevel of task.calculation.riskScore) {
+      if (calculation.riskScore) {
+        for (const riskLevel of calculation.riskScore) {
           const conditionMet = await jexlInstance.eval(riskLevel.when, { // nosec: JEXL expression
-            [task.calculation.scoreKey]: value
+            [String(calculation.scoreKey)]: value
           })
 
           if (conditionMet) {
             // Store the calculated score
-            if (task.calculation.scoreKey) {
-              calculatedScores.value[task.calculation.scoreKey] = riskLevel.value
+            if (calculation.scoreKey) {
+              calculatedScores.value[calculation.scoreKey] = riskLevel.value
             }
             return riskLevel.value
           }
@@ -141,16 +141,16 @@ export const useCalculationStore = defineStore('calculationStore', () => {
 
       return value
     } catch (error) {
-      console.error(`Error calculating score for task ${task.id}:`, error)
+      console.error(`Error calculating score for task ${taskId}:`, error)
       return null
     }
   }
 
   // Process all tasks recursively to calculate scores
-  async function processTaskScores(tasks: any[]) {
+  async function processTaskScores(tasks: Task[]) {
     for (const task of tasks) {
       if (task.calculation) {
-        await calculateTaskScore(task)
+        await calculateTaskScore(task.id, task.calculation)
       }
       if (task.tasks && Array.isArray(task.tasks)) {
         await processTaskScores(task.tasks)
@@ -158,7 +158,7 @@ export const useCalculationStore = defineStore('calculationStore', () => {
     }
   }
 
-  async function evaluateCriteria(criteria: Criterion[], context: any): Promise<CriterionResult[]> {
+  async function evaluateCriteria(criteria: Criterion[], context: Record<string, unknown>): Promise<CriterionResult[]> {
     const metCriteria: CriterionResult[] = [];
 
     for (const criterion of criteria) {

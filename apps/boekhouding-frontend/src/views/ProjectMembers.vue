@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { onBeforeRouteLeave, useRouter } from 'vue-router'
+import { onBeforeRouteLeave } from 'vue-router'
 import { members as membersApi, type Member } from '../api'
 import { usePaginatedList } from '../composables/usePaginatedList'
 import { useBackLink } from '../composables/useBackLink'
@@ -25,7 +25,6 @@ import '@nldd/design-system/validation-list'
 import '@nldd/design-system/title'
 
 const props = defineProps<{ projectId: string }>()
-const router = useRouter()
 
 useBackLink().set({ text: 'Project', to: `/project/${props.projectId}` })
 
@@ -116,8 +115,8 @@ const handleInvite = async () => {
     await membersApi.add(props.projectId, address, inviteRole.value)
     await loadFirst()
     inviteEmail.value = ''
-  } catch (e: any) {
-    error.value = e.message
+  } catch (e) {
+    error.value = (e as Error).message
   }
 }
 
@@ -132,8 +131,8 @@ const saveRole = async (member: Member, newRole: string) => {
     pendingRoles.value = rest
     await loadFirst()
     notice.value = `De rol van ${whoLabel(member)} is nu ${ROLE_LABELS[newRole]}.`
-  } catch (e: any) {
-    error.value = e.message
+  } catch (e) {
+    error.value = (e as Error).message
   }
 }
 
@@ -189,8 +188,8 @@ const confirmRemove = async () => {
     await membersApi.remove(props.projectId, removed.userId)
     await loadFirst()
     notice.value = `${whoLabel(removed)} is verwijderd uit dit project.`
-  } catch (e: any) {
-    error.value = e.message
+  } catch (e) {
+    error.value = (e as Error).message
     return
   } finally {
     closeDeleteModal()
