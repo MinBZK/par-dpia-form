@@ -25,6 +25,9 @@ build) staan kort onder "Onder de motorkap".
   Playwright 1.66, marked 18.4.2, pyyaml 6.0.5, zad-actions 4.5.1).
 * De markdown-renderer van de verdwenen leesweergave is opgeruimd. De
   PDF-export verandert niet.
+* pnpm is bijgewerkt naar versie 12. De licentielijst van gebruikte
+  bibliotheken telt ontwikkelgereedschap (zoals Vite en TypeScript) niet meer
+  mee.
 
 ## [2026.12.18]
 
