@@ -163,6 +163,12 @@ Getest tegen `@nldd/design-system` 0.8.83, Chrome 151, licht en donker thema.
   Gevraagd: laat de commando's de selectie zelf inklappen voorbij de markers,
   zoals elke editor doet na het toepassen van een opmaak. Dan hoeft een
   consument niet aan de CodeMirror-view te komen.
+- **De CSS-subpaden hebben geen typedeclaraties (0.33.0).** `exports` wijst
+  `./styles`, `./styles/tokens` en de andere `./styles/*` rechtstreeks naar een
+  `.css`-bestand. TypeScript 6 zet `noUncheckedSideEffectImports` standaard aan,
+  en dan faalt `import '@nldd/design-system/styles'` met TS2882 in elke
+  consument. Wij declareren `@nldd/design-system/styles*` nu zelf in `env.d.ts`.
+  Gevraagd: een `types`-conditie per CSS-subpad, naar een lege `.d.ts`.
 
 ## Bespreekpunten met het team
 
