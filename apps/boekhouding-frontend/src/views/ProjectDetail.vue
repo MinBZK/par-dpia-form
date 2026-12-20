@@ -520,6 +520,22 @@ const formatDate = (dateStr: string) =>
     :text="dialogAssessmentType === 'dpia' ? 'Hoe wil je de DPIA starten?' : dialogAssessmentType === 'iama' ? 'Hoe wil je de IAMA starten?' : 'Hoe wil je de pre-scan starten?'"
     @close="closeDialog"
   >
+      <nldd-button
+        slot="actions"
+        appearance="primary"
+        size="md"
+        :disabled="dialogSubmitting || undefined"
+        :text="dialogSubmitting ? 'Bezig...' : (dialogAssessmentType === 'dpia' ? 'Start DPIA' : dialogAssessmentType === 'iama' ? 'Start IAMA' : 'Start pre-scan')"
+        @click="submitDialog"
+      ></nldd-button>
+      <nldd-button
+        slot="actions"
+        appearance="secondary"
+        size="md"
+        :disabled="dialogSubmitting || undefined"
+        text="Annuleer"
+        @click="closeDialog"
+      ></nldd-button>
       <!-- A radiogroup holds radios only, so what an option opens (a choice of
            pre-scan, a file field) follows the group instead of sitting in it. -->
       <!-- DPIA options -->
@@ -637,23 +653,6 @@ const formatDate = (dateStr: string) =>
       </template>
 
       <nldd-banner v-if="dialogError" variant="critical" :text="dialogError"></nldd-banner>
-
-      <nldd-button
-        slot="actions"
-        appearance="primary"
-        size="md"
-        :disabled="dialogSubmitting || undefined"
-        :text="dialogSubmitting ? 'Bezig...' : (dialogAssessmentType === 'dpia' ? 'Start DPIA' : dialogAssessmentType === 'iama' ? 'Start IAMA' : 'Start pre-scan')"
-        @click="submitDialog"
-      ></nldd-button>
-      <nldd-button
-        slot="actions"
-        appearance="secondary"
-        size="md"
-        :disabled="dialogSubmitting || undefined"
-        text="Annuleer"
-        @click="closeDialog"
-      ></nldd-button>
   </nldd-modal-dialog>
 
   <!-- Delete project confirmation modal -->
@@ -664,15 +663,6 @@ const formatDate = (dateStr: string) =>
     text="Weet je zeker dat je dit project wilt verwijderen?"
     @close="deleteProjectModalOpen = false; deleteConfirmInput = ''"
   >
-      <p>Het project <strong>{{ project?.name }}</strong> wordt permanent verwijderd. Alle assessments, antwoorden en versiegeschiedenis gaan verloren. Deze actie kan niet ongedaan worden gemaakt.</p>
-      <p class="confirm-dialog__label">Typ <strong>VERWIJDEREN</strong> om te bevestigen</p>
-      <nldd-text-field
-        class="confirm-dialog__input"
-        :value="deleteConfirmInput"
-        accessible-label="Typ VERWIJDEREN om te bevestigen"
-        @input="deleteConfirmInput = eventValue($event)"
-      ></nldd-text-field>
-
       <!-- The safe way out is the primary action; the destructive action is the
            secondary one (NLDD design guideline). -->
       <nldd-button
@@ -690,6 +680,14 @@ const formatDate = (dateStr: string) =>
         text="Project verwijderen"
         @click="confirmDeleteProject"
       ></nldd-button>
+      <p>Het project <strong>{{ project?.name }}</strong> wordt permanent verwijderd. Alle assessments, antwoorden en versiegeschiedenis gaan verloren. Deze actie kan niet ongedaan worden gemaakt.</p>
+      <p class="confirm-dialog__label">Typ <strong>VERWIJDEREN</strong> om te bevestigen</p>
+      <nldd-text-field
+        class="confirm-dialog__input"
+        :value="deleteConfirmInput"
+        accessible-label="Typ VERWIJDEREN om te bevestigen"
+        @input="deleteConfirmInput = eventValue($event)"
+      ></nldd-text-field>
   </nldd-modal-dialog>
   </div>
 </template>

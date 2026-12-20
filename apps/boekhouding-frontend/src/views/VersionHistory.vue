@@ -890,6 +890,8 @@ function mapEditsToDiffFields(
       :text="`Beschrijving versie ${descModalVersion} bewerken`"
       @close="descModalOpen = false"
     >
+      <nldd-button slot="actions" appearance="primary" text="Opslaan" @click="saveDescription"></nldd-button>
+      <nldd-button slot="actions" appearance="secondary" text="Annuleer" @click="descModalOpen = false"></nldd-button>
       <nldd-form-field label="Beschrijving">
         <nldd-multi-line-text-field
           resize="auto"
@@ -898,8 +900,6 @@ function mapEditsToDiffFields(
           @input="onDescInput"
         ></nldd-multi-line-text-field>
       </nldd-form-field>
-      <nldd-button slot="actions" appearance="primary" text="Opslaan" @click="saveDescription"></nldd-button>
-      <nldd-button slot="actions" appearance="secondary" text="Annuleer" @click="descModalOpen = false"></nldd-button>
     </nldd-modal-dialog>
 
     <!-- Restore confirmation modal -->
@@ -909,6 +909,13 @@ function mapEditsToDiffFields(
       text="Versie herstellen"
       @close="restoreModalOpen = false; restoreConfirmText = ''"
     >
+      <!-- The safe way out is the primary action; the destructive action is the
+           secondary one (NLDD design guideline). -->
+      <nldd-button slot="actions" appearance="primary" text="Annuleer"
+        @click="restoreModalOpen = false; restoreConfirmText = ''"></nldd-button>
+      <nldd-button slot="actions" appearance="destructive" text="Herstellen"
+        :disabled="!restoreConfirmed || undefined"
+        @click="handleRestore"></nldd-button>
       <p>
         Dit overschrijft de huidige versie van het assessment met de gegevens uit
         <strong>versie {{ restoreModalVersion }}</strong>.
@@ -921,14 +928,6 @@ function mapEditsToDiffFields(
         @input="onRestoreConfirmInput"
         @keyup.enter="restoreConfirmed && handleRestore()"
       ></nldd-text-field>
-
-      <!-- The safe way out is the primary action; the destructive action is the
-           secondary one (NLDD design guideline). -->
-      <nldd-button slot="actions" appearance="primary" text="Annuleer"
-        @click="restoreModalOpen = false; restoreConfirmText = ''"></nldd-button>
-      <nldd-button slot="actions" appearance="destructive" text="Herstellen"
-        :disabled="!restoreConfirmed || undefined"
-        @click="handleRestore"></nldd-button>
     </nldd-modal-dialog>
 
     <!-- Field restore confirmation modal -->
@@ -937,12 +936,12 @@ function mapEditsToDiffFields(
       text="Antwoord herstellen"
       @close="fieldRestoreModalOpen = false; fieldRestoreTarget = null"
     >
+      <nldd-button slot="actions" appearance="primary" text="Herstellen" @click="handleFieldRestore"></nldd-button>
+      <nldd-button slot="actions" appearance="secondary" text="Annuleer" @click="fieldRestoreModalOpen = false"></nldd-button>
       <p>
         Weet je zeker dat je <strong>"{{ fieldRestoreTarget?.label }}"</strong>
         wilt herstellen naar de waarde uit versie {{ fieldRestoreTarget?.originVersion ?? (expandedVersion! - 1) }}?
       </p>
-      <nldd-button slot="actions" appearance="primary" text="Herstellen" @click="handleFieldRestore"></nldd-button>
-      <nldd-button slot="actions" appearance="secondary" text="Annuleer" @click="fieldRestoreModalOpen = false"></nldd-button>
     </nldd-modal-dialog>
   </nldd-simple-section>
 </template>

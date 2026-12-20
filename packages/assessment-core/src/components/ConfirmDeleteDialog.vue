@@ -55,6 +55,11 @@ onBeforeUnmount(() => {
     :supporting-text="supportingText"
     @close="onClose"
   >
+    <!-- The safe way out is the primary action; the destructive action is the
+         secondary one (NLDD design guideline). -->
+    <nldd-button slot="actions" appearance="primary" text="Annuleer" @click="emit('cancel')"></nldd-button>
+    <nldd-button slot="actions" appearance="destructive" start-icon="trash" text="Ja, ga door met verwijderen"
+      @click="emit('confirm')"></nldd-button>
     <p v-if="summary.total > 0">
       Dit wist ook
       {{ summary.total }} ingevuld{{ summary.total === 1 ? '' : 'e' }}
@@ -67,11 +72,5 @@ onBeforeUnmount(() => {
         <span v-if="section.fieldNames.length > 0">({{ section.fieldNames.join(', ') }})</span>
       </li>
     </ul>
-
-    <!-- The safe way out is the primary action; the destructive action is the
-         secondary one (NLDD design guideline). -->
-    <nldd-button slot="actions" appearance="primary" text="Annuleer" @click="emit('cancel')"></nldd-button>
-    <nldd-button slot="actions" appearance="destructive" start-icon="trash" text="Ja, ga door met verwijderen"
-      @click="emit('confirm')"></nldd-button>
   </nldd-modal-dialog>
 </template>

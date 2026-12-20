@@ -365,11 +365,11 @@ const supportingText = (member: Member) => {
     text="Lid verwijderen"
     @close="onDialogClose"
   >
-    <p>Weet je zeker dat je <strong>{{ memberToDelete ? whoLabel(memberToDelete) : '' }}</strong> wilt verwijderen uit dit project?</p>
     <!-- The safe way out is the primary action; the destructive action is the
          secondary one (NLDD design guideline). -->
     <nldd-button slot="actions" appearance="primary" text="Annuleer" @click="closeDeleteModal"></nldd-button>
     <nldd-button slot="actions" appearance="destructive" text="Verwijderen" @click="confirmRemove"></nldd-button>
+    <p>Weet je zeker dat je <strong>{{ memberToDelete ? whoLabel(memberToDelete) : '' }}</strong> wilt verwijderen uit dit project?</p>
   </nldd-modal-dialog>
   </div>
 </template>

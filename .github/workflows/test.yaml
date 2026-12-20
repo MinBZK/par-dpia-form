@@ -56,6 +56,9 @@ jobs:
       - name: Node version guard
         run: pnpm check:node-version
 
+      - name: Dialog action order guard (NLDD #558)
+        run: pnpm check:dialog-actions
+
       - name: Set up uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
