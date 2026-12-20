@@ -28,6 +28,8 @@ build) staan kort onder "Onder de motorkap".
   productie. Een controle voorkomt dat die twee weer uit elkaar lopen.
 * pnpm wordt nu geïnstalleerd vanuit een lockfile met een gecontroleerde
   hash, in CI en in de containers. Dependabot houdt de versie bij.
+* De browsertests (`tests/e2e`) draaien bij elke pull request in CI tegen
+  een volledige stack, met een nieuwe test voor de twee formulieren.
 * De Keycloak-realm voor ontwikkeling zet `email_verified` weer in het token,
   zodat inloggen op een vers opgezette stack werkt.
 * Diverse dependency-updates (o.a. Vite 8.4.3, vue-router 5.7, Fastify 5.12.9,
