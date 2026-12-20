@@ -15,6 +15,13 @@ build) staan kort onder "Onder de motorkap".
 
 ## [Unreleased]
 
+### Gewijzigd
+
+* De formulieren "Nieuw project" en "Lid toevoegen" gebruiken de meldingen
+  van het design system: een leeg veld meldt "Dit veld is verplicht.". Een
+  projectnaam langer dan 200 tekens wordt nu al bij het veld tegengehouden,
+  in plaats van met een foutmelding na het versturen.
+
 ### Onder de motorkap
 
 * De tests en builds in CI draaien nu op dezelfde Node-versie (26) als
