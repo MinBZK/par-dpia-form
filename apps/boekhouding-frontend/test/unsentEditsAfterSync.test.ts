@@ -5,6 +5,7 @@
  * is merged in, whichever way that merge happens. The real ApiPersistence runs
  * against an in-memory server with the backend's optimistic-lock semantics.
  */
+import type { AssessmentState } from '@overheid-assessment/core'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 import { nextTick } from 'vue'
@@ -17,7 +18,7 @@ import dpia from '../../../sources/generated/DPIA.json'
 import iama from '../../../sources/generated/IAMA.json'
 
 const { server, ApiError } = vi.hoisted(() => ({
-  server: { version: 1, state: null as any, updatedAt: '2026-11-25T09:00:00.000Z', puts: 0 },
+  server: { version: 1, state: null as unknown as AssessmentState, updatedAt: '2026-11-25T09:00:00.000Z', puts: 0 },
   ApiError: class ApiError extends Error { constructor(public status: number) { super(String(status)) } },
 }))
 
@@ -28,7 +29,7 @@ vi.mock('../src/api', () => ({
       updatedAt: server.updatedAt,
       state: JSON.parse(JSON.stringify(server.state)),
     }),
-    update: async (_id: string, state: any, opts: { expectedVersion: number }) => {
+    update: async (_id: string, state: AssessmentState, opts: { expectedVersion: number }) => {
       if (opts.expectedVersion !== server.version) throw new ApiError(409)
       server.version++
       server.puts++
@@ -60,7 +61,7 @@ const pastDebounce = () => new Promise(resolve => setTimeout(resolve, 650))
 async function openEditor() {
   setActivePinia(createPinia())
   const schemaStore = useSchemaStore()
-  schemaStore.init({ preScan: preScan as any, dpia: dpia as any, iama: iama as any })
+  schemaStore.init({ preScan, dpia, iama })
   const taskStore = useTaskStore()
   const answerStore = useAnswerStore()
   taskStore.setActiveNamespace(FormType.IAMA)

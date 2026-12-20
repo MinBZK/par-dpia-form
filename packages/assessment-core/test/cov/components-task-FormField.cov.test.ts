@@ -44,12 +44,6 @@ function dispatchNlddInput(el: Element, value: string) {
   el.dispatchEvent(new CustomEvent('input', { detail: { value } }))
 }
 
-// nldd-segmented-control reports the newly chosen value in the change detail;
-// the host is unregistered in jsdom, so the test dispatches it.
-function chooseMode(el: Element, preview: boolean) {
-  el.dispatchEvent(new CustomEvent('change', { detail: { value: preview ? 'lezen' : 'bewerken' } }))
-}
-
 describe('FormField.vue', () => {
   let taskStore: ReturnType<typeof useTaskStore>
   let answerStore: ReturnType<typeof useAnswerStore>

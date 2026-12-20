@@ -1,10 +1,8 @@
 <script setup lang="ts">
 import { ref, onMounted, computed, inject, watch } from 'vue'
-import { FormType } from '../models/dpia'
 import { HEADING_LEVEL_KEY } from '../injectionKeys'
-import { usePreScanReferences, type PreScanReference } from '../composables/usePreScanReferences'
-import { useAnswerStore, type AnswerValue } from '../stores/answers'
-import { useTaskStore } from '../stores/tasks'
+import { usePreScanReferences } from '../composables/usePreScanReferences'
+import { type AnswerValue } from '../stores/answers'
 import UiAccordion from './ui/UiAccordion.vue'
 import '@nldd/design-system/title'
 
@@ -12,8 +10,6 @@ const props = defineProps<{
   dpiaTaskId: string
 }>()
 
-const answerStore = useAnswerStore()
-const taskStore = useTaskStore()
 const headingLevel = inject(HEADING_LEVEL_KEY, ref<1 | 2>(1))
 
 interface PreScanDataItem {

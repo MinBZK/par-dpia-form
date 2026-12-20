@@ -51,7 +51,7 @@ class StubFileReader {
   onerror: (() => void) | null = null
   result: string | null = null
 
-  readAsDataURL(_file: unknown): void {
+  readAsDataURL(): void {
     queueMicrotask(() => {
       if (readerController.shouldError) {
         this.onerror?.()
@@ -80,7 +80,7 @@ function makeStubCanvas(): StubCanvas {
   return {
     width: 0,
     height: 0,
-    getContext(_kind: string) {
+    getContext() {
       if (getContextReturnsNull) return null
       return {
         drawImage: () => {

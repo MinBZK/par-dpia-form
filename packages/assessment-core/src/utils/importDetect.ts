@@ -1,6 +1,6 @@
 import { FormType } from '../models/dpia'
 import type { AssessmentState, GroupedAnswerValue } from '../models/assessmentState'
-import { migrateStateV1toV2 } from './stateMigration'
+import { isObject, migrateStateV1toV2 } from './stateMigration'
 import { flattenGroupedAnswers } from './groupedAnswers'
 import { sanitizeAnswers } from './sanitizeState'
 
@@ -28,10 +28,11 @@ export function parseAndValidateImport(rawText: string): AssessmentState {
   }
 
   // Migrate v1 nanoid keys if needed (uses old taskInstances for ID mapping)
-  const migrated = migrateStateV1toV2(json as any, {})
+  // Only the presence of metadata and answers has been checked at this point.
+  const migrated = migrateStateV1toV2(json as unknown as AssessmentState, {})
 
   // Normalize to unified format
-  const state = normalizeToState(migrated as any, detectedType)
+  const state = normalizeToState(migrated, detectedType)
 
   // Refuse a file that carries keys which are not task ids. Dropping them
   // silently would hand back a form that looks complete but lost answers, and
@@ -112,7 +113,10 @@ export const deriveCompletedRootTaskIds = (answerKeys: string[]): string[] => {
  * Handles old namespace-wrapped and new flat formats.
  * Flattens grouped arrays; puts completedTasks in metadata.
  */
-export const normalizeToState = (json: Record<string, unknown>, detectedType: 'dpia' | 'prescan' | 'iama'): AssessmentState => {
+export const normalizeToState = (
+  json: Partial<Record<'$schema' | 'metadata' | 'answers' | 'taskState', unknown>>,
+  detectedType: 'dpia' | 'prescan' | 'iama',
+): AssessmentState => {
   const answers = json.answers as Record<string, unknown> | undefined
   const metadata = json.metadata as Record<string, unknown> | undefined
   const namespace = detectedType === 'dpia'
@@ -144,7 +148,10 @@ export const normalizeToState = (json: Record<string, unknown>, detectedType: 'd
     : (unwrapped as Record<string, unknown>)
 
   const explicitCompleted = metadata?.completedTasks as string[] | undefined
-  const legacyCompleted = (json as any).taskState?.[namespace]?.completedRootTaskIds as string[] | undefined
+  const legacyTaskState = isObject(json.taskState) ? json.taskState[namespace] : undefined
+  const legacyCompleted = isObject(legacyTaskState) && Array.isArray(legacyTaskState.completedRootTaskIds)
+    ? legacyTaskState.completedRootTaskIds as string[]
+    : undefined
   const completedTasks = explicitCompleted?.length
     ? explicitCompleted
     : legacyCompleted?.length
@@ -159,6 +166,6 @@ export const normalizeToState = (json: Record<string, unknown>, detectedType: 'd
       createdAt: (metadata?.createdAt as string) || new Date().toISOString(),
       ...(completedTasks.length > 0 && { completedTasks }),
     },
-    answers: outAnswers as any,
+    answers: outAnswers as AssessmentState['answers'],
   }
 }

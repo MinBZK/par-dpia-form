@@ -20,6 +20,29 @@ interface LegacyTaskInstance {
   mappedFromInstanceId?: string
 }
 
+// Fields a stored state may still carry from before v2. AssessmentState no
+// longer declares them, so they are unvalidated.
+type LegacyAssessmentState = AssessmentState & {
+  metadata: { activeNamespace?: unknown }
+  taskState?: unknown
+}
+
+// The namespaced layout migrateV1Keys writes.
+interface MigratedV1State {
+  $schema: string
+  metadata: AssessmentState['metadata']
+  taskState: Record<string, { completedRootTaskIds: string[] }>
+  answers: Record<string, Record<string, Answer>>
+}
+
+export function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null
+}
+
+function legacyTaskStates(state: LegacyAssessmentState): Record<string, unknown> {
+  return isObject(state.taskState) ? state.taskState : {}
+}
+
 /**
  * Detect whether a state is v1 (nanoid-based keys).
  * V1 keys look like "2.1.3_xK9mQ7p" — taskId followed by underscore and nanoid.
@@ -38,7 +61,7 @@ function isV1State(state: AssessmentState): boolean {
   }
 
   // Check taskInstance keys in legacy state
-  const taskState = (state as any).taskState ?? {}
+  const taskState = legacyTaskStates(state)
   for (const ns of Object.keys(taskState)) {
     const nsState = taskState[ns] as LegacyDPIATaskState | undefined
     if (!nsState?.taskInstances) continue
@@ -81,18 +104,18 @@ function migrateV1Keys(
   state: AssessmentState,
   urnLookup: Record<string, string>,
 ): AssessmentState {
-  const legacyMetadata = state.metadata as any
-  const migratedState: any = {
+  const legacyMetadata: LegacyAssessmentState['metadata'] = state.metadata
+  const migratedState: MigratedV1State = {
     $schema: OUTPUT_SCHEMA_URL,
     metadata: {
-      urn: urnLookup[legacyMetadata.activeNamespace || 'dpia'] || state.metadata.urn,
+      urn: urnLookup[String(legacyMetadata.activeNamespace || 'dpia')] || state.metadata.urn,
       createdAt: state.metadata.createdAt,
     },
     taskState: {},
     answers: {},
   }
 
-  const legacyTaskState = (state as any).taskState ?? {}
+  const legacyTaskState = legacyTaskStates(state)
 
   for (const ns of Object.keys(legacyTaskState) as FormType[]) {
     const taskState = legacyTaskState[ns] as LegacyDPIATaskState | undefined
@@ -148,7 +171,8 @@ function migrateV1Keys(
     }
   }
 
-  return migratedState
+  // AssessmentState has no namespaced answers; callers detect them at runtime.
+  return migratedState as unknown as AssessmentState
 }
 
 /**
@@ -161,25 +185,25 @@ function stripLegacyFields(
   state: AssessmentState,
   urnLookup: Record<string, string>,
 ): AssessmentState {
-  const legacyMetadata = state.metadata as any
+  const legacyMetadata: LegacyAssessmentState['metadata'] = state.metadata
   const hasLegacyFields =
     legacyMetadata.activeNamespace !== undefined ||
-    Object.values((state as any).taskState ?? {}).some(
-      (ts: any) => ts?.taskInstances || ts?.currentRootTaskId,
+    Object.values(legacyTaskStates(state)).some(
+      (ts) => isObject(ts) && (ts.taskInstances || ts.currentRootTaskId),
     )
 
   if (!hasLegacyFields) return state
 
-  const cleaned: any = {
+  const cleaned: AssessmentState & { taskState: MigratedV1State['taskState'] } = {
     ...state,
     metadata: {
-      urn: state.metadata.urn || urnLookup[legacyMetadata.activeNamespace || 'dpia'],
+      urn: state.metadata.urn || urnLookup[String(legacyMetadata.activeNamespace || 'dpia')],
       createdAt: state.metadata.createdAt,
     },
     taskState: {},
   }
 
-  const legacyTaskState = (state as any).taskState ?? {}
+  const legacyTaskState = legacyTaskStates(state)
   for (const ns of Object.keys(legacyTaskState) as FormType[]) {
     const tsRaw = legacyTaskState[ns] as LegacyDPIATaskState | undefined
     if (!tsRaw) continue

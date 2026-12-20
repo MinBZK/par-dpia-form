@@ -3,11 +3,19 @@ import { rebuildState } from '../../src/utils/rebuildState.js'
 import { db } from '../../src/db/connection.js'
 import {
   assessmentEdits,
-  assessmentInstances,
   assessmentVersions,
 } from '../../src/db/schema.js'
 import { truncateAll } from '../helpers/testDb.js'
 import { createUser, createProject, createAssessment, type SeededUser } from '../helpers/fixtures.js'
+
+type RebuiltElement = { _index: number; [childTaskId: string]: unknown }
+
+// Answers also hold plain values; typed as grouped arrays so the grouped assertions can index them.
+type RebuiltState = {
+  answers: Record<string, RebuiltElement[]>
+  metadata: { completedTasks: string[]; activeNamespace?: unknown }
+  taskState?: unknown
+}
 
 let user: SeededUser
 let projectId: string
@@ -52,7 +60,7 @@ async function addEdit(
 async function rebuildFromEdits(
   edits: Array<{ fieldId: string; editType: string; newValue: unknown }>,
   options: { cachedState?: unknown; upToVersion?: number } = {},
-): Promise<any> {
+): Promise<RebuiltState> {
   const instance = await createAssessment(projectId, user.id, {
     cachedState: options.cachedState,
   })
@@ -61,7 +69,7 @@ async function rebuildFromEdits(
   for (const e of edits) {
     await addEdit(versionId, e.fieldId, e.editType, e.newValue, new Date(2024, 0, 1, 0, 0, t++))
   }
-  return rebuildState(instance.id, options.upToVersion ?? 1)
+  return rebuildState(instance.id, options.upToVersion ?? 1) as Promise<RebuiltState>
 }
 
 describe('rebuildState — fallback when no edits exist', () => {
@@ -214,7 +222,7 @@ describe('rebuildState — answer_change', () => {
       { fieldId: '__initial__', editType: 'initial_state', newValue: initial },
       { fieldId: '2.1.2[0]', editType: 'answer_change', newValue: { value: 'child' } },
     ])
-    const el = result.answers['2.1'].find((e: any) => e._index === 0)
+    const el = result.answers['2.1'].find((e) => e._index === 0)!
     expect(el['2.1.2']).toEqual({ value: 'child' })
     expect(el['2.1.1']).toEqual({ value: 'old' })
   })
@@ -237,7 +245,7 @@ describe('rebuildState — answer_change', () => {
       { fieldId: '__initial__', editType: 'initial_state', newValue: initial },
       { fieldId: '2.1.1[0]', editType: 'answer_change', newValue: null },
     ])
-    const el = result.answers['2.1'].find((e: any) => e._index === 0)
+    const el = result.answers['2.1'].find((e) => e._index === 0)!
     expect(el['2.1.1']).toBeUndefined()
   })
 
@@ -332,7 +340,7 @@ describe('rebuildState — instance_added', () => {
       { fieldId: '2.1[0]', editType: 'instance_added', newValue: null },
     ])
     const arr = result.answers['2.1']
-    expect(arr.map((e: any) => e._index)).toEqual([0, 2])
+    expect(arr.map((e) => e._index)).toEqual([0, 2])
   })
 
   it('does not re-add an element whose _index already exists (find truthy branch)', async () => {
@@ -437,7 +445,7 @@ describe('rebuildState — parseFieldKey', () => {
         newValue: { value: 'urn-indexed' },
       },
     ])
-    const el = result.answers['2.1'].find((e: any) => e._index === 0)
+    const el = result.answers['2.1'].find((e) => e._index === 0)!
     expect(el['2.1.1']).toEqual({ value: 'urn-indexed' })
   })
 
@@ -486,7 +494,7 @@ describe('rebuildState — findGroupedParent', () => {
       { fieldId: '__initial__', editType: 'initial_state', newValue: initial },
       { fieldId: '2.1.4.5[0]', editType: 'answer_change', newValue: { value: 'deep' } },
     ])
-    const el = result.answers['2.1'].find((e: any) => e._index === 0)
+    const el = result.answers['2.1'].find((e) => e._index === 0)!
     expect(el['2.1.4.5']).toEqual({ value: 'deep' })
   })
 })

@@ -5,8 +5,6 @@ import type { Content } from 'pdfmake/interfaces'
 // Markdown → pdfmake Content
 // ---------------------------------------------------------------------------
 
-type PdfText = string | { text: string | PdfText[]; bold?: boolean; italics?: boolean; link?: string; color?: string; decoration?: string; background?: string }
-
 function flattenToString(tokens: Token[]): string {
   return tokens.map(token => {
     const t = token as MarkedToken
@@ -16,8 +14,8 @@ function flattenToString(tokens: Token[]): string {
   }).join('')
 }
 
-function processInlineTokens(tokens: Token[]): PdfText[] {
-  const parts: PdfText[] = []
+function processInlineTokens(tokens: Token[]): Content[] {
+  const parts: Content[] = []
   for (const token of tokens) {
     const t = token as MarkedToken
     switch (t.type) {
@@ -32,7 +30,7 @@ function processInlineTokens(tokens: Token[]): PdfText[] {
         parts.push({ text: processInlineTokens(t.tokens) })
         break
       case 'codespan':
-        parts.push({ text: t.text, background: '#e8e8e8' } as PdfText)
+        parts.push({ text: t.text, background: '#e8e8e8' })
         break
       case 'link':
         // pdfmake requires link text to be a flat string for clickable links
@@ -72,25 +70,25 @@ function processBlockTokens(tokens: Token[]): Content[] {
     const t = token as MarkedToken
     switch (t.type) {
       case 'paragraph':
-        content.push({ text: processInlineTokens(t.tokens) as any, margin: [0, 0, 0, 5] })
+        content.push({ text: processInlineTokens(t.tokens), margin: [0, 0, 0, 5] })
         break
       case 'heading': {
         const fontSize = Math.max(10, 16 - (t.depth - 1) * 2)
-        content.push({ text: processInlineTokens(t.tokens) as any, bold: true, fontSize, margin: [0, 5, 0, 3] })
+        content.push({ text: processInlineTokens(t.tokens), bold: true, fontSize, margin: [0, 5, 0, 3] })
         break
       }
       case 'list':
         if (t.ordered) {
           content.push({
             ol: t.items.map(item => ({
-              text: processInlineTokens(item.tokens) as any,
+              text: processInlineTokens(item.tokens),
             })),
             margin: [0, 0, 0, 5],
           } as Content)
         } else {
           content.push({
             ul: t.items.map(item => ({
-              text: processInlineTokens(item.tokens) as any,
+              text: processInlineTokens(item.tokens),
             })),
             margin: [0, 0, 0, 5],
           } as Content)

@@ -817,7 +817,7 @@ png-js@3.0.0 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
-postcss@8.5.34 [license(s): MIT]
+postcss@8.5.35 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 

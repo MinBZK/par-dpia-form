@@ -7,6 +7,13 @@ const urnLookup = {
   prescan: 'urn:nl:prescan:2.0',
 }
 
+interface MigratedState {
+  $schema?: string
+  metadata: { urn?: string; createdAt?: string; activeNamespace?: string }
+  answers: Record<string, Record<string, unknown>>
+  taskState: Record<string, { completedRootTaskIds?: string[]; currentRootTaskId?: string; taskInstances?: unknown }>
+}
+
 function answer(value: string) {
   return { value, lastEditedAt: '2026-01-01T00:00:00Z' }
 }
@@ -50,7 +57,7 @@ describe('migrateStateV1toV2 — v1 detection paths', () => {
       },
     } as unknown as AssessmentState
 
-    const result = migrateStateV1toV2(state, urnLookup) as any
+    const result = migrateStateV1toV2(state, urnLookup) as unknown as MigratedState
     expect(result.$schema).toBe(OUTPUT_SCHEMA_URL)
     expect(result.answers.dpia['2.1.3']).toEqual(answer('Email'))
   })
@@ -83,7 +90,7 @@ describe('migrateStateV1toV2 — v1 detection paths', () => {
       },
     } as unknown as AssessmentState
 
-    const result = migrateStateV1toV2(state, urnLookup) as any
+    const result = migrateStateV1toV2(state, urnLookup) as unknown as MigratedState
     expect(result.$schema).toBe(OUTPUT_SCHEMA_URL)
     expect(result.answers.dpia['1.1']).toEqual(answer('clean key'))
   })
@@ -104,7 +111,7 @@ describe('migrateStateV1toV2 — v1 detection paths', () => {
       },
     } as unknown as AssessmentState
 
-    const result = migrateStateV1toV2(state, urnLookup) as any
+    const result = migrateStateV1toV2(state, urnLookup) as unknown as MigratedState
     expect(result.taskState.dpia.taskInstances).toBeUndefined()
     expect(result.taskState.dpia.completedRootTaskIds).toEqual(['0'])
   })
@@ -121,7 +128,7 @@ describe('migrateStateV1toV2 — v1 detection paths', () => {
       },
     } as unknown as AssessmentState
 
-    const result = migrateStateV1toV2(state, urnLookup) as any
+    const result = migrateStateV1toV2(state, urnLookup) as unknown as MigratedState
     expect(result).toBe(state)
   })
 
@@ -173,7 +180,7 @@ describe('migrateV1Keys — repeatable detection and key rewriting', () => {
       },
     } as unknown as AssessmentState
 
-    const result = migrateStateV1toV2(state, urnLookup) as any
+    const result = migrateStateV1toV2(state, urnLookup) as unknown as MigratedState
 
     expect(result.answers.dpia['2.1.1[0]']).toEqual(answer('Email'))
     expect(result.answers.dpia['2.1.1[1]']).toEqual(answer('Phone'))
@@ -202,7 +209,7 @@ describe('migrateV1Keys — repeatable detection and key rewriting', () => {
       },
     } as unknown as AssessmentState
 
-    const result = migrateStateV1toV2(state, urnLookup) as any
+    const result = migrateStateV1toV2(state, urnLookup) as unknown as MigratedState
     expect(result.metadata.urn).toBe('urn:nl:dpia:3.0')
   })
 
@@ -222,7 +229,7 @@ describe('migrateV1Keys — repeatable detection and key rewriting', () => {
       },
     } as unknown as AssessmentState
 
-    const result = migrateStateV1toV2(state, urnLookup) as any
+    const result = migrateStateV1toV2(state, urnLookup) as unknown as MigratedState
     expect(result.metadata.urn).toBe('urn:fallback:1.0')
   })
 
@@ -243,7 +250,7 @@ describe('migrateV1Keys — repeatable detection and key rewriting', () => {
       },
     } as unknown as AssessmentState
 
-    const result = migrateStateV1toV2(state, urnLookup) as any
+    const result = migrateStateV1toV2(state, urnLookup) as unknown as MigratedState
     expect(result.taskState.dpia).toEqual({ completedRootTaskIds: ['0'] })
     expect(result.taskState.prescan).toBeUndefined()
   })
@@ -270,7 +277,7 @@ describe('migrateV1Keys — repeatable detection and key rewriting', () => {
       },
     } as unknown as AssessmentState
 
-    const result = migrateStateV1toV2(state, urnLookup) as any
+    const result = migrateStateV1toV2(state, urnLookup) as unknown as MigratedState
     expect(result.answers.dpia['1.1']).toEqual(answer('val'))
     expect(result.taskState.prescan).toEqual({ completedRootTaskIds: [] })
     expect(result.answers.prescan).toBeUndefined()
@@ -291,7 +298,7 @@ describe('migrateV1Keys — repeatable detection and key rewriting', () => {
       },
     } as unknown as AssessmentState
 
-    const result = migrateStateV1toV2(state, urnLookup) as any
+    const result = migrateStateV1toV2(state, urnLookup) as unknown as MigratedState
     expect(result.taskState.dpia).toEqual({ completedRootTaskIds: [] })
   })
 
@@ -309,7 +316,7 @@ describe('migrateV1Keys — repeatable detection and key rewriting', () => {
       },
     } as unknown as AssessmentState
 
-    const result = migrateStateV1toV2(state, urnLookup) as any
+    const result = migrateStateV1toV2(state, urnLookup) as unknown as MigratedState
     expect(result.answers.dpia['v_v']).toEqual(answer('passes through unmapped'))
   })
 
@@ -321,7 +328,7 @@ describe('migrateV1Keys — repeatable detection and key rewriting', () => {
       },
     } as unknown as AssessmentState
 
-    const result = migrateStateV1toV2(state, urnLookup) as any
+    const result = migrateStateV1toV2(state, urnLookup) as unknown as MigratedState
     expect(result.$schema).toBe(OUTPUT_SCHEMA_URL)
     expect(result.answers).toEqual({})
     expect(result.taskState).toEqual({})
@@ -339,7 +346,7 @@ describe('migrateV1Keys — repeatable detection and key rewriting', () => {
       },
     } as unknown as AssessmentState
 
-    const result = migrateStateV1toV2(state, urnLookup) as any
+    const result = migrateStateV1toV2(state, urnLookup) as unknown as MigratedState
     expect(result.answers.dpia['w_w']).toEqual(answer('unmapped passthrough'))
     expect(result.taskState.dpia).toEqual({ completedRootTaskIds: ['0'] })
   })
@@ -362,7 +369,7 @@ describe('migrateV1Keys — repeatable detection and key rewriting', () => {
       },
     } as unknown as AssessmentState
 
-    const result = migrateStateV1toV2(state, urnLookup) as any
+    const result = migrateStateV1toV2(state, urnLookup) as unknown as MigratedState
     expect(result.answers.dpia['4.1[0]']).toEqual(answer('E-mailadres'))
     expect(result.answers.dpia['4.1[1]']).toEqual(answer('Telefoonnummer'))
     expect(result.answers.dpia['4.1[2]']).toEqual(answer('BSN'))
@@ -398,7 +405,7 @@ describe('stripLegacyFields — already-v2 cleanup', () => {
       },
     } as unknown as AssessmentState
 
-    const result = migrateStateV1toV2(state, urnLookup) as any
+    const result = migrateStateV1toV2(state, urnLookup) as unknown as MigratedState
     expect(result).not.toBe(state)
     expect(result.metadata.activeNamespace).toBeUndefined()
     expect(result.metadata.urn).toBe('urn:nl:dpia:3.0')
@@ -419,7 +426,7 @@ describe('stripLegacyFields — already-v2 cleanup', () => {
       },
     } as unknown as AssessmentState
 
-    const result = migrateStateV1toV2(state, urnLookup) as any
+    const result = migrateStateV1toV2(state, urnLookup) as unknown as MigratedState
     expect(result).not.toBe(state)
     expect(result.taskState.dpia.currentRootTaskId).toBeUndefined()
     expect(result.taskState.dpia).toEqual({ completedRootTaskIds: ['0'] })
@@ -442,7 +449,7 @@ describe('stripLegacyFields — already-v2 cleanup', () => {
       },
     } as unknown as AssessmentState
 
-    const result = migrateStateV1toV2(state, urnLookup) as any
+    const result = migrateStateV1toV2(state, urnLookup) as unknown as MigratedState
     expect(result.taskState.dpia.taskInstances).toBeUndefined()
     expect(result.taskState.dpia).toEqual({ completedRootTaskIds: ['0'] })
   })
@@ -459,7 +466,7 @@ describe('stripLegacyFields — already-v2 cleanup', () => {
       },
     } as unknown as AssessmentState
 
-    const result = migrateStateV1toV2(state, urnLookup) as any
+    const result = migrateStateV1toV2(state, urnLookup) as unknown as MigratedState
     expect(result.metadata.urn).toBe('urn:nl:prescan:2.0')
   })
 
@@ -475,7 +482,7 @@ describe('stripLegacyFields — already-v2 cleanup', () => {
       },
     } as unknown as AssessmentState
 
-    const result = migrateStateV1toV2(state, urnLookup) as any
+    const result = migrateStateV1toV2(state, urnLookup) as unknown as MigratedState
     expect(result.metadata.urn).toBe('urn:nl:dpia:3.0')
   })
 
@@ -492,7 +499,7 @@ describe('stripLegacyFields — already-v2 cleanup', () => {
       },
     } as unknown as AssessmentState
 
-    const result = migrateStateV1toV2(state, urnLookup) as any
+    const result = migrateStateV1toV2(state, urnLookup) as unknown as MigratedState
     expect(result.taskState.dpia).toEqual({ completedRootTaskIds: [] })
     expect(result.taskState.prescan).toBeUndefined()
   })
@@ -506,7 +513,7 @@ describe('stripLegacyFields — already-v2 cleanup', () => {
       },
     } as unknown as AssessmentState
 
-    const result = migrateStateV1toV2(state, urnLookup) as any
+    const result = migrateStateV1toV2(state, urnLookup) as unknown as MigratedState
     expect(result.metadata.activeNamespace).toBeUndefined()
     expect(result.taskState).toEqual({})
     expect(result.answers.dpia['1.1']).toEqual(answer('val'))

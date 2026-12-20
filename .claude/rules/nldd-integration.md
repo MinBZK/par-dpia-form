@@ -1,9 +1,10 @@
 # NLDD in een Vue-SPA
 
 De componenten van `@nldd/design-system` zijn Lit web components met een shadow
-root. Deze repo rendert ze vanuit Vue-templates. De officiële `nldd`-skill is
-op client-side apps geschreven en dekt dat grotendeels; wat hieronder staat is
-wat we in *deze* repo zijn tegengekomen en niet uit die referentie volgt.
+root. Deze repo rendert ze vanuit Vue-templates. De officiële plugin
+`nldd-design-system` is op client-side apps geschreven en dekt dat
+grotendeels; wat hieronder staat is wat we in *deze* repo zijn tegengekomen en
+niet uit die referentie volgt.
 
 Zusterproject: Wies (`~/wies`) gebruikt hetzelfde design system server-gerenderd
 met htmx. De lessen daar over swap-timing (`await el.updateComplete` voor

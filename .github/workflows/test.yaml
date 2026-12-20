@@ -41,6 +41,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Lint (alle workspaces)
+        run: pnpm lint
+
       - name: CSP inline-style guard (#326)
         run: pnpm check:csp
 

@@ -39,8 +39,8 @@ const {
   selectionIn,
   pendingAnchor,
   shouldShowTask,
-} = vi.hoisted(() => {
-  const { reactive, ref } = require('vue')
+} = await vi.hoisted(async () => {
+  const { reactive, ref } = await import('vue')
   const FormTypeMock = { DPIA: 'dpia', PRE_SCAN: 'prescan', IAMA: 'iama' } as const
 
   const schemaStore = reactive({
@@ -48,22 +48,24 @@ const {
     init: vi.fn(),
     getSchema: vi.fn(),
   })
-  const taskStore: any = reactive({
-    activeNamespace: FormTypeMock.DPIA,
+  const taskStore = reactive({
+    activeNamespace: FormTypeMock.DPIA as string,
     currentRootTaskId: { dpia: '0', prescan: '0' } as Record<string, string>,
     isInitialized: { dpia: false, prescan: false } as Record<string, boolean>,
     reset: vi.fn(),
-    setActiveNamespace: vi.fn((ns: string) => { taskStore.activeNamespace = ns }),
+    setActiveNamespace: vi.fn((ns: string): void => { taskStore.activeNamespace = ns }),
     init: vi.fn(),
     getRootTaskId: vi.fn(),
     getInstanceById: vi.fn(),
     getTaskByIdFromNamespace: vi.fn(),
   })
-  const answerStore: any = reactive({
+  const answerStore = reactive({
     answers: {} as Record<string, unknown>,
     reset: vi.fn(),
     setActiveNamespace: vi.fn(),
   })
+  const persistenceResolve = vi.fn()
+  const conflictState = reactive({ active: false, fields: [] as unknown[], resolve: persistenceResolve })
   const calculationStore = reactive({ reset: vi.fn() })
 
   const exportToJson = vi.fn().mockResolvedValue(undefined)
@@ -76,7 +78,6 @@ const {
     delete: vi.fn(),
   }
 
-  const conflictState: any = reactive({ active: false, fields: [] as unknown[] })
   const sync = {
     knownVersion: ref<number | undefined>(undefined),
     knownUpdatedAt: ref<string | undefined>(undefined),
@@ -88,8 +89,6 @@ const {
     hasUnsavedChanges: ref(false),
     retrySaveNow: vi.fn().mockResolvedValue(undefined),
   }
-  const persistenceResolve = vi.fn()
-  conflictState.resolve = persistenceResolve
   const createApiPersistence = vi.fn(() => ({
     conflictState,
     sync,
@@ -103,7 +102,7 @@ const {
     snapshotBaseline: vi.fn(),
   }))
 
-  const collaborationStore: any = reactive({
+  const collaborationStore = reactive({
     assessmentVersion: null as number | null,
     assessmentUpdatedAt: null as string | null,
     lastModifiedBySelf: true,
@@ -144,7 +143,7 @@ const {
     anchorsHolder.onAnnotationClick = onAnnotationClick
     return { selectionIn }
   })
-  const shouldShowTask = vi.fn(() => true)
+  const shouldShowTask = vi.fn<(taskId: string) => boolean>(() => true)
 
   return {
     FormTypeMock,
@@ -1969,11 +1968,11 @@ describe('AssessmentEditor — delete modal dialog watcher', () => {
 
 // The toast is an nldd-notification: its message is an attribute, its retry a
 // slotted nldd-button.
-function toastText(wrapper: ReturnType<typeof mount>) {
+function toastText() {
   return inBody('nldd-notification').attributes('text') ?? ''
 }
 
-function toastAction(wrapper: ReturnType<typeof mount>) {
+function toastAction() {
   return inBody('nldd-notification nldd-button')
 }
 
@@ -1985,14 +1984,14 @@ describe('AssessmentEditor — reporting a stuck save or sync', () => {
     await nextTick()
 
     expect(inBody('nldd-notification').exists()).toBe(true)
-    expect(toastText(wrapper)).toContain('Geen verbinding met de server')
-    expect(toastText(wrapper)).toContain('Opslaan lukt even niet')
+    expect(toastText()).toContain('Geen verbinding met de server')
+    expect(toastText()).toContain('Opslaan lukt even niet')
     expect(inBody('nldd-notification').attributes('variant')).toBe('critical')
-    expect(toastAction(wrapper).attributes('text')).toBe('Opnieuw proberen')
+    expect(toastAction().attributes('text')).toBe('Opnieuw proberen')
 
     // A retry leaves the failure up: if it fails again, saveFailing stays true
     // and nothing would bring the notification back.
-    await toastAction(wrapper).trigger('click')
+    await toastAction().trigger('click')
     expect(sync.retrySaveNow).toHaveBeenCalled()
     expect(inBody('nldd-notification').exists()).toBe(true)
     wrapper.unmount()
@@ -2008,8 +2007,8 @@ describe('AssessmentEditor — reporting a stuck save or sync', () => {
     await nextTick()
 
     expect(inBody('nldd-notification').exists()).toBe(true)
-    expect(toastText(wrapper)).toContain('De opmerking is niet bijgewerkt')
-    await toastAction(wrapper).trigger('click')
+    expect(toastText()).toContain('De opmerking is niet bijgewerkt')
+    await toastAction().trigger('click')
     expect(collaborationStore.retryCommentAction).toHaveBeenCalled()
     wrapper.unmount()
   })
@@ -2023,8 +2022,8 @@ describe('AssessmentEditor — reporting a stuck save or sync', () => {
     }
     await nextTick()
 
-    expect(toastText(wrapper)).toContain('Je hebt geen rechten meer')
-    expect(toastAction(wrapper).exists()).toBe(false)
+    expect(toastText()).toContain('Je hebt geen rechten meer')
+    expect(toastAction().exists()).toBe(false)
     wrapper.unmount()
   })
 
@@ -2035,7 +2034,7 @@ describe('AssessmentEditor — reporting a stuck save or sync', () => {
     sync.saveFailing.value = true
     await nextTick()
 
-    expect(toastText(wrapper)).toContain('Opslaan lukt even niet')
+    expect(toastText()).toContain('Opslaan lukt even niet')
     wrapper.unmount()
   })
 
@@ -2071,7 +2070,7 @@ describe('AssessmentEditor — reporting a stuck save or sync', () => {
 
     sync.saveFailing.value = true
     await nextTick()
-    await toastAction(wrapper).trigger('click')
+    await toastAction().trigger('click')
 
     expect(sync.retrySaveNow).toHaveBeenCalled()
     wrapper.unmount()
@@ -2095,7 +2094,7 @@ describe('AssessmentEditor — reporting a stuck save or sync', () => {
     collaborationStore.syncFailing = true
     await nextTick()
 
-    expect(toastText(wrapper)).toContain('Geen verbinding met de server. Je ziet mogelijk niet de laatste wijzigingen van anderen')
+    expect(toastText()).toContain('Geen verbinding met de server. Je ziet mogelijk niet de laatste wijzigingen van anderen')
     wrapper.unmount()
   })
 
@@ -2111,7 +2110,7 @@ describe('AssessmentEditor — reporting a stuck save or sync', () => {
     collaborationStore.syncFailing = false
     await nextTick()
 
-    expect(toastText(wrapper)).toBe('Een collega heeft een wijziging gemaakt')
+    expect(toastText()).toBe('Een collega heeft een wijziging gemaakt')
     wrapper.unmount()
   })
 
@@ -2122,7 +2121,7 @@ describe('AssessmentEditor — reporting a stuck save or sync', () => {
     sync.saveFailing.value = true
     await nextTick()
 
-    expect(toastText(wrapper)).toContain('Opslaan lukt even niet')
+    expect(toastText()).toContain('Opslaan lukt even niet')
     wrapper.unmount()
   })
 })

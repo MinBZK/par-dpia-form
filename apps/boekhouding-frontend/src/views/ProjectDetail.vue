@@ -259,8 +259,8 @@ const submitDialog = async () => {
     } else {
       await submitPrescanDialog()
     }
-  } catch (e: any) {
-    dialogError.value = e.message || 'Er is iets misgegaan'
+  } catch (e) {
+    dialogError.value = (e as Error).message || 'Er is iets misgegaan'
   } finally {
     dialogSubmitting.value = false
   }
@@ -372,8 +372,6 @@ const confirmDeleteProject = async () => {
   deleteProjectModalOpen.value = false
   router.push('/projecten')
 }
-
-const formTypeLabel = (type: string) => type === 'dpia' ? 'DPIA' : type === 'iama' ? 'IAMA' : 'Pre-scan'
 
 const formatDate = (dateStr: string) =>
   new Date(dateStr).toLocaleDateString('nl-NL', { day: 'numeric', month: 'long', year: 'numeric' })

@@ -114,7 +114,7 @@ describe('db/schema assessmentVersions table', () => {
     )
     expect(uniqueIdx).toBeDefined()
     expect(uniqueIdx!.config.unique).toBe(true)
-    expect(uniqueIdx!.config.columns.map((c: any) => c.name)).toEqual([
+    expect(uniqueIdx!.config.columns.map((c) => ('name' in c ? c.name : undefined))).toEqual([
       'assessment_instance_id',
       'version',
     ])

@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { groupAnswers, flattenGroupedAnswers } from '../src/utils/groupedAnswers'
 import type { FlatTask, TaskInstance } from '../src/stores/tasks'
 import type { Answer, ImageValue } from '../src/stores/answers'
+import type { GroupedAnswers, IndexedGroupElement } from '../src/models/assessmentState'
 
 function answer(value: string): Answer {
   return { value, lastEditedAt: '2026-01-01T00:00:00Z' }
@@ -56,7 +57,7 @@ describe('groupAnswers', () => {
 
     // Repeatable children are grouped under parent
     expect(Array.isArray(grouped['2.1'])).toBe(true)
-    const arr = grouped['2.1'] as any[]
+    const arr = grouped['2.1'] as IndexedGroupElement[]
     expect(arr).toHaveLength(2)
     expect(arr[0]._index).toBe(0)
     expect(arr[0]['2.1.1']).toEqual(answer('Email'))
@@ -80,7 +81,7 @@ describe('groupAnswers', () => {
     }
 
     const grouped = groupAnswers(flat, flatTasks)
-    const arr = grouped['2.1'] as any[]
+    const arr = grouped['2.1'] as IndexedGroupElement[]
 
     expect(arr).toHaveLength(2)
     expect(arr[0]._index).toBe(0)
@@ -95,9 +96,9 @@ describe('groupAnswers', () => {
     }
 
     const grouped = groupAnswers(flat, flatTasks)
-    const arr = grouped['2.1'] as any[]
+    const arr = grouped['2.1'] as IndexedGroupElement[]
 
-    expect(arr.map((e: any) => e._index)).toEqual([0, 3, 5])
+    expect(arr.map((e: IndexedGroupElement) => e._index)).toEqual([0, 3, 5])
   })
 
   it('handles empty answers', () => {
@@ -121,7 +122,7 @@ describe('groupAnswers', () => {
     }
 
     const grouped = groupAnswers(flat, flatTasks)
-    const arr = grouped['2.1'] as any[]
+    const arr = grouped['2.1'] as IndexedGroupElement[]
 
     expect(arr).toHaveLength(1)
     expect(arr[0]._index).toBe(0)
@@ -142,7 +143,7 @@ describe('groupAnswers', () => {
     }
 
     const grouped = groupAnswers(flat, flatTasks, taskInstances)
-    const arr = grouped['2.1'] as any[]
+    const arr = grouped['2.1'] as IndexedGroupElement[]
 
     expect(arr).toHaveLength(2)
     expect(arr[0]._index).toBe(0)
@@ -172,7 +173,7 @@ describe('groupAnswers', () => {
     }
 
     const grouped = groupAnswers(flat, flatTasks)
-    const arr = grouped['2.1'] as any[]
+    const arr = grouped['2.1'] as IndexedGroupElement[]
 
     expect(arr).toHaveLength(1)
     expect(arr[0]._index).toBe(1)
@@ -193,7 +194,7 @@ describe('groupAnswers', () => {
 
     expect(grouped['0.1']).toEqual(answer('My project'))
     expect(Array.isArray(grouped['2.1'])).toBe(true)
-    const arr = grouped['2.1'] as any[]
+    const arr = grouped['2.1'] as IndexedGroupElement[]
     expect(arr).toHaveLength(2)
     expect(arr[0]._index).toBe(0)
     expect(arr[0]['2.1.1']).toEqual(imageAnswer(img))
@@ -213,7 +214,7 @@ describe('flattenGroupedAnswers', () => {
       ],
     }
 
-    const flat = flattenGroupedAnswers(grouped as any)
+    const flat = flattenGroupedAnswers(grouped)
 
     expect(flat['0.1']).toEqual(answer('My project'))
     expect(flat['2.1.1[0]']).toEqual(answer('Email'))
@@ -234,7 +235,7 @@ describe('flattenGroupedAnswers', () => {
       '1.2': answer('Description'),
     }
 
-    const flat = flattenGroupedAnswers(grouped as any)
+    const flat = flattenGroupedAnswers(grouped)
     expect(flat).toEqual(grouped)
   })
 
@@ -249,7 +250,7 @@ describe('flattenGroupedAnswers', () => {
       ],
     }
 
-    const flat = flattenGroupedAnswers(grouped as any)
+    const flat = flattenGroupedAnswers(grouped)
 
     expect(flat['0.1']).toEqual(answer('My project'))
     expect(flat['2.1.1[0]']).toEqual(imageAnswer(img))
@@ -270,13 +271,13 @@ describe('roundtrip: group → flatten', () => {
     }
 
     const grouped = groupAnswers(original, flatTasks)
-    const restored = flattenGroupedAnswers(grouped as any)
+    const restored = flattenGroupedAnswers(grouped)
 
     expect(restored).toEqual(original)
   })
 
   it('preserves data through flatten/group cycle', () => {
-    const grouped = {
+    const grouped: GroupedAnswers = {
       '0.1': answer('My project'),
       '2.1': [
         { _index: 0, '2.1.1': answer('Email'), '2.1.2': answer('Employees') },
@@ -284,11 +285,11 @@ describe('roundtrip: group → flatten', () => {
       ],
     }
 
-    const flat = flattenGroupedAnswers(grouped as any)
+    const flat = flattenGroupedAnswers(grouped)
     const regrouped = groupAnswers(flat, flatTasks)
 
     expect(regrouped['0.1']).toEqual(answer('My project'))
-    const arr = regrouped['2.1'] as any[]
+    const arr = regrouped['2.1'] as IndexedGroupElement[]
     expect(arr).toHaveLength(2)
     expect(arr[0]._index).toBe(0)
     expect(arr[0]['2.1.1']).toEqual(answer('Email'))

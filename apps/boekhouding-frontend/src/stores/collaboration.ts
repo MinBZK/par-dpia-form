@@ -118,8 +118,8 @@ export const useCollaborationStore = defineStore('collaboration', () => {
       assessmentVersion.value = syncResponse.version
       assessmentUpdatedAt.value = syncResponse.updatedAt
       lastModifiedBySelf.value = syncResponse.lastModifiedBySelf
-    } catch (e: any) {
-      error.value = e.message
+    } catch (e) {
+      error.value = (e as Error).message
     } finally {
       loading.value = false
     }

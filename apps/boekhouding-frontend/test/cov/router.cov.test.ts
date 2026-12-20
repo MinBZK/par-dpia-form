@@ -2,7 +2,6 @@
  * @vitest-environment jsdom
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import type { RouteRecordRaw } from 'vue-router'
 
 const mockIsAuthenticated = { value: true }
 const mockLogin = vi.fn().mockResolvedValue(undefined)
@@ -42,10 +41,6 @@ beforeEach(async () => {
   router = mod.router
   previousPage = mod.previousPage
 })
-
-function records(): RouteRecordRaw[] {
-  return router.getRoutes() as unknown as RouteRecordRaw[]
-}
 
 function byName(name: string) {
   const rec = router.getRoutes().find((r) => r.name === name)

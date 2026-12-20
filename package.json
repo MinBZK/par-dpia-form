@@ -8,7 +8,7 @@
     "build:backend": "pnpm --filter @overheid-assessment/boekhouding-backend build",
     "build:frontend": "pnpm --filter @overheid-assessment/boekhouding-frontend build",
     "type-check": "pnpm --filter standalone-form type-check",
-    "lint": "pnpm --filter standalone-form lint",
+    "lint": "eslint .",
     "format": "pnpm --filter standalone-form format",
     "db:generate": "pnpm --filter @overheid-assessment/boekhouding-backend db:generate",
     "db:migrate": "pnpm --filter @overheid-assessment/boekhouding-backend db:migrate",
@@ -26,6 +26,12 @@
     "jexl": "^2.3.0"
   },
   "devDependencies": {
-    "playwright": "1.66.0"
+    "@vue/eslint-config-prettier": "^10.2.0",
+    "@vue/eslint-config-typescript": "^14.9.0",
+    "eslint": "^10.17.0",
+    "eslint-plugin-vue": "^10.13.0",
+    "jiti": "^2.7.0",
+    "playwright": "1.66.0",
+    "typescript": "~5.9.3"
   }
 }

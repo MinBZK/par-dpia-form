@@ -11,7 +11,7 @@ import { generateFilename } from './fileName'
 import { buildOutputData } from './jsonExport'
 import pdfMake from 'pdfmake/build/pdfmake'
 import pdfFonts from 'pdfmake/build/vfs_fonts'
-import type { StyleDictionary, TDocumentDefinitions, TDocumentInformation, Content } from 'pdfmake/interfaces'
+import type { StyleDictionary, TDocumentDefinitions, TDocumentInformation, Content, TableCell, Size } from 'pdfmake/interfaces'
 import FontService from '../services/fontService'
 
 // Extends pdfmake's document information with a custom key carrying the full
@@ -392,7 +392,7 @@ function formatAnswerValue(value: unknown[]): string {
   return cleanItems.join(', ');
 }
 
-function formatAnswerContent(value: any): Content {
+function formatAnswerContent(value: unknown): Content {
   if (value === null || value === undefined) {
     return { text: 'Vraag is niet ingevuld of er is geen waarde geselecteerd.', style: 'normal' }
   }
@@ -578,8 +578,8 @@ function buildTableRows(
   task: FlatTask,
   taskStore: TaskStoreType,
   answerStore: AnswerStoreType,
-): { tableRows: any[][]; imageBlocks: Content[] } {
-  const tableRows: any[][] = []
+): { tableRows: TableCell[][]; imageBlocks: Content[] } {
+  const tableRows: TableCell[][] = []
   const imageBlocks: Content[] = []
 
   if (task.instance_label_template) {
@@ -649,8 +649,8 @@ function buildTableRows(
 }
 
 function createTableElement(
-  rows: any[][],
-  widths: any[],
+  rows: TableCell[][],
+  widths: Size[],
   leftMargin: number,
 ): Content {
   return {

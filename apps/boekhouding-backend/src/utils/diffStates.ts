@@ -8,6 +8,11 @@ export type EditRecord = {
   newValue: unknown
 }
 
+type DiffableState = {
+  metadata?: { urn?: string; completedTasks?: string[] }
+  answers?: Record<string, unknown>
+}
+
 function isGroupedArray(value: unknown): value is Array<{ _index: number; [key: string]: unknown }> {
   return Array.isArray(value) && value.length > 0 && typeof value[0]?._index === 'number'
 }
@@ -98,11 +103,14 @@ export function diffStates(
 ): EditRecord[] {
   const edits: EditRecord[] = []
 
-  const newMeta = (newState as any)?.metadata || {}
+  const oldDiffable = oldState as DiffableState | null | undefined
+  const newDiffable = newState as DiffableState | null | undefined
+
+  const newMeta = newDiffable?.metadata || {}
   const urn: string | undefined = newMeta.urn
 
-  const oldAnswers = (oldState as any)?.answers || {}
-  const newAnswers = (newState as any)?.answers || {}
+  const oldAnswers = oldDiffable?.answers || {}
+  const newAnswers = newDiffable?.answers || {}
   const allKeys = new Set([...Object.keys(oldAnswers), ...Object.keys(newAnswers)])
 
   for (const key of allKeys) {
@@ -132,7 +140,7 @@ export function diffStates(
   }
 
   // Compare completedTasks in metadata
-  const oldCompleted = new Set<string>((oldState as any)?.metadata?.completedTasks || [])
+  const oldCompleted = new Set<string>(oldDiffable?.metadata?.completedTasks || [])
   const newCompleted = new Set<string>(newMeta.completedTasks || [])
 
   for (const id of newCompleted) {

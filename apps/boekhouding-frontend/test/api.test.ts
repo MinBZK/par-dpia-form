@@ -20,18 +20,12 @@ vi.mock('../src/composables/useAuth', () => ({
   },
 }))
 
-let ApiError: typeof import('../src/api').ApiError
-let SessionExpiredError: typeof import('../src/api').SessionExpiredError
-
 beforeEach(async () => {
   vi.resetModules()
   mockGetToken.mockResolvedValue('mock-token')
   mockSessionExpired.value = false
 
-  const mod = await import('../src/api')
-  // Access request indirectly through the exported API functions
-  ApiError = mod.ApiError
-  SessionExpiredError = mod.SessionExpiredError
+  await import('../src/api')
 
   // We'll test through the projects.list() endpoint as a proxy for request()
   globalThis.fetch = vi.fn()
