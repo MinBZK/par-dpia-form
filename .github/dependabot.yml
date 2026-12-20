@@ -2,7 +2,10 @@ version: 2
 updates:
   # GitHub Actions — also bumps hash-pinned actions
   - package-ecosystem: "github-actions"
-    directory: "/"
+    # The local composite actions are not under .github/workflows
+    directories:
+      - "/"
+      - "/.github/actions/*"
     schedule:
       interval: "weekly"
     groups:
