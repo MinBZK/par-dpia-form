@@ -21,6 +21,8 @@ build) staan kort onder "Onder de motorkap".
   productie. Een controle voorkomt dat die twee weer uit elkaar lopen.
 * pnpm wordt nu geïnstalleerd vanuit een lockfile met een gecontroleerde
   hash, in CI en in de containers. Dependabot houdt de versie bij.
+* De Keycloak-realm voor ontwikkeling zet `email_verified` weer in het token,
+  zodat inloggen op een vers opgezette stack werkt.
 * Diverse dependency-updates (o.a. Vite 8.4.3, vue-router 5.7, Fastify 5.12.9,
   Playwright 1.66, marked 18.4.2, pyyaml 6.0.5, zad-actions 4.5.1).
 * De markdown-renderer van de verdwenen leesweergave is opgeruimd. De
