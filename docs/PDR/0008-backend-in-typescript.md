@@ -6,6 +6,8 @@ Datum: 2026-08-22
 
 Geaccepteerd
 
+Deels herzien door [PDR 0015](0015-live-samenwerken-via-websockets-en-yjs.md). Dat PDR vervangt twee uitgangspunten: "Geen streaming, geen websockets; sync is polling" en "de backend heeft geen enkele compile-time koppeling met de rest van de monorepo", met de toelichting die daar direct op volgt over het enige gedeelde artefact en een herimplementatie in een andere taal. Dat gaat in zodra live samenwerken is gebouwd. De taalkeuze en de rest van dit PDR blijven staan.
+
 ## Besluit
 
 De backend (`apps/boekhouding-backend`) is geschreven in TypeScript op Fastify, met Drizzle ORM op PostgreSQL en JWT-verificatie via `jose` tegen Keycloak.
