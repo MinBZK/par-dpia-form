@@ -99,6 +99,8 @@ build) staan kort onder "Onder de motorkap".
   bibliotheken telt ontwikkelgereedschap (zoals Vite en TypeScript) niet meer
   mee.
 * NLDD Design System bijgewerkt naar 0.35.1.
+* Het besluit om live samenwerken te bouwen, met websockets en Yjs, staat in
+  een nieuw Product Decision Record (PDR 0015). PDR 0008 verwijst ernaar.
 
 ## [2026.12.18]
 
