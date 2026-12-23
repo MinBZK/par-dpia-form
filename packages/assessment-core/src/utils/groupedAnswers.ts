@@ -113,6 +113,12 @@ export function groupAnswers(
  *   "2.1.1[0]": answer, "2.1.2[0]": answer, "2.1.1[2]": answer
  *
  * No task definitions needed — the structure is self-describing.
+ *
+ * A state can hold an answer of a row more than once: under a loose key and
+ * inside its row, or in the rows of two groups. The row then counts before the
+ * loose key and the nearest group before another, in whatever order the keys
+ * come. The server reads a state the same way (answersById in the backend),
+ * and its test/answersByIdConformance.test.ts holds the two together.
  */
 export function flattenGroupedAnswers(
   grouped: Record<string, GroupedAnswerValue>,
@@ -121,6 +127,7 @@ export function flattenGroupedAnswers(
   // replacing this object's prototype. Every caller sanitizes the result today;
   // this keeps the function safe for one that does not.
   const result: Record<string, Answer> = Object.create(null)
+  const groupOf = new Map<string, string>()
 
   for (const [key, value] of Object.entries(grouped)) {
     if (Array.isArray(value)) {
@@ -129,16 +136,26 @@ export function flattenGroupedAnswers(
         const index = element._index
         for (const [childKey, childValue] of Object.entries(element)) {
           if (childKey === '_index') continue
-          result[buildInstanceId(childKey, index)] = childValue as Answer
+          const id = buildInstanceId(childKey, index)
+          const other = groupOf.get(id)
+          if (other !== undefined && other !== key && outranks(other, key)) continue
+          groupOf.set(id, key)
+          result[id] = childValue as Answer
         }
       }
-    } else if (isAnswer(value)) {
+    } else if (isAnswer(value) && !groupOf.has(key)) {
       // Regular flat answer — pass through
       result[key] = value
     }
   }
 
   return result
+}
+
+// The longer key is the group nearest to the answer. At the same length the
+// later key counts, which is the order the server hands the keys back in.
+function outranks(group: string, other: string): boolean {
+  return group.length > other.length || (group.length === other.length && group > other)
 }
 
 /** Type guard: check if a value is an Answer-like object (has 'value' property, is not an array). */
