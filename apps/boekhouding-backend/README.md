@@ -35,6 +35,8 @@ Tests draaien tegen een echte Postgres. Zet `TEST_DATABASE_URL`, of laat de defa
 | `RATE_LIMIT_MAX` | `100` | Verzoeken per minuut per IP, per pod - alleen voor verkeer zonder geldig token |
 | `RATE_LIMIT_USER_MAX` | `1000` | Verzoeken per minuut per ingelogde gebruiker, per pod |
 | `SHUTDOWN_DELAY` | `5` | Seconden wachten na SIGTERM voordat de server sluit (zie onder) |
+| `VERSION_IDLE_MINUTES` | `15` | Minuten zonder opslag waarna een versie sluit. Geclampt op `[1, 1440]` (zie onder) |
+| `VERSION_MAX_MINUTES` | `60` | Minuten na het openen waarna een versie sluit, ook als er nog gewerkt wordt. Nooit lager dan `VERSION_IDLE_MINUTES`, hoogstens `1440` |
 
 Ongeldige/ontbrekende waarden vallen veilig terug op de default.
 
@@ -58,7 +60,7 @@ versies.
 
 **Versienummer.** Een versie krijgt haar nummer één keer, bij het aanmaken: het hoogste
 bestaande nummer van dat assessment plus één. Daarna verandert het niet meer, ook niet
-als latere opslagen van dezelfde persoon in dezelfde versie terechtkomen. Het nummer
+als latere opslagen in dezelfde versie terechtkomen. Het nummer
 wordt binnen de opslag-transactie bepaald, ná de conditionele UPDATE. Die houdt de
 rij-lock op het assessment vast, dus twee gelijktijdige opslagen delen nooit hetzelfde
 nummer uit. `latestVersion` is `null` zolang een assessment geen versie heeft.
@@ -78,6 +80,51 @@ Twee randgevallen:
 - `GET /versions/:version?includeState=true` cachet de opgebouwde state alleen voor een
   versie waar een nieuwere boven staat (`version < latestVersion`). De nieuwste versie
   kan nog groeien en wordt elke keer opnieuw opgebouwd.
+
+## Een versie is een werksessie
+
+Een versie bundelt de opslagen van één werksessie, ook als meerdere leden tegelijk
+werken. Een opslag komt in de nieuwste versie terecht zolang die open is. Een versie
+sluit zodra een van deze dingen gebeurt:
+
+- Er is `VERSION_IDLE_MINUTES` (standaard 15) lang niets in opgeslagen.
+- Ze staat `VERSION_MAX_MINUTES` (standaard 60) open, ook als er nog gewerkt wordt.
+- Ze krijgt een beschrijving, bij het opslaan of later via `PATCH`.
+- Iemand herstelt een versie of een antwoord. Dat is een opslag met een beschrijving.
+- Een eigenaar slaat op met `newVersion: true`.
+
+De eerstvolgende opslag opent dan een nieuwe versie. In versie 1, de beginversie, komt
+nooit een latere opslag terecht.
+
+Een beschrijving sluit een versie zolang ze er staat. Wordt de beschrijving leeggemaakt,
+dan kan een volgende opslag binnen de tijdsgrenzen weer in die versie terechtkomen. Dat
+geldt ook voor een versie die door terugzetten is ontstaan.
+
+De regel staat in één functie, `joinsRunningVersion` in `src/utils/versionSession.ts`.
+PostgreSQL meet de stilte en de leeftijd zelf, met `now()` tegen `updated_at` en
+`created_at` van de versie, en schrijft die tijdstempels ook zelf. De klok van de pod
+speelt daardoor geen rol.
+
+**Wie eraan werkte.** De auteurs van een versie zijn degene die haar opende en iedereen
+van wie er een wijziging in staat (`assessment_edits.edited_by`). De versielijst geeft
+hun namen als `authorNames`, met de opener vooraan. `GET /versions/:version/edits` geeft
+per wijziging `editedByName`. De namen komen bij het opvragen uit `users.display_name`
+en worden niet naar de geschiedenis gekopieerd.
+
+Schrijven twee leden binnen dezelfde versie na elkaar in hetzelfde veld, dan toont het
+overzicht alleen de waarde van vóór de versie en de laatste waarde. De tussenstap staat
+nog in `assessment_edits`, maar is in het scherm niet te zien en niet terug te zetten.
+
+**Wie het laatst wijzigde.** `assessment_instances.last_modified_by` wordt gezet in
+dezelfde `UPDATE` die de revisieteller ophoogt. `/sync` leidt daar `lastModifiedBySelf`
+uit af. De kolom zelf komt in geen enkel antwoord voor. Ze is leeg bij een assessment
+dat sinds de invoering niet meer is opgeslagen. Dan geldt degene die de nieuwste versie
+opende.
+
+Tijdens een uitrol schrijft een pod van de vorige release de kolom niet, waardoor
+`lastModifiedBySelf` even kan achterlopen. Dat kost hoogstens een overbodige ophaalactie.
+De editor haalt de stand altijd op zodra de revisieteller hoger is dan wat het tabblad
+heeft, wat `lastModifiedBySelf` ook zegt.
 
 ## Wijzigingsregels en herbouwen
 
