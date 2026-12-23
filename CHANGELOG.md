@@ -25,6 +25,8 @@ build) staan kort onder "Onder de motorkap".
   Playwright 1.66, marked 18.4.2, pyyaml 6.0.5, zad-actions 4.5.1).
 * De markdown-renderer van de verdwenen leesweergave is opgeruimd. De
   PDF-export verandert niet.
+* Het besluit om live samenwerken te bouwen, met websockets en Yjs, staat in
+  een nieuw Product Decision Record (PDR 0015). PDR 0008 verwijst ernaar.
 
 ## [2026.12.18]
 

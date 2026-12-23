@@ -26,11 +26,12 @@ PDRs helpen ons om:
 | [0005](0005-PreScan-verwijderen-vragen-gebruikersgroepen.md) | Pre-scan | Verwijderen vragen gebruikersgroepen | Geaccepteerd | 2025-05-13 |
 | [0006](0006-rechttrekken-rechtsgronden.md) | DPIA & Pre-scan | Rechttrekken van rechtsgronden terminologie datamodel | Voorgesteld | 2025-05-21 |
 | [0007](0007-DPIA-bewaartermijn-opties-toevoegen.md) | DPIA | Bewaartermijn opties toevoegen (zoals in pre-scan) | Voorgesteld | 2025-05-21 |
-| [0008](0008-backend-in-typescript.md) | Architectuur | Backend in TypeScript | Geaccepteerd | 2026-08-22 |
+| [0008](0008-backend-in-typescript.md) | Architectuur | Backend in TypeScript | Geaccepteerd, deels herzien door [0015](0015-live-samenwerken-via-websockets-en-yjs.md) | 2026-08-22 |
 | [0009](0009-IAMA-afwijkingen-invulhulp-ten-opzichte-van-iama-v2.md) | IAMA | Afwijkingen invulhulp IAMA ten opzichte van IAMA v2 | Voorgesteld | 2026-10-05 |
 | [0010](0010-IAMA-aanpassingen-op-basis-van-gebruikersonderzoek.md) | IAMA | Aanpassingen invulhulp IAMA op basis van gebruikersonderzoek | Voorgesteld | 2026-10-05 |
 | [0013](0013-vragenoverzichten-niet-in-de-repository.md) | Documentatie | Vragenoverzichten niet in de repository | Voorgesteld | 2026-11-23 |
 | [0014](0014-IAMA-afwijking-verwijzing-ai-verordening-vraag-4-2-1.md) | IAMA | Afwijking invulhulp IAMA bij de verwijzing naar de AI-verordening in vraag 4.2.1 | Voorgesteld | 2026-12-07 |
+| [0015](0015-live-samenwerken-via-websockets-en-yjs.md) | Architectuur | Live samenwerken via websockets en Yjs | Geaccepteerd | 2026-12-22 |
 
 ## Template
 
