@@ -133,6 +133,7 @@ describe('pre-scan weighted scores', () => {
   })
 
   it('counts a weighted option towards its risk score', async () => {
+    answerStore.setAnswer('5.1.1', 'true')
     const instanceId = taskStore.getInstanceIdsForTask('5.1.2')[0]
     // 'Basisregistratie Inkomen (BRI)' carries weight 1 in the expression.
     answerStore.setAnswer(instanceId, [optionValuesOf(taskStore.taskById('5.1.2'))[1]])

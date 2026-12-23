@@ -27,6 +27,9 @@ build) staan kort onder "Onder de motorkap".
   (1.3.4) staan als je bij 1.3.1 alsnog "Ja" koos.
 * Kies je bij vraag 12 van de DPIA "Nee", dan verdwijnen alle rijen die je
   daar had toegevoegd uit beeld. Eerst was dat alleen de eerste rij.
+* De uitkomst van de pre-scan kijkt alleen naar antwoorden op vragen die
+  getoond worden. Kies je bij vraag 6 dat je toch geen algoritme gebruikt, dan
+  vervalt ook het advies voor een IAMA.
 
 ### Onder de motorkap
 
