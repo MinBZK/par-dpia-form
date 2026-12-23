@@ -22,6 +22,11 @@ const apiUpdate = vi.fn()
 const apiUpdateVersionDescription = vi.fn()
 
 vi.mock('../../src/api', () => ({
+  ApiError: class ApiError extends Error {
+    constructor(message: string, public status: number) {
+      super(message)
+    }
+  },
   assessments: {
     get: (...a: unknown[]) => apiGet(...a),
     versions: async (...a: unknown[]) => {
@@ -831,6 +836,45 @@ describe('VersionHistory — restore modal & handleRestore', () => {
 
     expect(alertSpy).toHaveBeenCalledWith('Herstel mislukt. Probeer het opnieuw.')
     expect(routerPush).not.toHaveBeenCalled()
+  })
+
+  // The server says why it cannot rebuild a version: its history is beyond
+  // what it reads, the rebuild took too long, or too many are asked at once.
+  const ONE_ANSWER = ' Een los antwoord kun je wel terugzetten met "Herstel dit antwoord" bij de wijzigingen van een versie.'
+  it.each([
+    [422, 'De geschiedenis van deze versie is te groot om op te bouwen.', ONE_ANSWER],
+    [422, 'Het opbouwen van deze versie duurde te lang. Probeer het later opnieuw.', ONE_ANSWER],
+    [429, 'Je hebt al te veel versies tegelijk opgevraagd. Wacht tot die zijn opgebouwd.', ''],
+    [503, 'Er worden op dit moment te veel versies tegelijk opgebouwd. Probeer het over tien seconden opnieuw.', ''],
+  ])('says what the server says when it answers a restore with a %i: %s', async (status, detail, oneAnswer) => {
+    const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {})
+    const { ApiError } = await import('../../src/api')
+    apiVersion.mockRejectedValue(new ApiError(detail, status))
+    const wrapper = await openRestoreFor(3)
+
+    setNlddValue(restoreInput(wrapper), 'HERSTELLEN')
+    await flushPromises()
+    await restoreButton(wrapper).trigger('click')
+    await flushPromises()
+
+    expect(alertSpy).toHaveBeenCalledTimes(1)
+    expect(alertSpy).toHaveBeenCalledWith(detail + oneAnswer)
+    expect(apiUpdate).not.toHaveBeenCalled()
+    expect(routerPush).not.toHaveBeenCalled()
+  })
+
+  it('asks to try again for another refusal of the server', async () => {
+    const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {})
+    const { ApiError } = await import('../../src/api')
+    apiVersion.mockRejectedValue(new ApiError('Interne fout', 500))
+    const wrapper = await openRestoreFor(3)
+
+    setNlddValue(restoreInput(wrapper), 'HERSTELLEN')
+    await flushPromises()
+    await restoreButton(wrapper).trigger('click')
+    await flushPromises()
+
+    expect(alertSpy).toHaveBeenCalledWith('Herstel mislukt. Probeer het opnieuw.')
   })
 
   it('Enter key in confirm input triggers restore only when confirmed', async () => {

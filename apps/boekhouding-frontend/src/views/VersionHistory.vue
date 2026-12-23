@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { assessments as assessmentsApi, type AssessmentVersion, type VersionEdit } from '../api'
+import { ApiError, assessments as assessmentsApi, type AssessmentVersion, type VersionEdit } from '../api'
 import { useTaskStore, useAnswerStore, useSchemaStore, FormType, getPlainTextWithoutDefinitions, OUTPUT_SCHEMA_URL, isImageValue, parseFieldUrn, parseInstanceId } from '@overheid-assessment/core'
 import '@nldd/design-system/badge'
 import '@nldd/design-system/banner'
@@ -505,8 +505,14 @@ async function handleRestore() {
     )
     restoreModalOpen.value = false
     router.push(`/assessment/${props.assessmentId}`)
-  } catch {
-    alert('Herstel mislukt. Probeer het opnieuw.')
+  } catch (error) {
+    // The server says why it does not rebuild a version, now or at all. With
+    // a 422 the version itself is the reason, and one answer needs no rebuild.
+    const told = error instanceof ApiError && [422, 429, 503].includes(error.status) ? error : null
+    const oneAnswer = told?.status === 422
+      ? ' Een los antwoord kun je wel terugzetten met "Herstel dit antwoord" bij de wijzigingen van een versie.'
+      : ''
+    alert(told ? told.message + oneAnswer : 'Herstel mislukt. Probeer het opnieuw.')
     return
   }
 }
