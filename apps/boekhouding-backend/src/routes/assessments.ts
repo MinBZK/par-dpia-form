@@ -6,7 +6,8 @@ import { requireAuth } from '../middleware/auth.js'
 import { requireAssessmentAccess } from '../middleware/assessmentAccess.js'
 import type { ProjectRole } from '../middleware/projectAccess.js'
 import { diffStates } from '../utils/diffStates.js'
-import { rebuildState, replaySave } from '../utils/rebuildState.js'
+import { rebuildState, replaySave, ReplayTooLong } from '../utils/rebuildState.js'
+import { RebuildAbandoned, RebuildQueueFull, RebuildsBusy } from '../utils/rebuildTurns.js'
 import { stateUrn, versionContent, versionHash } from '../utils/versionHash.js'
 import { canonicalJson } from '../utils/canonicalJson.js'
 import { hasOnlyAllowedImages } from '../utils/imageValidator.js'
@@ -25,6 +26,10 @@ import { latestVersionNumber } from '../utils/latestVersion.js'
 // can never grow unbounded. Edits are the largest (one row per changed field).
 const VERSIONS_PAGE = { defaultSize: 100, maxSize: 500 }
 const EDITS_PAGE = { defaultSize: 500, maxSize: 2000 }
+
+// What a caller is told to wait when a rebuild did not get its turn: as long
+// as the rebuild itself waited.
+const REBUILD_RETRY_AFTER_SECONDS = 10
 
 // What the check of a save against its edits may cost: it replays the save and
 // takes two hashes. Within these sizes that took at most about 25 ms when it
@@ -478,12 +483,17 @@ export async function assessmentRoutes(app: FastifyInstance) {
     Params: { assessmentId: string; version: number }
     Querystring: { includeState?: string; checkState?: string }
   }>('/:assessmentId/versions/:version', {
+    // Above what the history page asks: one read for a restore.
+    config: { rateLimit: { max: 60, timeWindow: '1 minute' } },
     schema: {
       tags: ['assessments'],
-      description: `Eén versie. Met \`includeState=true\` komt de inhoud van de versie mee, herbouwd uit de vastgelegde wijzigingen, en \`stateMatchesHash\`: of de hash van die herbouwde inhoud gelijk is aan \`contentHash\`. Die is null bij een versie zonder hash. Is hij false, dan wijkt de herbouwde inhoud af van wat de versie bij het afsluiten bevatte. Met \`checkState=true\` komt alleen \`stateMatchesHash\` mee, zonder de inhoud. ${VERSION_CLOSING_DOC}`,
+      description: `Eén versie. Met \`includeState=true\` komt de inhoud van de versie mee, herbouwd uit de vastgelegde wijzigingen, en \`stateMatchesHash\`: of de hash van die herbouwde inhoud gelijk is aan \`contentHash\`. Die is null bij een versie zonder hash. Is hij false, dan wijkt de herbouwde inhoud af van wat de versie bij het afsluiten bevatte. Met \`checkState=true\` komt alleen \`stateMatchesHash\` mee, zonder de inhoud. Is de geschiedenis van de versie te groot om op te bouwen, of duurt het opbouwen te lang, dan volgt een 422. Per pod worden maar een paar versies tegelijk opgebouwd: komt deze niet binnen tien seconden aan de beurt, dan volgt een 503 met \`Retry-After\`. Per gebruiker wordt één versie tegelijk opgebouwd en wachten er hooguit vier: een verzoek daarboven krijgt meteen een 429 met \`Retry-After\`. Voor deze aanroep geldt een eigen limiet van 60 verzoeken per minuut per gebruiker. ${VERSION_CLOSING_DOC}`,
       params: assessmentVersionParams,
     },
   }, async (request, reply) => {
+    // Made here, before the first wait: a client that left before the signal
+    // was made is never seen to leave.
+    const { signal } = request
     const { assessmentId, version: versionNum } = request.params
     const includeState = request.query.includeState === 'true'
     const checkState = request.query.checkState === 'true'
@@ -531,7 +541,43 @@ export async function assessmentRoutes(app: FastifyInstance) {
     // says nothing here: it runs ahead of the version numbers.
     const { latestVersion } = result.assessment
     const immutable = latestVersion !== null && versionNum < latestVersion
-    const state = await rebuildState(assessmentId, versionNum, { immutable })
+    let state: unknown
+    try {
+      state = await rebuildState(assessmentId, versionNum, { immutable, user: request.user!.id, signal })
+    } catch (error) {
+      // Nobody is left to answer.
+      if (error instanceof RebuildAbandoned) return reply.status(499).send()
+      if (error instanceof RebuildQueueFull) {
+        return reply.status(429).header('Retry-After', REBUILD_RETRY_AFTER_SECONDS).type('application/problem+json').send({
+          type: 'https://httpproblems.com/http-status/429',
+          title: 'Te veel verzoeken',
+          status: 429,
+          detail: 'Je hebt al te veel versies tegelijk opgevraagd. Wacht tot die zijn opgebouwd.',
+          instance: request.url,
+        })
+      }
+      if (error instanceof RebuildsBusy) {
+        return reply.status(503).header('Retry-After', REBUILD_RETRY_AFTER_SECONDS).type('application/problem+json').send({
+          type: 'https://httpproblems.com/http-status/503',
+          title: 'Tijdelijk niet beschikbaar',
+          status: 503,
+          detail: 'Er worden op dit moment te veel versies tegelijk opgebouwd. Probeer het over tien seconden opnieuw.',
+          instance: request.url,
+        })
+      }
+      if (!(error instanceof ReplayTooLong)) throw error
+      request.log.warn({ assessmentId, version: versionNum, limit: error.message }, 'Version has too long a history to rebuild')
+      return reply.status(422).type('application/problem+json').send({
+        type: 'https://httpproblems.com/http-status/422',
+        title: 'Niet verwerkbaar',
+        status: 422,
+        // A rebuild that ran out of time can be in time on another try.
+        detail: error.message === 'time'
+          ? 'Het opbouwen van deze versie duurde te lang. Probeer het later opnieuw.'
+          : 'De geschiedenis van deze versie is te groot om op te bouwen.',
+        instance: request.url,
+      })
+    }
 
     // Null when the version has no hash to compare with. The hash was taken
     // under the URN the stored state named then, which the edits do not carry.
