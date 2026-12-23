@@ -40,6 +40,8 @@ Tests draaien tegen een echte Postgres. Zet `TEST_DATABASE_URL`, of laat de defa
 | `LIVE_HEARTBEAT_INTERVAL` | `25` | Seconden tussen twee hartslagen als de client er zelf geen kiest. Geclampt op `[1, 300]`. Ongeveer het tempo waarin de echte module straks zelf een bericht stuurt. Wat de ingress tussen twee berichten verdraagt, is wat de proef meet |
 | `LIVE_MAX_MESSAGE_BYTES` | `16384` | Grootste bericht dat een client mag sturen. Geclampt op `[1, 1048576]` |
 | `LIVE_MAX_CONNECTIONS` | `100` | Open live-verbindingen **per pod**, ingelogd of niet. Geclampt op `[1, 10000]` |
+| `VERSION_IDLE_MINUTES` | `15` | Minuten zonder opslag waarna een versie sluit. Geclampt op `[1, 1440]` (zie onder) |
+| `VERSION_MAX_MINUTES` | `60` | Minuten na het openen waarna een versie sluit, ook als er nog gewerkt wordt. Nooit lager dan `VERSION_IDLE_MINUTES`, hoogstens `1440` |
 
 Ongeldige/ontbrekende waarden vallen veilig terug op de default.
 
@@ -69,8 +71,8 @@ dat niet zo, dan was iemand anders eerder. De client krijgt dan een 409 met de a
 ### Een nummer voor een nieuwe versie
 
 Een versie krijgt haar nummer bij het aanmaken: het hoogste nummer van dat assessment
-plus één. Daarna verandert het niet meer, ook niet als dezelfde persoon verder typt en
-die opslagen in dezelfde versie terechtkomen.
+plus één. Daarna verandert het niet meer, ook niet als latere opslagen in dezelfde versie
+terechtkomen.
 
 De server bepaalt het nummer in de transactie van de opslag, nadat de revisieteller is
 opgehoogd. Die stap houdt het assessment vast tot de opslag klaar is, dus twee mensen
@@ -93,6 +95,58 @@ bestaande mee als `previousVersion`. Bij de oudste is dat `null`.
 `GET /versions/:version?includeState=true` bouwt de antwoorden van een versie opnieuw op.
 De server bewaart het resultaat alleen als er een nieuwere versie boven staat. De
 nieuwste kan nog groeien en wordt daarom elke keer opnieuw opgebouwd.
+
+## Een versie is een werksessie
+
+De editor slaat voortdurend op terwijl iemand typt. Kreeg elke opslag een eigen versie,
+dan was de versiegeschiedenis niet te lezen. Daarom bundelt een versie alles wat in één
+**werksessie** is opgeslagen, ook als meerdere leden tegelijk werken.
+
+### Wanneer een versie sluit
+
+Zolang de nieuwste versie open is, komt elke opslag daarin terecht. Ze sluit zodra een
+van deze dingen gebeurt:
+
+- Er is een kwartier niets opgeslagen (standaard, instelbaar met `VERSION_IDLE_MINUTES`).
+- Ze is een uur open, ook als er nog gewerkt wordt (standaard, instelbaar met
+  `VERSION_MAX_MINUTES`).
+- Iemand geeft haar een beschrijving.
+- Iemand herstelt een versie of een antwoord. Dat is ook een opslag met een beschrijving.
+- Een eigenaar vraagt bij het opslaan om een nieuwe versie (`newVersion: true`).
+
+De volgende opslag opent dan een nieuwe versie. Versie 1 is de beginversie. Daar komt
+nooit een latere opslag in terecht.
+
+Haalt iemand de beschrijving weer weg, dan is de versie weer open, als ze nog binnen de
+twee tijdsgrenzen valt.
+
+De regel staat in `joinsRunningVersion` in `src/utils/versionSession.ts`. PostgreSQL meet
+de tijd en niet de pod, zodat een pod met een afwijkende klok geen verschil maakt.
+
+### Wie aan een versie werkte
+
+De versielijst noemt iedereen die aan een versie werkte (`authorNames`), met voorop degene
+die haar opende. Bij elke wijziging staat ook wie haar maakte (`editedByName`, in
+`GET /versions/:version/edits`). De server zoekt de namen op bij het opvragen en kopieert
+ze niet naar de geschiedenis.
+
+Wijzigen twee leden na elkaar hetzelfde antwoord binnen één versie, dan toont het scherm
+alleen het antwoord van vóór die versie en het laatste antwoord. De tussenstap staat nog
+in `assessment_edits`, maar is niet te zien en niet terug te zetten.
+
+### Wie het laatst wijzigde
+
+Een open tabblad vraagt regelmatig of er iets is opgeslagen (`/sync`). Het antwoord zegt
+ook of je dat zelf was (`lastModifiedBySelf`). De server houdt daarvoor bij wie het laatst
+opsloeg, in `assessment_instances.last_modified_by`. Die kolom zelf gaat nooit naar de
+client.
+
+De kolom is leeg bij een assessment dat sinds de invoering niet meer is opgeslagen. Dan
+telt degene die de nieuwste versie opende.
+
+Tijdens een uitrol vult een pod van de vorige release de kolom niet. `lastModifiedBySelf`
+kan dan even niet kloppen. Dat kost hoogstens een keer extra ophalen, want de editor haalt
+de antwoorden altijd op zodra de revisieteller hoger is dan wat het tabblad kent.
 
 ## Wijzigingsregels en herbouwen
 
