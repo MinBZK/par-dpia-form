@@ -45,6 +45,9 @@ function parseNonNegativeInt(value: string | undefined, fallback: number, max: n
   return Math.min(n, max)
 }
 
+const VERSION_MINUTES_CAP = 24 * 60
+const versionIdleMinutes = parsePositiveInt(process.env.VERSION_IDLE_MINUTES, 15, VERSION_MINUTES_CAP)
+
 export const config = {
   port: parseInt(process.env.PORT || '3000', 10),
   host: process.env.HOST || '0.0.0.0',
@@ -106,6 +109,14 @@ export const config = {
     heartbeatInterval: parsePositiveInt(process.env.LIVE_HEARTBEAT_INTERVAL, 25, 300),
     maxMessageBytes: parsePositiveInt(process.env.LIVE_MAX_MESSAGE_BYTES, 16 * 1024, 1024 * 1024),
     maxConnections: parsePositiveInt(process.env.LIVE_MAX_CONNECTIONS, 100, 10000),
+  },
+  // A version collects the saves of one work session. It closes after
+  // idleMinutes without a save, and maxMinutes after it was opened when work
+  // goes on. A maximum below the idle limit would close a version that is
+  // still being typed in, so it is raised to the idle limit.
+  versionSession: {
+    idleMinutes: versionIdleMinutes,
+    maxMinutes: Math.max(versionIdleMinutes, parsePositiveInt(process.env.VERSION_MAX_MINUTES, 60, VERSION_MINUTES_CAP)),
   },
   cors: {
     origin: corsOrigin,

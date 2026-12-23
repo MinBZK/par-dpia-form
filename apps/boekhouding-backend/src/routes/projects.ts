@@ -12,6 +12,7 @@ import { dropRepeatedAnswers, REPEATED_PLACES_LOGGED } from '../utils/answersByI
 import { parsePagination, pageQuerySchema, type PageQuery } from '../utils/pagination.js'
 import { projectParams, dutchSchemaErrorFormatter, STATE_BODY_LIMIT, VERSION_COUNTERS_DOC } from '../utils/routeSchemas.js'
 import { latestVersionNumber } from '../utils/latestVersion.js'
+import { assessmentColumns } from '../utils/assessmentColumns.js'
 
 const LIST_PAGE = { defaultSize: 100, maxSize: 500 }
 
@@ -292,7 +293,7 @@ export async function projectRoutes(app: FastifyInstance) {
     const [assessment] = await db
       .insert(assessmentInstances)
       .values({ projectId, name: finalName, assessmentType, createdBy: userId, cachedState: initialState })
-      .returning()
+      .returning(assessmentColumns)
 
     // Create initial version checkpoint
     const [initialVersion] = await db.insert(assessmentVersions).values({
