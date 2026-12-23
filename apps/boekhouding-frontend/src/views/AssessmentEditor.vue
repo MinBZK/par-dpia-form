@@ -168,7 +168,7 @@ interface SyncToast {
   message: string
   action?: () => void
   actionLabel?: string
-  kind?: 'failure'
+  kind?: 'failure' | 'offer'
 }
 let unmounted = false
 const syncToast = ref<SyncToast | null>(null)
@@ -263,6 +263,12 @@ watch(() => conflictState.active, (active) => {
   if (active) dismissSyncToast()
 })
 
+// The offer to update goes with what it held back. A save can drop that without
+// the button being used: a refused one takes the whole state of the server in.
+watch(sync.heldBackDropped, () => {
+  if (syncToast.value?.kind === 'offer') dismissSyncToast()
+})
+
 // Watch for remote changes via sync polling
 watch(
   [() => collaborationStore.assessmentVersion, () => collaborationStore.assessmentUpdatedAt],
@@ -297,7 +303,7 @@ watch(
           showSyncToast('Informatie bijgewerkt')
         }
         // 'conflict' outcome opens ConflictResolutionDialog automatically; 'stale' is silently ignored.
-      })
+      }, { kind: 'offer' })
     } else if (result.backgroundMerged > 0) {
       showSyncToast(formatBackgroundMessage(result.backgroundSectionLabels))
     }
