@@ -1,18 +1,25 @@
 const STATE_KEYS = ['$schema', 'metadata', 'answers', '_prescanAnswers'] as const
 const METADATA_KEYS = ['urn', 'createdAt', 'createdBy', 'completedTasks'] as const
 
+const CREATED_BY_KEYS = ['name', 'email'] as const
+const ANSWER_KEYS = ['value', 'lastEditedAt', 'lastEditedBy'] as const
+
+// The names come from the request and end up in a log line.
+const MAX_REPORTED = 20
+const MAX_REPORTED_LENGTH = 100
+
 function pick(
   source: Record<string, unknown>,
   keys: readonly string[],
-  dropped: string[],
+  dropped: Set<string>,
   prefix = '',
 ): Record<string, unknown> {
   const result: Record<string, unknown> = {}
   for (const key of Object.keys(source)) {
     if (keys.includes(key)) {
       result[key] = source[key]
-    } else {
-      dropped.push(`${prefix}${key}`)
+    } else if (dropped.size < MAX_REPORTED) {
+      dropped.add(`${prefix}${key.slice(0, MAX_REPORTED_LENGTH)}`)
     }
   }
   return result
@@ -20,6 +27,23 @@ function pick(
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+// Object.fromEntries defines its keys where an assignment would run the
+// `__proto__` setter, so a `__proto__` key is still there for the schema to reject.
+function mapValues(source: Record<string, unknown>, fn: (value: unknown) => unknown): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(source).map(([key, value]) => [key, fn(value)]))
+}
+
+// Anything that is not an object stays as it is: a row holds numbers next to its
+// answers, and the schema judges the rest.
+function pickAnswers(answers: unknown, dropped: Set<string>): unknown {
+  if (!isPlainObject(answers)) return answers
+  const pickAnswer = (value: unknown) =>
+    isPlainObject(value) ? pick(value, ANSWER_KEYS, dropped, 'answer.') : value
+  return mapValues(answers, (value) => Array.isArray(value)
+    ? value.map((row) => isPlainObject(row) ? mapValues(row, pickAnswer) : row)
+    : pickAnswer(value))
 }
 
 /**
@@ -42,10 +66,17 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 export function stripUnknownStateKeys(state: unknown): { state: unknown; dropped: string[] } {
   if (!isPlainObject(state)) return { state, dropped: [] }
 
-  const dropped: string[] = []
+  const dropped = new Set<string>()
   const result = pick(state, STATE_KEYS, dropped)
   if (isPlainObject(result.metadata)) {
-    result.metadata = pick(result.metadata, METADATA_KEYS, dropped, 'metadata.')
+    const metadata = pick(result.metadata, METADATA_KEYS, dropped, 'metadata.')
+    if (isPlainObject(metadata.createdBy)) {
+      metadata.createdBy = pick(metadata.createdBy, CREATED_BY_KEYS, dropped, 'metadata.createdBy.')
+    }
+    result.metadata = metadata
   }
-  return { state: result, dropped }
+  for (const key of ['answers', '_prescanAnswers']) {
+    if (key in result) result[key] = pickAnswers(result[key], dropped)
+  }
+  return { state: result, dropped: [...dropped] }
 }
