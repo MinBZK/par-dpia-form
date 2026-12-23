@@ -1020,3 +1020,67 @@ describe('syncFailing — reporting a sync that stays stuck', () => {
     store.stopPolling()
   })
 })
+
+describe('polling that ends while a poll is still out', () => {
+  function deferred<T>() {
+    let resolve!: (value: T) => void
+    const promise = new Promise<T>((r) => { resolve = r })
+    return { promise, resolve }
+  }
+
+  async function pollingStore() {
+    const store = await freshStore()
+    store.assessmentId = 'assessment-1'
+    vi.useFakeTimers()
+    store.startPolling()
+    return store
+  }
+
+  it('asks nothing more once the session has expired on a scheduled poll', async () => {
+    mockSyncGet.mockRejectedValue(new FakeSessionExpiredError())
+    await pollingStore()
+
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(mockSyncGet).toHaveBeenCalledTimes(1)
+
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(mockSyncGet).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not come back to life after reset()', async () => {
+    const answer = deferred<unknown>()
+    mockSyncGet.mockReturnValueOnce(answer.promise)
+    const store = await pollingStore()
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    store.reset()
+    answer.resolve(syncResponse())
+    await vi.advanceTimersByTimeAsync(0)
+    store.assessmentId = 'assessment-2'
+    await vi.advanceTimersByTimeAsync(60_000)
+
+    expect(mockSyncGet).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps one rhythm when polling is started again meanwhile', async () => {
+    const answer = deferred<unknown>()
+    mockSyncGet.mockReturnValueOnce(answer.promise)
+    mockSyncGet.mockResolvedValue(syncResponse())
+    mockCommentsList.mockResolvedValue(commentsResponse())
+    const store = await pollingStore()
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    store.startPolling()
+    await vi.advanceTimersByTimeAsync(5_000)
+    answer.resolve(syncResponse())
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(mockSyncGet).toHaveBeenCalledTimes(2)
+
+    await vi.advanceTimersByTimeAsync(9_000)
+    expect(mockSyncGet).toHaveBeenCalledTimes(2)
+
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(mockSyncGet).toHaveBeenCalledTimes(3)
+    store.stopPolling()
+  })
+})

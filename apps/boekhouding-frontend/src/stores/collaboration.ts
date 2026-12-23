@@ -23,6 +23,8 @@ export const useCollaborationStore = defineStore('collaboration', () => {
   const syncFailing = ref(false)
 
   let pollTimer: ReturnType<typeof setTimeout> | null = null
+  // Bumped by stopPolling(), so a loop that was waiting for its poll knows it has ended.
+  let pollRun = 0
   let visibilityHandler: (() => void) | null = null
   let isPolling = false
   let consecutiveFailures = 0
@@ -217,8 +219,10 @@ export const useCollaborationStore = defineStore('collaboration', () => {
   // Recursive setTimeout — guarantees POLL_INTERVAL_MS between end of one poll and start of the next, preventing
   // cascading delays when polls are slow.
   async function schedulePoll() {
+    const run = pollRun
     if (document.visibilityState === 'visible') {
       await pollForUpdates()
+      if (run !== pollRun) return
     }
     pollTimer = setTimeout(schedulePoll, POLL_INTERVAL_MS)
   }
@@ -238,6 +242,7 @@ export const useCollaborationStore = defineStore('collaboration', () => {
   }
 
   function stopPolling() {
+    pollRun++
     if (pollTimer) {
       clearTimeout(pollTimer)
       pollTimer = null
