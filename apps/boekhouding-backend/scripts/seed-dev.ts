@@ -1,11 +1,39 @@
 import { drizzle } from 'drizzle-orm/postgres-js'
-import { eq, and, inArray } from 'drizzle-orm'
+import { eq, and, inArray, sql } from 'drizzle-orm'
 import postgres from 'postgres'
 import { config } from '../src/config.js'
-import { users, projects, projectMembers, assessmentInstances, assessmentVersions, comments } from '../src/db/schema.js'
+import { users, projects, projectMembers, assessmentInstances, assessmentVersions, assessmentEdits, comments } from '../src/db/schema.js'
+import { diffStates } from '../src/utils/diffStates.js'
+import { stateUrn, versionHash } from '../src/utils/versionHash.js'
 
 const queryClient = postgres(config.databaseUrl)
 const db = drizzle(queryClient)
+
+type SeedVersion = { state: unknown; createdBy: string; changeDescription?: string }
+
+// Writes the versions the way the app does, so the history can show and
+// rebuild them: the first one holds the state it starts with, a later one the
+// edits that lead from the version before it to its own state. Every version
+// but the last is closed. So is a first version that is the only one: in the
+// app no save goes into version 1. A last version after it is the running one
+// and gets no description: the app leaves a described version unclosed only
+// after a restore.
+async function seedVersions(assessmentInstanceId: string, versions: SeedVersion[]) {
+  for (const [index, { state, createdBy, changeDescription }] of versions.entries()) {
+    const closed = index === 0 || index < versions.length - 1
+    const [version] = await db.insert(assessmentVersions).values({
+      assessmentInstanceId,
+      version: index + 1,
+      createdBy,
+      changeDescription,
+      ...(closed && { closedAt: sql`now()`, contentHash: versionHash(state), contentUrn: stateUrn(state) }),
+    }).returning()
+    const edits = index === 0
+      ? [{ fieldId: '__initial__', editType: 'initial_state', oldValue: null, newValue: state, editedBy: createdBy }]
+      : diffStates(versions[index - 1].state, state, createdBy)
+    await db.insert(assessmentEdits).values(edits.map((edit) => ({ ...edit, assessmentVersionId: version.id })))
+  }
+}
 
 const now = new Date().toISOString()
 const OUTPUT_SCHEMA = 'https://github.com/MinBZK/par-dpia-form/blob/main/schemas/assessment-output.v2.schema.json'
@@ -53,21 +81,18 @@ const prescanState = {
     urn: PRESCAN_URN,
   },
   answers: {
-    '0.1': { value: 'false', lastEditedAt: now, lastEditedBy: sam.email },
+    '0.1': { value: 'false', lastEditedAt: now },
     '0.2': {
       value: 'Het aanvraagportaal subsidies is een webapplicatie waarmee burgers en ondernemers subsidieaanvragen kunnen indienen bij RVO. Het systeem verwerkt NAW-gegevens, KvK-nummers, financiële gegevens en projectplannen. De applicatie draait op de Rijkscloud en wordt beheerd door het team Digitale Dienstverlening.',
       lastEditedAt: now,
-      lastEditedBy: sam.email,
     },
     '0.3': {
       value: 'Het doel is het vereenvoudigen en versnellen van het subsidieaanvraagproces. Burgers en ondernemers kunnen 24/7 aanvragen indienen, de status volgen en communiceren met behandelaars. Dit vervangt het huidige papieren proces.',
       lastEditedAt: now,
-      lastEditedBy: noor.email,
     },
     '0.4': {
       value: 'Rechtsgrond wettelijke verplichting',
       lastEditedAt: now,
-      lastEditedBy: noor.email,
     },
   },
 }
@@ -81,12 +106,9 @@ const [prescanInstance] = await db.insert(assessmentInstances).values({
   cachedState: prescanState,
 }).returning()
 
-await db.insert(assessmentVersions).values({
-  assessmentInstanceId: prescanInstance.id,
-  version: 1,
-  createdBy: sam.id,
-  changeDescription: 'Eerste versie met basisgegevens ingevuld',
-})
+await seedVersions(prescanInstance.id, [
+  { state: prescanState, createdBy: sam.id, changeDescription: 'Eerste versie met basisgegevens ingevuld' },
+])
 
 console.log('Project created:', projectPrescan.name)
 
@@ -113,12 +135,10 @@ const dpiaStateV2 = {
     '0': {
       value: 'Deze DPIA is opgesteld in het kader van de voorgenomen plaatsing van intelligente camera\'s in het stationsgebied Utrecht Centraal. De camera\'s maken gebruik van beeldherkenning voor het detecteren van verdacht gedrag en crowdmanagement.',
       lastEditedAt: now,
-      lastEditedBy: noor.email,
     },
     '1.1': {
       value: 'De gemeente Utrecht wil in samenwerking met NS en de politie intelligent cameratoezicht implementeren op het stationsgebied. Het systeem analyseert real-time beelden om verdachte situaties te detecteren, drukte te monitoren en bij incidenten snel te kunnen reageren. Er worden circa 45 camera\'s geplaatst die 24/7 beelden vastleggen.',
       lastEditedAt: now,
-      lastEditedBy: noor.email,
     },
   },
 }
@@ -132,19 +152,15 @@ const [dpiaInstance] = await db.insert(assessmentInstances).values({
   cachedState: dpiaStateV2,
 }).returning()
 
-await db.insert(assessmentVersions).values([
-  {
-    assessmentInstanceId: dpiaInstance.id,
-    version: 1,
-    createdBy: noor.id,
-    changeDescription: 'Inleiding toegevoegd',
-  },
-  {
-    assessmentInstanceId: dpiaInstance.id,
-    version: 2,
-    createdBy: noor.id,
-    changeDescription: 'Voorstel uitgewerkt met details over camerasysteem',
-  },
+const dpiaStateV1 = {
+  ...dpiaStateV2,
+  metadata: { ...dpiaStateV2.metadata, completedTasks: ['0'] },
+  answers: { '0': dpiaStateV2.answers['0'] },
+}
+
+await seedVersions(dpiaInstance.id, [
+  { state: dpiaStateV1, createdBy: noor.id, changeDescription: 'Inleiding toegevoegd' },
+  { state: dpiaStateV2, createdBy: noor.id },
 ])
 
 // Give Sam a commenter role on the DPIA project (upgrade from viewer)
@@ -239,22 +255,18 @@ const iamaState = {
     '1.1.1': {
       value: 'De jeugdzorgregio ervaart dat risicovolle gezinssituaties soms te laat in beeld komen. Het voornemen is een algoritme in te zetten dat op basis van bestaande dossiergegevens vroegtijdig risicosignalen herkent, zodat eerder passende hulp kan worden geboden.',
       lastEditedAt: now,
-      lastEditedBy: sam.email,
     },
     '1.1.2': {
       value: 'Hoofddoel: tijdige en passende hulp aan kwetsbare gezinnen. Subdoelen: gerichtere inzet van schaarse capaciteit en het verminderen van het aantal gemiste signalen.',
       lastEditedAt: now,
-      lastEditedBy: sam.email,
     },
     '1.2.1': {
       value: 'Veiligheid en welzijn van kinderen, tijdige hulpverlening, en gelijke behandeling van gezinnen.',
       lastEditedAt: now,
-      lastEditedBy: noor.email,
     },
     '1.2.2': {
       value: 'Privacy en gezinsleven, non-discriminatie, en het recht op een eerlijke en transparante behandeling door de overheid.',
       lastEditedAt: now,
-      lastEditedBy: noor.email,
     },
   },
 }
@@ -268,19 +280,14 @@ const [iamaInstance] = await db.insert(assessmentInstances).values({
   cachedState: iamaState,
 }).returning()
 
-await db.insert(assessmentVersions).values([
-  {
-    assessmentInstanceId: iamaInstance.id,
-    version: 1,
-    createdBy: sam.id,
-    changeDescription: 'Deel 1 – aanleiding en doelstelling ingevuld',
-  },
-  {
-    assessmentInstanceId: iamaInstance.id,
-    version: 2,
-    createdBy: noor.id,
-    changeDescription: 'Publieke waarden (positief en negatief geraakt) aangevuld',
-  },
+const iamaStateV1 = {
+  ...iamaState,
+  answers: { '1.1.1': iamaState.answers['1.1.1'], '1.1.2': iamaState.answers['1.1.2'] },
+}
+
+await seedVersions(iamaInstance.id, [
+  { state: iamaStateV1, createdBy: sam.id, changeDescription: 'Deel 1 - aanleiding en doelstelling ingevuld' },
+  { state: iamaState, createdBy: noor.id },
 ])
 
 console.log('Project created:', projectIama.name)
