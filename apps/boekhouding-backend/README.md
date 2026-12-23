@@ -176,6 +176,26 @@ JSON-tekst in een stateless-bericht van Hocuspocus, één object met een `type`:
 - `{"type":"heartbeat"}`: elke `LIVE_HEARTBEAT_INTERVAL` seconden naar elke ingelogde
   verbinding. De provider verbindt zelf opnieuw na 30 seconden zonder bericht, en een
   websocket-ping laat een browser niet aan de pagina zien.
+- `{"type":"changed","revision":<n>}`: na een opslag die het assessment naar revisie
+  `<n>` bracht (`currentVersion`). Een versie of één veld herstellen en een sectie
+  afronden zijn ook zo'n opslag.
+- `{"type":"changed"}`: na een wijziging in de opmerkingen. Dat is een opmerking of
+  een antwoord plaatsen, bewerken, oplossen, heropenen of verwijderen.
+
+`changed` zegt alleen dat er iets op te halen is. Er staat geen inhoud in en niet wie
+het deed: het tabblad haalt de wijziging zelf op via REST, met zijn eigen rechten. De
+server stuurt het signaal nadat de wijziging in de database staat, nooit vanuit een
+transactie, naar elke verbinding op dat assessment in deze pod. Ook de tabbladen van
+wie de wijziging deed krijgen het. De server weet niet uit welk tabblad een verzoek
+kwam, en een tweede tabblad van dezelfde persoon moet ook bijwerken. Het signaal kan
+eerder bij het tabblad zijn dan het antwoord op het REST-verzoek. Aan de revisie ziet
+een tabblad of het die opslag al kent.
+
+Er gaat geen signaal uit bij een opslag die geen nieuwe revisie geeft (er veranderde
+geen antwoord, of alleen de naam), bij een beschrijving bij een versie en bij een
+verzoek dat wordt geweigerd. Lukt het versturen niet, dan slaagt het verzoek toch en
+staat er `Live: signal failed` in de log. Het tabblad vindt de wijziging dan bij zijn
+volgende poll.
 
 De server neemt in deze fase zelf geen stateless-berichten van clients aan: hij negeert
 ze.
@@ -393,6 +413,7 @@ een intern id of iets van de aanwezigheid.
 | `error` | `Live: login failed` | `error`, `cause` en `code`: de klassenaam van de fout, die van de oorzaak en de SQLSTATE. Nooit de fout zelf, want daarin staan de parameters van de query |
 | `error` | `Live: access check failed` | Dezelfde velden |
 | `error` | `Live: closing Hocuspocus failed` | Dezelfde velden |
+| `error` | `Live: signal failed` | Dezelfde velden. Het signaal `changed` ging niet uit. Het verzoek dat de wijziging deed, slaagde wel |
 
 Een geweigerde login staat op `info`: bij een storing van Keycloak of na een rollout
 kloppen alle open tabbladen tegelijk aan, en dat hoort de log niet te vullen met
@@ -451,6 +472,10 @@ hierboven gelden per pod. Met één replica speelt dat alleen tijdens een rollou
 dan sluit de oude pod zijn verbindingen en komen ze op de nieuwe weer bij elkaar. Wie
 naar meer replica's wil, moet dit eerst oplossen.
 
+Ook het signaal `changed` bereikt alleen de tabbladen op dezelfde pod. Tijdens een
+rollout is de poll het vangnet: een tabblad op de andere pod, of een tabblad dat net
+opnieuw verbindt, ziet de wijziging bij zijn volgende poll.
+
 ## Rate limit: per gebruiker, anders per IP
 
 De sleutel bepaalt zowel de emmer als het budget. Verifieert het bearer-token
@@ -472,6 +497,36 @@ Een open assessment-tabblad pollt elke 10 seconden en doet daarbij twee requests
 300 per IP was de emmer leeg rond 25 gelijktijdige gebruikers op één adres. Nu heeft
 elke ingelogde gebruiker zijn eigen budget, ongeacht met hoeveel collega's hij het
 adres deelt.
+
+Met een live-verbinding wordt dat minder. Een verbonden tabblad pollt nog elke 30
+seconden, dus **4 requests per minuut** zolang er niets gebeurt. Het signaal `changed`
+haalt de volgende poll naar voren, maar nooit dichter dan 10 seconden op de vorige. Een
+verbonden tabblad doet dus nooit meer requests dan een tabblad zonder verbinding. De
+poll blijft het vangnet: zonder verbinding, of met `LIVE_ENABLED` uit, pollt een
+tabblad elke 10 seconden zoals hierboven.
+
+Een poll die een signaal naar voren haalt, wacht daarbovenop een willekeurige tijd
+tussen 0 en 1 seconde, voor elke poll opnieuw getrokken. Eén opslag bereikt alle
+tabbladen op het assessment in hetzelfde ogenblik. Zonder die spreiding vragen ze
+allemaal tegelijk dezelfde gegevens op, en dat komt samen op een databasepool van 20
+verbindingen. De gewone timer van een tabblad krijgt die wachttijd niet.
+
+Wat dat oplevert, hangt af van hoe de collega werkt. De eerste wijziging na een rustig
+moment is er binnen een seconde of twee. Slaat een collega aan één stuk door op, dan
+volgt een tabblad dat ongeveer elke 10 seconden: dichter op de vorige poll komt de
+volgende niet. Een signaal dat niet aankomt (de collega zit op een andere pod, of de
+verbinding van het tabblad is al dood en het tabblad heeft dat nog niet gemerkt) laat
+het aan de poll van 30 seconden.
+
+Mislukt een poll, of laat het tabblad de opmerkingen uit het antwoord vallen omdat het
+zelf op dat moment iets aan de opmerkingen veranderde, dan komt de volgende poll na 10
+seconden, ook met een verbinding. Wat die poll miste, wordt niet opnieuw gemeld. Blijft
+het mislukken, dan pollt het tabblad elke 10 seconden en staat de melding dat de
+gegevens verouderd kunnen zijn er 20 seconden na de eerste mislukte poll, net als
+zonder verbinding. Een verbonden tabblad waar niets gebeurt, merkt een storing van de
+REST-API pas bij zijn eerstvolgende poll: tot 30 seconden later waar dat 10 was. De
+tussentijden meet het tabblad in verstreken tijd, niet op de klok van het systeem, dus
+een klok die wordt teruggezet houdt het pollen niet op.
 
 Over de hoogte van beide getallen:
 
