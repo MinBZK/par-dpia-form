@@ -46,6 +46,9 @@ importers:
       '@fastify/swagger-ui':
         specifier: ^6.1.5
         version: 6.1.5
+      '@overheid-assessment/sync':
+        specifier: workspace:*
+        version: link:../../packages/assessment-sync
       ajv:
         specifier: ^8.18.0
         version: 8.20.0
@@ -64,6 +67,9 @@ importers:
       postgres:
         specifier: ^4.3.0
         version: 4.3.0
+      yjs:
+        specifier: 13.6.33
+        version: 13.6.33
     devDependencies:
       '@types/node':
         specifier: ^26.6.12
