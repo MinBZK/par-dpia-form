@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto'
 import type { Plugin } from 'vite'
 
+import { makeInlineHtmlSafe } from './htmlSafeInline'
+
 // CSP directives shared between the <meta> (in the single-file HTML) and the
 // nginx header. `font-src`/`img-src` allow `data:` because the single-file build
 // inlines the favicon and some assets as data URIs.
@@ -82,8 +84,9 @@ export function cspHashPlugin(): Plugin {
               'csp-hash-standalone must run after the single-file inlining (found an external script/stylesheet).',
             )
           }
-          const { metaCsp, headerCsp } = buildStandaloneCsp(html)
-          chunk.source = injectMeta(html, metaCsp)
+          const safeHtml = makeInlineHtmlSafe(html)
+          const { metaCsp, headerCsp } = buildStandaloneCsp(safeHtml)
+          chunk.source = injectMeta(safeHtml, metaCsp)
           this.emitFile({
             type: 'asset',
             fileName: 'csp-standalone.conf',
