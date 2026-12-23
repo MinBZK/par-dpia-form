@@ -78,4 +78,43 @@ describe('stripUnknownStateKeys', () => {
     expect(input).toHaveProperty('taskState')
     expect(input.metadata).toHaveProperty('activeNamespace')
   })
+
+  it('drops what the schema does not define inside an answer, a row and createdBy', () => {
+    const at = '2026-01-01T00:00:00.000Z'
+    const known = { value: ['a'], lastEditedAt: at, lastEditedBy: 'Sam' }
+    const { state, dropped } = stripUnknownStateKeys({
+      metadata: { createdBy: { name: 'Sam', email: 'sam@example.com', role: 1 } },
+      answers: {
+        '0.1': { ...known, timestamp: at },
+        '6.1.1': [{ _index: 2, '6.1': 0, '6.1.1.1': { ...known, timestamp: at, extra: [1] } }],
+      },
+      _prescanAnswers: { '0.1': { ...known, extra: { a: 1 } } },
+    })
+    expect(state).toEqual({
+      metadata: { createdBy: { name: 'Sam', email: 'sam@example.com' } },
+      answers: { '0.1': known, '6.1.1': [{ _index: 2, '6.1': 0, '6.1.1.1': known }] },
+      _prescanAnswers: { '0.1': known },
+    })
+    expect(dropped).toEqual(['metadata.createdBy.role', 'answer.timestamp', 'answer.extra'])
+  })
+
+  it('leaves malformed answers for the schema to reject', () => {
+    const malformed = { answers: { '0.1': 'tekst', '2.1': ['geen rij', null] }, _prescanAnswers: 'tekst' }
+    expect(stripUnknownStateKeys(malformed).state).toEqual(malformed)
+  })
+
+  it('keeps a __proto__ key visible for the schema to reject', () => {
+    const { state } = stripUnknownStateKeys(JSON.parse('{"answers":{"__proto__":{"value":"x"},"2.1":[{"__proto__":{"value":"x"}}]}}'))
+    const { answers } = state as { answers: Record<string, unknown> }
+    expect(Object.keys(answers)).toEqual(['__proto__', '2.1'])
+    expect(Object.keys((answers['2.1'] as object[])[0])).toEqual(['__proto__'])
+  })
+
+  it('bounds what it reports', () => {
+    const { dropped } = stripUnknownStateKeys(
+      Object.fromEntries(Array.from({ length: 50 }, (_, i) => [`${i}`.padEnd(200, 'x'), 1])),
+    )
+    expect(dropped).toHaveLength(20)
+    expect(dropped[0]).toHaveLength(100)
+  })
 })
