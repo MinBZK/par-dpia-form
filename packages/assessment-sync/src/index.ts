@@ -11,6 +11,7 @@ export {
   taskIdOf,
 } from './address.js'
 export type { ParsedAnswerAddress, Row } from './address.js'
+export { changesOf } from './changes.js'
 export { checkDoc, orphansOf } from './check.js'
 export { InvalidAddressError, InvalidStateError, MalformedDocError } from './errors.js'
 export { LAYOUT_VERSION, answerText, readAnswer } from './layout.js'
