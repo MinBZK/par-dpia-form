@@ -70,6 +70,22 @@ function diffGroupedArrays(
       const newVal = newEl?.[childKey]
 
       if (JSON.stringify(oldVal) !== JSON.stringify(newVal)) {
+        // The index of the parent row (see the schema): the row itself moved. The
+        // version history hides these edits, so an answer must never end up here.
+        const isParentLink = parentKey.startsWith(`${childKey}.`) &&
+          [oldVal, newVal].every(value => value === undefined || typeof value === 'number')
+        if (isParentLink) {
+          const rowId = `${parentKey}[${idx}]`
+          edits.push({
+            fieldId: urn ? buildFieldUrn(urn, rowId) : rowId,
+            editType: 'instance_moved',
+            editedBy,
+            oldValue: { [childKey]: oldVal ?? null },
+            newValue: { [childKey]: newVal ?? null },
+          })
+          continue
+        }
+
         const instanceId = `${childKey}[${idx}]`
         const fieldId = urn ? buildFieldUrn(urn, instanceId) : instanceId
         edits.push({

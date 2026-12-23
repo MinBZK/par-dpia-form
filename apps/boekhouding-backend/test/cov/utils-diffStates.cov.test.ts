@@ -373,3 +373,35 @@ describe('diffStates — completedTasks', () => {
     expect(diffStates(state, state, USER)).toHaveLength(0)
   })
 })
+
+describe('diffStates — the parent row of a nested row', () => {
+  const state = (row: Record<string, unknown>, urn?: string) =>
+    ({ metadata: { urn }, answers: { '6.1.1': [{ _index: 1, ...row }] } })
+
+  it('records a changed parent row on the row itself', () => {
+    expect(diffStates(state({}), state({ '6.1': 0 }, URN), USER)).toEqual([{
+      fieldId: buildFieldUrn(URN, '6.1.1[1]'),
+      editType: 'instance_moved',
+      editedBy: USER,
+      oldValue: { '6.1': null },
+      newValue: { '6.1': 0 },
+    }])
+    expect(diffStates(state({ '6.1': 0 }), state({}), USER)).toEqual([{
+      fieldId: '6.1.1[1]',
+      editType: 'instance_moved',
+      editedBy: USER,
+      oldValue: { '6.1': 0 },
+      newValue: { '6.1': null },
+    }])
+  })
+
+  it('records a number that replaces an answer as an answer change', () => {
+    const answer = { value: 'Partij' }
+    expect(diffStates(state({ '6.1.1.1': answer }), state({ '6.1.1.1': 0 }), USER)).toEqual([
+      { fieldId: '6.1.1.1[1]', editType: 'answer_change', editedBy: USER, oldValue: answer, newValue: 0 },
+    ])
+    expect(diffStates(state({ '6.1': answer }), state({ '6.1': 0 }), USER)).toEqual([
+      { fieldId: '6.1[1]', editType: 'answer_change', editedBy: USER, oldValue: answer, newValue: 0 },
+    ])
+  })
+})
