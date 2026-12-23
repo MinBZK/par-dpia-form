@@ -117,7 +117,11 @@ function isShown(
     isShown(other.taskId, other.id, taskStore, answerStore, known)
 
   const ownConditionsHold = conditionsHold(task, (conditionTaskId) => {
-    const relatedInstance = taskStore.findRelatedInstance(conditionTaskId, instanceId)
+    // Outside a repeatable the instance id is the task id. Such a question holds
+    // for every row, while findRelatedInstance only looks within one row.
+    const relatedInstance =
+      taskStore.getInstanceById(conditionTaskId) ??
+      taskStore.findRelatedInstance(conditionTaskId, instanceId)
     if (!relatedInstance) return undefined
     return isInstanceShown(relatedInstance) ? answerStore.getAnswer(relatedInstance.id) : null
   })

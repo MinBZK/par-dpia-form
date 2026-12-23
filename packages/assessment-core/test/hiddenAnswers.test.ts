@@ -131,6 +131,21 @@ describe('the answer to a question that is not shown is no condition for another
   })
 })
 
+describe('a condition outside the rows holds for every row', () => {
+  it.each(['12.1', '12.2', '12.3'])('DPIA %s', async (group) => {
+    open(FormType.DPIA)
+    const rows = `${group}.2`
+    const field = taskStore.taskById(rows).childrenIds.at(-1)
+    taskStore.addRepeatableTaskInstance(rows, group)
+    fill({ [`${group}.1`]: 'true', [`${field}[0]`]: 'Tekst in rij een', [`${field}[1]`]: 'Tekst in rij twee' })
+    expect(await exportsHolding('Tekst in rij twee')).toEqual(EVERYWHERE)
+
+    fill({ [`${group}.1`]: 'false' })
+    expect(taskStore.getInstanceIdsForTask(rows).map(isShown)).toEqual([false, false])
+    expect(await exportsHolding('Tekst in rij')).toEqual([])
+  })
+})
+
 describe('hiding a question leaves its answer in the store', () => {
   it.each([
     ['DPIA', FormType.DPIA, '2.1.6[0]', 'true', 'false', { '2.1.7[0]': 'Bron', '2.1.8[0]': 'Dienst' }],

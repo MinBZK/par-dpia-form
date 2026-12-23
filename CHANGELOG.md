@@ -25,6 +25,8 @@ build) staan kort onder "Onder de motorkap".
 * Een antwoord op een vraag die niet getoond wordt, laat geen andere vraag
   meer verschijnen. Zo bleef in de IAMA de vraag naar de wettelijke grondslag
   (1.3.4) staan als je bij 1.3.1 alsnog "Ja" koos.
+* Kies je bij vraag 12 van de DPIA "Nee", dan verdwijnen alle rijen die je
+  daar had toegevoegd uit beeld. Eerst was dat alleen de eerste rij.
 
 ### Onder de motorkap
 
