@@ -554,6 +554,113 @@ describe('useFieldCommentIndicators', () => {
     })
   })
 
+  // With live presence FormField renders a row of its own under the field,
+  // with an empty element at its end for what the host adds to a question.
+  describe('a field that keeps a place for the button in its own row', () => {
+    // A question as FormField renders it with presence: label, field, row.
+    function question(id: string): { parts: HTMLElement[]; label: HTMLElement; field: HTMLElement; row: HTMLElement; holder: HTMLElement } {
+      const { container, label } = makeLabel({ id: `label-x-${id}`, withLabelContainer: true, withPlainField: true })
+      const row = document.createElement('nldd-container')
+      row.className = 'form-field__footer'
+      const colleagues = document.createElement('div')
+      colleagues.className = 'form-field__colleagues'
+      const holder = document.createElement('div')
+      holder.id = `actions-x-${id}`
+      holder.className = 'form-field__actions'
+      row.append(colleagues, holder)
+      const parts = [...container.children, row] as HTMLElement[]
+      return { parts, label, field: container.querySelector<HTMLElement>('.field-group')!, row, holder }
+    }
+
+    function page(...ids: string[]) {
+      const container = document.createElement('div')
+      const questions = ids.map(question)
+      for (const q of questions) container.append(...q.parts)
+      document.body.appendChild(container)
+      return { container, questions }
+    }
+
+    it('puts the button in that place and makes no row of its own', () => {
+      const { container, questions: [first, second] } = page('1.1', '2.2')
+      const { api } = mountHarness({ container })
+
+      for (const [q, id] of [[first, '1.1'], [second, '2.2']] as const) {
+        expect([...q.holder.children]).toEqual([api.buttonFor(id)])
+        expect(api.buttonFor(id)!.classList.contains('comment-field-label__btn')).toBe(true)
+        // The row is still what follows the field, with the place at its end.
+        expect(q.field.nextElementSibling).toBe(q.row)
+        expect(q.row.lastElementChild).toBe(q.holder)
+      }
+      // Nothing came between the row of one question and the label of the next.
+      expect(first.row.nextElementSibling).toBe(second.label.parentElement)
+      expect(second.row.nextElementSibling).toBeNull()
+      expect(container.querySelector('.comment-field-row')).toBeNull()
+      expect(container.querySelectorAll('nldd-button')).toHaveLength(2)
+    })
+
+    it('keeps one button there over later scans, and updates it', async () => {
+      const { container, questions: [q] } = page('1.1')
+      const store = useCollaborationStore()
+      const { api } = mountHarness({ container })
+      const btn = api.buttonFor('1.1')!
+
+      store.threads = [thread({ fieldId: '1.1', id: 't1' })]
+      await nextTick()
+      api.scanAndInject()
+
+      expect([...q.holder.children]).toEqual([btn])
+      expect(badgeNumber(btn)).toBe('1')
+      expect(container.querySelector('.comment-field-row')).toBeNull()
+    })
+
+    it('leaves the place empty for someone who cannot comment, until there is a comment to read', async () => {
+      const { container, questions: [q] } = page('1.1')
+      const store = useCollaborationStore()
+      const { api } = mountHarness({ container, canComment: false })
+      expect(q.holder.children).toHaveLength(0)
+      expect(container.querySelector('.comment-field-row')).toBeNull()
+
+      store.threads = [thread({ fieldId: '1.1', id: 't1' })]
+      await nextTick()
+      expect([...q.holder.children]).toEqual([api.buttonFor('1.1')])
+
+      store.threads = []
+      await nextTick()
+      expect(q.holder.children).toHaveLength(0)
+      expect(api.buttonFor('1.1')).toBeUndefined()
+    })
+
+    it('takes the button away when the field leaves the page, and when the editor closes', () => {
+      const { container, questions: [first, second] } = page('1.1', '2.2')
+      const { api, wrapper } = mountHarness({ container })
+      const gone = api.buttonFor('2.2')!
+
+      for (const part of second.parts) part.remove()
+      api.scanAndInject()
+      expect(api.buttonFor('2.2')).toBeUndefined()
+      expect(gone.isConnected).toBe(false)
+      expect(first.holder.children).toHaveLength(1)
+
+      wrapper.unmount()
+      expect(first.holder.children).toHaveLength(0)
+      // The row is the form's, it stays.
+      expect(first.row.isConnected).toBe(true)
+    })
+
+    it('gives a question without that place a row of its own, next to one that has it', () => {
+      const { container, questions: [withPlace] } = page('1.1')
+      const { container: plain } = makeLabel({ id: 'label-x-2.2', withLabelContainer: true, withPlainField: true })
+      container.append(...plain.children)
+      const { api } = mountHarness({ container })
+
+      expect([...withPlace.holder.children]).toEqual([api.buttonFor('1.1')])
+      const rows = container.querySelectorAll('.comment-field-row')
+      expect(rows).toHaveLength(1)
+      expect([...rows[0].children]).toEqual([api.buttonFor('2.2')])
+      expect(rows[0].previousElementSibling!.className).toBe('field-group')
+    })
+  })
+
   describe('cleanup of stale indicators', () => {
     it('removes indicators for fields that disappear from the DOM on re-scan', () => {
       const { container } = makeLabel({ id: 'label-x-1.1', withLabelContainer: true })
