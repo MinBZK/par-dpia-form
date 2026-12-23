@@ -5,7 +5,7 @@ import type { LiveConnection } from './connection'
 // Lets the live connection drive the poll: a signal brings the next one
 // forward, and while the connection is up the poll is only the safety net.
 export function useLiveRefresh(
-  live: Pick<LiveConnection, 'state' | 'onSignal'>,
+  live: Pick<LiveConnection, 'state' | 'onSignal' | 'retryAfterForbidden'>,
   heldRevision: Ref<number | undefined>,
   saveSettled: () => Promise<void>,
 ): void {
@@ -27,4 +27,9 @@ export function useLiveRefresh(
   })
 
   watch(live.state, (state) => collaboration.setLiveConnected(state === 'connected'))
+
+  // An answered poll says the reader may see this assessment, which is what a
+  // connection refused as `forbidden` waits for: someone who was taken out of
+  // the project and put back.
+  watch(() => collaboration.polledAt, () => live.retryAfterForbidden())
 }

@@ -1942,6 +1942,46 @@ describe('a system clock that is set - the poll measures time that has passed', 
   })
 })
 
+describe('polledAt - when the server last answered a poll', () => {
+  it('is set by every poll the server answers, and by nothing else', async () => {
+    const store = await freshStore()
+    mockSyncGet.mockResolvedValue(syncResponse())
+    mockCommentsList.mockResolvedValue(commentsResponse())
+    await store.load('assessment-1')
+    expect(store.polledAt).toBeNull()
+    vi.useFakeTimers({ now: new Date('2026-04-12T12:00:00.000Z') })
+    store.startPolling()
+
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(store.polledAt).toBe(Date.parse('2026-04-12T12:00:10.000Z'))
+
+    mockSyncGet.mockRejectedValue(new FakeApiError('Forbidden', 403))
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(store.polledAt).toBe(Date.parse('2026-04-12T12:00:10.000Z'))
+
+    mockSyncGet.mockResolvedValue(syncResponse())
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(store.polledAt).toBe(Date.parse('2026-04-12T12:00:40.000Z'))
+
+    store.reset()
+    expect(store.polledAt).toBeNull()
+  })
+
+  it('stays as it was when the comments of that poll could not be fetched', async () => {
+    const store = await freshStore()
+    store.assessmentId = 'assessment-1'
+    mockSyncGet.mockResolvedValue(syncResponse())
+    mockCommentsList.mockRejectedValue(new FakeApiError('Forbidden', 403))
+    vi.useFakeTimers()
+    store.startPolling()
+
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    expect(store.polledAt).toBeNull()
+    store.stopPolling()
+  })
+})
+
 describe('the mark on a poll that says whether the tab has its live connection', () => {
   async function pollingStore() {
     const store = await freshStore()

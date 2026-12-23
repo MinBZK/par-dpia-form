@@ -27,6 +27,8 @@ export const useCollaborationStore = defineStore('collaboration', () => {
   const loading = ref(false)
   const error = ref<string | null>(null)
   const syncFailing = ref(false)
+  // When the server last answered a poll.
+  const polledAt = ref<number | null>(null)
 
   let pollTimer: ReturnType<typeof setTimeout> | null = null
   // Bumped by stopPolling(), so a loop that was waiting for its poll knows it has ended.
@@ -185,6 +187,7 @@ export const useCollaborationStore = defineStore('collaboration', () => {
       lastModifiedBySelf.value = syncResponse.lastModifiedBySelf
       consecutiveFailures = 0
       syncFailing.value = false
+      polledAt.value = Date.now()
 
       // Drop the comment data when a mutation overlapped the poll: this response predates it
       // and would revert it. The watermark stays put, so the next poll refetches the delta.
@@ -437,6 +440,7 @@ export const useCollaborationStore = defineStore('collaboration', () => {
     currentUserId.value = null
     loading.value = false
     error.value = null
+    polledAt.value = null
   }
 
   return {
@@ -451,6 +455,7 @@ export const useCollaborationStore = defineStore('collaboration', () => {
     loading,
     error,
     syncFailing,
+    polledAt,
     commentActionError,
     // Computed
     threadsByField,

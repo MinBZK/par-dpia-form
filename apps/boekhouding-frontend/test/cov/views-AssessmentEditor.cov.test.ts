@@ -192,6 +192,7 @@ const { livePresence, useLivePresence } = vi.hoisted(() => {
     presentInRootTasks: ref({} as Record<string, string[]>),
     announcement: ref(''),
     connect: vi.fn().mockResolvedValue(undefined),
+    retryAfterForbidden: vi.fn(),
     onSignal: vi.fn(),
     formStarted: vi.fn(),
   }
