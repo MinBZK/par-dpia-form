@@ -11,8 +11,12 @@ export {
   taskIdOf,
 } from './address.js'
 export type { ParsedAnswerAddress, Row } from './address.js'
+export { checkDoc, orphansOf } from './check.js'
 export { InvalidAddressError, InvalidStateError, MalformedDocError } from './errors.js'
+export { LAYOUT_VERSION, answerText, readAnswer } from './layout.js'
 export { diffText } from './text.js'
+export { OUTPUT_SCHEMA_URL, applyStateToDoc, docFromState, stateFromDoc } from './translate.js'
+export type { ReadOptions, TranslateOptions } from './translate.js'
 export type {
   Answer,
   AnswerRead,
@@ -28,3 +32,4 @@ export type {
   Json,
   TextChange,
 } from './types.js'
+export { addInstance, removeAnswer, removeInstance, setCompleted, setText, setValue } from './write.js'
