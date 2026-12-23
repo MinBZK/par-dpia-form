@@ -623,6 +623,27 @@ describe('createComment()', () => {
 
     expect(store.threads[0].replies).toEqual([])
   })
+
+  it('shows the comment once when a poll fetched it before its own answer came', async () => {
+    const store = await freshStore()
+    store.assessmentId = 'assessment-1'
+    vi.useFakeTimers()
+    store.startPolling()
+    const created = makeThread({ id: 'c3' })
+    let answer!: (value: unknown) => void
+    mockCommentsCreate.mockReturnValueOnce(new Promise((resolve) => { answer = resolve }))
+    mockSyncGet.mockResolvedValue(syncResponse({ commentCount: 1 }))
+    mockCommentsList.mockResolvedValue(commentsResponse({ comments: [makeThread({ id: 'c3' })] }))
+
+    const placing = store.createComment('field-a', 'tekst')
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(store.threads.map((t) => t.id)).toEqual(['c3'])
+    answer(created)
+
+    expect(await placing).toBe(created)
+    expect(store.threads.map((t) => t.id)).toEqual(['c3'])
+    store.stopPolling()
+  })
 })
 
 describe('createReply()', () => {
@@ -660,6 +681,30 @@ describe('createReply()', () => {
       createdAt: 'C',
       updatedAt: 'U',
     })
+  })
+
+  it('shows the reply once when a poll fetched it before its own answer came', async () => {
+    const store = await freshStore()
+    store.assessmentId = 'assessment-1'
+    store.threads = [makeThread({ id: 'parent', replies: [] })]
+    vi.useFakeTimers()
+    store.startPolling()
+    const created = makeThread({ id: 'r-new', parentId: 'parent' })
+    let answer!: (value: unknown) => void
+    mockCommentsCreate.mockReturnValueOnce(new Promise((resolve) => { answer = resolve }))
+    mockSyncGet.mockResolvedValue(syncResponse({ commentCount: 2 }))
+    mockCommentsList.mockResolvedValue(commentsResponse({
+      comments: [makeThread({ id: 'parent', replies: [makeReply({ id: 'r-new', parentId: 'parent' })] })],
+    }))
+
+    const placing = store.createReply('parent', 'field-a', 'reactie')
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(store.threads[0].replies.map((r) => r.id)).toEqual(['r-new'])
+    answer(created)
+
+    expect(await placing).toBe(created)
+    expect(store.threads[0].replies.map((r) => r.id)).toEqual(['r-new'])
+    store.stopPolling()
   })
 
   it('does not append when the parent thread is missing (thread falsy branch)', async () => {
