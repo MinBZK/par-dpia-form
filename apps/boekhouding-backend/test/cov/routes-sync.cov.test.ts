@@ -203,3 +203,36 @@ describe('GET /assessments/:id/sync — commentCount aggregation', () => {
     expect(instance.currentVersion).toBe(1)
   })
 })
+
+describe('GET /assessments/:id/sync - ?live=wanted', () => {
+  it('answers the same and leaves the flag in the request log, where it is counted', async () => {
+    const lines: { msg: string; req?: { url: string } }[] = []
+    const logging = await buildApp({
+      exposeApiDocs: true,
+      logger: { level: 'info', stream: { write: (line: string) => { lines.push(JSON.parse(line)) } } },
+    })
+    try {
+      const owner = await createUser()
+      const { assessment } = await seedAssessmentFor(owner, 'owner')
+      const headers = authHeader(await tokenFor(owner))
+      const url = `/api/v1/assessments/${assessment.id}/sync`
+      // A value this version does not know is no reason to refuse a poll, and
+      // neither is the flag given twice.
+      const urls = [url, `${url}?live=wanted`, `${url}?live=iets-anders`, `${url}?live=wanted&live=wanted`, `${url}?live=`]
+
+      const answers = []
+      for (const target of urls) answers.push(await logging.inject({ method: 'GET', url: target, headers }))
+
+      expect(answers.map(answer => answer.statusCode)).toEqual([200, 200, 200, 200, 200])
+      for (const answer of answers) expect(answer.json()).toEqual(answers[0].json())
+      expect(lines.filter(line => line.msg === 'incoming request').map(line => line.req?.url)).toEqual(urls)
+
+      const spec = (await logging.inject({ method: 'GET', url: '/api/openapi.json' })).json()
+      expect(spec.paths['/api/v1/assessments/{assessmentId}/sync'].get.parameters).toContainEqual(
+        expect.objectContaining({ in: 'query', name: 'live', required: false }),
+      )
+    } finally {
+      await logging.close()
+    }
+  })
+})

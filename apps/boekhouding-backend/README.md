@@ -476,6 +476,22 @@ Ook het signaal `changed` bereikt alleen de tabbladen op dezelfde pod. Tijdens e
 rollout is de poll het vangnet: een tabblad op de andere pod, of een tabblad dat net
 opnieuw verbindt, ziet de wijziging bij zijn volgende poll.
 
+### Meten hoe vaak de verbinding ontbreekt
+
+`GET /api/v1/assessments/:assessmentId/sync` neemt de queryparameter `live` aan. De
+frontend zet hem op elke poll zolang de schakelaar voor live samenwerken aan staat:
+`live=connected` als het tabblad zijn live-verbinding heeft, `live=wanted` als het die
+wil en niet heeft. Met de schakelaar uit stuurt de frontend de parameter niet, en ook
+niet bij het eerste ophalen als een assessment opengaat. De backend leest de parameter
+niet en het antwoord is hetzelfde. Er is geen teller in de backend. De parameter staat
+in de URL, en die schrijft Fastify bij elk verzoek in de log (`incoming request`, veld
+`req.url`). Wie in de verzamelde logs de polls met `live=wanted` en met
+`live=connected` telt, weet hoe vaak een tabblad het zonder verbinding deed. Een tabblad
+zonder verbinding pollt elke 10 seconden en een verbonden tabblad elke 30, plus een keer
+na een signaal. Verzoeken tellen is dus nog geen tijd tellen. De logregel stond er voor
+elk verzoek al, met het IP-adres erin. Nieuw is dat er bij een poll in staat of dat
+tabblad op dat moment een live-verbinding had. `docs/gegevensverwerking.md` noemt dat.
+
 ## Rate limit: per gebruiker, anders per IP
 
 De sleutel bepaalt zowel de emmer als het budget. Verifieert het bearer-token
