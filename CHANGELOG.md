@@ -15,6 +15,12 @@ build) staan kort onder "Onder de motorkap".
 
 ## [Unreleased]
 
+### Opgelost
+
+* De PDF toont nu wat je in het tekstveld zag: een tabel verdwijnt niet meer,
+  een ingesprongen regel wordt geen codeblok, een afvinklijstje houdt zijn
+  vinkje en doorgehaalde tekst is doorgehaald.
+
 ### Onder de motorkap
 
 * De tests en builds in CI draaien nu op dezelfde Node-versie (26) als

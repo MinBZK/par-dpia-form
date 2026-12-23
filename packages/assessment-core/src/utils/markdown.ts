@@ -1,9 +1,5 @@
-import { Marked, type Token, type MarkedToken } from 'marked'
+import { Marked, type Tokens, type Token, type MarkedToken } from 'marked'
 import type { Content } from 'pdfmake/interfaces'
-
-// ---------------------------------------------------------------------------
-// Markdown → pdfmake Content
-// ---------------------------------------------------------------------------
 
 type PdfText = string | { text: string | PdfText[]; bold?: boolean; italics?: boolean; link?: string; color?: string; decoration?: string; background?: string }
 
@@ -28,8 +24,7 @@ function processInlineTokens(tokens: Token[]): PdfText[] {
         parts.push({ text: processInlineTokens(t.tokens), italics: true })
         break
       case 'del':
-        // Strikethrough has no pdfmake equivalent — render as plain text
-        parts.push({ text: processInlineTokens(t.tokens) })
+        parts.push({ text: processInlineTokens(t.tokens), decoration: 'lineThrough' })
         break
       case 'codespan':
         parts.push({ text: t.text, background: '#e8e8e8' } as PdfText)
@@ -58,10 +53,32 @@ function processInlineTokens(tokens: Token[]): PdfText[] {
       case 'html':
         // Raw HTML is dropped, not printed as literal markup.
         break
+      case 'checkbox':
+        // Not ☑/☐: RijksoverheidSansText has no symbol glyphs, so a unicode box
+        // comes out as a notdef block.
+        parts.push(t.checked ? '[x] ' : '[ ] ')
+        break
       default:
         parts.push((t as { text: string }).text)
         break
     }
+  }
+  return parts
+}
+
+// Unwrap the paragraphs of a loose list item so both list shapes reach
+// processInlineTokens, which is where a task marker becomes a checkbox. A loose
+// paragraph's `text` still holds the literal marker, so it is no fallback.
+function processListItemTokens(tokens: Token[]): PdfText[] {
+  const parts: PdfText[] = []
+  for (const token of tokens) {
+    if (token.type === 'space') continue
+    if (token.type === 'paragraph') {
+      if (parts.length > 0) parts.push('\n')
+      parts.push(...processInlineTokens((token as Tokens.Paragraph).tokens))
+      continue
+    }
+    parts.push(...processInlineTokens([token]))
   }
   return parts
 }
@@ -83,14 +100,14 @@ function processBlockTokens(tokens: Token[]): Content[] {
         if (t.ordered) {
           content.push({
             ol: t.items.map(item => ({
-              text: processInlineTokens(item.tokens) as any,
+              text: processListItemTokens(item.tokens) as any,
             })),
             margin: [0, 0, 0, 5],
           } as Content)
         } else {
           content.push({
             ul: t.items.map(item => ({
-              text: processInlineTokens(item.tokens) as any,
+              text: processListItemTokens(item.tokens) as any,
             })),
             margin: [0, 0, 0, 5],
           } as Content)
@@ -131,27 +148,31 @@ function processBlockTokens(tokens: Token[]): Content[] {
           margin: [0, 5, 0, 5],
         } as Content)
         break
+      case 'table':
+        // The editor leaves a markdown table as pipe lines, so the PDF does too.
+        content.push({ text: t.raw.trimEnd(), margin: [0, 0, 0, 5] })
+        break
       case 'space':
       case 'html':
         break
       default:
-        // Unknown block token (e.g. a table): no pdfmake equivalent.
+        // A link reference definition produces no output of its own.
         break
     }
   }
   return content
 }
 
-/**
- * Parse markdown into pdfmake Content objects.
- * Handles paragraphs, bold, italic, ordered/unordered lists, headings,
- * code blocks, blockquotes and horizontal rules.
- * Unsupported tokens fall back to plain text.
- */
+// nldd-text-editor shows a four-space indent as text, so the PDF must too. Marked
+// has no disable(), hence the tokenizer override that makes indented code never
+// match. A fenced block still tokenizes as code.
+const noIndentedCode = { code: () => undefined }
+
+/** Parse markdown into pdfmake Content objects. Anything unsupported degrades to text. */
 export function markdownToPdfContent(markdown: string): Content {
   if (!markdown) return { text: '' }
 
-  const tokens = new Marked({ breaks: true }).lexer(markdown)
+  const tokens = new Marked({ breaks: true, tokenizer: noIndentedCode }).lexer(markdown)
   const content = processBlockTokens(tokens)
 
   if (content.length === 0) return { text: '' }

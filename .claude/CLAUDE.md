@@ -254,14 +254,17 @@ Open tekstvelden (`open_text` type) bewaren hun waarde als markdown. Het invoerv
 
 ### Ondersteunde markdown-features in de PDF
 
-Paragraphs, headings, bold, italic, ordered/unordered lists, code (inline + block), blockquotes, horizontal rules, links. Strikethrough komt als platte tekst.
+Paragraphs, headings, bold, italic, strikethrough, ordered/unordered lists, code (inline + block), blockquotes, horizontal rules, links.
+
+### De PDF volgt de tekstverwerker
+
+- Een tabel wordt geen pdfmake-tabel maar platte pijp-regels, want de tekstverwerker maakt een markdown-tabel ook niet op
+- Een regel met vier spaties inspringing blijft tekst (`noIndentedCode` zet de tokenizer voor ingesprongen code uit); een blok tussen ``` blijft code
+- Een afvinklijstje krijgt `[x]` / `[ ]`, geen ☑/☐: RijksoverheidSansText heeft 231 glyphs en geen symbolen, dus unicode-vakjes worden lege blokjes
 
 ### Bekende beperkingen
 
-- Tabellen verdwijnen uit de PDF (onbekend blok-token, `default`-tak van `processBlockTokens`)
-- Task lists verliezen hun vakje, dus afgevinkt en niet-afgevinkt zien er identiek uit
-- Een regel die met vier spaties inspringt wordt in de PDF een codeblok, terwijl de editor hem als tekst toont
-- Afbeeldingen worden bewust gestript (security-first beslissing)
+- Afbeeldingen leveren alleen hun alt-tekst op (security-first beslissing)
 
 ## Debugging en verificatie
 
