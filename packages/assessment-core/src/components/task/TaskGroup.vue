@@ -13,7 +13,7 @@ import { useAnswerStore } from '../../stores/answers'
 import { usePrefixQuestionIds } from '../../composables/usePrefixQuestionIds'
 import { renderInstanceLabel } from '../../utils/taskUtils'
 import { focusWhenReady } from '../../utils/focus'
-import { findImpactedByDelete, summariseImpact, type ImpactSummary } from '../../utils/impactedAnswers'
+import { collectDeletedInstances, findImpactedByDelete, summariseImpact, type ImpactSummary } from '../../utils/impactedAnswers'
 import { computed, inject, nextTick, ref } from 'vue'
 import { CONTENT_READONLY_KEY } from '../../injectionKeys'
 
@@ -99,16 +99,6 @@ function hasVisibleInstance(taskId: string): boolean {
   return instanceIds.some((instanceId) => shouldShowTask.value(taskId, instanceId))
 }
 
-function collectInstanceIds(instanceId: string): string[] {
-  const instance = taskStore.getInstanceById(instanceId)
-  if (!instance) return [instanceId]
-  const ids = [instanceId]
-  for (const childId of instance.childInstanceIds) {
-    ids.push(...collectInstanceIds(childId))
-  }
-  return ids
-}
-
 const pendingDelete = ref<{
   instanceId: string
   label: string
@@ -131,8 +121,7 @@ function focusTargetAfterDelete(instanceId: string): string | undefined {
 const runDelete = (instanceId: string) => {
   if (readonly.value) return
   const focusTarget = focusTargetAfterDelete(instanceId)
-  const idsToRemove = collectInstanceIds(instanceId)
-  answerStore.removeAnswerForInstances(idsToRemove)
+  answerStore.removeAnswerForInstances(collectDeletedInstances(instanceId, taskStore))
   taskStore.removeRepeatableTaskInstance(instanceId)
   nextTick(() => {
     syncInstances.value()

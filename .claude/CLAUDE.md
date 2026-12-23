@@ -220,6 +220,7 @@ Eén unified format voor DB (`cachedState`), file export én API communicatie. G
 
 - Geen namespace-wrapping (`prescan`/`dpia`/`iama`) — namespace afgeleid uit `metadata.urn` (bijv. `urn:nl:prescan`, `urn:nl:dpia`, `urn:nl:iama`)
 - Repeatable groepen als arrays met `_index` per element (gaps mogelijk bij verwijdering)
+- Een rij van een herhaalbare groep binnen een herhaalbare groep noemt onder het id van de bovenliggende groep de `_index` van de rij waar hij bij hoort: `"6.1.1": [{ "_index": 1, "6.1": 0, ... }]`. Weggelaten als beide indexen gelijk zijn. Oudere states missen dit gegeven, zie `rebuildNestedInstances` in `applyState.ts`
 - `completedTasks` in `metadata`, geen apart `taskState` object
 - `taskInstances` worden NIET opgeslagen — herbouwd bij laden uit task definities + answers
 - `currentRootTaskId` en `activeNamespace` zijn UI-state → `localStorage` (per assessmentId)

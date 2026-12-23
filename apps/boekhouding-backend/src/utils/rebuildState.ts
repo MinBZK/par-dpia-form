@@ -159,6 +159,17 @@ export async function rebuildState(
         }
         break
       }
+      case 'instance_moved': {
+        const { taskId: parentKey, index } = parseInstanceId(key)
+        const rows = state.answers?.[parentKey]
+        const element = Array.isArray(rows) ? rows.find((el: any) => el._index === index) : undefined
+        if (!element) break
+        for (const [parentTaskId, parentIndex] of Object.entries(row.newValue as Record<string, unknown>)) {
+          if (parentIndex === null) delete element[parentTaskId]
+          else element[parentTaskId] = parentIndex
+        }
+        break
+      }
       // Legacy edit types — ignore
       case 'task_instance_add':
       case 'task_instance_remove':

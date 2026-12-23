@@ -362,6 +362,25 @@ describe('rebuildState — instance_added', () => {
   })
 })
 
+describe('rebuildState — instance_moved', () => {
+  const added = { fieldId: '6.1.1[1]', editType: 'instance_added', newValue: { '6.1.1.1': { value: 'Partij' } } }
+
+  it('sets and clears the parent row on the element', async () => {
+    const moved = { fieldId: '6.1.1[1]', editType: 'instance_moved', newValue: { '6.1': 0 } }
+    const row = { _index: 1, '6.1.1.1': { value: 'Partij' } }
+    expect((await rebuildFromEdits([added, moved])).answers['6.1.1']).toEqual([{ ...row, '6.1': 0 }])
+
+    const cleared = { ...moved, newValue: { '6.1': null } }
+    expect((await rebuildFromEdits([added, moved, cleared])).answers['6.1.1']).toEqual([row])
+  })
+
+  it('is a no-op when the row or its group is not there', async () => {
+    const moved = { fieldId: '6.1.1[2]', editType: 'instance_moved', newValue: { '6.1': 0 } }
+    expect((await rebuildFromEdits([added, moved])).answers['6.1.1']).toHaveLength(1)
+    expect((await rebuildFromEdits([moved])).answers).toBeUndefined()
+  })
+})
+
 describe('rebuildState — instance_removed', () => {
   it('removes a single element and deletes the empty parent array (length === 0 branch)', async () => {
     const initial = { answers: { '2.1': [{ _index: 0, '2.1.1': { value: 'gone' } }] } }
