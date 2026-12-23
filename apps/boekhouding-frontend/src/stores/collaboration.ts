@@ -3,6 +3,11 @@ import { ref, computed } from 'vue'
 import { commentsApi, syncApi, ApiError, SessionExpiredError, type CommentThread, type CommentReply } from '../api'
 
 const POLL_INTERVAL_MS = 10_000
+// With a live connection a signal announces each change, so the poll is only the safety net.
+const LIVE_POLL_INTERVAL_MS = 30_000
+// One save signals every tab on the assessment in the same instant. Each waits its own
+// moment within this before it fetches, so they do not all ask at once.
+export const SIGNAL_SPREAD_MS = 1000
 // Consecutive failed polls before the user is told the document may be stale. A
 // single miss heals itself on the next tick and is not worth a message.
 const SYNC_FAILURE_THRESHOLD = 3
@@ -25,6 +30,18 @@ export const useCollaborationStore = defineStore('collaboration', () => {
   let pollTimer: ReturnType<typeof setTimeout> | null = null
   // Bumped by stopPolling(), so a loop that was waiting for its poll knows it has ended.
   let pollRun = 0
+  let liveConnected = false
+  // A signalled poll never runs sooner than this, so signals cannot ask more often than the poll did.
+  // On performance.now(), like pollBlockedUntil: both measure time that has passed, and the
+  // clock of the system can be set back.
+  let nextPollAllowedAt = 0
+  // A signal came while a poll was out. That poll may have read the old state, so one more has to follow.
+  let pollWanted = false
+  // The timer is set for a poll that a signal brought forward. More signals change nothing about it.
+  let pollBroughtForward = false
+  // The last poll failed, or its comment data was dropped. What it missed is not announced
+  // again, so the next poll comes after the short interval, live connection or not.
+  let pollMissed = false
   let visibilityHandler: (() => void) | null = null
   let isPolling = false
   let consecutiveFailures = 0
@@ -138,7 +155,7 @@ export const useCollaborationStore = defineStore('collaboration', () => {
     if (isPolling || !id) return
     // Respect a 429's Retry-After instead of knocking every POLL_INTERVAL_MS,
     // which would keep the bucket empty for the whole window.
-    if (Date.now() < pollBlockedUntil) return
+    if (performance.now() < pollBlockedUntil) return
     isPolling = true
     const seenMutationSeq = mutationSeq
 
@@ -167,7 +184,8 @@ export const useCollaborationStore = defineStore('collaboration', () => {
 
       // Drop the comment data when a mutation overlapped the poll: this response predates it
       // and would revert it. The watermark stays put, so the next poll refetches the delta.
-      if (mutationSeq !== seenMutationSeq) return
+      pollMissed = mutationSeq !== seenMutationSeq
+      if (pollMissed) return
 
       if (needsFullRefresh) {
         threads.value = commentsResponse.comments
@@ -206,31 +224,70 @@ export const useCollaborationStore = defineStore('collaboration', () => {
       }
       // A single failed poll heals itself on the next tick; only a run of them is
       // reported, so the user knows they may be looking at a stale document.
+      pollMissed = true
       consecutiveFailures++
       syncFailing.value = consecutiveFailures >= SYNC_FAILURE_THRESHOLD
       if (error instanceof ApiError && error.retryAfterSeconds !== undefined) {
-        pollBlockedUntil = Date.now() + error.retryAfterSeconds * 1000
+        pollBlockedUntil = performance.now() + error.retryAfterSeconds * 1000
       }
     } finally {
       isPolling = false
+      nextPollAllowedAt = performance.now() + POLL_INTERVAL_MS
+      // Without a timer this was the loop's own poll, which re-arms itself, or polling has stopped.
+      // With one, a miss must not wait for the long interval the timer may be set for.
+      if (pollTimer !== null && (pollWanted || (pollMissed && liveConnected))) pollSoon()
     }
+  }
+
+  function armPoll(soon: boolean) {
+    const delay = soon
+      ? Math.max(0, nextPollAllowedAt - performance.now()) + Math.random() * SIGNAL_SPREAD_MS
+      : liveConnected && !pollMissed ? LIVE_POLL_INTERVAL_MS : POLL_INTERVAL_MS
+    if (soon) pollWanted = false
+    pollBroughtForward = soon
+    pollTimer = setTimeout(schedulePoll, delay)
   }
 
   // Recursive setTimeout — guarantees POLL_INTERVAL_MS between end of one poll and start of the next, preventing
   // cascading delays when polls are slow.
   async function schedulePoll() {
     const run = pollRun
+    pollTimer = null
     if (document.visibilityState === 'visible') {
       await pollForUpdates()
       if (run !== pollRun) return
     }
-    pollTimer = setTimeout(schedulePoll, POLL_INTERVAL_MS)
+    // A poll from the tab's return into view can still be out here. It brings the timer forward when it ends.
+    armPoll(pollWanted && !isPolling)
+  }
+
+  // Brings the next poll forward to the first moment that keeps two polls POLL_INTERVAL_MS apart,
+  // plus this tab's share of SIGNAL_SPREAD_MS.
+  function pollSoon() {
+    if (isPolling || pollTimer === null) {
+      pollWanted = true
+      return
+    }
+    if (pollBroughtForward) return
+    clearTimeout(pollTimer)
+    armPoll(true)
+  }
+
+  function setLiveConnected(connected: boolean) {
+    if (connected === liveConnected) return
+    liveConnected = connected
+    // Up: catch up on what was missed without a connection. Down: the short interval counts from the last poll.
+    pollSoon()
   }
 
   function startPolling() {
     stopPolling()
 
-    pollTimer = setTimeout(schedulePoll, POLL_INTERVAL_MS)
+    nextPollAllowedAt = performance.now() + POLL_INTERVAL_MS
+    pollWanted = false
+    // A Retry-After outlasts the assessment it came with, and a poll it holds back is a miss.
+    pollMissed = performance.now() < pollBlockedUntil
+    armPoll(false)
 
     // Pause/resume on visibility change — immediate check on tab focus
     visibilityHandler = () => {
@@ -366,6 +423,7 @@ export const useCollaborationStore = defineStore('collaboration', () => {
 
   function reset() {
     stopPolling()
+    liveConnected = false
     assessmentId.value = null
     threads.value = []
     lastModifiedAt.value = null
@@ -397,6 +455,8 @@ export const useCollaborationStore = defineStore('collaboration', () => {
     load,
     startPolling,
     stopPolling,
+    pollSoon,
+    setLiveConnected,
     createComment,
     createReply,
     updateComment,
