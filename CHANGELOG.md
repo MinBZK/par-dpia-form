@@ -32,6 +32,8 @@ build) staan kort onder "Onder de motorkap".
 
 * De server controleert of je bent ingelogd voordat hij de inhoud van een
   verzoek leest.
+* De versiegeschiedenis legt een afbeelding alleen nog vast als je haar
+  verandert.
 
 ### Onder de motorkap
 

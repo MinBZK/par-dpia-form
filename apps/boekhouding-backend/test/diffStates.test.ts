@@ -755,6 +755,63 @@ describe('diffStates', () => {
     })
   })
 
+  // A tab holds the fields of a value in the order they were filled in, and
+  // the database gives them back in an order of its own.
+  describe('a value whose fields come in another order', () => {
+    const at = '2026-01-01T00:00:00Z'
+    const picture = { value: { data: 'data:image/png;base64,abc', title: 'Schema', description: 'Uitleg', source: 'Eigen werk' }, lastEditedAt: at }
+    const pictureAsStored = { value: { data: 'data:image/png;base64,abc', title: 'Schema', source: 'Eigen werk', description: 'Uitleg' }, lastEditedAt: at }
+
+    it('has not changed under a plain key', () => {
+      expect(diffStates(state({ answers: { '0.1': pictureAsStored } }), state({ answers: { '0.1': picture } }), USER)).toEqual([])
+    })
+
+    it('has not changed when the answer itself holds its fields in another order', () => {
+      const before = state({ answers: { '0.1': { lastEditedAt: at, value: 'tekst' } } })
+      const after = state({ answers: { '0.1': { value: 'tekst', lastEditedAt: at } } })
+      expect(diffStates(before, after, USER)).toEqual([])
+    })
+
+    it('has not changed in a row', () => {
+      const before = state({ answers: { '1.2': [{ _index: 0, '1.2.1': pictureAsStored }, { _index: 1, '1.2.1': pictureAsStored }] } })
+      const after = state({ answers: { '1.2': [{ _index: 0, '1.2.1': picture }, { '1.2.1': picture, _index: 1 }] } })
+      expect(diffStates(before, after, USER)).toEqual([])
+    })
+
+    it('has not changed at any depth', () => {
+      const before = state({ answers: { '0.1': { value: { a: { b: 1, c: [{ d: 1, e: 2 }] }, f: null }, lastEditedAt: at } } })
+      const after = state({ answers: { '0.1': { value: { f: null, a: { c: [{ e: 2, d: 1 }], b: 1 } }, lastEditedAt: at } } })
+      expect(diffStates(before, after, USER)).toEqual([])
+    })
+
+    it('has not changed when its row comes with the answer the loose key held', () => {
+      const before = state({ answers: { '2.1': [{ _index: 0 }], '2.1.1[1]': pictureAsStored } })
+      const after = state({ answers: { '2.1': [{ _index: 0 }, { _index: 1, '2.1.1': picture }] } })
+      expect(diffStates(before, after, USER).map(edit => edit.editType)).toEqual(['instance_added'])
+    })
+
+    it('has changed when a field has another value', () => {
+      const other = { value: { ...picture.value, title: 'Ander schema' }, lastEditedAt: at }
+      expect(diffStates(state({ answers: { '0.1': pictureAsStored } }), state({ answers: { '0.1': other } }), USER)).toHaveLength(1)
+    })
+
+    it('has changed when a field came, went or became null', () => {
+      const withField = (value: Record<string, unknown>) => state({ answers: { '0.1': { value, lastEditedAt: at } } })
+      expect(diffStates(withField({ a: 1 }), withField({ a: 1, b: 2 }), USER)).toHaveLength(1)
+      expect(diffStates(withField({ a: 1, b: 2 }), withField({ a: 1 }), USER)).toHaveLength(1)
+      expect(diffStates(withField({ a: 1, b: null }), withField({ a: 1, c: null }), USER)).toHaveLength(1)
+      expect(diffStates(withField({ a: {} }), withField({ a: [] }), USER)).toHaveLength(1)
+      expect(diffStates(withField({ a: null }), withField({ a: {} }), USER)).toHaveLength(1)
+    })
+
+    it('keeps the order of an array: the same items in another order are another value', () => {
+      const list = (value: unknown[]) => state({ answers: { '0.1': { value, lastEditedAt: at } } })
+      expect(diffStates(list(['a', 'b']), list(['b', 'a']), USER)).toHaveLength(1)
+      expect(diffStates(list(['a', 'b']), list(['a', 'b', 'c']), USER)).toHaveLength(1)
+      expect(diffStates(list(['a', 'b']), list(['a', 'b']), USER)).toEqual([])
+    })
+  })
+
   // The index in a field id is a number, so "2.1.1[01]" and "2.1.1[1]" are two
   // keys with one field id. The comparison tells answers apart by their key.
   it('records the change of an answer whose row went beside that of another key with its field id', () => {
