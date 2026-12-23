@@ -58,6 +58,21 @@ describe('API docs exposure', () => {
     expect(Object.keys(sync.properties).sort()).toEqual(['commentCount', 'lastModifiedBySelf', 'latestVersion', 'updatedAt', 'version'])
   })
 
+  it('says what closing a version means and what its hash covers', async () => {
+    app = await buildApp({ logger: false, exposeApiDocs: true })
+    await app.ready()
+
+    const spec = (await app.inject({ method: 'GET', url: '/api/openapi.json' })).json()
+    const versions = spec.paths['/api/v1/assessments/{assessmentId}/versions'].get.description
+    const describe = spec.paths['/api/v1/assessments/{assessmentId}/versions/{version}'].patch.description
+
+    for (const description of [versions, describe]) {
+      expect(description).toContain('`closedAt` is het moment waarop het afsluiten van de versie is vastgelegd')
+      expect(description).toContain('`contentHash` is de SHA-256 van de inhoud')
+    }
+    expect(describe).toContain('opent de versie niet opnieuw')
+  })
+
   it('returns 404 for the spec and UI when exposeApiDocs is false', async () => {
     app = await buildApp({ logger: false, exposeApiDocs: false })
     await app.ready()

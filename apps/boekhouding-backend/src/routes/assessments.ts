@@ -11,10 +11,12 @@ import { validateState } from '../utils/validateState.js'
 import { stripUnknownStateKeys } from '../utils/sanitizeState.js'
 import { dropRepeatedAnswers, REPEATED_PLACES_LOGGED } from '../utils/answersById.js'
 import { parsePagination, pageQuerySchema, type PageQuery } from '../utils/pagination.js'
-import { assessmentParams, assessmentVersionParams, dutchSchemaErrorFormatter, STATE_BODY_LIMIT, VERSION_COUNTERS_DOC } from '../utils/routeSchemas.js'
+import { assessmentParams, assessmentVersionParams, dutchSchemaErrorFormatter, STATE_BODY_LIMIT, VERSION_CLOSING_DOC, VERSION_COUNTERS_DOC } from '../utils/routeSchemas.js'
 import { assessmentColumns } from '../utils/assessmentColumns.js'
 import { joinsRunningVersion } from '../utils/versionSession.js'
+import { recordClosing } from '../utils/versionClosing.js'
 import { versionAuthorNames } from '../utils/versionAuthors.js'
+import { latestVersionNumber } from '../utils/latestVersion.js'
 
 // Generous page-size caps: normal histories fit in one page, but the result set
 // can never grow unbounded. Edits are the largest (one row per changed field).
@@ -160,7 +162,7 @@ export async function assessmentRoutes(app: FastifyInstance) {
       })
     }
     // Fast-fail for obviously stale clients. The authoritative check below
-    // runs in the WHERE-clause of the UPDATE to prevent simultaneous races
+    // runs under the row lock of the transaction to prevent simultaneous races
     // (two concurrent writes with the same expectedVersion).
     if (assessment.currentVersion !== expectedVersion) {
       return reply.status(409).type('application/problem+json').send({
@@ -202,41 +204,30 @@ export async function assessmentRoutes(app: FastifyInstance) {
         return assessment
       }
 
-      // Single transaction with the optimistic-lock check in the UPDATE's
-      // WHERE-clause (currentVersion = expectedVersion): this both closes the
-      // simultaneous-save race and prevents orphan version/edit rows.
+      // Single transaction that starts by taking the row lock of the assessment
+      // and checking the revision under it: this both closes the simultaneous-save
+      // race and prevents orphan version/edit rows.
       const updated = await db.transaction(async (tx) => {
-        // Conditional UPDATE first: it gates the version/edit writes below.
-        const updateData: Record<string, unknown> = {
-          currentVersion: assessment.currentVersion + 1,
-          cachedState: cleanState,
-          lastModifiedBy: userId,
-          updatedAt: new Date(),
-        }
-        if (name) updateData.name = name
+        // Every writer of this assessment takes this lock first, so its latest
+        // version, its revision and its stored state stay as they are read
+        // here until this transaction ends.
+        const [locked] = await tx
+          .select({ currentVersion: assessmentInstances.currentVersion })
+          .from(assessmentInstances)
+          .where(eq(assessmentInstances.id, assessmentId))
+          .for('update')
 
-        const lockedRows = await tx
-          .update(assessmentInstances)
-          .set(updateData)
-          .where(and(
-            eq(assessmentInstances.id, assessmentId),
-            eq(assessmentInstances.currentVersion, expectedVersion),
-          ))
-          .returning(assessmentColumns)
-
-        if (lockedRows.length === 0) {
+        if (locked?.currentVersion !== expectedVersion) {
           // Signal 409 to outer handler via a sentinel throw that triggers rollback.
           throw new OptimisticLockError()
         }
 
-        // Read after the UPDATE: it holds the row lock that every save takes
-        // first, so no other save can add or renumber a version of this
-        // assessment until this transaction ends.
         const [lastVersion] = await tx
           .select({
             id: assessmentVersions.id,
             version: assessmentVersions.version,
             changeDescription: assessmentVersions.changeDescription,
+            closed: sql<boolean>`${assessmentVersions.closedAt} is not null`,
             idleSeconds: sql<number>`extract(epoch from now() - ${assessmentVersions.updatedAt})::float8`,
             ageSeconds: sql<number>`extract(epoch from now() - ${assessmentVersions.createdAt})::float8`,
           })
@@ -245,7 +236,36 @@ export async function assessmentRoutes(app: FastifyInstance) {
           .orderBy(desc(assessmentVersions.version))
           .limit(1)
 
-        if (joinsRunningVersion(lastVersion, { forceNewVersion, changeDescription })) {
+        const joins = joinsRunningVersion(lastVersion, { forceNewVersion, changeDescription })
+
+        // A new version closes the one before it. The content of that version
+        // is the state as it is stored now, so it is read here, under the lock
+        // and before this save replaces it. The read before the transaction
+        // can be older: a save without content changes replaces the state
+        // without raising the revision.
+        if (!joins && lastVersion && !lastVersion.closed) {
+          const [{ cachedState }] = await tx
+            .select({ cachedState: assessmentInstances.cachedState })
+            .from(assessmentInstances)
+            .where(eq(assessmentInstances.id, assessmentId))
+          await recordClosing(tx, lastVersion.id, cachedState)
+        }
+
+        const updateData: Record<string, unknown> = {
+          currentVersion: expectedVersion + 1,
+          cachedState: cleanState,
+          lastModifiedBy: userId,
+          updatedAt: new Date(),
+        }
+        if (name) updateData.name = name
+
+        const [saved] = await tx
+          .update(assessmentInstances)
+          .set(updateData)
+          .where(eq(assessmentInstances.id, assessmentId))
+          .returning(assessmentColumns)
+
+        if (joins) {
           // Add the edits to the running version, which keeps its number.
           if (edits.length > 0) {
             await tx.insert(assessmentEdits).values(
@@ -259,7 +279,7 @@ export async function assessmentRoutes(app: FastifyInstance) {
             .set({ updatedAt: sql`now()` })
             .where(eq(assessmentVersions.id, lastVersion.id))
 
-          return { ...lockedRows[0], latestVersion: lastVersion.version }
+          return { ...saved, latestVersion: lastVersion.version }
         }
 
         // Number 1 belongs to the initial version that creating the assessment
@@ -277,7 +297,7 @@ export async function assessmentRoutes(app: FastifyInstance) {
           )
         }
 
-        return { ...lockedRows[0], latestVersion: versionRow.version }
+        return { ...saved, latestVersion: versionRow.version }
       })
 
       return updated
@@ -321,7 +341,7 @@ export async function assessmentRoutes(app: FastifyInstance) {
   }>('/:assessmentId/versions', {
     schema: {
       tags: ['assessments'],
-      description: 'Versiegeschiedenis van een assessment (gepagineerd), nieuwste eerst. Het totale aantal versies staat in de X-Total-Count response-header. Een versienummer ligt vast vanaf het aanmaken van de versie: een nieuwe versie krijgt het hoogste bestaande nummer plus één. Oudere geschiedenis kan gaten in de nummering hebben. `previousVersion` noemt daarom per versie het nummer van de vorige bestaande versie, of null bij de oudste. Meerdere leden kunnen in dezelfde versie schrijven: `authorNames` noemt iedereen die dat deed, te beginnen met wie de versie opende (`createdByName`).',
+      description: `Versiegeschiedenis van een assessment (gepagineerd), nieuwste eerst. Het totale aantal versies staat in de X-Total-Count response-header. Een versienummer ligt vast vanaf het aanmaken van de versie: een nieuwe versie krijgt het hoogste bestaande nummer plus één. Oudere geschiedenis kan gaten in de nummering hebben. \`previousVersion\` noemt daarom per versie het nummer van de vorige bestaande versie, of null bij de oudste. Meerdere leden kunnen in dezelfde versie schrijven: \`authorNames\` noemt iedereen die dat deed, te beginnen met wie de versie opende (\`createdByName\`). ${VERSION_CLOSING_DOC}`,
       params: assessmentParams,
       querystring: pageQuerySchema(VERSIONS_PAGE),
     },
@@ -350,6 +370,8 @@ export async function assessmentRoutes(app: FastifyInstance) {
         createdAt: assessmentVersions.createdAt,
         updatedAt: assessmentVersions.updatedAt,
         changeDescription: assessmentVersions.changeDescription,
+        closedAt: assessmentVersions.closedAt,
+        contentHash: assessmentVersions.contentHash,
       })
       .from(assessmentVersions)
       .innerJoin(users, eq(assessmentVersions.createdBy, users.id))
@@ -382,6 +404,8 @@ export async function assessmentRoutes(app: FastifyInstance) {
         createdAt: assessmentVersions.createdAt,
         updatedAt: assessmentVersions.updatedAt,
         changeDescription: assessmentVersions.changeDescription,
+        closedAt: assessmentVersions.closedAt,
+        contentHash: assessmentVersions.contentHash,
       })
       .from(assessmentVersions)
       .where(
@@ -488,6 +512,7 @@ export async function assessmentRoutes(app: FastifyInstance) {
   }>('/:assessmentId/versions/:version', {
     schema: {
       tags: ['assessments'],
+      description: `Zet of wist de beschrijving van een versie. Een beschrijving op de nieuwste versie legt het afsluiten van die versie vast, als dat nog niet was gebeurd. De beschrijving later weghalen opent de versie niet opnieuw. ${VERSION_CLOSING_DOC}`,
       params: assessmentVersionParams,
       body: {
         type: 'object',
@@ -504,16 +529,41 @@ export async function assessmentRoutes(app: FastifyInstance) {
     const result = await requireAssessmentAccess(assessmentId, request.user!.id, 'editor', request.url, reply)
     if (!result) return
 
-    const [updated] = await db
-      .update(assessmentVersions)
-      .set({ changeDescription: changeDescription || null })
-      .where(
-        and(
-          eq(assessmentVersions.assessmentInstanceId, assessmentId),
-          eq(assessmentVersions.version, versionNum),
-        ),
-      )
-      .returning()
+    const updated = await db.transaction(async (tx) => {
+      // The lock every save takes first: the latest version and the stored
+      // state cannot change while the closing is recorded.
+      await tx
+        .select({ id: assessmentInstances.id })
+        .from(assessmentInstances)
+        .where(eq(assessmentInstances.id, assessmentId))
+        .for('update')
+
+      const [described] = await tx
+        .update(assessmentVersions)
+        .set({ changeDescription: changeDescription || null })
+        .where(
+          and(
+            eq(assessmentVersions.assessmentInstanceId, assessmentId),
+            eq(assessmentVersions.version, versionNum),
+          ),
+        )
+        .returning()
+
+      if (!described?.changeDescription || described.closedAt) return described
+
+      // A description marks the running version as a milestone, which closes
+      // it for good. Only the latest version can be closed here: the stored
+      // state is its content, and of an older version the content at closing
+      // is not known. Read in a statement of its own: one that waited for the
+      // lock would not see a version that was added meanwhile.
+      const [current] = await tx
+        .select({ cachedState: assessmentInstances.cachedState, latestVersion: latestVersionNumber })
+        .from(assessmentInstances)
+        .where(eq(assessmentInstances.id, assessmentId))
+      if (versionNum !== current.latestVersion) return described
+
+      return recordClosing(tx, described.id, current.cachedState)
+    })
 
     if (!updated) {
       return reply.status(404).type('application/problem+json').send({

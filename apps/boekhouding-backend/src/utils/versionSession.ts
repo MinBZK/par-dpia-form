@@ -3,6 +3,8 @@ import { config } from '../config.js'
 export interface LatestVersion {
   version: number
   changeDescription: string | null
+  // Whether the closing of the version is recorded (closed_at).
+  closed: boolean
   // Time since the last save into the version and since it was opened. The
   // database measures both against its own clock, which is also the clock that
   // wrote the timestamps. The host clock can differ from it.
@@ -12,13 +14,16 @@ export interface LatestVersion {
 
 // Whether a save is added to the latest version of an assessment or opens the
 // next one. A version is a work session: it takes the saves of every member
-// until it has been silent for idleMinutes or open for maxMinutes.
+// until it has been silent for idleMinutes or open for maxMinutes, or until
+// its closing is recorded.
 export function joinsRunningVersion(
   latest: LatestVersion | undefined,
   save: { forceNewVersion?: boolean; changeDescription?: string },
   limits: { idleMinutes: number; maxMinutes: number } = config.versionSession,
 ): boolean {
   if (!latest) return false
+  // A recorded closing is final: the hash stored with it names this content.
+  if (latest.closed) return false
   // Version 1 is the initial or imported state and stays as it was.
   if (latest.version === 1) return false
   if (save.forceNewVersion || save.changeDescription) return false

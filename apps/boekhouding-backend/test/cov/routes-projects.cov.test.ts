@@ -394,7 +394,11 @@ describe('POST /api/v1/projects/:projectId/assessments (create assessment)', () 
     })
     expect(first.statusCode).toBe(201)
     expect(first.json().name).toBe('DPIA')
-    expect(first.json().cachedState).toEqual({})
+    expect(first.json().cachedState).toEqual({
+      $schema: 'https://github.com/MinBZK/par-dpia-form/blob/main/schemas/assessment-output.v2.schema.json',
+      metadata: { urn: 'urn:nl:dpia:3.0', createdAt: expect.any(String) },
+      answers: {},
+    })
 
     const second = await app.inject({
       method: 'POST',
