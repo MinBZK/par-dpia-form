@@ -33,9 +33,22 @@ build) staan kort onder "Onder de motorkap".
   de geschiedenis.
 * De versiegeschiedenis legt een afbeelding alleen nog vast als je haar
   verandert.
+* Versienummers in de versiegeschiedenis lopen voortaan gewoon door: een nieuwe
+  versie krijgt het eerstvolgende nummer en houdt dat, ook als je nog even
+  doortypt. Eerder sprong het nummer bij elke opslag omhoog, waardoor een
+  geschiedenis eruitzag als 1, 41, 42, 67. Bestaande versies houden het nummer
+  dat ze hadden.
+* De versiegeschiedenis noemt bij een oude waarde de versie waar die echt uit
+  komt, ook in de omschrijving "Antwoord uit versie ... hersteld". Eerder stond
+  daar het versienummer min één, en dat was bij een gat in de nummering een
+  versie die niet bestaat. Omschrijvingen die al waren opgeslagen, houden hun
+  tekst.
 
 ### Onder de motorkap
 
+* De API geeft het nummer van de nieuwste versie nu als eigen veld
+  (`latestVersion`), naast `currentVersion`. Dat laatste is de teller waarmee
+  gelijktijdig opslaan wordt bewaakt, en geen versienummer.
 * Staat een antwoord uit een rij twee keer in wat wordt opgeslagen, in de rij
   en nog eens los ernaast, dan bewaart de server alleen het antwoord uit de
   rij. De versiegeschiedenis en het scherm lezen zo'n antwoord op dezelfde
