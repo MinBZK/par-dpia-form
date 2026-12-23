@@ -25,6 +25,10 @@ build) staan kort onder "Onder de motorkap".
   Playwright 1.66, marked 18.4.2, pyyaml 6.0.5, zad-actions 4.5.1).
 * De markdown-renderer van de verdwenen leesweergave is opgeruimd. De
   PDF-export verandert niet.
+* Voor het live samenwerken staat er een eerste proef klaar: een
+  websocket-verbinding met alleen inloggen en een hartslag, en een meting
+  daarvan op de statuspagina. Beide staan standaard uit, dus je merkt er nog
+  niets van.
 
 ## [2026.12.18]
 

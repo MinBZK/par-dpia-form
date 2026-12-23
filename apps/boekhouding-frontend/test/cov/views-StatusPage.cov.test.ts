@@ -8,7 +8,12 @@ const { loadVersion, getConfig, probe, FakeTimeoutError } = vi.hoisted(() => {
   class FakeTimeoutError extends Error {}
   return { loadVersion: vi.fn(), getConfig: vi.fn(), probe: vi.fn(), FakeTimeoutError }
 })
+// A real ref, so the page reads it the way it reads the one from useAuth.
+const isAuthenticated = await vi.hoisted(async () => (await import('vue')).ref(false))
 
+vi.mock('../../src/composables/useAuth', () => ({
+  useAuth: () => ({ isAuthenticated, getToken: () => Promise.resolve('token') }),
+}))
 vi.mock('../../src/version', () => ({ loadVersion: () => loadVersion() }))
 vi.mock('../../src/config', () => ({ getConfig: () => getConfig() }))
 vi.mock('../../src/probe', () => ({
@@ -47,6 +52,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.clearAllMocks()
+  isAuthenticated.value = false
   setBackLink(null)
   window.history.replaceState(null, '', window.location.href)
 })
@@ -205,6 +211,73 @@ describe('StatusPage', () => {
     const keycloak = wrapper.get('[data-test="keycloak-state"]')
     expect(keycloak.attributes('text')).toBe('Er werkt iets niet')
     expect(keycloak.attributes('variant')).toBe('critical')
+  })
+
+  describe('live-verbinding', () => {
+    function enableLive(): void {
+      getConfig.mockReturnValue({
+        keycloakUrl: 'https://keycloak.rijksapp.nl',
+        keycloakRealm: 'invulhulpen',
+        liveEnabled: true,
+      })
+    }
+
+    // The section is its own chunk: wait for it to arrive, then for the render.
+    async function sectionLoaded(): Promise<void> {
+      await vi.dynamicImportSettled()
+      await flushPromises()
+    }
+
+    it('shows the probe below the version to a logged-in visitor when the flag is on', async () => {
+      enableLive()
+      isAuthenticated.value = true
+
+      const wrapper = mountStatus()
+      await sectionLoaded()
+
+      const sections = wrapper.findAll('section')
+      expect(sections).toHaveLength(3)
+      expect(sections[2].attributes('data-test')).toBe('live-probe')
+      expect(sections[2].get('h2').text()).toBe('Live-verbinding')
+    })
+
+    it('shows nothing of it to a visitor who is not logged in', async () => {
+      enableLive()
+
+      const wrapper = mountStatus()
+      await sectionLoaded()
+
+      expect(wrapper.find('[data-test="live-probe"]').exists()).toBe(false)
+      expect(wrapper.findAll('section')).toHaveLength(2)
+    })
+
+    it('shows nothing of it when the flag is off, logged in or not', async () => {
+      getConfig.mockReturnValue({
+        keycloakUrl: 'https://keycloak.rijksapp.nl',
+        keycloakRealm: 'invulhulpen',
+        liveEnabled: false,
+      })
+      isAuthenticated.value = true
+
+      const wrapper = mountStatus()
+      await sectionLoaded()
+
+      expect(wrapper.find('[data-test="live-probe"]').exists()).toBe(false)
+      expect(wrapper.findAll('section')).toHaveLength(2)
+    })
+
+    it('appears once the visitor turns out to be logged in', async () => {
+      enableLive()
+      const wrapper = mountStatus()
+      await sectionLoaded()
+      expect(wrapper.find('[data-test="live-probe"]').exists()).toBe(false)
+
+      isAuthenticated.value = true
+      await flushPromises()
+      await sectionLoaded()
+
+      expect(wrapper.find('[data-test="live-probe"]').exists()).toBe(true)
+    })
   })
 
   describe('kopieer versie-informatie', () => {

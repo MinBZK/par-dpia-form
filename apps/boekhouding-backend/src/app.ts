@@ -1,4 +1,4 @@
-import Fastify, { type FastifyInstance } from 'fastify'
+import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify'
 import compress from '@fastify/compress'
 import cors from '@fastify/cors'
 import helmet from '@fastify/helmet'
@@ -7,6 +7,13 @@ import swagger from '@fastify/swagger'
 import swaggerUi from '@fastify/swagger-ui'
 import { config } from './config.js'
 import { verifyBearer } from './middleware/auth.js'
+import {
+  attachLiveServer,
+  isWebsocketUpgrade,
+  LIVE_CLOSE_GRACE_MS,
+  LIVE_MAX_LIFETIME_MS,
+  type LiveServerOptions,
+} from './live/liveServer.js'
 import { projectRoutes } from './routes/projects.js'
 import { memberRoutes } from './routes/members.js'
 import { assessmentRoutes } from './routes/assessments.js'
@@ -24,15 +31,21 @@ declare module 'fastify' {
 }
 
 export interface BuildAppOptions {
-  logger?: boolean
+  logger?: FastifyServerOptions['logger']
   /** Expose Swagger UI + /api/openapi.json. Defaults to config.exposeApiDocs. */
   exposeApiDocs?: boolean
   /** Fastify trustProxy value (proxy CIDR or named range). Defaults to config.trustProxy. */
   trustProxy?: string | boolean
+  /**
+   * Live websocket endpoint. Defaults to config.live. Timings are in ms here,
+   * so tests can keep them far below the one-second floor of the env vars.
+   */
+  live?: { enabled?: boolean } & Partial<Omit<LiveServerOptions, 'apiVersion' | 'isShuttingDown'>>
 }
 
 export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyInstance> {
   const exposeApiDocs = options.exposeApiDocs ?? config.exposeApiDocs
+  const { enabled: liveEnabled = config.live.enabled, ...liveOverrides } = options.live ?? {}
   const app = Fastify({
     logger: options.logger ?? true,
     // Small by default so a new route cannot inherit a 25 MB parse budget by
@@ -41,6 +54,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     bodyLimit: 64 * 1024,
     // Trust the proxy hop so req.ip is the real client (rate limiting); see config.ts.
     trustProxy: options.trustProxy ?? config.trustProxy,
+    // Only with the live endpoint: without an 'upgrade' listener this option
+    // would have Node destroy the socket of every websocket request.
+    ...(liveEnabled && { http: { shouldUpgradeCallback: isWebsocketUpgrade } }),
   })
 
   await app.register(helmet, {
@@ -215,6 +231,21 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   app.decorate('beginShutdown', () => {
     shuttingDown = true
   })
+
+  if (liveEnabled) {
+    attachLiveServer(app, {
+      allowedOrigins: config.cors.origin,
+      authTimeoutMs: config.live.authTimeout * 1000,
+      heartbeatIntervalMs: config.live.heartbeatInterval * 1000,
+      maxMessageBytes: config.live.maxMessageBytes,
+      maxConnections: config.live.maxConnections,
+      maxLifetimeMs: LIVE_MAX_LIFETIME_MS,
+      closeGraceMs: LIVE_CLOSE_GRACE_MS,
+      ...liveOverrides,
+      apiVersion: API_VERSION,
+      isShuttingDown: () => shuttingDown,
+    })
+  }
 
   app.get('/api/health', { schema: { hide: true } }, async (_request, reply) => {
     if (shuttingDown) reply.status(503)

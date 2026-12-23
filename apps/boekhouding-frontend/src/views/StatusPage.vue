@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, defineAsyncComponent, onMounted } from 'vue'
+import { useAuth } from '../composables/useAuth'
 import { useBackLink } from '../composables/useBackLink'
 import { previousPage } from '../router'
 import { getConfig } from '../config'
@@ -17,6 +18,9 @@ import '@nldd/design-system/title'
 
 const REPO = 'https://github.com/MinBZK/par-dpia-form'
 
+// Loaded on demand: with the flag off this page ships nothing of the probe.
+const LiveProbeSection = defineAsyncComponent(() => import('../components/LiveProbeSection.vue'))
+
 type ProbeState = 'loading' | 'ok' | 'error' | 'timeout'
 interface StatusMeta {
   label: string
@@ -25,6 +29,9 @@ interface StatusMeta {
 
 // Name where the reader goes back to, rather than a bare "Terug".
 useBackLink().set(previousPage.value ?? { text: 'Startpagina', to: '/' })
+
+const { isAuthenticated } = useAuth()
+const { liveEnabled } = getConfig()
 
 const frontend = ref<VersionInfo>({ version: 'dev', commit: 'dev', channel: 'dev' })
 
@@ -230,6 +237,8 @@ onMounted(async () => {
       </nldd-card>
       </nldd-container>
     </section>
+
+    <LiveProbeSection v-if="liveEnabled && isAuthenticated" />
     </nldd-container>
   </nldd-simple-section>
 </template>

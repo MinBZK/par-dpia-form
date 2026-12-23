@@ -26,10 +26,12 @@
     "drizzle-orm": "^0.45.4",
     "fastify": "^5.12.10",
     "jose": "^6.3.1",
-    "postgres": "^4.3.0"
+    "postgres": "^4.3.0",
+    "ws": "8.23.4"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
+    "@types/ws": "8.18.2",
     "@vitest/coverage-istanbul": "^5.1.2",
     "drizzle-kit": "^0.31.11",
     "tsx": "^4.23.16",
