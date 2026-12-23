@@ -15,6 +15,11 @@ build) staan kort onder "Onder de motorkap".
 
 ## [Unreleased]
 
+### Opgelost
+
+* De versiegeschiedenis legt een afbeelding alleen nog vast als je haar
+  verandert.
+
 ### Onder de motorkap
 
 * De tests en builds in CI draaien nu op dezelfde Node-versie (26) als

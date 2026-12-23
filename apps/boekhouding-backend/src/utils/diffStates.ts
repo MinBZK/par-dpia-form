@@ -43,8 +43,18 @@ function answerChange(comparison: Comparison, instanceId: string): EditRecord {
   }
 }
 
+// Whether two JSON values are the same. The fields of an object have no
+// order: the database gives them back in an order of its own, and a tab sends
+// them in the order they were filled in.
 function sameValue(a: unknown, b: unknown): boolean {
-  return JSON.stringify(a) === JSON.stringify(b)
+  if (a === b) return true
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((item, at) => sameValue(item, b[at]))
+  }
+  const fields = Object.keys(a)
+  return fields.length === Object.keys(b).length
+    && fields.every(field => Object.hasOwn(b, field) && sameValue((a as Record<string, unknown>)[field], (b as Record<string, unknown>)[field]))
 }
 
 /**
