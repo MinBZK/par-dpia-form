@@ -30,6 +30,7 @@ useBackLink().set(previousPage.value ?? { text: 'Startpagina', to: '/' })
       <li><strong>Weergavenaam</strong>: verkregen via de inlogvoorziening bij authenticatie</li>
       <li><strong>Bewerkingsgeschiedenis</strong>: welke gebruiker welke velden heeft gewijzigd en wanneer</li>
       <li><strong>Projectlidmaatschap</strong>: welke gebruikers lid zijn van welke projecten en hun rol daarin</li>
+      <li><strong>Aanwezigheid in een assessment</strong>: alleen als live samenwerken aan staat, waarbij je ziet wie er nog meer in een assessment werkt. Dan verwerken we je weergavenaam, je interne gebruikers-id en waar je in het assessment bent (het soort assessment, de stap en, als je antwoorden kunt wijzigen, het veld), zolang je dat assessment open hebt</li>
       <li><strong>IP-adres en request-metadata</strong>: worden vastgelegd in serverlogboeken ten behoeve van beveiliging en foutopsporing</li>
     </ul>
 
@@ -55,6 +56,11 @@ useBackLink().set(previousPage.value ?? { text: 'Startpagina', to: '/' })
       verwijderd, worden alle bijbehorende gegevens (inclusief bewerkingsgeschiedenis) permanent
       verwijderd. Accountgegevens (e-mailadres, weergavenaam) blijven beschikbaar zolang de
       gebruiker een account heeft.
+    </p>
+    <p>
+      Staat live samenwerken aan, dan zien de leden van het project die hetzelfde assessment op
+      dat moment open hebben je naam en waar je in het assessment bent, zolang jij het open hebt.
+      Deze aanwezigheid wordt niet opgeslagen en niet gelogd.
     </p>
     <p>
       De applicatie biedt op dit moment geen zelfbedieningsfunctie voor het verwijderen van accounts.

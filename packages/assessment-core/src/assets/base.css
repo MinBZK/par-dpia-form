@@ -65,6 +65,29 @@ body {
   color: var(--semantics-content-color);
 }
 
+/* The row under a field. Our own elements inside an nldd-container: it cannot
+   give one child the room that is left, send another to the end, or keep the
+   height of a control free. Both parts keep that height with nothing in them,
+   so the row is one line with or without a button. The first part asks for
+   its width only with a colleague in it: where that does not fit beside the
+   button, the sentence takes a line of its own above it. */
+.form-field__colleagues {
+  display: flex;
+  align-items: center;
+  gap: var(--primitives-space-8);
+  min-block-size: var(--semantics-controls-sm-min-size);
+}
+
+.form-field__colleagues:has(nldd-avatar-group) {
+  flex: 1 1 20rem;
+}
+
+.form-field__actions {
+  display: flex;
+  margin-inline-start: auto;
+  min-block-size: var(--semantics-controls-sm-min-size);
+}
+
 .field-group {
   margin-block-end: var(--primitives-space-16, 1rem);
 }

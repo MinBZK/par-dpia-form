@@ -6,7 +6,7 @@ import { useTaskStore, type FlatTask } from '../../src/stores/tasks'
 import { useAnswerStore } from '../../src/stores/answers'
 import { FormType, type Task } from '../../src/models/dpia'
 import FormField from '../../src/components/task/FormField.vue'
-import { CONTENT_READONLY_KEY } from '../../src/injectionKeys'
+import { CONTENT_READONLY_KEY, FIELD_PRESENCE_KEY, type FieldPresence, type PresentPerson } from '../../src/injectionKeys'
 
 function flatTask(overrides: Partial<FlatTask> = {}): FlatTask {
   return {
@@ -1245,8 +1245,10 @@ describe('FormField.vue', () => {
       expect(group.find('nldd-radio-button-group').attributes('aria-describedby')).toBe(descriptionId)
       const bare = mountField({ task: flatTask({ type: ['radio_option'], options: termChoices }), ...labelled })
       expect(bare.find('[role="radiogroup"]').attributes('aria-describedby')).toBe(descriptionId)
+      // On the dropdown and not on the select: the dropdown clears what is set there.
       const select = mountField({ task: flatTask({ type: ['select_option'], options: choices }), ...labelled })
-      expect(select.find('select').attributes('aria-describedby')).toBe(descriptionId)
+      expect(select.find('nldd-dropdown').attributes('accessible-described-by')).toBe(descriptionId)
+      expect(select.find('select').attributes('aria-describedby')).toBeUndefined()
     })
 
     it('points at no description when none is rendered', () => {
@@ -1255,6 +1257,404 @@ describe('FormField.vue', () => {
       // The description lives in the label block, so without a label there is none.
       const noLabel = mountField({ task: flatTask(), instanceId: '1.1[0]', description: 'Uitleg' })
       expect(noLabel.find('nldd-text-field').attributes('accessible-described-by')).toBeUndefined()
+    })
+  })
+  describe('colleagues in a field', () => {
+    function mountWithPresence(props: MountProps, people: Record<string, PresentPerson[]> = {}) {
+      const present = ref(people)
+      const presence: FieldPresence = {
+        peopleAt: (instanceId) => present.value[instanceId] ?? [],
+        fieldFocused: vi.fn(),
+        fieldBlurred: vi.fn(),
+      }
+      const wrapper = mount(FormField, {
+        props,
+        attachTo: document.body,
+        global: {
+          provide: { [FIELD_PRESENCE_KEY as symbol]: presence },
+          stubs: {
+            ImageField: { name: 'ImageField', template: '<div class="image-field-stub"><button type="button">Upload</button></div>' },
+          },
+        },
+      })
+      return { wrapper, presence, present }
+    }
+
+    const noor = { id: 'u-noor', name: 'Noor de Vries' }
+    const sam = { id: 'u-sam', name: 'Sam Jansen' }
+
+    it('has no row under the field without live presence', () => {
+      const wrapper = mountField({ task: flatTask(), instanceId: '1.1[0]', label: 'Vraag' })
+      expect(wrapper.find('.form-field__footer').exists()).toBe(false)
+      expect(wrapper.find('.form-field__actions').exists()).toBe(false)
+      expect(wrapper.find('nldd-avatar').exists()).toBe(false)
+      expect(wrapper.find('[id^="presence-"]').exists()).toBe(false)
+      // The field is the last thing the component renders.
+      expect(wrapper.find('.field-group').element.nextElementSibling).toBeNull()
+    })
+
+    it('keeps the row under the field while nobody else is in it, with both parts', () => {
+      const { wrapper } = mountWithPresence({ task: flatTask(), instanceId: '1.1[0]', label: 'Vraag' })
+      const row = wrapper.find('.form-field__footer')
+      expect(row.element.previousElementSibling!.className).toBe('field-group')
+      expect(row.element.tagName).toBe('NLDD-CONTAINER')
+      expect([...row.element.children].map((part) => part.className))
+        .toEqual(['form-field__colleagues', 'form-field__actions'])
+      expect(wrapper.find('nldd-avatar-group').exists()).toBe(false)
+      expect(wrapper.find('[id="presence-1.1-1.1[0]"]').text()).toBe('')
+      wrapper.unmount()
+    })
+
+    it('leaves the label alone: nothing of presence in it and no class on it', () => {
+      const { wrapper } = mountWithPresence(
+        { task: flatTask(), instanceId: '1.1[0]', label: 'Vraag' },
+        { '1.1[0]': [noor] },
+      )
+      expect(wrapper.find('.form-field__label').classes()).toEqual(['form-field__label'])
+      expect(wrapper.find('.form-field__label nldd-avatar-group').exists()).toBe(false)
+      expect(wrapper.find('.form-field__label [id^="presence-"]').exists()).toBe(false)
+      wrapper.unmount()
+    })
+
+    it('holds a place at the end of the row that the host finds by the id of the label', async () => {
+      const { wrapper, present } = mountWithPresence({ task: flatTask(), instanceId: '1.1[0]', label: 'Vraag' })
+      const label = wrapper.find('label').element
+      const holder = document.getElementById(label.id.replace('label-', 'actions-'))!
+      expect(holder).toBe(wrapper.find('.form-field__actions').element)
+      expect(holder.children).toHaveLength(0)
+
+      // What a host puts there stays, and stays last, when colleagues come and go.
+      const added = document.createElement('button')
+      holder.append(added)
+      present.value = { '1.1[0]': [noor, sam] }
+      await nextTick()
+      present.value = {}
+      await nextTick()
+      present.value = { '1.1[0]': [sam] }
+      await nextTick()
+      expect(added.parentElement).toBe(holder)
+      expect(holder.isConnected).toBe(true)
+      expect(wrapper.find('.form-field__footer').element.lastElementChild).toBe(holder)
+      expect(wrapper.find('.form-field__colleagues nldd-avatar-group').exists()).toBe(true)
+      wrapper.unmount()
+    })
+
+    it('names every colleague whose focus is in this field, and only this field', async () => {
+      const { wrapper, present } = mountWithPresence(
+        { task: flatTask(), instanceId: '1.1[0]', label: 'Vraag' },
+        { '1.1[0]': [noor, sam], '1.1[1]': [{ id: 'u-x', name: 'Iemand Anders' }] },
+      )
+      const group = wrapper.find('.form-field__colleagues nldd-avatar-group')
+      // Past three the group puts the rest behind its "+N" button.
+      expect(group.attributes('max')).toBe('3')
+      expect(group.findAll('nldd-avatar').map((avatar) => avatar.attributes('name')))
+        .toEqual(['Noor de Vries', 'Sam Jansen'])
+
+      present.value = { '1.1[0]': [sam] }
+      await nextTick()
+      expect(wrapper.findAll('nldd-avatar').map((avatar) => avatar.attributes('name'))).toEqual(['Sam Jansen'])
+
+      present.value = {}
+      await nextTick()
+      expect(wrapper.find('nldd-avatar-group').exists()).toBe(false)
+      wrapper.unmount()
+    })
+
+    it('writes the name as an attribute, where the group reads it for the list behind "+N"', () => {
+      // The real element keeps `name` as a property and does not reflect it.
+      customElements.define('nldd-avatar', class extends HTMLElement { name = '' })
+      const { wrapper } = mountWithPresence(
+        { task: flatTask(), instanceId: '1.1[0]', label: 'Vraag' },
+        { '1.1[0]': [noor, sam] },
+      )
+      expect(wrapper.findAll('nldd-avatar').map((avatar) => avatar.element.getAttribute('name')))
+        .toEqual(['Noor de Vries', 'Sam Jansen'])
+      wrapper.unmount()
+    })
+
+    const ali = { id: 'u-ali', name: 'Ali Yılmaz' }
+    const eva = { id: 'u-eva', name: 'Eva Smit' }
+
+    // What is drawn in the row, without the description that is not.
+    function drawn(wrapper: ReturnType<typeof mountField>): string[] {
+      return wrapper.findAll('.form-field__colleagues nldd-text').map((text) => text.text())
+    }
+
+    it('names one colleague on screen, in a sentence after their avatar', () => {
+      const { wrapper } = mountWithPresence(
+        { task: flatTask(), instanceId: '1.1[0]', label: 'Vraag' },
+        { '1.1[0]': [noor] },
+      )
+      expect(drawn(wrapper)).toEqual(['Noor de Vries werkt hier ook aan'])
+      const parts = [...wrapper.find('.form-field__colleagues').element.children].map((part) => part.tagName)
+      expect(parts).toEqual(['NLDD-AVATAR-GROUP', 'NLDD-TEXT', 'SPAN'])
+      // The name stands beside it, so the avatar and its group say nothing.
+      const avatar = wrapper.find('nldd-avatar')
+      expect(avatar.attributes('decorative')).toBeDefined()
+      expect(wrapper.find('nldd-avatar-group').attributes('accessible-label')).toBeUndefined()
+      expect(wrapper.find('nldd-text').attributes('aria-hidden')).toBeUndefined()
+      wrapper.unmount()
+    })
+
+    it.each([
+      ['two', [noor, sam]],
+      ['three', [noor, sam, ali]],
+      ['four', [sam, noor, ali, eva]],
+    ])('shows %s colleagues as a label and their avatars, with no name on screen', (_count, people) => {
+      const { wrapper } = mountWithPresence(
+        { task: flatTask(), instanceId: '1.1[0]', label: 'Vraag' },
+        { '1.1[0]': people },
+      )
+      expect(drawn(wrapper)).toEqual(["Collega's die hier ook aan werken:"])
+      const parts = [...wrapper.find('.form-field__colleagues').element.children].map((part) => part.tagName)
+      expect(parts).toEqual(['NLDD-TEXT', 'NLDD-AVATAR-GROUP', 'SPAN'])
+      // The group carries the words of the label as its name, so the label
+      // itself stays out of what a screen reader reads.
+      expect(wrapper.find('nldd-avatar-group').attributes('accessible-label')).toBe("Collega's die hier ook aan werken")
+      expect(wrapper.find('.form-field__colleagues nldd-text').attributes('aria-hidden')).toBe('true')
+      // Every avatar speaks for itself: a name for a screen reader, and a
+      // tooltip that does not wait, as it is the only place a mouse finds it.
+      expect(wrapper.findAll('nldd-avatar').map((avatar) => avatar.attributes('decorative')))
+        .toEqual(people.map(() => undefined))
+      expect(wrapper.findAll('nldd-avatar').map((avatar) => avatar.attributes('tooltip-timing')))
+        .toEqual(people.map(() => 'instant'))
+      wrapper.unmount()
+    })
+
+    it('gives the input the names of everyone as its description, in an element that is not drawn', async () => {
+      const { wrapper, present } = mountWithPresence(
+        { task: flatTask(), instanceId: '1.1[0]', label: 'Vraag', description: 'Uitleg' },
+        { '1.1[0]': [noor] },
+      )
+      const text = wrapper.find('[id="presence-1.1-1.1[0]"]')
+      expect(text.text()).toBe('Noor de Vries werkt hier ook aan')
+      expect(text.attributes('hidden')).toBeDefined()
+      expect(text.element.closest('[aria-live], [role="status"], [role="alert"], [aria-hidden]')).toBeNull()
+      expect(wrapper.find('nldd-text-field').attributes('accessible-described-by'))
+        .toBe('description-1.1-1.1[0] presence-1.1-1.1[0]')
+
+      present.value = { '1.1[0]': [noor, sam] }
+      await nextTick()
+      expect(text.text()).toBe("Collega's die hier ook aan werken: Noor de Vries en Sam Jansen")
+
+      present.value = { '1.1[0]': [noor, sam, ali] }
+      await nextTick()
+      expect(text.text()).toBe("Collega's die hier ook aan werken: Noor de Vries, Sam Jansen en Ali Yılmaz")
+
+      present.value = { '1.1[0]': [sam, noor, ali, eva] }
+      await nextTick()
+      expect(text.text())
+        .toBe("Collega's die hier ook aan werken: Sam Jansen, Noor de Vries, Ali Yılmaz en Eva Smit")
+
+      present.value = {}
+      await nextTick()
+      expect(text.text()).toBe('')
+      // The reference stays, so nothing about the input changes while you type.
+      expect(wrapper.find('nldd-text-field').attributes('accessible-described-by'))
+        .toBe('description-1.1-1.1[0] presence-1.1-1.1[0]')
+      wrapper.unmount()
+    })
+
+    // A screen reader reads the description of the input it is in again when
+    // that description changes.
+    it('leaves the description as it was while the focus is in the field, and brings it up to date after', async () => {
+      const { wrapper, present } = mountWithPresence(
+        { task: flatTask(), instanceId: '1.1[0]', label: 'Vraag' },
+        { '1.1[0]': [noor] },
+      )
+      const field = wrapper.find('nldd-text-field').element
+      const text = wrapper.find('[id="presence-1.1-1.1[0]"]')
+
+      field.dispatchEvent(new FocusEvent('focusin', { bubbles: true, composed: true }))
+      await nextTick()
+      expect(text.text()).toBe('Noor de Vries werkt hier ook aan')
+
+      present.value = { '1.1[0]': [noor, sam] }
+      await nextTick()
+      expect(drawn(wrapper)).toEqual(["Collega's die hier ook aan werken:"])
+      expect(text.text()).toBe('Noor de Vries werkt hier ook aan')
+
+      present.value = {}
+      await nextTick()
+      expect(drawn(wrapper)).toEqual([])
+      expect(text.text()).toBe('Noor de Vries werkt hier ook aan')
+
+      present.value = { '1.1[0]': [sam] }
+      await nextTick()
+      field.dispatchEvent(new FocusEvent('focusout', { bubbles: true, composed: true }))
+      await nextTick()
+      expect(text.text()).toBe('Sam Jansen werkt hier ook aan')
+      wrapper.unmount()
+    })
+
+    // A browser sends the two events apart, with a render in between, and
+    // names in the focusout where the focus goes.
+    it('does not take a move of the focus within the field for leaving it', async () => {
+      const { wrapper, presence, present } = mountWithPresence(
+        { task: flatTask({ type: ['radio_option'], options: [{ value: 'ja' }, { value: 'nee' }] }), instanceId: '1.1[0]', label: 'Vraag' },
+      )
+      const [yes, no] = wrapper.findAll('nldd-radio-button-field').map((option) => option.element)
+      const text = wrapper.find('[id="presence-1.1-1.1[0]"]')
+      yes.dispatchEvent(new FocusEvent('focusin', { bubbles: true, composed: true }))
+      present.value = { '1.1[0]': [noor] }
+      await nextTick()
+
+      yes.dispatchEvent(new FocusEvent('focusout', { bubbles: true, composed: true, relatedTarget: no }))
+      await new Promise((resolve) => setTimeout(resolve))
+      expect(text.text()).toBe('')
+      expect(presence.fieldBlurred).toHaveBeenCalledExactlyOnceWith('1.1[0]')
+      no.dispatchEvent(new FocusEvent('focusin', { bubbles: true, composed: true, relatedTarget: yes }))
+      await new Promise((resolve) => setTimeout(resolve))
+      expect(text.text()).toBe('')
+
+      const elsewhere = document.createElement('button')
+      document.body.append(elsewhere)
+      no.dispatchEvent(new FocusEvent('focusout', { bubbles: true, composed: true, relatedTarget: elsewhere }))
+      await nextTick()
+      expect(text.text()).toBe('Noor de Vries werkt hier ook aan')
+      elsewhere.remove()
+      wrapper.unmount()
+    })
+
+    it('takes a focus that goes to nothing on the page for leaving the field', async () => {
+      const { wrapper, present } = mountWithPresence(
+        { task: flatTask({ type: ['checkbox_option'], options: [{ value: 'a' }, { value: 'b' }] }), instanceId: '1.1[0]', label: 'Vraag' },
+      )
+      const box = wrapper.find('nldd-checkbox').element
+      const text = wrapper.find('[id="presence-1.1-1.1[0]"]')
+      box.dispatchEvent(new FocusEvent('focusin', { bubbles: true, composed: true }))
+      present.value = { '1.1[0]': [noor] }
+      await nextTick()
+      expect(text.text()).toBe('')
+
+      box.dispatchEvent(new FocusEvent('focusout', { bubbles: true, composed: true, relatedTarget: null }))
+      await nextTick()
+      expect(text.text()).toBe('Noor de Vries werkt hier ook aan')
+      wrapper.unmount()
+    })
+
+    it('keeps the group and the avatars that stay when a colleague comes or goes, so a focus in them stays', async () => {
+      const { wrapper, present } = mountWithPresence(
+        { task: flatTask(), instanceId: '1.1[0]', label: 'Vraag' },
+        { '1.1[0]': [noor] },
+      )
+      const group = wrapper.find('nldd-avatar-group').element
+      const avatar = wrapper.find('nldd-avatar').element
+
+      for (const people of [[noor, sam], [ali, noor, sam, eva], [noor, sam], [noor]]) {
+        present.value = { '1.1[0]': people }
+        await nextTick()
+        expect(wrapper.find('nldd-avatar-group').element).toBe(group)
+        expect(wrapper.find('nldd-avatar[name="Noor de Vries"]').element).toBe(avatar)
+      }
+      wrapper.unmount()
+    })
+
+    const described: Array<[string, Partial<FlatTask>, string, string]> = [
+      ['text_input', {}, 'nldd-text-field', 'accessible-described-by'],
+      ['open_text', { type: ['open_text'] }, 'nldd-text-editor', 'accessible-described-by'],
+      ['radio_option', { type: ['radio_option'], options: [{ value: 'ja' }, { value: 'nee' }] }, 'nldd-radio-button-group', 'aria-describedby'],
+      ['select_option', { type: ['select_option'], options: [{ value: 'ja' }] }, 'nldd-dropdown', 'accessible-described-by'],
+      ['multiselect_scrollable', { type: ['multiselect_scrollable'], options: [{ value: 'ja' }] }, '.form-field__choices', 'aria-describedby'],
+      ['date', { type: ['date'] }, 'nldd-date-field', 'accessible-described-by'],
+    ]
+
+    it.each(described)('points the %s control at that text', (_type, overrides, control, attribute) => {
+      const { wrapper } = mountWithPresence(
+        { task: flatTask(overrides), instanceId: '1.1[0]', label: 'Vraag' },
+        { '1.1[0]': [noor] },
+      )
+      expect(wrapper.find(control).attributes(attribute)).toBe('presence-1.1-1.1[0]')
+      wrapper.unmount()
+    })
+
+    it('has no such text and no row for a field without a label of its own', () => {
+      const { wrapper } = mountWithPresence({ task: flatTask(), instanceId: '1.1[0]' }, { '1.1[0]': [noor] })
+      expect(wrapper.find('[id^="presence-"]').exists()).toBe(false)
+      expect(wrapper.find('.form-field__footer').exists()).toBe(false)
+      expect(wrapper.find('nldd-text-field').attributes('accessible-described-by')).toBeUndefined()
+      wrapper.unmount()
+    })
+
+    it('keeps the name out of the label that names the input', () => {
+      const { wrapper } = mountWithPresence(
+        { task: flatTask(), instanceId: '1.1[0]', label: 'Vraag' },
+        { '1.1[0]': [noor] },
+      )
+      expect(wrapper.find('label').text()).toBe('Vraag')
+      expect(wrapper.find('label nldd-avatar').exists()).toBe(false)
+      expect(wrapper.find('nldd-text-field').attributes('accessible-label')).toBe('Vraag')
+      wrapper.unmount()
+    })
+
+    it('takes a name with markup as text', () => {
+      const { wrapper } = mountWithPresence(
+        { task: flatTask(), instanceId: '1.1[0]', label: 'Vraag' },
+        { '1.1[0]': [{ id: 'u-1', name: '<img src=x onerror=alert(1)> Ærøskøbing 李' }] },
+      )
+      expect(wrapper.find('nldd-avatar').attributes('name')).toBe('<img src=x onerror=alert(1)> Ærøskøbing 李')
+      expect(wrapper.find('[id^="presence-"]').text()).toBe('<img src=x onerror=alert(1)> Ærøskøbing 李 werkt hier ook aan')
+      expect(drawn(wrapper)).toEqual(['<img src=x onerror=alert(1)> Ærøskøbing 李 werkt hier ook aan'])
+      expect(wrapper.find('.form-field__footer img').exists()).toBe(false)
+      wrapper.unmount()
+    })
+
+    it('does not touch the input or the focus when a colleague arrives', async () => {
+      const { wrapper, present } = mountWithPresence({ task: flatTask(), instanceId: '1.1[0]', label: 'Vraag' })
+      const field = wrapper.find('nldd-text-field').element as HTMLElement
+      field.tabIndex = 0
+      field.focus()
+      expect(document.activeElement).toBe(field)
+
+      present.value = { '1.1[0]': [noor] }
+      await nextTick()
+
+      expect(wrapper.find('nldd-avatar').exists()).toBe(true)
+      expect(wrapper.find('nldd-text-field').element).toBe(field)
+      expect(document.activeElement).toBe(field)
+      wrapper.unmount()
+    })
+
+    const types: Array<[string, Partial<FlatTask>, string]> = [
+      ['text_input', {}, 'nldd-text-field'],
+      ['open_text', { type: ['open_text'] }, 'nldd-text-editor'],
+      ['radio_option', { type: ['radio_option'], options: [{ value: 'ja' }, { value: 'nee' }] }, 'nldd-radio-button-field'],
+      ['select_option', { type: ['select_option'], options: [{ value: 'ja' }] }, 'select'],
+      ['multiselect_scrollable', { type: ['multiselect_scrollable'], options: [{ value: 'ja' }] }, 'nldd-checkbox-field'],
+      ['checkbox_option', { type: ['checkbox_option'], options: [{ value: 'ja' }] }, 'nldd-checkbox'],
+      ['date', { type: ['date'] }, 'nldd-date-field'],
+      ['image', { type: ['image'] }, '.image-field-stub button'],
+    ]
+
+    it.each(types)('reports the focus entering and leaving a %s field', (_type, overrides, control) => {
+      const { wrapper, presence } = mountWithPresence({
+        task: flatTask(overrides),
+        instanceId: '1.1[0]',
+        label: 'Vraag',
+      })
+      const el = wrapper.find(control)
+      expect(el.exists()).toBe(true)
+
+      el.element.dispatchEvent(new FocusEvent('focusin', { bubbles: true, composed: true }))
+      expect(presence.fieldFocused).toHaveBeenCalledExactlyOnceWith('1.1[0]')
+      expect(presence.fieldBlurred).not.toHaveBeenCalled()
+
+      el.element.dispatchEvent(new FocusEvent('focusout', { bubbles: true, composed: true }))
+      expect(presence.fieldBlurred).toHaveBeenCalledExactlyOnceWith('1.1[0]')
+      wrapper.unmount()
+    })
+
+    it('does not count the focus on the label or its description as being in the field', () => {
+      const { wrapper, presence } = mountWithPresence({
+        task: flatTask(),
+        instanceId: '1.1[0]',
+        label: 'Vraag',
+        description: 'Uitleg',
+      })
+      wrapper.find('.form-field__description').element
+        .dispatchEvent(new FocusEvent('focusin', { bubbles: true, composed: true }))
+      expect(presence.fieldFocused).not.toHaveBeenCalled()
+      wrapper.unmount()
     })
   })
 })

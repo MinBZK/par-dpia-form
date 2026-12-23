@@ -10,9 +10,10 @@ import ReferenceSuggestions from '../ReferenceSuggestions.vue'
 import ImageField from './ImageField.vue'
 import OpenTextToolbar from './OpenTextToolbar.vue'
 import { getPlainTextWithoutDefinitions } from '../../utils/stripHtml'
-import { CONTENT_READONLY_KEY } from '../../injectionKeys'
-import { computed, inject, ref } from 'vue'
+import { CONTENT_READONLY_KEY, FIELD_PRESENCE_KEY, type PresentPerson } from '../../injectionKeys'
+import { computed, inject, ref, watch } from 'vue'
 import '@nldd/design-system/container'
+import '@nldd/design-system/text'
 import '@nldd/design-system/text-field'
 import '@nldd/design-system/text-editor'
 import '@nldd/design-system/dropdown'
@@ -38,6 +39,27 @@ const props = defineProps<{
 const readonly = inject(CONTENT_READONLY_KEY, ref(false))
 const readonlyAttr = computed(() => readonly.value || undefined)
 
+// Absent in a host without live presence: then nothing is shown or reported.
+const presence = inject(FIELD_PRESENCE_KEY, null)
+const focused = ref(false)
+// focusin and focusout, not focus and blur: those two do not bubble out of the
+// inputs to the element that wraps them.
+const focusListeners = presence
+  ? {
+      focusin: () => {
+        focused.value = true
+        presence.fieldFocused(props.instanceId)
+      },
+      focusout: (event: FocusEvent) => {
+        // A focus that moves within the field comes as a focusout and then a
+        // focusin, and the page renders in between.
+        const stays = (event.currentTarget as Element).contains(event.relatedTarget as Node | null)
+        if (!stays) focused.value = false
+        presence.fieldBlurred(props.instanceId)
+      },
+    }
+  : {}
+
 const answerStore = useAnswerStore()
 const taskStore = useTaskStore()
 const { getSourceOptions, getDependencySourceTaskId } = useTaskDependencies()
@@ -57,6 +79,40 @@ const descriptionId = computed(() =>
   props.label && props.description
     ? `description-${props.task.id}-${props.instanceId}`
     : undefined,
+)
+
+// The element that describes the input to a screen reader: who else works in
+// this field, everyone by name. Apart from what is drawn, which shows names
+// for one colleague only.
+const presenceId = computed(() =>
+  presence && props.label ? `presence-${props.task.id}-${props.instanceId}` : undefined,
+)
+
+// The host finds this element by the id of the label, with `actions` for
+// `label`.
+const actionsId = computed(() => `actions-${props.task.id}-${props.instanceId}`)
+
+const colleagues = computed<PresentPerson[]>(() => presence?.peopleAt(props.instanceId) ?? [])
+
+const COLLEAGUES_LABEL = "Collega's die hier ook aan werken"
+const nameList = new Intl.ListFormat('nl')
+
+function describePresence(people: PresentPerson[]): string {
+  if (people.length === 0) return ''
+  if (people.length === 1) return `${people[0].name} werkt hier ook aan`
+  return `${COLLEAGUES_LABEL}: ${nameList.format(people.map((person) => person.name))}`
+}
+
+// A screen reader reads the description of the input it is in again when that
+// description changes. So it keeps the text it had when the focus came in, and
+// follows the colleagues again once the focus is out.
+const presenceDescription = ref('')
+watch([() => describePresence(colleagues.value), focused], ([text]) => {
+  if (!focused.value) presenceDescription.value = text
+}, { immediate: true })
+
+const describedBy = computed(() =>
+  [descriptionId.value, presenceId.value].filter(Boolean).join(' ') || undefined,
 )
 
 const displayLabel = computed(() => {
@@ -279,15 +335,15 @@ const handleRadioGroupChange = (event: Event) => {
   <ReferenceSuggestions :task="task" />
 
   <!-- Text input field -->
-  <div v-if="hasType('text_input')" class="field-group">
+  <div v-if="hasType('text_input')" class="field-group" v-on="focusListeners">
     <nldd-text-field :input-id="`field-${task.id}-${instanceId}`" dir="auto"
-      :accessible-label="accessibleLabel" :accessible-described-by="descriptionId"
+      :accessible-label="accessibleLabel" :accessible-described-by="describedBy"
       :readonly="readonlyAttr" :value="currentValue"
       @input="handleTextInput"></nldd-text-field>
   </div>
 
   <!-- Markdown editor with toolbar -->
-  <div v-if="hasType('open_text')" class="open-text-field field-group">
+  <div v-if="hasType('open_text')" class="open-text-field field-group" v-on="focusListeners">
     <!-- Editor and toolbar share one frame, so they read as a single control
          rather than a field with something loose beneath it. That means the
          editor runs bare (`embedded`) and the wrapper draws the border,
@@ -302,7 +358,7 @@ const handleRadioGroupChange = (event: Event) => {
     <nldd-text-editor ref="textEditor" embedded
       :readonly="readonlyAttr"
       :input-id="`field-${task.id}-${instanceId}`" dir="auto"
-      :accessible-label="accessibleLabel" :accessible-described-by="descriptionId" rows="5" resize="auto"
+      :accessible-label="accessibleLabel" :accessible-described-by="describedBy" rows="5" resize="auto"
       :value="safeString(currentValue as string | boolean | null)"
       @input="handleTextInput"></nldd-text-editor>
     <!-- Inside the frame, under the text: the buttons act on what you are
@@ -312,17 +368,17 @@ const handleRadioGroupChange = (event: Event) => {
   </div>
 
   <!-- Select radio -->
-  <div v-else-if="hasType('radio_option')" class="field-group">
+  <div v-else-if="hasType('radio_option')" class="field-group" v-on="focusListeners">
     <div>
       <nldd-radio-button-group v-if="plainRadioOptions" :name="`group-${task.id}-${instanceId}`"
-        :accessible-labeled-by="labelId" :aria-describedby="descriptionId"
+        :accessible-labeled-by="labelId" :aria-describedby="describedBy"
         :disabled="readonlyAttr" @change="handleRadioGroupChange">
         <nldd-radio-button-field v-for="option in task.options!" :key="String(option.value || '')"
           :value="safeString(option.value)" :label="optionLabel(option)"
           :checked="currentValue === option.value || undefined"></nldd-radio-button-field>
       </nldd-radio-button-group>
       <div v-else class="form-field__choices" role="radiogroup" :aria-labelledby="labelId"
-        :aria-describedby="descriptionId">
+        :aria-describedby="describedBy">
         <!-- Same split as the checkboxes: the design system draws the control,
              the label stays in light DOM because it carries definition markup. -->
         <label v-for="option in task.options!" :key="String(option.value || '')" class="form-field__choice">
@@ -339,10 +395,12 @@ const handleRadioGroupChange = (event: Event) => {
   </div>
 
   <!-- Select dropdown -->
-  <div v-else-if="hasType('select_option')" class="field-group">
-    <nldd-dropdown :disabled="readonlyAttr">
+  <div v-else-if="hasType('select_option')" class="field-group" v-on="focusListeners">
+    <!-- The description goes through the dropdown: it takes over what
+         describes its select and clears an aria-describedby set there. -->
+    <nldd-dropdown :disabled="readonlyAttr" :accessible-described-by="describedBy">
       <select :id="`field-${task.id}-${instanceId}`"
-        :aria-labelledby="labelId" :aria-describedby="descriptionId" :value="currentValue"
+        :aria-labelledby="labelId" :value="currentValue"
         @input="handleSelectInput">
         <option value="" disabled selected>Selecteer een optie</option>
         <option v-for="option in task.options" :key="String(option.value || '')" :value="option.value"
@@ -353,10 +411,10 @@ const handleRadioGroupChange = (event: Event) => {
   </div>
 
   <!-- Multi-select checkboxes in scrollable container -->
-  <div v-else-if="hasType('multiselect_scrollable')" class="field-group">
+  <div v-else-if="hasType('multiselect_scrollable')" class="field-group" v-on="focusListeners">
     <div class="multiselect-scrollable">
       <div class="form-field__choices" :role="groupRole" :aria-labelledby="labelId"
-        :aria-describedby="descriptionId">
+        :aria-describedby="describedBy">
         <nldd-checkbox-field v-for="option in task.options!" :key="safeString(option.value)"
           class="multiselect-scrollable__option" :label="safeString(option.value)"
           :value="safeString(option.value)" :name="`group-${task.id}-${instanceId}`"
@@ -370,10 +428,10 @@ const handleRadioGroupChange = (event: Event) => {
   <!-- Select checkbox -->
   <!-- TODO: this now always assumes the options come from a source via a dependency. We need to
   refactor.-->
-  <div v-else-if="hasType('checkbox_option')" class="field-group">
+  <div v-else-if="hasType('checkbox_option')" class="field-group" v-on="focusListeners">
     <div v-if="getSourceOptions(task).length > 0">
       <div class="form-field__choices" :role="groupRole" :aria-labelledby="labelId"
-        :aria-describedby="descriptionId">
+        :aria-describedby="describedBy">
         <!-- option is a user free-text answer (getSourceOptions), so it is plain
              text and the design system's field can carry it. -->
         <nldd-checkbox-field v-for="option in getSourceOptions(task)" :key="option"
@@ -385,7 +443,7 @@ const handleRadioGroupChange = (event: Event) => {
     </div>
     <div v-else-if="task.options && task.options.length > 0">
       <div class="form-field__choices" :role="groupRole" :aria-labelledby="labelId"
-        :aria-describedby="descriptionId">
+        :aria-describedby="describedBy">
         <!-- The box is the design system's; the label stays in light DOM because
              it carries definition markup, which cannot cross the shadow-DOM
              boundary. accessible-label gives the control the plain text. -->
@@ -416,14 +474,46 @@ const handleRadioGroupChange = (event: Event) => {
   <!-- Date input: value is ISO yyyy-mm-dd both ways. Bound to change, not
        input: the calendar picker only emits change, and input would write ''
        to the store on every partial keystroke. -->
-  <div v-else-if="hasType('date')" class="field-group">
+  <div v-else-if="hasType('date')" class="field-group" v-on="focusListeners">
     <nldd-date-field :id="`date-${task.id}-${instanceId}`" :input-id="`field-${task.id}-${instanceId}`"
-      :accessible-label="accessibleLabel" :accessible-described-by="descriptionId"
+      :accessible-label="accessibleLabel" :accessible-described-by="describedBy"
       :readonly="readonlyAttr" :value="currentValue"
       @change="handleDateChange"></nldd-date-field>
     <nldd-validation-list :for="`date-${task.id}-${instanceId}`" :translations="dateTranslations"></nldd-validation-list>
   </div>
 
   <!-- Image upload -->
-  <ImageField v-else-if="hasType('image')" :task="task" :instanceId="instanceId" :label="label" :description="description" />
+  <ImageField v-else-if="hasType('image')" v-on="focusListeners" :task="task" :instanceId="instanceId" :label="label" :description="description" />
+
+  <!-- Under the field: who else works in it, and at the end a place for what
+       the host adds to a question. The row is there before anyone is in it and
+       keeps its height: a colleague arriving moves what is below only where
+       the text does not fit beside the button. Only in a host that provides
+       presence: the standalone form has no such row. -->
+  <nldd-container v-if="presence && presenceId" class="form-field__footer" layout="wrap" gap="8"
+    vertical-alignment="center">
+    <div class="form-field__colleagues">
+      <!-- Out of the accessibility tree: the group after it carries the same
+           words as its name, and they would be read twice. -->
+      <nldd-text v-if="colleagues.length > 1" aria-hidden="true"><span>{{ COLLEAGUES_LABEL }}:</span></nldd-text>
+      <!-- One group for one colleague and for more, between the two texts: it
+           stays the same element when a second colleague comes or goes, so a
+           focus inside it stays where it is. The host that provides presence
+           registers the two avatar elements: the standalone form does not
+           carry them. `name` as an attribute: the group reads it from there
+           for the list behind its "+N" button. One colleague has their name
+           beside the avatar, so that avatar says nothing itself. With more,
+           the tooltip is where a mouse finds the names, so it does not wait. -->
+      <nldd-avatar-group v-if="colleagues.length" size="24" :max="3"
+        :accessible-label="colleagues.length > 1 ? COLLEAGUES_LABEL : undefined">
+        <nldd-avatar v-for="person in colleagues" :key="person.id"
+          :name.attr="person.name" :decorative="colleagues.length === 1 || undefined"
+          tooltip-timing="instant"></nldd-avatar>
+      </nldd-avatar-group>
+      <nldd-text v-if="colleagues.length === 1"><span>{{ colleagues[0].name }} werkt hier ook aan</span></nldd-text>
+      <span :id="presenceId" hidden>{{ presenceDescription }}</span>
+    </div>
+    <!-- Stays empty here. What the host puts in it survives a re-render. -->
+    <div :id="actionsId" class="form-field__actions"></div>
+  </nldd-container>
 </template>

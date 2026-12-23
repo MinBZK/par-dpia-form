@@ -145,9 +145,17 @@ export function useFieldCommentIndicators(
       // One place for every question: on its own line under the field. In the
       // label row of a task group the labels would carry controls that belong
       // to the answer below them.
-      const labelContainer = label.closest('.form-field__label')
       btn = createButton(fieldId, count, resolved)
       btn.classList.add('comment-field-label__btn')
+      injectedElements.set(fieldId, btn)
+
+      // A field that shows who else works in it has that line already, with a
+      // place at its end for this button.
+      const holder = document.getElementById(label.id.replace('label-', 'actions-'))
+      if (holder) {
+        holder.appendChild(btn)
+        continue
+      }
 
       const row = document.createElement('div')
       row.className = 'comment-field-row'
@@ -155,11 +163,10 @@ export function useFieldCommentIndicators(
 
       // After the field that belongs to this label; without a label container
       // there is nothing to walk from, so it goes straight after the label.
+      const labelContainer = label.closest('.form-field__label')
       const field = labelContainer && fieldRegionOf(labelContainer).at(-1)
       if (field) field.after(row)
       else label.after(row)
-
-      injectedElements.set(fieldId, btn)
     }
 
     // Clean up indicators for fields no longer in the DOM
