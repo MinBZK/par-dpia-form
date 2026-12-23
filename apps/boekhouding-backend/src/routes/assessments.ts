@@ -279,6 +279,7 @@ export async function assessmentRoutes(app: FastifyInstance) {
     if (!result) return
 
     await db.delete(assessmentInstances).where(eq(assessmentInstances.id, assessmentId))
+    app.live.assessmentDeleted(assessmentId)
     return reply.status(204).send()
   })
 

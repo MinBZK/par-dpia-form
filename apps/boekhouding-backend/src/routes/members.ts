@@ -133,6 +133,7 @@ export async function memberRoutes(app: FastifyInstance) {
         role: memberRole,
       })
 
+    app.live.memberChanged(projectId, user.id)
     return reply.status(201).send({ userId: user.id, role: memberRole })
   })
 
@@ -211,6 +212,7 @@ export async function memberRoutes(app: FastifyInstance) {
       )
       .returning()
 
+    app.live.memberChanged(projectId, userId)
     return updated
   })
 
@@ -276,6 +278,7 @@ export async function memberRoutes(app: FastifyInstance) {
         ),
       )
 
+    app.live.memberChanged(projectId, userId)
     return reply.status(204).send()
   })
 }

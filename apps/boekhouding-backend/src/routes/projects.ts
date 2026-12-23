@@ -153,6 +153,7 @@ export async function projectRoutes(app: FastifyInstance) {
     const { projectId } = request.params
 
     await db.delete(projects).where(eq(projects.id, projectId))
+    app.live.projectDeleted(projectId)
 
     return reply.status(204).send()
   })

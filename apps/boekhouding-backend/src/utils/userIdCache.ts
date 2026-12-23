@@ -5,8 +5,10 @@
 // - Stores ONLY the internal id - never email/displayName. The per-request
 //   token carries those, so no personal data lingers in process memory
 //   (AVG dataminimalisatie).
-// - Caches nothing about authorization. Project/assessment access is always
-//   checked live against the database, so revoking access takes effect at once.
+// - Caches nothing about authorization. Every REST request checks project and
+//   assessment access against the database, so revoking access takes effect at
+//   once there. An open live connection (src/live) ends at once on the pod that
+//   handled the revocation, and at its next access check on any other pod.
 // - An entry never outlives its token: the TTL is capped at `maxTtlMs` AND at
 //   the token's own remaining lifetime.
 // - Bounded size with oldest-first eviction, so a flood of distinct subjects
