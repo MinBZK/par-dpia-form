@@ -761,6 +761,39 @@ describe('VersionHistory — restore modal & handleRestore', () => {
     expect(routerPush).toHaveBeenCalledWith(`/assessment/${ASSESSMENT_ID}`)
   })
 
+  it('restores rows of a group that carry the same index as one row, the way the editor reads them', async () => {
+    apiVersion.mockResolvedValue({
+      state: {
+        metadata: { completedTasks: [] },
+        answers: {
+          '1.1': { value: 'los antwoord' },
+          '2.1': [
+            { _index: 0, '2.1.1': { value: 'eerst' }, '2.1.3': { value: 'blijft' } },
+            { _index: 2, '2.1.1': { value: 'derde rij' } },
+            { _index: 0, '2.1.1': { value: 'later' }, '2.1.2': { value: 'erbij' } },
+          ],
+          '3.1': [{ _index: 0, '3.1.1': { value: 'ongemoeid' } }, { _index: 1 }],
+        },
+      },
+    })
+    const wrapper = await openRestoreFor(3)
+
+    setNlddValue(restoreInput(wrapper), 'HERSTELLEN')
+    await flushPromises()
+    await restoreButton(wrapper).trigger('click')
+    await flushPromises()
+
+    const [, restoredState] = apiUpdate.mock.calls[0]
+    expect((restoredState as any).answers).toEqual({
+      '1.1': { value: 'los antwoord' },
+      '2.1': [
+        { _index: 0, '2.1.1': { value: 'later' }, '2.1.2': { value: 'erbij' }, '2.1.3': { value: 'blijft' } },
+        { _index: 2, '2.1.1': { value: 'derde rij' } },
+      ],
+      '3.1': [{ _index: 0, '3.1.1': { value: 'ongemoeid' } }, { _index: 1 }],
+    })
+  })
+
   it('restores with defaulted metadata/answers when version & current state are empty', async () => {
     apiGet.mockResolvedValue({ role: 'owner', projectId: 'p', currentVersion: 7, state: {} })
     apiVersion.mockResolvedValue({})
@@ -1618,6 +1651,59 @@ describe('VersionHistory — field-level restore', () => {
     expect(opts.changeDescription).toBe('Antwoord uit versie 1 hersteld')
     expect(opts.newVersion).toBe(true)
     expect(apiVersions).toHaveBeenCalledTimes(2)
+  })
+
+  it('sends rows of a group that carry the same index back as one row', async () => {
+    const wrapper = await setupFieldDiff({
+      id: 'e1', fieldId: 'dpia.1.1', editType: 'answer_change',
+      oldValue: { value: 'oud' }, newValue: { value: 'nieuw' }, editedBy: 'sam@example.com', editedAt: 't', version: 2,
+    }, { [FormType.DPIA]: { '1.1': { id: '1.1', task: 'Naam' } }, [FormType.PRE_SCAN]: {} },
+      {
+        answers: {
+          '1.1': { value: 'nieuw' },
+          '2.1': [
+            { _index: 1, '2.1.1': { value: 'eerst' } },
+            { _index: 1, '2.1.1': { value: 'later' }, '2.1.2': { value: 'erbij' } },
+          ],
+        },
+        metadata: {},
+      })
+    await openFieldRestore(wrapper)
+    await confirmFieldRestore(wrapper)
+
+    const [, state] = apiUpdate.mock.calls[0]
+    expect((state as any).answers['1.1'].value).toBe('oud')
+    expect((state as any).answers['2.1']).toEqual([
+      { _index: 1, '2.1.1': { value: 'later' }, '2.1.2': { value: 'erbij' } },
+    ])
+  })
+
+  it('writes a restored answer into the one row that rows with the same index become', async () => {
+    const wrapper = await setupFieldDiff({
+      id: 'e1', fieldId: 'urn:nl:dpia:3.0?=task_id=2.1.1&task_index=1', editType: 'answer_change',
+      oldValue: { value: 'oud' }, newValue: { value: 'later' }, editedBy: 'sam@example.com', editedAt: 't', version: 2,
+    }, {
+      [FormType.DPIA]: {
+        '2.1': { id: '2.1', task: 'Groep', repeatable: true },
+        '2.1.1': { id: '2.1.1', task: 'Veld', parentId: '2.1' },
+      },
+      [FormType.PRE_SCAN]: {},
+    }, {
+      answers: {
+        '2.1': [
+          { _index: 1, '2.1.1': { value: 'eerst' }, '2.1.3': { value: 'blijft' } },
+          { _index: 1, '2.1.1': { value: 'later' } },
+        ],
+      },
+      metadata: {},
+    })
+    await openFieldRestore(wrapper)
+    await confirmFieldRestore(wrapper)
+
+    const [, state] = apiUpdate.mock.calls[0]
+    expect((state as any).answers['2.1']).toEqual([
+      { _index: 1, '2.1.1': { value: 'oud', lastEditedAt: expect.any(String) }, '2.1.3': { value: 'blijft' } },
+    ])
   })
 
   it('restores a non-repeatable field whose oldValue has no value → deletes the key', async () => {

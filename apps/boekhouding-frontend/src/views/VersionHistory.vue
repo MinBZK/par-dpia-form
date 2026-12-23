@@ -142,6 +142,17 @@ function openFieldRestoreModal(field: RestoreTarget) {
   fieldRestoreModalOpen.value = true
 }
 
+// Rows of a group that carry the same _index are one row to the editor, where
+// a later answer replaces an earlier one. The server refuses them as two.
+function mergeRepeatedRows(answers: Record<string, unknown>) {
+  for (const [group, rows] of Object.entries(answers)) {
+    if (!Array.isArray(rows)) continue
+    const byIndex = new Map<number, Record<string, unknown>>()
+    for (const row of rows) byIndex.set(row._index, { ...byIndex.get(row._index), ...row })
+    answers[group] = [...byIndex.values()]
+  }
+}
+
 async function handleFieldRestore() {
   const field = fieldRestoreTarget.value
   const version = expandedVersion.value
@@ -158,6 +169,7 @@ async function handleFieldRestore() {
     const assessment = await assessmentsApi.get(props.assessmentId)
     const currentState = JSON.parse(JSON.stringify(assessment.state || {}))
     if (!currentState.answers) currentState.answers = {}
+    mergeRepeatedRows(currentState.answers)
 
     if (key.startsWith('completed.')) {
       const taskId = key.substring('completed.'.length)
@@ -465,6 +477,7 @@ async function handleRestore() {
     if (!restoredState.answers) {
       restoredState.answers = {}
     }
+    mergeRepeatedRows(restoredState.answers as Record<string, unknown>)
 
     await assessmentsApi.update(
       props.assessmentId,
