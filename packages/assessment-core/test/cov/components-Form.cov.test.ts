@@ -101,8 +101,8 @@ const stubs = {
   },
   ProgressTracker: {
     name: 'ProgressTracker',
-    props: ['disabled', 'navigable'],
-    template: '<div class="stub-progress" :data-disabled="disabled" :data-navigable="navigable" />',
+    props: ['disabled', 'navigable', 'presentInTasks'],
+    template: '<div class="stub-progress" :data-disabled="disabled" :data-navigable="navigable" :data-present="JSON.stringify(presentInTasks)" />',
   },
   ExportMenu: {
     name: 'ExportMenu',
@@ -133,6 +133,7 @@ interface MountOptions {
   autoStart?: boolean
   contentInert?: boolean
   headingLevel?: 1 | 2
+  presentInRootTasks?: Record<string, string[]>
   persistence?: PersistenceProvider
 }
 
@@ -150,6 +151,7 @@ async function mountForm(opts: MountOptions = {}) {
       ...(opts.autoStart !== undefined ? { autoStart: opts.autoStart } : {}),
       ...(opts.contentInert !== undefined ? { contentInert: opts.contentInert } : {}),
       ...(opts.headingLevel !== undefined ? { headingLevel: opts.headingLevel } : {}),
+      ...(opts.presentInRootTasks !== undefined ? { presentInRootTasks: opts.presentInRootTasks } : {}),
     },
     global: {
       provide: { [PERSISTENCE_KEY as symbol]: persistence },
@@ -584,6 +586,16 @@ describe('Form.vue prop-driven template branches', () => {
   it('marks ProgressTracker navigable for DPIA', async () => {
     const { wrapper } = await mountForm({ namespace: FormType.DPIA })
     expect(wrapper.find('.stub-progress').attributes('data-navigable')).toBe('true')
+  })
+
+  it('hands the colleagues per step on to the table of contents', async () => {
+    const { wrapper } = await mountForm({ presentInRootTasks: { '2': ['Noor de Vries'] } })
+    expect(wrapper.find('.stub-progress').attributes('data-present')).toBe('{"2":["Noor de Vries"]}')
+  })
+
+  it('passes the table of contents nothing about presence in a host that does not follow it', async () => {
+    const { wrapper } = await mountForm({})
+    expect(wrapper.find('.stub-progress').attributes('data-present')).toBeUndefined()
   })
 
   it('marks ProgressTracker navigable for PRE_SCAN', async () => {

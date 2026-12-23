@@ -20,6 +20,11 @@ const props = withDefaults(defineProps<{
   // Root task ids with unresolved comments (boekhouding only; the standalone
   // has no comments and simply passes nothing).
   commentedTaskIds?: string[]
+  // Names of the colleagues who are in a step right now, per root task id.
+  // Only a host that follows presence passes it, and that host registers
+  // nldd-cell, nldd-avatar and nldd-badge: the standalone form never shows
+  // them and does not carry them.
+  presentInTasks?: Record<string, string[]>
 }>(), {
   commentedTaskIds: () => [],
 })
@@ -95,10 +100,22 @@ interface Step {
   // "nog niet begonnen" under every other chapter is noise.
   stateLabel: string | undefined
   comment: boolean
+  // Names of who else is in this step, and the same as a sentence.
+  present: string[]
+  presence: string | undefined
   // What the track draws in the dot: the same three values nldd-step-bar
   // uses. A started-but-unfinished step is 'future' with a filled core.
   status: 'past' | 'current' | 'future'
   navigable: boolean
+}
+
+// Past two names the sentence gets long for a row, and the header lists
+// everyone.
+function presenceText(names: string[]): string | undefined {
+  if (names.length === 0) return undefined
+  if (names.length === 1) return `${names[0]} is hier`
+  if (names.length === 2) return `${names[0]} en ${names[1]} zijn hier`
+  return `${names[0]} en ${names.length - 1} anderen zijn hier`
 }
 
 function describe(task: FlatTask): Step {
@@ -109,6 +126,7 @@ function describe(task: FlatTask): Step {
   const current = !props.disabled && task.id === currentRootTaskId.value
   const progress = !props.disabled && !done && !current && answeredRoots.value.has(task.id)
   const node: Node = done ? 'done' : current ? 'current' : progress ? 'progress' : 'open'
+  const present = props.presentInTasks?.[task.id] ?? []
   return {
     key: task.id,
     id: task.id,
@@ -123,6 +141,8 @@ function describe(task: FlatTask): Step {
     markerIcon: done ? 'check-mark' : progress ? 'circle-filled-small' : undefined,
     stateLabel: progress ? 'Mee bezig' : undefined,
     comment: props.commentedTaskIds.includes(task.id),
+    present,
+    presence: presenceText(present),
     // 'past' fills the marker from the track colour, which is what a finished
     // step should look like. It would normally darken the line above it too,
     // but line="none" on the cell keeps both halves pale, so the track stays
@@ -139,7 +159,7 @@ const steps = computed<Step[]>(() => {
   } else {
     out.push({
       key: '__end__', id: null, title: 'Proces voltooid', label: 'Proces voltooid',
-      node: 'open', current: false, done: false, comment: false,
+      node: 'open', current: false, done: false, comment: false, present: [], presence: undefined,
       markerText: null, markerIcon: undefined, stateLabel: undefined,
       status: 'future', navigable: false,
     })
@@ -202,6 +222,21 @@ function positionOf(index: number): 'only' | 'first' | 'between' | 'last' {
               aria-hidden="false" aria-label="Open opmerkingen"></nldd-icon>
           </p>
         </nldd-text-cell>
+        <!-- Who is in the step. Every row keeps this place from the start, so
+             a colleague who arrives or moves on cannot re-wrap a title or move
+             a row under the pointer. The row is one button and nothing in it
+             can take a hover of its own, so what shows here is decoration and
+             the sentence after it carries the names. -->
+        <template v-if="presentInTasks">
+          <nldd-spacer-cell size="8"></nldd-spacer-cell>
+          <nldd-cell width="36px" horizontal-alignment="right">
+            <nldd-avatar v-if="step.present.length === 1" size="24" decorative
+              :name.attr="step.present[0]"></nldd-avatar>
+            <nldd-badge v-else-if="step.present.length > 1" size="sm" color="neutral" icon="person"
+              decorative :number="step.present.length"></nldd-badge>
+          </nldd-cell>
+        </template>
+        <span v-if="step.presence" class="sr-only">, {{ step.presence }}</span>
         <!-- What only a colour or an icon says on screen still has to be said
              out loud: this list is not a `navigation` parent, so nldd-list-item
              sets no aria-current either. -->

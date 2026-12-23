@@ -45,6 +45,9 @@ const props = withDefaults(defineProps<{
   autoStart?: boolean
   bannerTitle?: string
   commentedRootTaskIds?: string[]
+  // Names of the colleagues who are in a step right now, per root task id.
+  // Absent in a host that does not follow presence.
+  presentInRootTasks?: Record<string, string[]>
   // Read-only role: the questions accept no input, the rest of the page does.
   contentInert?: boolean
   // 2 when the host page has an h1 of its own above the form.
@@ -462,7 +465,8 @@ const completeAnnouncement = computed(() => {
 
       <nav ref="tocNav" slot="sidebar" aria-label="Stappen navigatie">
         <ProgressTracker :disabled="!formStarted" :navigable="namespace === FormType.DPIA || namespace ===
-          FormType.PRE_SCAN || namespace === FormType.IAMA" :commentedTaskIds="props.commentedRootTaskIds" />
+          FormType.PRE_SCAN || namespace === FormType.IAMA" :commentedTaskIds="props.commentedRootTaskIds"
+          :presentInTasks="props.presentInRootTasks" />
       </nav>
 
       <div class="form-content" role="form" :aria-labelledby="STEP_HEADING_ID">
