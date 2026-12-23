@@ -171,4 +171,34 @@ describe('validateState', () => {
     const result = validateState(validState({ '0.1': answer({ data: 'javascript:alert(1)' }) }))
     expect(result.valid).toBe(false)
   })
+
+  it('rejects a property the format does not define inside an answer', () => {
+    const extra = { ...answer('x'), extra: 1 }
+    expect(validateState(validState({ '0.1': extra })).valid).toBe(false)
+    expect(validateState(validState({ '2.1': [{ _index: 0, '2.1.1': extra }] })).valid).toBe(false)
+    expect(validateState({ ...validState(), _prescanAnswers: { '0.1': extra } }).valid).toBe(false)
+  })
+
+  it('rejects a property the format does not define inside createdBy', () => {
+    const state = validState()
+    const createdBy = { name: 'Sam', email: 'sam@example.com' }
+    expect(validateState({ ...state, metadata: { ...state.metadata, createdBy } }).valid).toBe(true)
+    expect(validateState({ ...state, metadata: { ...state.metadata, createdBy: { ...createdBy, extra: 1 } } }).valid).toBe(false)
+  })
+
+  it('takes a number in a row only as a row index', () => {
+    const row = (index: unknown, parent: unknown) => validateState(validState({ '6.1.1': [{ _index: index, '6.1': parent }] })).valid
+    expect(row(0, 0)).toBe(true)
+    expect(row(999999999, 999999999)).toBe(true)
+    for (const number of [-1, 0.5, 1000000000]) {
+      expect(row(number, 0)).toBe(false)
+      expect(row(0, number)).toBe(false)
+    }
+  })
+
+  it('rejects a number as an answer', () => {
+    expect(validateState(validState({ '0.1': 1 })).valid).toBe(false)
+    expect(validateState(validState({ '0.1': answer(1) })).valid).toBe(false)
+    expect(validateState(validState({ '0.1': answer([1]) })).valid).toBe(false)
+  })
 })
