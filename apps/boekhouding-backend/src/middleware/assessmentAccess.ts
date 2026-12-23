@@ -3,6 +3,7 @@ import { db } from '../db/connection.js'
 import { assessmentInstances, projectMembers } from '../db/schema.js'
 import { eq, and } from 'drizzle-orm'
 import type { ProjectRole } from './projectAccess.js'
+import { latestVersionNumber } from '../utils/latestVersion.js'
 
 const roleHierarchy: Record<ProjectRole, number> = { viewer: 0, commenter: 1, editor: 2, owner: 3 }
 const roleLabels: Record<ProjectRole, string> = { viewer: 'kijker', commenter: 'commentator', editor: 'bewerker', owner: 'eigenaar' }
@@ -17,6 +18,7 @@ type AssessmentAuthRow = {
   assessmentType: typeof assessmentInstances.$inferSelect.assessmentType
   name: string
   currentVersion: number
+  latestVersion: number | null
   createdAt: Date
   updatedAt: Date
 }
@@ -52,6 +54,7 @@ export async function requireAssessmentAccess(
     assessmentType: assessmentInstances.assessmentType,
     name: assessmentInstances.name,
     currentVersion: assessmentInstances.currentVersion,
+    latestVersion: latestVersionNumber,
     createdAt: assessmentInstances.createdAt,
     updatedAt: assessmentInstances.updatedAt,
     memberRole: projectMembers.role,

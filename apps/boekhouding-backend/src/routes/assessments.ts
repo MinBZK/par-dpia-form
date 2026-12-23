@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import { db } from '../db/connection.js'
 import { assessmentInstances, assessmentVersions, assessmentEdits, users } from '../db/schema.js'
-import { eq, and, desc, asc, count } from 'drizzle-orm'
+import { eq, and, desc, asc, count, sql } from 'drizzle-orm'
 import { requireAuth } from '../middleware/auth.js'
 import { requireAssessmentAccess } from '../middleware/assessmentAccess.js'
 import { diffStates } from '../utils/diffStates.js'
@@ -11,7 +11,7 @@ import { validateState } from '../utils/validateState.js'
 import { stripUnknownStateKeys } from '../utils/sanitizeState.js'
 import { dropRepeatedAnswers, REPEATED_PLACES_LOGGED } from '../utils/answersById.js'
 import { parsePagination, pageQuerySchema, type PageQuery } from '../utils/pagination.js'
-import { assessmentParams, assessmentVersionParams, dutchSchemaErrorFormatter, STATE_BODY_LIMIT } from '../utils/routeSchemas.js'
+import { assessmentParams, assessmentVersionParams, dutchSchemaErrorFormatter, STATE_BODY_LIMIT, VERSION_COUNTERS_DOC } from '../utils/routeSchemas.js'
 
 // Generous page-size caps: normal histories fit in one page, but the result set
 // can never grow unbounded. Edits are the largest (one row per changed field).
@@ -35,7 +35,13 @@ export async function assessmentRoutes(app: FastifyInstance) {
   // Get an assessment instance
   app.get<{
     Params: { assessmentId: string }
-  }>('/:assessmentId', { schema: { tags: ['assessments'], params: assessmentParams } }, async (request, reply) => {
+  }>('/:assessmentId', {
+    schema: {
+      tags: ['assessments'],
+      description: `Eén assessment met de opgeslagen antwoorden. ${VERSION_COUNTERS_DOC}`,
+      params: assessmentParams,
+    },
+  }, async (request, reply) => {
     const { assessmentId } = request.params
     const result = await requireAssessmentAccess(assessmentId, request.user!.id, 'viewer', request.url, reply, { includeState: true })
     if (!result) return
@@ -51,6 +57,7 @@ export async function assessmentRoutes(app: FastifyInstance) {
     bodyLimit: STATE_BODY_LIMIT,
     schema: {
       tags: ['assessments'],
+      description: `Slaat de antwoorden op of hernoemt het assessment. Opslaan vereist \`expectedVersion\`. Is het assessment intussen door een ander gewijzigd, dan volgt een 409 met de actuele \`currentVersion\`. ${VERSION_COUNTERS_DOC}`,
       params: assessmentParams,
       body: {
         type: 'object',
@@ -58,7 +65,11 @@ export async function assessmentRoutes(app: FastifyInstance) {
           state: { type: 'object' },
           changeDescription: { type: 'string', maxLength: 2000 },
           name: { type: 'string', minLength: 1, maxLength: 200 },
-          expectedVersion: { type: 'integer', minimum: 1 },
+          expectedVersion: {
+            type: 'integer',
+            minimum: 1,
+            description: 'De `currentVersion` (revisieteller) die de client het laatst van de server kreeg. Dit is geen versienummer.',
+          },
           newVersion: { type: 'boolean' },
         },
         additionalProperties: false,
@@ -84,7 +95,7 @@ export async function assessmentRoutes(app: FastifyInstance) {
         .set({ name, updatedAt: new Date() })
         .where(eq(assessmentInstances.id, assessmentId))
         .returning()
-      return updated
+      return { ...updated, latestVersion: assessment.latestVersion }
     }
 
     if (!state) {
@@ -165,24 +176,7 @@ export async function assessmentRoutes(app: FastifyInstance) {
       ? diffStates(previousState, cleanState, userId)
       : []
 
-    // Check if we can consolidate into the latest version (same user, < 15 min, no special flags)
     const CONSOLIDATION_WINDOW_MS = 15 * 60 * 1000
-    const [lastVersion] = await db
-      .select()
-      .from(assessmentVersions)
-      .where(eq(assessmentVersions.assessmentInstanceId, assessmentId))
-      .orderBy(desc(assessmentVersions.version))
-      .limit(1)
-
-    const canConsolidate = lastVersion
-      && lastVersion.version !== 1
-      && lastVersion.createdBy === userId
-      && !forceNewVersion
-      && !changeDescription
-      && !lastVersion.changeDescription
-      && (Date.now() - lastVersion.createdAt.getTime()) < CONSOLIDATION_WINDOW_MS
-
-    const nextVersion = assessment.currentVersion + 1
 
     try {
       // No content changes: update cachedState only (saves UI-state like
@@ -213,7 +207,7 @@ export async function assessmentRoutes(app: FastifyInstance) {
       const updated = await db.transaction(async (tx) => {
         // Conditional UPDATE first: it gates the version/edit writes below.
         const updateData: Record<string, unknown> = {
-          currentVersion: nextVersion,
+          currentVersion: assessment.currentVersion + 1,
           cachedState: cleanState,
           updatedAt: new Date(),
         }
@@ -233,8 +227,27 @@ export async function assessmentRoutes(app: FastifyInstance) {
           throw new OptimisticLockError()
         }
 
+        // Read after the UPDATE: it holds the row lock that every save takes
+        // first, so no other save can add or renumber a version of this
+        // assessment until this transaction ends.
+        const [lastVersion] = await tx
+          .select()
+          .from(assessmentVersions)
+          .where(eq(assessmentVersions.assessmentInstanceId, assessmentId))
+          .orderBy(desc(assessmentVersions.version))
+          .limit(1)
+
+        // Check if we can consolidate into the latest version (same user, < 15 min, no special flags)
+        const canConsolidate = lastVersion
+          && lastVersion.version !== 1
+          && lastVersion.createdBy === userId
+          && !forceNewVersion
+          && !changeDescription
+          && !lastVersion.changeDescription
+          && (Date.now() - lastVersion.createdAt.getTime()) < CONSOLIDATION_WINDOW_MS
+
         if (canConsolidate) {
-          // Consolidate: add edits to existing version, bump its version number.
+          // Consolidate: add edits to the existing version, which keeps its number.
           if (edits.length > 0) {
             await tx.insert(assessmentEdits).values(
               edits.map(edit => ({ ...edit, assessmentVersionId: lastVersion.id })),
@@ -243,25 +256,28 @@ export async function assessmentRoutes(app: FastifyInstance) {
 
           await tx
             .update(assessmentVersions)
-            .set({ version: nextVersion, updatedAt: new Date() })
+            .set({ updatedAt: new Date() })
             .where(eq(assessmentVersions.id, lastVersion.id))
-        } else {
-          // New version row.
-          const [versionRow] = await tx.insert(assessmentVersions).values({
-            assessmentInstanceId: assessmentId,
-            version: nextVersion,
-            createdBy: userId,
-            changeDescription,
-          }).returning()
 
-          if (edits.length > 0) {
-            await tx.insert(assessmentEdits).values(
-              edits.map(edit => ({ ...edit, assessmentVersionId: versionRow.id })),
-            )
-          }
+          return { ...lockedRows[0], latestVersion: lastVersion.version }
         }
 
-        return lockedRows[0]
+        // Number 1 belongs to the initial version that creating the assessment
+        // writes, so an assessment without version rows starts at 2 here.
+        const [versionRow] = await tx.insert(assessmentVersions).values({
+          assessmentInstanceId: assessmentId,
+          version: (lastVersion?.version ?? 1) + 1,
+          createdBy: userId,
+          changeDescription,
+        }).returning()
+
+        if (edits.length > 0) {
+          await tx.insert(assessmentEdits).values(
+            edits.map(edit => ({ ...edit, assessmentVersionId: versionRow.id })),
+          )
+        }
+
+        return { ...lockedRows[0], latestVersion: versionRow.version }
       })
 
       return updated
@@ -305,7 +321,7 @@ export async function assessmentRoutes(app: FastifyInstance) {
   }>('/:assessmentId/versions', {
     schema: {
       tags: ['assessments'],
-      description: 'Versiegeschiedenis van een assessment (gepagineerd). Het totale aantal versies staat in de X-Total-Count response-header.',
+      description: 'Versiegeschiedenis van een assessment (gepagineerd), nieuwste eerst. Het totale aantal versies staat in de X-Total-Count response-header. Een versienummer ligt vast vanaf het aanmaken van de versie: een nieuwe versie krijgt het hoogste bestaande nummer plus één. Oudere geschiedenis kan gaten in de nummering hebben. `previousVersion` noemt daarom per versie het nummer van de vorige bestaande versie, of null bij de oudste.',
       params: assessmentParams,
       querystring: pageQuerySchema(VERSIONS_PAGE),
     },
@@ -325,6 +341,9 @@ export async function assessmentRoutes(app: FastifyInstance) {
       .select({
         id: assessmentVersions.id,
         version: assessmentVersions.version,
+        // Window functions run before LIMIT/OFFSET, so the predecessor is also
+        // right for the last row of a page.
+        previousVersion: sql<number | null>`lag(${assessmentVersions.version}) over (order by ${assessmentVersions.version})`,
         createdBy: assessmentVersions.createdBy,
         createdByName: users.displayName,
         createdAt: assessmentVersions.createdAt,
@@ -383,8 +402,11 @@ export async function assessmentRoutes(app: FastifyInstance) {
     }
 
     if (includeState) {
-      // A version older than the current one is frozen, so its rebuild is cacheable.
-      const immutable = versionNum < result.assessment.currentVersion
+      // Saves are consolidated into the latest version only, so a version
+      // below it is frozen and its rebuild cacheable. The revision counter
+      // says nothing here: it runs ahead of the version numbers.
+      const { latestVersion } = result.assessment
+      const immutable = latestVersion !== null && versionNum < latestVersion
       const state = await rebuildState(assessmentId, versionNum, { immutable })
       return { ...versionData, state }
     }
