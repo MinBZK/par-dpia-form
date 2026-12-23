@@ -1,6 +1,28 @@
-import type { InjectionKey } from 'vue'
+import type { InjectionKey, Ref } from 'vue'
 import type { AssessmentState } from './models/assessmentState'
 import type { FormType } from './models/dpia'
+
+/**
+ * Where the answers on screen stand:
+ * - `saved`: the last save to the server went through, or nothing was changed
+ *   yet. An edit of the last moment may still wait for its turn to be sent:
+ *   that is not a state of its own, or the status would change at every pause
+ *   in typing.
+ * - `savedInBrowser`: all of them are in this browser's storage, and nowhere else
+ * - `saving`: something is not stored yet and gets there by itself: a save was
+ *   sent and is not answered, one that failed waits to be tried again, or an
+ *   edit made meanwhile still has to follow
+ * - `unsaved`: the last change is not stored and the user should know: storing
+ *   keeps failing, or it waits for something only the user can do
+ * - `readonly`: this user cannot change the answers
+ */
+export type SaveState = 'saved' | 'savedInBrowser' | 'saving' | 'unsaved' | 'readonly'
+
+export interface SaveStatus {
+  state: SaveState
+  /** When the last change was stored, if this session stored one. */
+  savedAt?: Date
+}
 
 export interface PersistenceProvider {
   saveAppState(): void | Promise<void>
@@ -16,6 +38,8 @@ export interface PersistenceProvider {
    *  Called after full initialization (apply + syncInstances) to avoid
    *  initialization-related diffs being treated as user changes. */
   snapshotBaseline?(): void
+  /** Whether the answers on screen are stored, for the status the form shows. */
+  saveStatus?: Readonly<Ref<SaveStatus>>
 }
 
 export const PERSISTENCE_KEY = Symbol('persistence') as InjectionKey<PersistenceProvider>

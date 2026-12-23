@@ -28,7 +28,7 @@ export type { ReferenceSuggestion, ReferenceMatch, ReferenceScope } from './comp
 
 // Persistence
 export { PERSISTENCE_KEY } from './persistence'
-export type { PersistenceProvider } from './persistence'
+export type { PersistenceProvider, SaveState, SaveStatus } from './persistence'
 
 // Utils
 export { migrateStateV1toV2 } from './utils/stateMigration'
@@ -48,6 +48,7 @@ export { sanitizeAnswers } from './utils/sanitizeState'
 
 // Components
 export { default as Form } from './components/Form.vue'
+export { default as SaveStatusIndicator } from './components/SaveStatusIndicator.vue'
 export { default as AppBanner } from './components/AppBanner.vue'
 export { default as ThemeMenuItems } from './components/ThemeMenuItems.vue'
 export { useTheme } from './composables/useTheme'
