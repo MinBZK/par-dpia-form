@@ -375,6 +375,173 @@ describe('createLocalPersistence — setupWatchers', () => {
   })
 })
 
+describe('createLocalPersistence: saveStatus', () => {
+  // Storage that is full, or that the browser blocks, for the keys that match.
+  function storageThatRefuses(refused: (key: string) => boolean = () => true) {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const setItem = Storage.prototype.setItem
+    return vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
+      if (refused(key)) throw new DOMException('The quota has been exceeded.', 'QuotaExceededError')
+      setItem.call(this, key, value)
+    })
+  }
+
+  function openForm(ns: FormType) {
+    useTaskStore().setActiveNamespace(ns)
+    useAnswerStore().setActiveNamespace(ns)
+  }
+
+  function typeAnswer(ns: FormType, value: string) {
+    useAnswerStore().answers[ns] = { '0.1': { value } } as Record<string, unknown>
+  }
+
+  it('says the answers are stored in this browser', () => {
+    const provider = createLocalPersistence()
+
+    expect(provider.saveStatus.value).toEqual({ state: 'savedInBrowser' })
+  })
+
+  it('stops saying so when storage refuses a write, and says it again once a write gets through', () => {
+    stubUrns()
+    const provider = createLocalPersistence()
+    const setItem = storageThatRefuses()
+
+    provider.saveAppState()
+    expect(provider.saveStatus.value).toEqual({ state: 'unsaved' })
+
+    provider.saveAppState()
+    expect(provider.saveStatus.value).toEqual({ state: 'unsaved' })
+
+    setItem.mockRestore()
+    provider.saveAppState()
+    expect(provider.saveStatus.value).toEqual({ state: 'savedInBrowser' })
+  })
+
+  it('reports the failure of a save the watchers started', async () => {
+    stubUrns()
+    const taskStore = useTaskStore()
+    taskStore.isInitialized[FormType.DPIA] = true
+    const provider = createLocalPersistence()
+    provider.setupWatchers!()
+    storageThatRefuses()
+
+    typeAnswer(FormType.DPIA, 'past er niet meer bij')
+    await nextTick()
+
+    expect(provider.saveStatus.value.state).toBe('unsaved')
+    expect(localStorage.getItem(storageKey(FormType.DPIA))).toBeNull()
+  })
+
+  it('does not raise the alarm when only the place in the form could not be stored: the answers are in', () => {
+    stubUrns()
+    typeAnswer(FormType.DPIA, 'wel opgeslagen')
+    const provider = createLocalPersistence()
+    storageThatRefuses(key => key.startsWith('ui_state_'))
+
+    provider.saveAppState()
+
+    expect(provider.saveStatus.value).toEqual({ state: 'savedInBrowser' })
+    expect(JSON.parse(localStorage.getItem(storageKey(FormType.DPIA))!).answers['0.1'].value).toBe('wel opgeslagen')
+    expect(localStorage.getItem(uiStorageKey(FormType.DPIA))).toBeNull()
+    expect(console.error).toHaveBeenCalledTimes(1)
+  })
+
+  it('still stores the place in the form when the answers were refused', () => {
+    stubUrns()
+    useTaskStore().currentRootTaskId[FormType.DPIA] = '3'
+    const provider = createLocalPersistence()
+    storageThatRefuses(key => key.startsWith('app_state_'))
+
+    provider.saveAppState()
+
+    expect(provider.saveStatus.value).toEqual({ state: 'unsaved' })
+    expect(JSON.parse(localStorage.getItem(uiStorageKey(FormType.DPIA))!)).toEqual({ currentRootTaskId: '3' })
+  })
+
+  it('keeps saying unsaved when the form is opened again and storage has nothing to put in its place', () => {
+    stubUrns()
+    openForm(FormType.DPIA)
+    typeAnswer(FormType.DPIA, 'staat alleen op het scherm')
+    const provider = createLocalPersistence()
+    const setItem = storageThatRefuses()
+    provider.saveAppState()
+    setItem.mockRestore()
+
+    // Leaving for the overview and coming back: the form loads again, storage
+    // returns nothing, and the answers typed before are still in the stores.
+    expect(provider.loadAppState()).toBeNull()
+
+    expect(useAnswerStore().answers[FormType.DPIA]['0.1']).toEqual({ value: 'staat alleen op het scherm' })
+    expect(provider.saveStatus.value).toEqual({ state: 'unsaved' })
+  })
+
+  it('says stored again when the form is opened again and storage replaces what was on screen', () => {
+    stubUrns()
+    openForm(FormType.DPIA)
+    typeAnswer(FormType.DPIA, 'eerste versie')
+    const provider = createLocalPersistence()
+    provider.saveAppState()
+    const setItem = storageThatRefuses()
+    typeAnswer(FormType.DPIA, 'tweede versie, past er niet meer bij')
+    provider.saveAppState()
+    setItem.mockRestore()
+    expect(provider.saveStatus.value).toEqual({ state: 'unsaved' })
+
+    const stored = provider.loadAppState()
+
+    expect((stored!.answers['0.1'] as { value: string }).value).toBe('eerste versie')
+    expect(provider.saveStatus.value).toEqual({ state: 'savedInBrowser' })
+  })
+
+  it('keeps saying unsaved when what storage holds cannot be read', () => {
+    stubUrns()
+    openForm(FormType.DPIA)
+    const provider = createLocalPersistence()
+    const setItem = storageThatRefuses()
+    provider.saveAppState()
+    setItem.mockRestore()
+    localStorage.setItem(storageKey(FormType.DPIA), '{kapot')
+
+    expect(provider.loadAppState()).toBeNull()
+
+    expect(provider.saveStatus.value).toEqual({ state: 'unsaved' })
+  })
+
+  it('speaks for the form that is open: a failure in one form is not one in the next', () => {
+    stubUrns()
+    openForm(FormType.DPIA)
+    const provider = createLocalPersistence()
+    const setItem = storageThatRefuses()
+    provider.saveAppState()
+    setItem.mockRestore()
+
+    openForm(FormType.PRE_SCAN)
+    expect(provider.saveStatus.value).toEqual({ state: 'savedInBrowser' })
+
+    openForm(FormType.DPIA)
+    expect(provider.saveStatus.value).toEqual({ state: 'unsaved' })
+  })
+
+  it.each([
+    ['the form that is open', undefined],
+    ['a form by name', FormType.DPIA],
+  ])('has nothing unsaved left once the stored answers of %s are thrown away', (_, named) => {
+    stubUrns()
+    openForm(FormType.DPIA)
+    const provider = createLocalPersistence()
+    const setItem = storageThatRefuses()
+    provider.saveAppState()
+    setItem.mockRestore()
+    expect(provider.saveStatus.value).toEqual({ state: 'unsaved' })
+
+    provider.clearSavedState(FormType.PRE_SCAN)
+    expect(provider.saveStatus.value).toEqual({ state: 'unsaved' })
+
+    provider.clearSavedState(named)
+    expect(provider.saveStatus.value).toEqual({ state: 'savedInBrowser' })
+  })
+})
+
 describe('createLocalPersistence — restoreUiState', () => {
   it('restores currentRootTaskId from the UI state key', () => {
     localStorage.setItem(
