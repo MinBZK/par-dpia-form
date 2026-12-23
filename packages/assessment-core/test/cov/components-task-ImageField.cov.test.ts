@@ -6,7 +6,7 @@ import { useAnswerStore, type ImageValue } from '../../src/stores/answers'
 import { type FlatTask, useTaskStore } from '../../src/stores/tasks'
 import { FormType, type Task } from '../../src/models/dpia'
 import ImageField from '../../src/components/task/ImageField.vue'
-import { CONTENT_READONLY_KEY } from '../../src/injectionKeys'
+import { CONTENT_READONLY_KEY, FIELD_PRESENCE_KEY } from '../../src/injectionKeys'
 
 // resizeImageToDataUri touches canvas/Image APIs that jsdom does not implement; mock it.
 const resizeMock = vi.fn<(file: File) => Promise<string>>()
@@ -89,6 +89,17 @@ describe('ImageField.vue', () => {
       const wrapper = mountField({ label: 'Mijn afbeelding', description: 'Uitleg' })
       expect(wrapper.find('.image-dropzone').attributes('aria-describedby'))
         .toBe(`label-${task.id}-img-1 description-${task.id}-img-1`)
+    })
+  })
+
+  describe('a host that follows presence', () => {
+    it('adds the text that names the colleagues in the field to the dropzone description', () => {
+      const wrapper = mount(ImageField, {
+        global: { provide: { [FIELD_PRESENCE_KEY as symbol]: { peopleAt: () => [], fieldFocused: () => {}, fieldBlurred: () => {} } } },
+        props: { task, instanceId: 'img-1', label: 'Mijn afbeelding', description: 'Uitleg' },
+      })
+      expect(wrapper.find('.image-dropzone').attributes('aria-describedby'))
+        .toBe(`label-${task.id}-img-1 description-${task.id}-img-1 presence-${task.id}-img-1`)
     })
   })
 

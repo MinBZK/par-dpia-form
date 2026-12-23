@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, inject, nextTick } from 'vue'
-import { CONTENT_READONLY_KEY } from '../../injectionKeys'
+import { CONTENT_READONLY_KEY, FIELD_PRESENCE_KEY } from '../../injectionKeys'
 import { useAnswerStore, isImageValue, type ImageValue } from '../../stores/answers'
 import { type FlatTask, useTaskStore } from '../../stores/tasks'
 import { useTaskDependencies } from '../../composables/useTaskDependencies'
@@ -24,6 +24,8 @@ const answerStore = useAnswerStore()
 // Read-only role: the image and its texts stay readable, the controls that
 // upload, replace or remove are left out.
 const readonly = inject(CONTENT_READONLY_KEY, ref(false))
+// Only whether the host follows presence: FormField holds the text itself.
+const presence = inject(FIELD_PRESENCE_KEY, null)
 const taskStore = useTaskStore()
 const { canUserCreateInstances } = useTaskDependencies()
 const fileInput = ref<HTMLInputElement | null>(null)
@@ -163,6 +165,7 @@ const dropzoneDescribedBy = computed(() => {
   if (!props.label) return undefined
   const ids = [`label-${props.task.id}-${props.instanceId}`]
   if (props.description) ids.push(`description-${props.task.id}-${props.instanceId}`)
+  if (presence) ids.push(`presence-${props.task.id}-${props.instanceId}`)
   return ids.join(' ')
 })
 </script>

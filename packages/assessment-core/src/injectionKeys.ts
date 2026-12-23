@@ -7,3 +7,18 @@ export const CONTENT_READONLY_KEY: InjectionKey<Ref<boolean>> = Symbol('contentR
 // Level of the step title. A host page with an h1 of its own passes 2, and
 // every heading below the step title counts on from this.
 export const HEADING_LEVEL_KEY: InjectionKey<Ref<1 | 2>> = Symbol('headingLevel')
+
+export interface PresentPerson {
+  id: string
+  name: string
+}
+
+// Live presence at a field: who else has the focus there, and where to report
+// the reader's own focus. Only a host with a live connection provides it.
+export interface FieldPresence {
+  peopleAt: (instanceId: string) => PresentPerson[]
+  fieldFocused: (instanceId: string) => void
+  fieldBlurred: (instanceId: string) => void
+}
+
+export const FIELD_PRESENCE_KEY: InjectionKey<FieldPresence> = Symbol('fieldPresence')

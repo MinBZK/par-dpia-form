@@ -47,7 +47,12 @@ function seedAnswers(
 
 function mountTracker(
   opts: {
-    props?: { disabled?: boolean; navigable?: boolean; commentedTaskIds?: string[] }
+    props?: {
+      disabled?: boolean
+      navigable?: boolean
+      commentedTaskIds?: string[]
+      presentInTasks?: Record<string, string[]>
+    }
     persistence?: Partial<PersistenceProvider> | null
   } = {},
 ) {
@@ -451,6 +456,124 @@ describe('ProgressTracker.vue', () => {
 
       const wrapper = mountTracker({ props: { navigable: true } })
       expect(commentNote(items(wrapper)[0]).exists()).toBe(false)
+    })
+  })
+
+  describe('collega\'s in een stap', () => {
+    const steps = () => [
+      flatTask({ id: '0', task: 'Inleiding' }),
+      flatTask({ id: '1', task: 'Vragen' }),
+      flatTask({ id: '2', task: 'Risico\'s' }),
+    ]
+    const place = (item: ReturnType<typeof items>[number]) => item.find('nldd-cell')
+    const spoken = (item: ReturnType<typeof items>[number]) => item.findAll('.sr-only').map(span => span.text())
+
+    it('houdt in elke rij een plek vrij zodra de host aanwezigheid volgt', () => {
+      seedRootTasks(taskStore, steps())
+
+      const wrapper = mountTracker({ props: { navigable: true, presentInTasks: {} } })
+
+      const rows = items(wrapper)
+      expect(rows.length).toBeGreaterThan(3)
+      for (const row of rows) {
+        expect(place(row).attributes('width')).toBe('36px')
+        expect(place(row).element.children).toHaveLength(0)
+      }
+    })
+
+    it('tekent niets van aanwezigheid in een host die het niet volgt', () => {
+      seedRootTasks(taskStore, steps())
+
+      const wrapper = mountTracker({ props: { navigable: true } })
+
+      expect(wrapper.find('nldd-cell, nldd-avatar, nldd-badge').exists()).toBe(false)
+      expect(wrapper.text()).not.toContain('is hier')
+    })
+
+    it('toont één collega als avatar en noemt de naam in de rij', () => {
+      // The real element keeps `name` as a property and does not reflect it.
+      customElements.define('nldd-avatar', class extends HTMLElement { name = '' })
+      seedRootTasks(taskStore, steps())
+
+      const wrapper = mountTracker({
+        props: { navigable: true, presentInTasks: { '1': ['Noor de Vries'] } },
+      })
+
+      const avatar = place(items(wrapper)[1]).find('nldd-avatar')
+      // As an attribute: the element takes its initials from there.
+      expect(avatar.element.getAttribute('name')).toBe('Noor de Vries')
+      expect(avatar.attributes('decorative')).toBeDefined()
+      expect(spoken(items(wrapper)[1])).toContain(', Noor de Vries is hier')
+      expect(place(items(wrapper)[0]).element.children).toHaveLength(0)
+      expect(place(items(wrapper)[2]).element.children).toHaveLength(0)
+      // The whole row is one button, so nothing in it may be a control.
+      expect(items(wrapper)[1].find('nldd-avatar-group, button, a, [button], [href]').exists()).toBe(false)
+    })
+
+    it('telt meer collega\'s, noemt er twee bij naam en telt de rest', () => {
+      seedRootTasks(taskStore, steps())
+
+      const wrapper = mountTracker({
+        props: {
+          navigable: true,
+          presentInTasks: {
+            '0': ['Noor de Vries', 'Sam Jansen'],
+            '1': ['Noor de Vries', 'Sam Jansen', 'Ali Yilmaz'],
+            '2': Array.from({ length: 20 }, (_, i) => `Collega ${i + 1}`),
+          },
+        },
+      })
+
+      const counts = items(wrapper).slice(0, 3).map(row => place(row).find('nldd-badge').attributes('number'))
+      expect(counts).toEqual(['2', '3', '20'])
+      expect(place(items(wrapper)[0]).find('nldd-badge').attributes('decorative')).toBeDefined()
+      expect(place(items(wrapper)[0]).find('nldd-avatar').exists()).toBe(false)
+      expect(spoken(items(wrapper)[0])).toContain(', Noor de Vries en Sam Jansen zijn hier')
+      expect(spoken(items(wrapper)[1])).toContain(', Noor de Vries en 2 anderen zijn hier')
+      expect(spoken(items(wrapper)[2])).toContain(', Collega 1 en 19 anderen zijn hier')
+    })
+
+    it('laat de regel onder de titel zoals die zonder collega\'s is', () => {
+      seedRootTasks(taskStore, steps())
+      taskStore.currentRootTaskId[FormType.DPIA] = '0'
+      seedAnswers(taskStore, answerStore, { '1.1': 'iets ingevuld' })
+      const props = { navigable: true, commentedTaskIds: ['2'] }
+
+      const alone = mountTracker({ props: { ...props, presentInTasks: {} } })
+      const together = mountTracker({
+        props: { ...props, presentInTasks: { '0': ['Noor de Vries'], '1': ['Noor de Vries'], '2': ['Noor de Vries'] } },
+      })
+
+      // A colleague adds no line to a row: that is what kept moving the rows.
+      for (const i of [0, 1, 2]) {
+        expect(together.findAll('.toc-title')[i].html()).toBe(alone.findAll('.toc-title')[i].html())
+      }
+      expect(stateLabel(items(together)[1])).toBe('Mee bezig')
+      expect(commentNote(items(together)[2]).find('nldd-icon').exists()).toBe(true)
+      expect(together.find('br').exists()).toBe(false)
+    })
+
+    it('toont een naam met opmaak als tekst', () => {
+      seedRootTasks(taskStore, steps())
+
+      const wrapper = mountTracker({
+        props: { navigable: true, presentInTasks: { '1': ['<b>Zoë</b> Ærø 李'] } },
+      })
+
+      expect(spoken(items(wrapper)[1])).toContain(', <b>Zoë</b> Ærø 李 is hier')
+      expect(items(wrapper)[1].find('b').exists()).toBe(false)
+      expect(place(items(wrapper)[1]).find('nldd-avatar').element.getAttribute('name')).toBe('<b>Zoë</b> Ærø 李')
+    })
+
+    it('negeert een stap die dit formulier niet heeft en een lege lijst', () => {
+      seedRootTasks(taskStore, steps())
+
+      const wrapper = mountTracker({
+        props: { navigable: true, presentInTasks: { '99': ['Noor de Vries'], '1': [] } },
+      })
+
+      expect(wrapper.text()).not.toContain('is hier')
+      expect(wrapper.find('nldd-avatar, nldd-badge').exists()).toBe(false)
     })
   })
 
