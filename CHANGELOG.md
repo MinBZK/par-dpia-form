@@ -42,6 +42,17 @@ build) staan kort onder "Onder de motorkap".
   antwoorden zijn dan niet veranderd. Het zegt alleen dat je na het herstellen
   van die versie moet controleren of alle antwoorden kloppen. Je leest het ook
   in het venster waarin je het herstel bevestigt.
+* Werk je met een account, dan zie je tijdens het invullen naast de titel of je
+  antwoorden zijn opgeslagen, bijvoorbeeld "Opgeslagen om 14:32". Duurt opslaan
+  langer dan een seconde, dan staat er "Wordt opgeslagen...". "Nog niet
+  opgeslagen" betekent dat je zelf iets moet doen. Dat is zo als opslaan blijft
+  mislukken, als je moet kiezen tussen jouw waarde en die van een collega, of
+  als je bent uitgelogd terwijl er nog een wijziging wacht. Het staat er ook als
+  het formulier niet kon worden geladen.
+* Lukt opslaan in het formulier zonder account niet, bijvoorbeeld omdat de
+  opslag van je browser vol is, dan staat er "Nog niet opgeslagen" en krijg je
+  een melding met het advies om je antwoorden als PDF of JSON te exporteren.
+  Eerder ging dat ongemerkt mis.
 
 ### Gewijzigd
 
