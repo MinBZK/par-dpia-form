@@ -1,4 +1,6 @@
+import { sql } from 'drizzle-orm'
 import { config } from '../config.js'
+import { assessmentVersions } from '../db/schema.js'
 
 export interface LatestVersion {
   version: number
@@ -10,6 +12,14 @@ export interface LatestVersion {
   // wrote the timestamps. The host clock can differ from it.
   idleSeconds: number
   ageSeconds: number
+}
+
+// What the rule reads of a version row beside its number and description, for
+// every query that puts a version to it.
+export const sessionColumns = {
+  closed: sql<boolean>`${assessmentVersions.closedAt} is not null`,
+  idleSeconds: sql<number>`extract(epoch from now() - ${assessmentVersions.updatedAt})::float8`,
+  ageSeconds: sql<number>`extract(epoch from now() - ${assessmentVersions.createdAt})::float8`,
 }
 
 // Whether a save is added to the latest version of an assessment or opens the

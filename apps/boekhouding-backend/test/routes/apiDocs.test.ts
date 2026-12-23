@@ -71,6 +71,7 @@ describe('API docs exposure', () => {
       expect(description).toContain('`contentHash` is de SHA-256 van de inhoud')
     }
     expect(describe).toContain('opent de versie niet opnieuw')
+    expect(versions).toContain('`running` is true bij de versie waar een gewone opslag van dit moment nog in terecht zou komen')
   })
 
   it('describes the call that closes the running version for an export', async () => {

@@ -16,7 +16,7 @@ import { dropRepeatedAnswers, REPEATED_PLACES_LOGGED } from '../utils/answersByI
 import { parsePagination, pageQuerySchema, type PageQuery } from '../utils/pagination.js'
 import { assessmentParams, assessmentVersionParams, dutchSchemaErrorFormatter, STATE_BODY_LIMIT, VERSION_CLOSING_DOC, VERSION_COUNTERS_DOC } from '../utils/routeSchemas.js'
 import { assessmentColumns } from '../utils/assessmentColumns.js'
-import { joinsRunningVersion } from '../utils/versionSession.js'
+import { joinsRunningVersion, sessionColumns } from '../utils/versionSession.js'
 import { recordClosing } from '../utils/versionClosing.js'
 import { versionAuthorNames } from '../utils/versionAuthors.js'
 import { latestVersionNumber } from '../utils/latestVersion.js'
@@ -313,9 +313,7 @@ export async function assessmentRoutes(app: FastifyInstance) {
             id: assessmentVersions.id,
             version: assessmentVersions.version,
             changeDescription: assessmentVersions.changeDescription,
-            closed: sql<boolean>`${assessmentVersions.closedAt} is not null`,
-            idleSeconds: sql<number>`extract(epoch from now() - ${assessmentVersions.updatedAt})::float8`,
-            ageSeconds: sql<number>`extract(epoch from now() - ${assessmentVersions.createdAt})::float8`,
+            ...sessionColumns,
           })
           .from(assessmentVersions)
           .where(eq(assessmentVersions.assessmentInstanceId, assessmentId))
@@ -427,7 +425,7 @@ export async function assessmentRoutes(app: FastifyInstance) {
   }>('/:assessmentId/versions', {
     schema: {
       tags: ['assessments'],
-      description: `Versiegeschiedenis van een assessment (gepagineerd), nieuwste eerst. Het totale aantal versies staat in de X-Total-Count response-header. Een versienummer ligt vast vanaf het aanmaken van de versie: een nieuwe versie krijgt het hoogste bestaande nummer plus één. Oudere geschiedenis kan gaten in de nummering hebben. \`previousVersion\` noemt daarom per versie het nummer van de vorige bestaande versie, of null bij de oudste. Meerdere leden kunnen in dezelfde versie schrijven: \`authorNames\` noemt iedereen die dat deed, te beginnen met wie de versie opende (\`createdByName\`). ${VERSION_CLOSING_DOC}`,
+      description: `Versiegeschiedenis van een assessment (gepagineerd), nieuwste eerst. Het totale aantal versies staat in de X-Total-Count response-header. Een versienummer ligt vast vanaf het aanmaken van de versie: een nieuwe versie krijgt het hoogste bestaande nummer plus één. Oudere geschiedenis kan gaten in de nummering hebben. \`previousVersion\` noemt daarom per versie het nummer van de vorige bestaande versie, of null bij de oudste. Meerdere leden kunnen in dezelfde versie schrijven: \`authorNames\` noemt iedereen die dat deed, te beginnen met wie de versie opende (\`createdByName\`). \`running\` is true bij de versie waar een gewone opslag van dit moment nog in terecht zou komen, volgens de regel die het opslaan zelf gebruikt. Dat kan alleen de nieuwste versie zijn, en alleen als ze niet is afgesloten, geen beschrijving heeft, niet versie 1 is en nog binnen de tijdsgrenzen van een werksessie valt. Bij elke andere versie is het false, ook als haar \`closedAt\` nog null is: het afsluiten wordt dan vastgelegd bij de volgende opslag of export. ${VERSION_CLOSING_DOC}`,
       params: assessmentParams,
       querystring: pageQuerySchema(VERSIONS_PAGE),
     },
@@ -458,6 +456,7 @@ export async function assessmentRoutes(app: FastifyInstance) {
         changeDescription: assessmentVersions.changeDescription,
         closedAt: assessmentVersions.closedAt,
         contentHash: assessmentVersions.contentHash,
+        ...sessionColumns,
       })
       .from(assessmentVersions)
       .innerJoin(users, eq(assessmentVersions.createdBy, users.id))
@@ -466,7 +465,12 @@ export async function assessmentRoutes(app: FastifyInstance) {
       .limit(limit)
       .offset(offset)
 
-    return versions
+    // A save only ever goes into the newest version, which is the first row of
+    // the first page.
+    return versions.map(({ closed, idleSeconds, ageSeconds, ...version }, index) => ({
+      ...version,
+      running: offset === 0 && index === 0 && joinsRunningVersion({ ...version, closed, idleSeconds, ageSeconds }, {}),
+    }))
   })
 
   // Get specific version
