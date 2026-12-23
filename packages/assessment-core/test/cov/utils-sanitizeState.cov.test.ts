@@ -51,6 +51,16 @@ describe('sanitizeAnswers', () => {
     expect(({} as Record<string, unknown>).polluted).toBeUndefined()
   })
 
+  it('drops a key whose index is written in another way than the editor writes it', () => {
+    const { answers, dropped } = sanitizeAnswers({
+      '2.1.1[1]': { value: 'een' },
+      '2.1.1[01]': { value: 'dezelfde plek, anders geschreven' },
+      '2.1': [{ _index: 0, '2.1.2[00]': { value: 'in een rij' } }],
+    })
+    expect(answers).toEqual({ '2.1.1[1]': { value: 'een' }, '2.1': [{ _index: 0 }] })
+    expect(dropped).toEqual(['2.1.1[01]', '2.1.2.1.2[00]'])
+  })
+
   it('keeps _index and child answers inside a repeatable group', () => {
     const { answers, dropped } = sanitizeAnswers({
       '2.1': [{ _index: 0, '2.1.1': { value: 'E-mail' } }],
