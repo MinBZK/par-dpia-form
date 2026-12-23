@@ -1,11 +1,11 @@
 import { describe, it, expect } from 'vitest'
+import { config } from '../src/config.js'
 import { diffStates } from '../src/utils/diffStates.js'
+import { joinsRunningVersion, type LatestVersion } from '../src/utils/versionSession.js'
 
 const USER_A = 'user-a'
 const USER_B = 'user-b'
 const URN = 'urn:nl:dpia:3.0'
-
-const CONSOLIDATION_WINDOW_MS = 15 * 60 * 1000
 
 const answer = (value: string) => ({ value, lastEditedAt: '2026-01-01T00:00:00Z' })
 
@@ -21,58 +21,69 @@ function state(answers: Record<string, unknown>, completedTasks?: string[]) {
 }
 
 describe('version consolidation logic', () => {
-  describe('consolidation decision', () => {
-    function shouldConsolidate(
-      currentVersionCreatedBy: string,
-      requestUserId: string,
-      forceNewVersion: boolean,
-      changeDescription?: string,
-      elapsedMs: number = 0,
-      versionNumber: number = 2,
-    ): boolean {
-      const sameUser = currentVersionCreatedBy === requestUserId
-      const withinWindow = elapsedMs < CONSOLIDATION_WINDOW_MS
-      return versionNumber !== 1 && sameUser && !forceNewVersion && !changeDescription && withinWindow
-    }
+  describe('joinsRunningVersion', () => {
+    const LIMITS = { idleMinutes: 15, maxMinutes: 60 }
+    const MINUTE = 60
 
-    it('consolidates when same user, no flags, within time window', () => {
-      expect(shouldConsolidate(USER_A, USER_A, false, undefined, 0)).toBe(true)
+    const latest = (overrides: Partial<LatestVersion> = {}): LatestVersion => ({
+      version: 2,
+      changeDescription: null,
+      idleSeconds: 0,
+      ageSeconds: 0,
+      ...overrides,
     })
 
-    it('never consolidates into version 1 (initial/imported state)', () => {
-      expect(shouldConsolidate(USER_A, USER_A, false, undefined, 0, 1)).toBe(false)
+    it('joins a version that was saved into a moment ago', () => {
+      expect(joinsRunningVersion(latest(), {}, LIMITS)).toBe(true)
     })
 
-    it('consolidates into version 2 under same conditions', () => {
-      expect(shouldConsolidate(USER_A, USER_A, false, undefined, 0, 2)).toBe(true)
+    it('opens the first version after the initial one, never writes into version 1', () => {
+      expect(joinsRunningVersion(latest({ version: 1 }), {}, LIMITS)).toBe(false)
     })
 
-    it('consolidates when same user, 14 minutes elapsed', () => {
-      expect(shouldConsolidate(USER_A, USER_A, false, undefined, 14 * 60 * 1000)).toBe(true)
+    it('opens a version when there is none yet', () => {
+      expect(joinsRunningVersion(undefined, {}, LIMITS)).toBe(false)
     })
 
-    it('does not consolidate when same user but > 15 minutes elapsed', () => {
-      expect(shouldConsolidate(USER_A, USER_A, false, undefined, 16 * 60 * 1000)).toBe(false)
+    it('joins up to the idle limit and not at it', () => {
+      expect(joinsRunningVersion(latest({ idleSeconds: 15 * MINUTE - 1, ageSeconds: 15 * MINUTE - 1 }), {}, LIMITS)).toBe(true)
+      expect(joinsRunningVersion(latest({ idleSeconds: 15 * MINUTE, ageSeconds: 15 * MINUTE }), {}, LIMITS)).toBe(false)
+      expect(joinsRunningVersion(latest({ idleSeconds: 16 * MINUTE, ageSeconds: 16 * MINUTE }), {}, LIMITS)).toBe(false)
     })
 
-    it('does not consolidate at exactly 15 minutes', () => {
-      expect(shouldConsolidate(USER_A, USER_A, false, undefined, 15 * 60 * 1000)).toBe(false)
+    it('measures the silence from the last save, not from the opening', () => {
+      expect(joinsRunningVersion(latest({ idleSeconds: 2 * MINUTE, ageSeconds: 40 * MINUTE }), {}, LIMITS)).toBe(true)
     })
 
-    it('does not consolidate when different user', () => {
-      expect(shouldConsolidate(USER_A, USER_B, false, undefined, 0)).toBe(false)
+    it('joins up to the maximum age and not at it, however recent the last save', () => {
+      expect(joinsRunningVersion(latest({ idleSeconds: 1, ageSeconds: 60 * MINUTE - 1 }), {}, LIMITS)).toBe(true)
+      expect(joinsRunningVersion(latest({ idleSeconds: 1, ageSeconds: 60 * MINUTE }), {}, LIMITS)).toBe(false)
     })
 
-    it('does not consolidate when different user even within time window', () => {
-      expect(shouldConsolidate(USER_A, USER_B, false, undefined, 5 * 60 * 1000)).toBe(false)
+    it('follows the configured limits', () => {
+      const short = { idleMinutes: 2, maxMinutes: 5 }
+      expect(joinsRunningVersion(latest({ idleSeconds: 3 * MINUTE, ageSeconds: 3 * MINUTE }), {}, short)).toBe(false)
+      expect(joinsRunningVersion(latest({ idleSeconds: 1 * MINUTE, ageSeconds: 6 * MINUTE }), {}, short)).toBe(false)
+      expect(joinsRunningVersion(latest({ idleSeconds: 1 * MINUTE, ageSeconds: 4 * MINUTE }), {}, short)).toBe(true)
     })
 
-    it('does not consolidate when forceNewVersion is true', () => {
-      expect(shouldConsolidate(USER_A, USER_A, true, undefined, 0)).toBe(false)
+    it('uses the limits from the configuration by default', () => {
+      const { idleMinutes, maxMinutes } = config.versionSession
+      expect(joinsRunningVersion(latest({ idleSeconds: idleMinutes * MINUTE - 1, ageSeconds: maxMinutes * MINUTE - 1 }), {})).toBe(true)
+      expect(joinsRunningVersion(latest({ idleSeconds: idleMinutes * MINUTE }), {})).toBe(false)
+      expect(joinsRunningVersion(latest({ ageSeconds: maxMinutes * MINUTE }), {})).toBe(false)
     })
 
-    it('does not consolidate when changeDescription is set (e.g. restore)', () => {
-      expect(shouldConsolidate(USER_A, USER_A, false, 'Hersteld naar versie 3', 0)).toBe(false)
+    it('opens a version when the owner asks for one', () => {
+      expect(joinsRunningVersion(latest(), { forceNewVersion: true }, LIMITS)).toBe(false)
+    })
+
+    it('opens a version for a save that carries a description, such as a restore', () => {
+      expect(joinsRunningVersion(latest(), { changeDescription: 'Hersteld naar versie 3' }, LIMITS)).toBe(false)
+    })
+
+    it('leaves a version that has a description alone', () => {
+      expect(joinsRunningVersion(latest({ changeDescription: 'Mijlpaal' }), {}, LIMITS)).toBe(false)
     })
   })
 

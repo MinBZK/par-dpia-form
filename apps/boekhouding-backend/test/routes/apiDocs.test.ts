@@ -45,6 +45,19 @@ describe('API docs exposure', () => {
     expect(spec.paths['/api/v1/assessments/{assessmentId}/versions'].get.description).toContain('`previousVersion`')
   })
 
+  it('says where the authors of a version and of a change are named, and keeps the sync signal anonymous', async () => {
+    app = await buildApp({ logger: false, exposeApiDocs: true })
+    await app.ready()
+
+    const spec = (await app.inject({ method: 'GET', url: '/api/openapi.json' })).json()
+    const sync = spec.paths['/api/v1/assessments/{assessmentId}/sync'].get.responses['200'].content['application/json'].schema
+
+    expect(spec.paths['/api/v1/assessments/{assessmentId}/versions'].get.description).toContain('`authorNames`')
+    expect(spec.paths['/api/v1/assessments/{assessmentId}/versions/{version}/edits'].get.description).toContain('`editedByName`')
+    expect(sync.properties.lastModifiedBySelf.description).toContain('last save that changed content')
+    expect(Object.keys(sync.properties).sort()).toEqual(['commentCount', 'lastModifiedBySelf', 'latestVersion', 'updatedAt', 'version'])
+  })
+
   it('returns 404 for the spec and UI when exposeApiDocs is false', async () => {
     app = await buildApp({ logger: false, exposeApiDocs: false })
     await app.ready()

@@ -23,6 +23,8 @@ const ENV_KEYS = [
   'SHUTDOWN_DELAY',
   'RATE_LIMIT_MAX',
   'RATE_LIMIT_USER_MAX',
+  'VERSION_IDLE_MINUTES',
+  'VERSION_MAX_MINUTES',
   'OIDC_ALLOW_INSECURE_JWKS',
 ] as const
 
@@ -327,6 +329,44 @@ describe('config - rateLimit', () => {
     process.env.RATE_LIMIT_USER_MAX = '750'
     const config = await loadConfig()
     expect(config.rateLimit.userMax).toBe(750)
+  })
+})
+
+describe('config - versionSession', () => {
+  it('closes a version after 15 minutes of silence and at most 60 minutes by default', async () => {
+    const config = await loadConfig()
+    expect(config.versionSession).toEqual({ idleMinutes: 15, maxMinutes: 60 })
+  })
+
+  it('honours VERSION_IDLE_MINUTES and VERSION_MAX_MINUTES', async () => {
+    process.env.VERSION_IDLE_MINUTES = '5'
+    process.env.VERSION_MAX_MINUTES = '30'
+    const config = await loadConfig()
+    expect(config.versionSession).toEqual({ idleMinutes: 5, maxMinutes: 30 })
+  })
+
+  it('falls back to the defaults for values that are not a number of at least 1', async () => {
+    process.env.VERSION_IDLE_MINUTES = '0'
+    process.env.VERSION_MAX_MINUTES = 'lang'
+    const config = await loadConfig()
+    expect(config.versionSession).toEqual({ idleMinutes: 15, maxMinutes: 60 })
+  })
+
+  it('never lets the maximum fall below the idle limit', async () => {
+    process.env.VERSION_IDLE_MINUTES = '20'
+    process.env.VERSION_MAX_MINUTES = '10'
+    expect((await loadConfig()).versionSession).toEqual({ idleMinutes: 20, maxMinutes: 20 })
+
+    delete process.env.VERSION_MAX_MINUTES
+    process.env.VERSION_IDLE_MINUTES = '90'
+    expect((await loadConfig()).versionSession).toEqual({ idleMinutes: 90, maxMinutes: 90 })
+  })
+
+  it('clamps both to one day', async () => {
+    process.env.VERSION_IDLE_MINUTES = '5000'
+    process.env.VERSION_MAX_MINUTES = '9000'
+    const config = await loadConfig()
+    expect(config.versionSession).toEqual({ idleMinutes: 1440, maxMinutes: 1440 })
   })
 })
 
