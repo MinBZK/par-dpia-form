@@ -518,6 +518,97 @@ describe('how often the tab asks', () => {
   })
 })
 
+// Someone taken out of the project is refused on the live connection and on
+// every poll. Put back, the poll is the first to notice.
+describe('access that comes back after the live connection was refused as forbidden', () => {
+  const live = () => (wrapper.vm as unknown as { live: ReturnType<typeof useLivePresence> }).live
+
+  async function removedFromProject(): Promise<void> {
+    await openConnectedEditor()
+    syncGet.mockRejectedValue(new Error('403'))
+    providers[0].drop()
+    await vi.advanceTimersByTimeAsync(RECONNECT_DELAY_MS)
+    providers[1].options.onOpen()
+    providers[1].options.onAuthenticationFailed({ reason: 'forbidden' })
+    expect(live().state.value).toBe('refused')
+  }
+
+  function addedAgain(): void {
+    syncGet.mockImplementation(async () => ({
+      version: server.version,
+      updatedAt: '2026-04-12T12:00:09.000Z',
+      lastModifiedBySelf: false,
+      commentCount: server.comments.length,
+    }))
+  }
+
+  it('leaves the connection closed for as long as the polls are refused too', async () => {
+    await removedFromProject()
+
+    await vi.advanceTimersByTimeAsync(5 * 60_000)
+
+    expect(providers).toHaveLength(2)
+    expect(live().state.value).toBe('refused')
+  })
+
+  it('opens the connection again at the first poll that is answered', async () => {
+    await removedFromProject()
+    await vi.advanceTimersByTimeAsync(60_000)
+    syncGet.mockClear()
+
+    addedAgain()
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    expect(syncGet).toHaveBeenCalledTimes(1)
+    expect(providers).toHaveLength(3)
+    expect(live().state.value).toBe('connecting')
+    providers[2].logIn()
+    expect(live().state.value).toBe('connected')
+    syncGet.mockClear()
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(syncGet.mock.calls.map(([, mark]) => mark)).toEqual(['connected', 'connected'])
+  })
+
+  it('tries once per answered poll when the server keeps refusing the connection', async () => {
+    await removedFromProject()
+    addedAgain()
+
+    for (let poll = 0; poll < 6; poll++) {
+      await vi.advanceTimersByTimeAsync(10_000)
+      currentProvider().options.onOpen()
+      currentProvider().options.onAuthenticationFailed({ reason: 'forbidden' })
+    }
+
+    expect(providers).toHaveLength(2 + 6)
+  })
+
+  it.each(['too-many-connections', 'een reden uit een latere versie'])(
+    'leaves a connection refused as "%s" to its own rules',
+    async (reason) => {
+      await openEditor()
+      providers[0].options.onOpen()
+      providers[0].options.onAuthenticationFailed({ reason })
+
+      await vi.advanceTimersByTimeAsync(50_000)
+
+      expect(syncGet.mock.calls.length).toBeGreaterThanOrEqual(4)
+      expect(providers).toHaveLength(1)
+    },
+  )
+
+  it('opens nothing for a poll that is answered after the editor was left', async () => {
+    await removedFromProject()
+    addedAgain()
+    const store = useCollaborationStore()
+
+    wrapper.unmount()
+    await vi.advanceTimersByTimeAsync(30_000)
+
+    expect(store.polledAt).not.toBeNull()
+    expect(providers).toHaveLength(2)
+  })
+})
+
 // The backend reads nothing from the mark. Its request log is where someone
 // counts how often a tab that wants the live connection polls without one.
 describe('what a poll says about the live connection of the tab', () => {

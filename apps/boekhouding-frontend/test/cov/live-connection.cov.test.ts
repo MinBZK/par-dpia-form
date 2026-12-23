@@ -897,6 +897,133 @@ describe('starting over after a refusal that can pass by itself', () => {
   })
 })
 
+describe('starting over after forbidden, when asked to', () => {
+  it('opens a new socket at once, with a provider of its own', async () => {
+    const { connection, provider, providers } = await connected()
+    provider.options.onAuthenticated()
+    provider.options.onAuthenticationFailed({ reason: 'forbidden' })
+    expect(connection.state.value).toBe('refused')
+
+    connection.retryAfterForbidden()
+
+    expect(providers).toHaveLength(2)
+    expect(provider.destroy).toHaveBeenCalledTimes(1)
+    expect(connection.state.value).toBe('connecting')
+    providers[1].logIn()
+    expect(connection.state.value).toBe('connected')
+  })
+
+  it('does so once per refusal, and again after the next one', async () => {
+    const { connection, provider, providers } = await connected()
+    provider.options.onAuthenticationFailed({ reason: 'forbidden' })
+
+    connection.retryAfterForbidden()
+    connection.retryAfterForbidden()
+    expect(providers).toHaveLength(2)
+
+    providers[1].options.onOpen()
+    providers[1].options.onAuthenticationFailed({ reason: 'forbidden' })
+    expect(connection.state.value).toBe('refused')
+    connection.retryAfterForbidden()
+    expect(providers).toHaveLength(3)
+  })
+
+  it('gets a full round of logins on that socket', async () => {
+    const { connection, provider, providers } = await connected()
+    provider.options.onAuthenticationFailed({ reason: 'unauthenticated' })
+    vi.advanceTimersByTime(AUTH_RETRY_DELAY_MS)
+    provider.options.onAuthenticationFailed({ reason: 'forbidden' })
+    connection.retryAfterForbidden()
+    const next = providers[1]
+    next.options.onOpen()
+
+    for (let attempt = 1; attempt < AUTH_ATTEMPTS; attempt++) {
+      next.options.onAuthenticationFailed({ reason: 'unauthenticated' })
+      expect(connection.state.value).toBe('connecting')
+      vi.advanceTimersByTime(AUTH_RETRY_DELAY_MS)
+    }
+
+    expect(next.authenticate).toHaveBeenCalledTimes(AUTH_ATTEMPTS - 1)
+    expect(next.disconnect).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['too-many-connections', 1],
+    ['unauthenticated', AUTH_ATTEMPTS],
+    ['iets nieuws uit een latere versie', 1],
+  ])('leaves a connection refused as "%s" alone', async (reason, times) => {
+    const { connection, provider, providers } = await connected()
+    for (let attempt = 1; attempt <= times; attempt++) {
+      provider.options.onAuthenticationFailed({ reason })
+      if (attempt < times) vi.advanceTimersByTime(AUTH_RETRY_DELAY_MS)
+    }
+    expect(connection.state.value).toBe('refused')
+    const timers = vi.getTimerCount()
+
+    connection.retryAfterForbidden()
+
+    expect(providers).toHaveLength(1)
+    expect(connection.state.value).toBe('refused')
+    expect(vi.getTimerCount()).toBe(timers)
+  })
+
+  it('leaves alone a login that failed for want of a token, whatever the provider calls it', async () => {
+    const getToken = vi.fn().mockRejectedValue(new Error('forbidden'))
+    const { connection, provider, providers } = await connected(getToken)
+    for (let attempt = 1; attempt <= AUTH_ATTEMPTS; attempt++) {
+      await expect(provider.options.token()).rejects.toThrow()
+      provider.options.onAuthenticationFailed({ reason: 'forbidden' })
+      vi.advanceTimersByTime(AUTH_RETRY_DELAY_MS)
+    }
+    expect(connection.state.value).toBe('refused')
+
+    connection.retryAfterForbidden()
+
+    expect(providers).toHaveLength(1)
+  })
+
+  it('does nothing while the connection is up, coming up or not asked for', async () => {
+    const { connection, providers } = setup()
+    connection.retryAfterForbidden()
+    expect(providers).toHaveLength(0)
+
+    await connection.connect()
+    connection.retryAfterForbidden()
+    providers[0].logIn()
+    connection.retryAfterForbidden()
+    providers[0].drop()
+    connection.retryAfterForbidden()
+
+    expect(providers).toHaveLength(1)
+    expect(connection.state.value).toBe('disconnected')
+  })
+
+  it('does nothing once the slow retry after a later refusal is what the tab waits for', async () => {
+    const { connection, provider, providers } = await connected()
+    provider.options.onAuthenticationFailed({ reason: 'forbidden' })
+    connection.retryAfterForbidden()
+    providers[1].options.onOpen()
+    providers[1].options.onAuthenticationFailed({ reason: 'too-many-connections' })
+
+    connection.retryAfterForbidden()
+
+    expect(providers).toHaveLength(2)
+    vi.advanceTimersByTime(SLOW_RETRY_MIN_MS)
+    expect(providers).toHaveLength(3)
+  })
+
+  it('does nothing after the editor closed', async () => {
+    const { connection, provider, providers } = await connected()
+    provider.options.onAuthenticationFailed({ reason: 'forbidden' })
+    connection.destroy()
+
+    connection.retryAfterForbidden()
+
+    expect(providers).toHaveLength(1)
+    expect(connection.state.value).toBe('off')
+  })
+})
+
 describe('signals from the server', () => {
   it('learns its own user id and role from the session signal', async () => {
     const { connection, provider } = await connected()
