@@ -12,6 +12,7 @@ export {
 } from './address.js'
 export type { ParsedAnswerAddress, Row } from './address.js'
 export { InvalidAddressError, InvalidStateError, MalformedDocError } from './errors.js'
+export { diffText } from './text.js'
 export type {
   Answer,
   AnswerRead,
