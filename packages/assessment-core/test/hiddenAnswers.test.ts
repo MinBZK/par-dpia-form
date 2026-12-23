@@ -146,6 +146,44 @@ describe('a condition outside the rows holds for every row', () => {
   })
 })
 
+describe('the outcome of the pre-scan', () => {
+  let calculationStore: ReturnType<typeof useCalculationStore>
+  // The store recalculates on every change, in promises only.
+  const recalculated = () => new Promise((resolve) => setTimeout(resolve))
+  const outcome = () => calculationStore.assessmentResults.map(({ id, level }) => `${id} ${level}`)
+
+  beforeEach(async () => {
+    open(FormType.PRE_SCAN)
+    calculationStore = useCalculationStore()
+    calculationStore.init()
+    await recalculated()
+  })
+
+  it.each([
+    ['6.1.2', { '6.1.2': 'true' }],
+    ['6.1.3', { '6.1.2': 'false', '6.1.3': 'true' }],
+  ])('asks for no IAMA because of %s when 6.1.1 hides it', async (_name, answers) => {
+    fill({ '6.1.1': 'true', ...answers })
+    await recalculated()
+    expect(outcome()).toEqual(['IAMA recommended'])
+
+    fill({ '6.1.1': 'false' })
+    await recalculated()
+    expect(outcome()).toEqual([])
+    expect(storedValues()).toEqual({ '6.1.1': 'false', ...answers })
+  })
+
+  it('counts no options that were chosen in a hidden question', async () => {
+    fill({ '1.2.1': 'true', '1.2.2': ['Categorie bijzondere persoonsgegevens: Biometrische gegevens'] })
+    await recalculated()
+    expect(calculationStore.calculatedScores.bijzonder_persoonsgegeven).toBe(1)
+
+    fill({ '1.2.1': 'false' })
+    await recalculated()
+    expect(calculationStore.calculatedScores.bijzonder_persoonsgegeven).toBe(0)
+  })
+})
+
 describe('hiding a question leaves its answer in the store', () => {
   it.each([
     ['DPIA', FormType.DPIA, '2.1.6[0]', 'true', 'false', { '2.1.7[0]': 'Bron', '2.1.8[0]': 'Dienst' }],
