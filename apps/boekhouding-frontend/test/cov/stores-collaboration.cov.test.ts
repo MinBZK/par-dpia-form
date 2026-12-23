@@ -30,6 +30,9 @@ class FakeApiError extends Error {
   }
 }
 
+const liveConfig = vi.hoisted(() => ({ liveEnabled: false }))
+vi.mock('../../src/config', () => ({ getConfig: () => liveConfig }))
+
 vi.mock('../../src/api', () => ({
   commentsApi: {
     list: (...args: unknown[]) => mockCommentsList(...args),
@@ -106,6 +109,7 @@ async function freshStore(): Promise<Store> {
 beforeEach(() => {
   setActivePinia(createPinia())
   vi.resetModules()
+  liveConfig.liveEnabled = false
   mockCommentsList.mockReset()
   mockCommentsCreate.mockReset()
   mockCommentsUpdate.mockReset()
@@ -1935,5 +1939,80 @@ describe('a system clock that is set - the poll measures time that has passed', 
 
     expect(mockSyncGet).toHaveBeenCalledTimes(3)
     store.stopPolling()
+  })
+})
+
+describe('the mark on a poll that says whether the tab has its live connection', () => {
+  async function pollingStore() {
+    const store = await freshStore()
+    store.assessmentId = 'assessment-1'
+    mockSyncGet.mockResolvedValue(syncResponse())
+    mockCommentsList.mockResolvedValue(commentsResponse())
+    vi.useFakeTimers()
+    store.startPolling()
+    return store
+  }
+
+  const marks = () => mockSyncGet.mock.calls.map(([, live]) => live)
+
+  it('sends no mark with the switch off, connected or not', async () => {
+    const store = await pollingStore()
+    await vi.advanceTimersByTimeAsync(10_000)
+    store.setLiveConnected(true)
+    await vi.advanceTimersByTimeAsync(40_000)
+
+    expect(mockSyncGet.mock.calls.length).toBeGreaterThan(1)
+    expect(mockSyncGet.mock.calls.every((call) => call[0] === 'assessment-1')).toBe(true)
+    expect(marks().every((live) => live === undefined)).toBe(true)
+    store.stopPolling()
+  })
+
+  it('says wanted while the switch is on and the connection is not there', async () => {
+    liveConfig.liveEnabled = true
+    const store = await pollingStore()
+
+    await vi.advanceTimersByTimeAsync(30_000)
+
+    expect(marks()).toEqual(['wanted', 'wanted', 'wanted'])
+    store.stopPolling()
+  })
+
+  it('says connected while the connection is up, and wanted again once it is gone', async () => {
+    liveConfig.liveEnabled = true
+    const store = await pollingStore()
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    store.setLiveConnected(true)
+    await vi.advanceTimersByTimeAsync(40_000)
+    store.setLiveConnected(false)
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    expect(marks()).toEqual(['wanted', 'connected', 'connected', 'wanted'])
+    store.stopPolling()
+  })
+
+  it('says wanted again on the next assessment, until its own connection is up', async () => {
+    liveConfig.liveEnabled = true
+    const store = await pollingStore()
+    store.setLiveConnected(true)
+    store.reset()
+
+    store.assessmentId = 'assessment-2'
+    store.startPolling()
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    expect(mockSyncGet.mock.calls).toEqual([['assessment-2', 'wanted']])
+    store.stopPolling()
+  })
+
+  it('leaves the first fetch of an assessment unmarked: no tab has its connection by then', async () => {
+    liveConfig.liveEnabled = true
+    mockSyncGet.mockResolvedValue(syncResponse())
+    mockCommentsList.mockResolvedValue(commentsResponse())
+    const store = await freshStore()
+
+    await store.load('assessment-1')
+
+    expect(mockSyncGet.mock.calls).toEqual([['assessment-1']])
   })
 })

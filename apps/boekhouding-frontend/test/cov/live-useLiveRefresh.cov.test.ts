@@ -518,6 +518,59 @@ describe('how often the tab asks', () => {
   })
 })
 
+// The backend reads nothing from the mark. Its request log is where someone
+// counts how often a tab that wants the live connection polls without one.
+describe('what a poll says about the live connection of the tab', () => {
+  const marks = () => syncGet.mock.calls.map(([, live]) => live)
+
+  it('says connected while the connection is up', async () => {
+    await openConnectedEditor()
+
+    await vi.advanceTimersByTimeAsync(60_000)
+
+    expect(marks()).toEqual(['connected', 'connected'])
+  })
+
+  it('says wanted from the drop until the login on the next socket', async () => {
+    const provider = await openConnectedEditor()
+    await vi.advanceTimersByTimeAsync(30_000)
+
+    provider.drop()
+    await vi.advanceTimersByTimeAsync(20_000)
+    currentProvider().logIn()
+    await vi.advanceTimersByTimeAsync(40_000)
+
+    expect(marks()).toEqual(['connected', 'wanted', 'wanted', 'connected', 'connected'])
+  })
+
+  it.each(['forbidden', 'too-many-connections'])('says wanted while the server refuses with %s', async (reason) => {
+    await openEditor()
+    providers[0].options.onOpen()
+    providers[0].options.onAuthenticationFailed({ reason })
+
+    await vi.advanceTimersByTimeAsync(30_000)
+
+    expect(marks()).toEqual(['wanted', 'wanted', 'wanted'])
+  })
+
+  it('says wanted while the connection does not come up', async () => {
+    await openEditor()
+
+    await vi.advanceTimersByTimeAsync(30_000)
+
+    expect(marks()).toEqual(['wanted', 'wanted', 'wanted'])
+  })
+
+  it('says nothing with the switch off', async () => {
+    config.liveEnabled = false
+    await openEditor()
+
+    await vi.advanceTimersByTimeAsync(30_000)
+
+    expect(syncGet.mock.calls).toEqual([[ASSESSMENT_ID, undefined], [ASSESSMENT_ID, undefined], [ASSESSMENT_ID, undefined]])
+  })
+})
+
 describe('after the editor is left', () => {
   it('fetches nothing for a signal that still arrives', async () => {
     const provider = await openConnectedEditor()

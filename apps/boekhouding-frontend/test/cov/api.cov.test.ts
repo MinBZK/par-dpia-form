@@ -495,4 +495,10 @@ describe('syncApi endpoints', () => {
     await api.syncApi.get('a1')
     expect(f.mock.calls[0][0]).toBe('/api/v1/assessments/a1/sync')
   })
+
+  it.each(['wanted', 'connected'] as const)('get with the live mark %s -> GET sync?live=%s', async (live) => {
+    const f = mockFetchOk({ version: 1, updatedAt: '', lastModifiedBySelf: false, commentCount: 0 })
+    await api.syncApi.get('a1', live)
+    expect(f.mock.calls[0][0]).toBe(`/api/v1/assessments/a1/sync?live=${live}`)
+  })
 })

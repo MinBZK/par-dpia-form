@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { commentsApi, syncApi, ApiError, SessionExpiredError, type CommentThread, type CommentReply } from '../api'
+import { getConfig } from '../config'
 
 const POLL_INTERVAL_MS = 10_000
 // With a live connection a signal announces each change, so the poll is only the safety net.
@@ -160,7 +161,10 @@ export const useCollaborationStore = defineStore('collaboration', () => {
     const seenMutationSeq = mutationSeq
 
     try {
-      const syncResponse = await syncApi.get(id)
+      // Marks the poll for whoever counts in the request log of the backend how
+      // often a tab that wants the live connection polls without one.
+      const live = getConfig().liveEnabled ? (liveConnected ? 'connected' : 'wanted') : undefined
+      const syncResponse = await syncApi.get(id, live)
 
       // Detect deletions: when a comment is removed, the /comments?since=... query can't report it
       // (the row is gone). A count mismatch is our signal to do a full refresh instead of incremental.
