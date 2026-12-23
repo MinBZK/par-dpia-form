@@ -34,9 +34,23 @@ export interface StateValidationResult {
   errors: string
 }
 
+// JSON Schema cannot require the rows of a group to carry different numbers.
+// Two rows with one number are one row to everything that reads a state by
+// row number, and which of the two it reads differs from reader to reader.
+function groupWithRepeatedRow(answers: Record<string, unknown>): string | undefined {
+  return Object.keys(answers).find((key) => {
+    const rows = answers[key]
+    return Array.isArray(rows) && new Set(rows.map(row => row._index)).size !== rows.length
+  })
+}
+
 export function validateState(state: unknown): StateValidationResult {
-  if (validate(state)) {
-    return { valid: true, errors: '' }
+  if (!validate(state)) {
+    return { valid: false, errors: ajv.errorsText(validate.errors) }
   }
-  return { valid: false, errors: ajv.errorsText(validate.errors) }
+  const group = groupWithRepeatedRow((state as { answers: Record<string, unknown> }).answers)
+  if (group !== undefined) {
+    return { valid: false, errors: `data/answers/${group} must NOT have rows with the same _index` }
+  }
+  return { valid: true, errors: '' }
 }

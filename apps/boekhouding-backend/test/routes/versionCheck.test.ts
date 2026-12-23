@@ -98,6 +98,15 @@ async function storedClosing(assessmentId: string, version: number) {
   return row
 }
 
+async function editsOf(assessmentId: string, version: number) {
+  const rows = await db
+    .select({ id: assessmentEdits.id })
+    .from(assessmentEdits)
+    .innerJoin(assessmentVersions, eq(assessmentEdits.assessmentVersionId, assessmentVersions.id))
+    .where(and(eq(assessmentVersions.assessmentInstanceId, assessmentId), eq(assessmentVersions.version, version)))
+  return rows.length
+}
+
 beforeAll(async () => {
   app = await buildApp({ logger: false })
   await app.ready()
@@ -187,6 +196,20 @@ describe('a rebuilt version that matches its hash', () => {
       contentUrn: 'urn:nl:dpia:3.1',
     })
     expect(await view(sam, assessmentId, closed, '?checkState=true')).toMatchObject({ version: 2, stateMatchesHash: true })
+  })
+
+  it('holds for a version without edits, which a save under another URN opened', async () => {
+    const { sam, assessmentId } = await newAssessment()
+    await save(sam, assessmentId, makeState({ '0.1': answer('een') }))
+    expect(await closeLatestBySavingOn(sam, assessmentId, makeState({ '0.1': answer('een') }, 'urn:nl:dpia:3.1'))).toBe(2)
+    const closed = await closeLatestBySavingOn(sam, assessmentId, makeState({ '0.1': answer('een'), '0.2': answer('twee') }, 'urn:nl:dpia:3.2'))
+
+    expect(closed).toBe(3)
+    expect(await editsOf(assessmentId, closed)).toBe(0)
+    expect(await storedClosing(assessmentId, 2)).toMatchObject({ contentUrn: URN })
+    expect(await storedClosing(assessmentId, closed)).toMatchObject({ contentUrn: 'urn:nl:dpia:3.1' })
+    expect(await view(sam, assessmentId, 2, '?checkState=true')).toMatchObject({ stateMatchesHash: true })
+    expect(await view(sam, assessmentId, closed, '?checkState=true')).toMatchObject({ version: 3, stateMatchesHash: true })
   })
 
   // A stored state names no URN when the assessment was made before the
