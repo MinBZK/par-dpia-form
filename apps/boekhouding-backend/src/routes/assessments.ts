@@ -4,6 +4,7 @@ import { assessmentInstances, assessmentVersions, assessmentEdits, users } from 
 import { eq, and, desc, asc, count, sql } from 'drizzle-orm'
 import { requireAuth } from '../middleware/auth.js'
 import { requireAssessmentAccess } from '../middleware/assessmentAccess.js'
+import type { ProjectRole } from '../middleware/projectAccess.js'
 import { diffStates } from '../utils/diffStates.js'
 import { rebuildState, replaySave } from '../utils/rebuildState.js'
 import { stateUrn, versionContent, versionHash } from '../utils/versionHash.js'
@@ -40,6 +41,11 @@ class OptimisticLockError extends Error {
     this.name = 'OptimisticLockError'
   }
 }
+
+// Closing the running version is what an export needs to name its version,
+// and every member who may read may export. With 'editor' here the export of a
+// reader goes out without a version number.
+const MAY_CLOSE_VERSION: ProjectRole = 'viewer'
 
 export async function assessmentRoutes(app: FastifyInstance) {
   app.setSchemaErrorFormatter(dutchSchemaErrorFormatter)
@@ -600,6 +606,154 @@ export async function assessmentRoutes(app: FastifyInstance) {
       .offset(offset)
 
     return edits.map(edit => ({ ...edit, version: versionNum }))
+  })
+
+  // Close the running version
+  app.post<{
+    Params: { assessmentId: string }
+    Body?: { state?: unknown }
+  }>('/:assessmentId/versions/_close', {
+    bodyLimit: STATE_BODY_LIMIT,
+    // An export asks at most three times.
+    config: { rateLimit: { max: 20, timeWindow: '1 minute' } },
+    schema: {
+      tags: ['assessments'],
+      description: `Legt het afsluiten van de lopende versie vast en geeft het nummer en de hash van de versie die de huidige inhoud bevat, samen met de \`currentVersion\` waarbij dat geldt. Een export vraagt dit op om te kunnen zeggen uit welke versie hij komt. Herhalen geeft hetzelfde antwoord en er ontstaat nooit een nieuwe versie. \`version\`, \`contentHash\`, \`closedAt\` en \`urn\` zijn null als geen versie de huidige inhoud bevat: het assessment heeft geen versies, of de opgeslagen inhoud heeft een andere hash dan de afgesloten versie. Met \`state\` in de body, de inhoud die de aanroeper gaat exporteren, zegt \`stateMatches\` of die inhoud gelijk is aan de opgeslagen inhoud. Is ze dat niet, dan sluit de aanroep niets af en noemt hij geen versie: \`urn\` is dan de URN van de opgeslagen inhoud. Noemt de opgeslagen inhoud geen URN, dan telt de URN van de meegestuurde inhoud niet mee in die vergelijking. Van de body wordt niets opgeslagen. Voor deze aanroep geldt een eigen limiet van 20 verzoeken per minuut per gebruiker. ${VERSION_CLOSING_DOC} ${VERSION_COUNTERS_DOC}`,
+      params: assessmentParams,
+      // Null stands for a request without a body, which is how Fastify hands a
+      // missing body to the validator. The previous frontend sends none.
+      body: {
+        type: ['object', 'null'],
+        description: 'Mag ontbreken, ook al staat hij hier als verplicht: de generator van deze specificatie kent geen optionele body.',
+        properties: {
+          state: { type: 'object', description: 'De inhoud die de aanroeper gaat exporteren, in het formaat van een opslag.' },
+        },
+        additionalProperties: false,
+      },
+      response: {
+        200: {
+          type: 'object',
+          properties: {
+            version: { type: ['integer', 'null'], description: 'Nummer van de versie die de huidige inhoud bevat.' },
+            contentHash: { type: ['string', 'null'], description: 'SHA-256 van de inhoud van die versie, in hex.' },
+            closedAt: { type: ['string', 'null'], format: 'date-time' },
+            urn: { type: ['string', 'null'], description: 'URN van de definitie waarmee die inhoud is opgeslagen. Hoort bij de inhoud waarover de hash gaat. Null als de opgeslagen inhoud er geen noemt, of er nog geen noemde toen de versie werd afgesloten.' },
+            currentVersion: { type: 'integer', description: 'Revisieteller van het assessment op het moment van afsluiten.' },
+            stateMatches: { type: ['boolean', 'null'], description: 'Of de meegestuurde `state` dezelfde inhoud heeft als wat er is opgeslagen. Null als er geen `state` is meegestuurd.' },
+          },
+          required: ['version', 'contentHash', 'closedAt', 'urn', 'currentVersion', 'stateMatches'],
+        },
+      },
+    },
+  }, async (request, reply) => {
+    const { assessmentId } = request.params
+    const sent = request.body?.state
+
+    const result = await requireAssessmentAccess(assessmentId, request.user!.id, MAY_CLOSE_VERSION, request.url, reply)
+    if (!result) return
+
+    // Read as a save reads a state, and hashed before the row is locked, so
+    // the lock is not held for this work. It does run on the one thread of
+    // this process: every request of this pod waits while it lasts.
+    let sentHash: string | null = null
+    let sentUrn: string | null = null
+    if (sent !== undefined) {
+      const { state: stripped } = stripUnknownStateKeys(sent)
+      const stateValidation = validateState(stripped)
+      if (!stateValidation.valid) {
+        request.log.warn({ errors: stateValidation.errors }, 'Assessment state rejected: schema validation failed')
+        return reply.status(400).type('application/problem+json').send({
+          type: 'https://httpproblems.com/http-status/400',
+          title: 'Ongeldig verzoek',
+          status: 400,
+          detail: 'Assessmentgegevens voldoen niet aan het verwachte formaat.',
+          instance: request.url,
+        })
+      }
+      sentHash = versionHash(stripped)
+      sentUrn = stateUrn(stripped)
+    }
+
+    const stamp = await db.transaction(async (tx) => {
+      // The lock every save takes first: the revision, the stored state and
+      // the latest version belong together until this transaction ends.
+      const [locked] = await tx
+        .select({ currentVersion: assessmentInstances.currentVersion, cachedState: assessmentInstances.cachedState })
+        .from(assessmentInstances)
+        .where(eq(assessmentInstances.id, assessmentId))
+        .for('update')
+      if (!locked) return null
+      const { currentVersion, cachedState } = locked
+
+      // In a statement of its own: one that waited for the lock would not see
+      // a version that was added meanwhile.
+      const [latest] = await tx
+        .select({
+          id: assessmentVersions.id,
+          version: assessmentVersions.version,
+          closedAt: assessmentVersions.closedAt,
+          contentHash: assessmentVersions.contentHash,
+        })
+        .from(assessmentVersions)
+        .where(eq(assessmentVersions.assessmentInstanceId, assessmentId))
+        .orderBy(desc(assessmentVersions.version))
+        .limit(1)
+
+      const urn = stateUrn(cachedState)
+      const storedHash = versionHash(cachedState)
+      // A stored state names no URN when the assessment was made without a
+      // state, before one began with the URN of its type, and never saved in
+      // since. It has the content of a state with the same answers, whatever
+      // URN that one names.
+      const stateMatches = sentHash === null
+        ? null
+        : sentHash === storedHash || (urn === null && sentHash === versionHash(cachedState, sentUrn))
+      const none = { version: null, contentHash: null, closedAt: null, urn: null, currentVersion, stateMatches }
+
+      // A version that was closed earlier holds the current content only when
+      // its hash is the hash of the stored state, or was that before a save
+      // brought the first URN. It is not after a save by a pod of the previous
+      // release, which writes into a closed version.
+      const closedOnOtherHash = Boolean(latest?.closedAt) && latest.contentHash !== storedHash
+      const closedWithoutUrn = closedOnOtherHash && latest.contentHash === versionHash(cachedState, null)
+      const overwritten = closedOnOtherHash && !closedWithoutUrn
+      if (overwritten) {
+        request.log.warn({ assessmentId, version: latest.version }, 'Stored state does not match the hash of its closed version')
+      }
+
+      // The caller holds other content than is stored: its file will not name
+      // a version, so nothing is closed for it. The definition goes along, by
+      // which the caller can tell a form that was renewed.
+      if (stateMatches === false) return { ...none, urn }
+      if (!latest || overwritten) return none
+
+      if (!latest.closedAt) {
+        const closed = await recordClosing(tx, latest.id, cachedState, storedHash)
+        return { version: closed.version, contentHash: closed.contentHash, closedAt: closed.closedAt, urn, currentVersion, stateMatches }
+      }
+
+      return {
+        version: latest.version,
+        contentHash: latest.contentHash,
+        closedAt: latest.closedAt,
+        urn: closedWithoutUrn ? null : urn,
+        currentVersion,
+        stateMatches,
+      }
+    })
+
+    // Deleted between the access check and the lock.
+    if (!stamp) {
+      return reply.status(404).type('application/problem+json').send({
+        type: 'https://httpproblems.com/http-status/404',
+        title: 'Niet gevonden',
+        status: 404,
+        detail: 'Assessment niet gevonden',
+        instance: request.url,
+      })
+    }
+
+    return stamp
   })
 
   // Update version description
