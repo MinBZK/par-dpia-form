@@ -4,7 +4,11 @@ export const OUTPUT_SCHEMA_URL = 'https://github.com/MinBZK/par-dpia-form/blob/m
 
 export interface IndexedGroupElement {
   _index: number
-  [childTaskId: string]: Answer | number  // number is for _index
+  /**
+   * An answer, or under the id of the repeatable parent task the _index of the
+   * parent row this row belongs to. Left out when that equals this _index.
+   */
+  [taskId: string]: Answer | number
 }
 
 export type GroupedAnswerValue = Answer | IndexedGroupElement[]
