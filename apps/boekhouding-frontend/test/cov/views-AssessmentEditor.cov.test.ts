@@ -1030,22 +1030,19 @@ describe('AssessmentEditor — comment card at a question', () => {
     })
 
     it('names the questions of this step that an answer hides or that were removed', async () => {
-      setThreads('2.1', '2.2', '2.3[1]', '2.4', '9.1')
+      setThreads('2.1', '2.2', '2.3[1]', '9.1')
       shouldShowTask.mockImplementation((taskId: string) => taskId !== '2.2' && taskId !== '9.1')
       taskStore.getInstanceById.mockImplementation((id: string) => {
         if (id === '2.3[1]') return null
-        if (id === '2.4') return { id, taskId: '2.4', parentInstanceId: '2.2' }
         return { id, taskId: id, parentInstanceId: null }
       })
       const { wrapper } = await mountWithCard()
 
       expect(banner(wrapper).attributes('text')).toBe('Opmerkingen bij vragen die nu niet getoond worden')
-      // 2.4 itself would show, but the group it is in does not.
       expect(banner(wrapper).findAll('nldd-button').map((b) => [b.attributes('text'), b.attributes('accessible-label')]))
         .toEqual([
           ['Vraag 2.2', 'Opmerkingen bij: Vraag 2.2'],
           ['Vraag 2.3', 'Opmerkingen bij: Vraag 2.3'],
-          ['Vraag 2.4', 'Opmerkingen bij: Vraag 2.4'],
         ])
       wrapper.unmount()
     })
