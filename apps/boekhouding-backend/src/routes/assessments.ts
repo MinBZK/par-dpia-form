@@ -5,7 +5,7 @@ import { eq, and, desc, asc, count, sql } from 'drizzle-orm'
 import { requireAuth } from '../middleware/auth.js'
 import { requireAssessmentAccess } from '../middleware/assessmentAccess.js'
 import { diffStates } from '../utils/diffStates.js'
-import { rebuildState } from '../utils/rebuildState.js'
+import { rebuildState, replaySave } from '../utils/rebuildState.js'
 import { stateUrn, versionContent, versionHash } from '../utils/versionHash.js'
 import { canonicalJson } from '../utils/canonicalJson.js'
 import { hasOnlyAllowedImages } from '../utils/imageValidator.js'
@@ -24,6 +24,13 @@ import { latestVersionNumber } from '../utils/latestVersion.js'
 // can never grow unbounded. Edits are the largest (one row per changed field).
 const VERSIONS_PAGE = { defaultSize: 100, maxSize: 500 }
 const EDITS_PAGE = { defaultSize: 500, maxSize: 2000 }
+
+// What the check of a save against its edits may cost: it replays the save and
+// takes two hashes. Within these sizes that took at most about 25 ms when it
+// was measured, and 4 ms for an assessment as people fill it in. A larger save
+// is not checked.
+const REPLAY_CHECK_MAX_STEPS = 10_000
+const REPLAY_CHECK_MAX_BYTES = 4 * 1024 * 1024
 
 // Sentinel to trigger transaction rollback when a concurrent write wins the
 // optimistic-lock race (conditional UPDATE affected 0 rows).
@@ -230,6 +237,28 @@ export async function assessmentRoutes(app: FastifyInstance) {
         { assessmentId, urnChanged: stateUrn(previousState) !== stateUrn(cleanState) },
         'Save changes the content without an edit to record',
       )
+    }
+
+    // A version is rebuilt from its edits. A save whose edits do not lead from
+    // the stored state to the new one is still saved: the line in the log is
+    // what tells that this history has gone apart from the stored state. The
+    // save does not depend on the check, which is left out above a size and
+    // may fail on a stored state from before the format was validated.
+    if (edits.length > 0) {
+      // A body in chunks has no length: its size is not known here.
+      const size = { edits: edits.length, bytes: Number(request.headers['content-length']) }
+      try {
+        const replayed = size.bytes <= REPLAY_CHECK_MAX_BYTES
+          ? replaySave(previousState, edits, REPLAY_CHECK_MAX_STEPS)
+          : null
+        if (replayed === null) {
+          request.log.info({ assessmentId, ...size }, 'Save is too large to check against its edits')
+        } else if (versionHash(replayed, stateUrn(cleanState)) !== versionHash(cleanState)) {
+          request.log.warn({ assessmentId }, 'Save has edits that do not rebuild its content')
+        }
+      } catch (error) {
+        request.log.warn({ assessmentId, ...size, error: (error as Error).name }, 'Save could not be checked against its edits')
+      }
     }
 
     try {
