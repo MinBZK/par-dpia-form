@@ -1,6 +1,10 @@
 import { defineConfig } from 'vitest/config'
 
 export default defineConfig({
+  // Workspace packages from source, so a test run needs no build of them.
+  ssr: {
+    resolve: { conditions: ['@overheid-assessment/source'] },
+  },
   test: {
     setupFiles: ['./test/setup.ts'],
     // Integration tests share a single Postgres DB; running suites serially

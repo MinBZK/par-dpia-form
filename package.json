@@ -5,7 +5,7 @@
     "dev:backend": "pnpm --filter @overheid-assessment/boekhouding-backend dev",
     "dev:frontend": "pnpm --filter @overheid-assessment/boekhouding-frontend dev",
     "build:standalone": "pnpm --filter standalone-form build",
-    "build:backend": "pnpm --filter @overheid-assessment/boekhouding-backend build",
+    "build:backend": "pnpm --filter @overheid-assessment/boekhouding-backend... build",
     "build:frontend": "pnpm --filter @overheid-assessment/boekhouding-frontend build",
     "type-check": "pnpm --filter standalone-form type-check",
     "lint": "pnpm --filter standalone-form lint",

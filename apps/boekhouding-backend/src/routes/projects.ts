@@ -6,6 +6,7 @@ import { requireAuth } from '../middleware/auth.js'
 import { requireProjectAccess } from '../middleware/projectAccess.js'
 import { hasOnlyAllowedImages } from '../utils/imageValidator.js'
 import { validateState } from '../utils/validateState.js'
+import { stateLimitError } from '../utils/stateLimits.js'
 import { normalizeCreateState } from '../utils/normalizeCreateState.js'
 import { stripUnknownStateKeys } from '../utils/sanitizeState.js'
 import { parsePagination, pageQuerySchema, type PageQuery } from '../utils/pagination.js'
@@ -256,6 +257,18 @@ export async function projectRoutes(app: FastifyInstance) {
           title: 'Ongeldig verzoek',
           status: 400,
           detail: 'Assessmentgegevens voldoen niet aan het verwachte formaat.',
+          instance: request.url,
+        })
+      }
+
+      const limitError = stateLimitError(initialState)
+      if (limitError !== undefined) {
+        request.log.warn({ errors: limitError }, 'Initial assessment state rejected: over a limit')
+        return reply.status(400).type('application/problem+json').send({
+          type: 'https://httpproblems.com/http-status/400',
+          title: 'Ongeldig verzoek',
+          status: 400,
+          detail: limitError,
           instance: request.url,
         })
       }

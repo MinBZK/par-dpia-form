@@ -5,7 +5,8 @@ Yjs-document. Dit is de datalaag onder live samenwerken: de browser en de
 backend gebruiken dezelfde vertaling, zodat beide kanten hetzelfde document op
 dezelfde manier lezen en schrijven.
 
-Het pakket heeft nog geen afnemers. Deze README is het contract waar de
+De backend is de eerste afnemer en gebruikt nu alleen de grenzen voor sleutels
+en rij-indexen (`stateLimits.ts`). Deze README is het contract waar de
 volgende stappen op bouwen: de server die het document bewaart en bewaakt, en
 de koppeling met het invoerveld in de browser. Onder
 [Gemeten en nog niet uitgeprobeerd](#gemeten-en-nog-niet-uitgeprobeerd) staat
@@ -738,6 +739,12 @@ bewaakt deze getallen:
   [Updates van een browser](#updates-van-een-browser) doen wat daar staat
   terwijl `checkDoc` en `changesOf` leeg blijven
 
+**Bewaakt buiten dit pakket:**
+
+- dat de backend het pakket vindt in de type-check en in zijn tests, met één
+  exemplaar van `yjs` (`test/syncPackage.test.ts` in de backend)
+- dat het backend-image het pakket kan laden (`_build-images.yaml`)
+
 **Eén keer gemeten, niet bewaakt:**
 
 - de groottes en tijden in de tabellen onder [Kosten](#kosten), en de tijden
@@ -747,8 +754,6 @@ bewaakt deze getallen:
   update eerst wordt toegepast
 - dat `Y.applyUpdate` een `RangeError` gooit bij een waarde van 5000 niveaus
   diep
-- de verpakking (zie [Ontwikkelen](#ontwikkelen)), uitgeprobeerd in een
-  proefopstelling buiten de repo
 
 **Vastgelegd, door nog geen afnemer uitgeprobeerd:**
 
@@ -762,7 +767,7 @@ bewaakt deze getallen:
 - de regels onder
   [Wat de koppeling met het formulier moet regelen](#wat-de-koppeling-met-het-formulier-moet-regelen),
   en een invoerveld koppelen via `answerText` en `setText`
-- het pakket gebruiken vanuit de backend, de frontends en de containers
+- het pakket gebruiken vanuit de frontends
 - het gedrag achter een websocket-server: of die garbage collection aan laat,
   en hoe groot een bericht mag zijn
 - de drie uitwegen voor rijen. Geen van de drie is gebouwd

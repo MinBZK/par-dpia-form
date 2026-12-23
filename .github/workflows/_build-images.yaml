@@ -93,6 +93,12 @@ jobs:
           tags: localhost/${{ matrix.component }}:${{ github.sha }}
           labels: ${{ steps.meta.outputs.labels }}
 
+      - name: Check that the backend image carries its workspace package
+        if: matrix.component == 'backend'
+        run: >-
+          docker run --rm "localhost/backend:${GITHUB_SHA}"
+          node --input-type=module -e "await import('@overheid-assessment/sync')"
+
       # The gate, deliberately narrow: only what someone can act on today.
       # ignore-unfixed drops findings for which the distro has published no
       # patched version, so a red run always has a next step. The full picture,
