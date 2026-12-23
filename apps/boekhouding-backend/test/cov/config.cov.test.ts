@@ -24,6 +24,11 @@ const ENV_KEYS = [
   'RATE_LIMIT_MAX',
   'RATE_LIMIT_USER_MAX',
   'OIDC_ALLOW_INSECURE_JWKS',
+  'LIVE_ENABLED',
+  'LIVE_AUTH_TIMEOUT',
+  'LIVE_HEARTBEAT_INTERVAL',
+  'LIVE_MAX_MESSAGE_BYTES',
+  'LIVE_MAX_CONNECTIONS',
 ] as const
 
 const originalEnv: Record<string, string | undefined> = {}
@@ -307,6 +312,65 @@ describe('config - shutdownDelay (parseNonNegativeInt)', () => {
     process.env.SHUTDOWN_DELAY = '600'
     const config = await loadConfig()
     expect(config.shutdownDelay).toBe(60)
+  })
+})
+
+describe('config - live', () => {
+  it('is off by default: 10 s to log in, a 25 s heartbeat, 16 KiB messages, 100 connections', async () => {
+    const config = await loadConfig()
+    expect(config.live).toEqual({
+      enabled: false,
+      authTimeout: 10,
+      heartbeatInterval: 25,
+      maxMessageBytes: 16384,
+      maxConnections: 100,
+    })
+  })
+
+  it('turns on only for the literal value true', async () => {
+    process.env.LIVE_ENABLED = 'true'
+    expect((await loadConfig()).live.enabled).toBe(true)
+
+    for (const value of ['1', 'TRUE', 'yes', 'false', '']) {
+      process.env.LIVE_ENABLED = value
+      expect((await loadConfig()).live.enabled).toBe(false)
+    }
+  })
+
+  it('reads the timings and the limits from the environment', async () => {
+    process.env.LIVE_AUTH_TIMEOUT = '5'
+    process.env.LIVE_HEARTBEAT_INTERVAL = '45'
+    process.env.LIVE_MAX_MESSAGE_BYTES = '4096'
+    process.env.LIVE_MAX_CONNECTIONS = '25'
+    const config = await loadConfig()
+    expect(config.live.authTimeout).toBe(5)
+    expect(config.live.heartbeatInterval).toBe(45)
+    expect(config.live.maxMessageBytes).toBe(4096)
+    expect(config.live.maxConnections).toBe(25)
+  })
+
+  it('falls back to the defaults for zero, negative and non-numeric values', async () => {
+    process.env.LIVE_AUTH_TIMEOUT = '0'
+    process.env.LIVE_HEARTBEAT_INTERVAL = '-30'
+    process.env.LIVE_MAX_MESSAGE_BYTES = 'groot'
+    process.env.LIVE_MAX_CONNECTIONS = '0'
+    const config = await loadConfig()
+    expect(config.live.authTimeout).toBe(10)
+    expect(config.live.heartbeatInterval).toBe(25)
+    expect(config.live.maxMessageBytes).toBe(16384)
+    expect(config.live.maxConnections).toBe(100)
+  })
+
+  it('clamps excessive values', async () => {
+    process.env.LIVE_AUTH_TIMEOUT = '3600'
+    process.env.LIVE_HEARTBEAT_INTERVAL = '999999'
+    process.env.LIVE_MAX_MESSAGE_BYTES = '999999999'
+    process.env.LIVE_MAX_CONNECTIONS = '999999999'
+    const config = await loadConfig()
+    expect(config.live.authTimeout).toBe(60)
+    expect(config.live.heartbeatInterval).toBe(300)
+    expect(config.live.maxMessageBytes).toBe(1024 * 1024)
+    expect(config.live.maxConnections).toBe(10000)
   })
 })
 
