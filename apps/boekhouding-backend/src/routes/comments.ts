@@ -254,6 +254,7 @@ export async function commentRoutes(app: FastifyInstance) {
         body,
       })
       .returning()
+    app.live.assessmentChanged(assessmentId)
 
     const [author] = await db
       .select({ displayName: users.displayName })
@@ -346,6 +347,7 @@ export async function commentRoutes(app: FastifyInstance) {
         .where(eq(comments.id, commentId))
         .returning()
 
+      app.live.assessmentChanged(assessmentId)
       return updated
     }
 
@@ -365,6 +367,7 @@ export async function commentRoutes(app: FastifyInstance) {
       .where(eq(comments.id, commentId))
       .returning()
 
+    app.live.assessmentChanged(assessmentId)
     return updated
   })
 
@@ -418,6 +421,7 @@ export async function commentRoutes(app: FastifyInstance) {
       }
       await tx.delete(comments).where(eq(comments.id, commentId))
     })
+    app.live.assessmentChanged(assessmentId)
     return reply.status(204).send()
   })
 

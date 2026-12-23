@@ -248,6 +248,7 @@ export async function assessmentRoutes(app: FastifyInstance) {
         return lockedRows[0]
       })
 
+      app.live.assessmentChanged(assessmentId, updated.currentVersion)
       return updated
     } catch (err) {
       if (err instanceof OptimisticLockError) {
