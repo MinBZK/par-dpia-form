@@ -15,6 +15,11 @@ build) staan kort onder "Onder de motorkap".
 
 ## [Unreleased]
 
+### Opgelost
+
+* Staan er opmerkingen bij meer dan drie vragen die nu niet getoond worden, dan
+  kun je ze allemaal openen. Vanaf de vierde vraag ontbrak de knop.
+
 ### Onder de motorkap
 
 * De tests en builds in CI draaien nu op dezelfde Node-versie (26) als
