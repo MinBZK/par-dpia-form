@@ -42,6 +42,12 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
   const ownsStores = () => (storeOwners.get(answerStore) ?? assessmentId) === assessmentId
 
   let debounceTimer: ReturnType<typeof setTimeout> | null = null
+  // Whether the debounce still has to run. debounceTimer cannot tell: it keeps
+  // its handle afterwards, and flushSave leans on that.
+  let debounceWaits = false
+  // A poll cancelled a debounce that still had to run, and no resume has given
+  // that save back yet.
+  let pollHoldsSave = false
   let retryTimer: ReturnType<typeof setTimeout> | null = null
   let failedSaves = 0
   // Surfaced to the editor: saveFailing only after a retry has also failed, so a
@@ -58,6 +64,8 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
   // Concurrency guards for collaboration sync
   let saveInProgress = false
   let saveQueued = false
+  // A resume with no save to give back found a request under way.
+  let resumeQueued = false
   let applyingDeferred = false
   let saveComplete: Promise<void> = Promise.resolve()
 
@@ -211,6 +219,11 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
       updatePendingChanges()
 
       if (pendingChanges.size === 0 && !instancesDirty) {
+        // The watchers ask for a save on any write to the stores, also one that
+        // changed nothing in the end: a merged change of a colleague, or a section
+        // ticked as complete and unticked again. Nothing waits for a save then,
+        // and nothing is failing.
+        clearSaveFailure()
         return
       }
       if (knownVersion.value === undefined) {
@@ -247,9 +260,11 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     } finally {
       saveInProgress = false
       resolveSave!()
-      if (saveQueued) {
+      if (saveQueued || resumeQueued) {
+        const asked = saveQueued
         saveQueued = false
-        debouncedSave()
+        resumeQueued = false
+        resumeSaving(asked)
       }
     }
   }
@@ -257,7 +272,9 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
   function clearSaveFailure() {
     failedSaves = 0
     saveFailing.value = false
-    hasUnsavedChanges.value = false
+    // An edit made while the request was under way still waits for its own save.
+    updatePendingChanges()
+    hasUnsavedChanges.value = pendingChanges.size > 0
     if (retryTimer) {
       clearTimeout(retryTimer)
       retryTimer = null
@@ -612,6 +629,7 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
 
     // Pause debounce to prevent new save from starting
     if (debounceTimer) {
+      if (debounceWaits) pollHoldsSave = true
       clearTimeout(debounceTimer)
       debounceTimer = null
     }
@@ -624,10 +642,14 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     try {
       fresh = await assessments.get(assessmentId)
     } catch (error) {
+      resumeSaving(false)
       if (error instanceof SessionExpiredError) return { backgroundMerged: 0, activeSectionChanges: [], backgroundSectionLabels: [], activeSectionFieldLabels: [], changeId: deferredChangeId }
       throw error
     }
-    if (disposed || !fresh.state) return { backgroundMerged: 0, activeSectionChanges: [], backgroundSectionLabels: [], activeSectionFieldLabels: [], changeId: deferredChangeId }
+    if (disposed || !fresh.state) {
+      resumeSaving(false)
+      return { backgroundMerged: 0, activeSectionChanges: [], backgroundSectionLabels: [], activeSectionFieldLabels: [], changeId: deferredChangeId }
+    }
 
     const serverState = normalizeServerResponse(fresh.state)
     const serverDiff = computeFieldDiff(lastSavedState, flattenForDiff(serverState))
@@ -636,6 +658,7 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
       // No actual content changes, just sync versions
       knownVersion.value = fresh.currentVersion
       knownUpdatedAt.value = fresh.updatedAt
+      resumeSaving(false)
       return { backgroundMerged: 0, activeSectionChanges: [], backgroundSectionLabels: [], activeSectionFieldLabels: [], changeId: deferredChangeId }
     }
 
@@ -674,9 +697,9 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
       deferredChangeId++
     }
 
-    // The debounce was cancelled above, so an edit made just before this poll needs a new save.
-    updatePendingChanges()
-    if (pendingChanges.size > 0 || instancesDirty) debouncedSave()
+    // After a change of a colleague an unsent edit gets its save whatever else
+    // waits: the editor may be left before a retry, and the retry goes with it.
+    resumeSaving(true)
 
     return {
       backgroundMerged: backgroundFields.length,
@@ -685,6 +708,31 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
       activeSectionFieldLabels,
       changeId: deferredChangeId,
     }
+  }
+
+  // For every place that held a save back: a request that was still under way,
+  // and handleRemoteChange, which cancels the debounce before it looks at the
+  // server. An edit that waited gets a new save, and the state settles when
+  // nothing waited.
+  function resumeSaving(asked: boolean) {
+    // The save that a poll took away is given back by the first resume after
+    // it, which need not be that poll's own.
+    const due = asked || pollHoldsSave
+    pollHoldsSave = false
+    // The conflict dialog sends the edits itself once the user has chosen.
+    if (disposed || conflictState.active) return
+    // The baseline only moves when the request is done, so what it leaves behind
+    // cannot be told yet. The resume comes back then as what it is now.
+    if (saveInProgress) {
+      if (due) saveQueued = true
+      else resumeQueued = true
+      return
+    }
+    updatePendingChanges()
+    if (pendingChanges.size === 0 && !instancesDirty) clearSaveFailure()
+    // A save that is due goes out after the debounce. Any other resume leaves
+    // it to a retry that is waiting, which sends everything.
+    else if (due || !retryTimer) debouncedSave()
   }
 
   async function applyDeferredChanges(expectedChangeId?: number): Promise<'merged' | 'conflict' | 'stale'> {
@@ -803,7 +851,11 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     // closes is unsaved too, not just one whose save failed.
     hasUnsavedChanges.value = true
     if (debounceTimer) clearTimeout(debounceTimer)
-    debounceTimer = setTimeout(() => saveAppState(), DEBOUNCE_MS)
+    debounceWaits = true
+    debounceTimer = setTimeout(() => {
+      debounceWaits = false
+      saveAppState()
+    }, DEBOUNCE_MS)
   }
 
   function flushSave() {
