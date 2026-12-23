@@ -43,6 +43,57 @@ Tests draaien tegen een echte Postgres. Zet `TEST_DATABASE_URL`, of laat de defa
 
 Ongeldige/ontbrekende waarden vallen veilig terug op de default.
 
+## Revisieteller en versienummer
+
+Een assessment heeft twee nummers die op elkaar lijken. Het ene merkt op dat twee mensen
+tegelijk opslaan, het andere is het nummer dat je in de versiegeschiedenis ziet. Haal je
+ze door elkaar, dan verwijst de geschiedenis naar versies die niet bestaan.
+
+| | Revisieteller | Versienummer |
+|---|---|---|
+| Waarvoor | merken dat iemand anders intussen heeft opgeslagen | een versie aanwijzen in de versiegeschiedenis |
+| Loopt op | bij elke opslag die iets wijzigt of een nieuwe versie afdwingt | alleen als er een versie bijkomt |
+| Database | `assessment_instances.current_version` | `assessment_versions.version` |
+| API | `currentVersion`, `expectedVersion` (in de PUT-body) en `version` in het antwoord van `/sync` | `latestVersion` (assessment en `/sync`), en `version` en `previousVersion` in de versielijst |
+
+`current_version` klinkt als een versienummer, maar is het niet. De naam is van vroeger.
+
+### Tegelijk opslaan
+
+Zonder controle zou de laatste die opslaat het werk van de ander overschrijven. Daarom
+stuurt de client bij het opslaan de `currentVersion` mee die hij het laatst kreeg, als
+`expectedVersion`. De server slaat alleen op als de teller nog op die stand staat. Is
+dat niet zo, dan was iemand anders eerder. De client krijgt dan een 409 met de actuele
+`currentVersion`.
+
+### Een nummer voor een nieuwe versie
+
+Een versie krijgt haar nummer bij het aanmaken: het hoogste nummer van dat assessment
+plus één. Daarna verandert het niet meer, ook niet als dezelfde persoon verder typt en
+die opslagen in dezelfde versie terechtkomen.
+
+De server bepaalt het nummer in de transactie van de opslag, nadat de revisieteller is
+opgehoogd. Die stap houdt het assessment vast tot de opslag klaar is, dus twee mensen
+die tegelijk opslaan krijgen nooit hetzelfde nummer.
+
+Bij het aanmaken van een assessment ontstaat meteen versie 1. Heeft een assessment toch
+geen versies, dan is `latestVersion` `null` en krijgt de eerste opslag nummer 2.
+
+### Gaten in oudere geschiedenissen
+
+Vroeger nam een versie de stand van de revisieteller over. Oudere assessments hebben
+daardoor nummers als 1, 41, 42, 67. Die blijven zo, want iemand kan ernaar verwezen
+hebben. De volgende versie krijgt daar nummer 68.
+
+Reken daarom nooit met `versie - 1`. De versielijst geeft bij elke versie de vorige
+bestaande mee als `previousVersion`. Bij de oudste is dat `null`.
+
+### Wat de server onthoudt
+
+`GET /versions/:version?includeState=true` bouwt de antwoorden van een versie opnieuw op.
+De server bewaart het resultaat alleen als er een nieuwere versie boven staat. De
+nieuwste kan nog groeien en wordt daarom elke keer opnieuw opgebouwd.
+
 ## Wijzigingsregels en herbouwen
 
 Bij elke opslag vergelijkt de server de nieuwe antwoorden met de vorige. Voor elk verschil
