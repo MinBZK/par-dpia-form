@@ -101,6 +101,10 @@ build) staan kort onder "Onder de motorkap".
 * NLDD Design System bijgewerkt naar 0.35.1.
 * Het besluit om live samenwerken te bouwen, met websockets en Yjs, staat in
   een nieuw Product Decision Record (PDR 0015). PDR 0008 verwijst ernaar.
+* Voor het live samenwerken staat er een eerste proef klaar: een
+  websocket-verbinding met alleen inloggen en een hartslag, en een meting
+  daarvan op de statuspagina. Beide staan standaard uit, dus je merkt er nog
+  niets van.
 
 ## [2026.12.18]
 
