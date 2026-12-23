@@ -259,7 +259,10 @@ export const useCollaborationStore = defineStore('collaboration', () => {
 
     return mutate(async () => {
       const created = await commentsApi.create(id, fieldId, body)
-      threads.value.push({ ...created, replies: created.replies || [] })
+      // A poll can have fetched it before this answer came.
+      if (!threads.value.some(t => t.id === created.id)) {
+        threads.value.push({ ...created, replies: created.replies || [] })
+      }
       return created
     })
   }
@@ -271,7 +274,7 @@ export const useCollaborationStore = defineStore('collaboration', () => {
     return mutate(async () => {
       const created = await commentsApi.create(id, fieldId, body, parentId)
       const thread = threads.value.find(t => t.id === parentId)
-      if (thread) {
+      if (thread && !thread.replies.some(r => r.id === created.id)) {
         thread.replies.push({
           id: created.id,
           parentId,
