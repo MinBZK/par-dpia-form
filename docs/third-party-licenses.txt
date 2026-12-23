@@ -185,6 +185,10 @@ Licenties van gebruikte bibliotheken
 ├── package.json:  MIT
 └── license files: MIT
 
+@hocuspocus/provider@4.11.0 [license(s): MIT]
+├── package.json:  MIT
+└── license files: MIT
+
 @hocuspocus/server@4.11.0 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
@@ -258,6 +262,10 @@ Licenties van gebruikte bibliotheken
 └── license files: MIT
 
 @lezer/yaml@1.0.4 [license(s): MIT]
+├── package.json:  MIT
+└── license files: MIT
+
+@lifeomic/attempt@3.1.0 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
@@ -845,7 +853,7 @@ png-js@3.0.0 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
-postcss@8.5.34 [license(s): MIT]
+postcss@8.5.35 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
