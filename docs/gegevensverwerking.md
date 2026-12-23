@@ -27,6 +27,7 @@ Dit document beschrijft welke persoonsgegevens Invulhulpen verwerkt. Het dient a
 | Bewerkingsgeschiedenis | Automatisch bij opslaan | Audit trail, verantwoording | Zolang assessment bestaat |
 | Reacties (commentaren) | Gebruikersinvoer | Samenwerking: opmerkingen bij vragen, met auteur, inhoud, oplosstatus en tijdstippen (zichtbaar voor projectleden) | Zolang assessment bestaat |
 | Assessment-antwoorden | Gebruikersinvoer | Kernfunctionaliteit DPIA-proces | Zolang assessment bestaat |
+| Aanwezigheid bij live samenwerken (weergavenaam, intern gebruikers-id en plek in het assessment: soort assessment, stap en, voor wie antwoorden kan wijzigen, veld) | Automatisch, zolang een assessment open is en alleen als live samenwerken aan staat | Samenwerking: projectleden die hetzelfde assessment op dat moment open hebben, zien elkaars naam en plek | Niet opgeslagen en niet gelogd, zie [Live-verbinding (aanwezigheid)](#live-verbinding-aanwezigheid) |
 | IP-adres en request-metadata | Automatisch (serverlogboeken) | Beveiliging, foutopsporing | Conform logrotatie-instellingen server |
 
 ## Rechtsgrond
@@ -64,9 +65,9 @@ Dit staat los van de inhoudelijke **auditlogging** van wijzigingen (de bewerking
 
 Voor het live samenwerken kan de backend een websocket-verbinding aanbieden waarover projectleden zien wie er in een assessment aanwezig is en bij welke vraag. De verbinding staat achter een vlag die standaard uit staat, en staat op acceptatie en productie niet aan.
 
-- **Wat er wordt verwerkt:** de weergavenaam en het interne gebruikers-id van wie verbonden is, en de plek in het formulier waar die persoon is (invulhulp, sectie en vraag). Antwoorden gaan niet over deze verbinding.
-- **Waar het staat:** alleen in het werkgeheugen van de server, zolang de verbinding open is. Aanwezigheid wordt niet opgeslagen en niet gelogd.
-- **Wie het ziet:** wie op dat moment met hetzelfde assessment verbonden is. Verbinden kan alleen met een rol in het project.
+- **Wat er wordt verwerkt:** de weergavenaam en het interne gebruikers-id van wie verbonden is, en de plek in het assessment waar die persoon is (soort assessment, stap en het veld waar de cursor staat). Van wie de antwoorden alleen kan lezen, stuurt de browser geen veld, alleen de stap. Wordt iemands rol verlaagd terwijl het assessment open staat, dan stopt de browser met het veld zodra de server de nieuwe rol meldt: direct, of binnen vijf minuten als de verbinding via een andere pod loopt. De browser stuurt alleen de plek. Naam en id zet de backend erbij vanuit de ingelogde verbinding, zodat niemand zich voor een ander kan uitgeven. Antwoorden gaan niet over deze verbinding.
+- **Waar het staat:** alleen in het werkgeheugen van de server en van de open browsers, zolang de verbinding open is. Aanwezigheid wordt niet opgeslagen en niet gelogd. Wie het assessment sluit, verdwijnt bij de anderen. Wie het tabblad een minuut niet in beeld heeft, ook.
+- **Wie het ziet:** wie op dat moment met hetzelfde assessment verbonden is. Verbinden kan alleen met een rol in het project, welke rol dan ook. Zij zien de naam en de plek. Het gebruikers-id gaat mee naar hun browser om twee tabbladen van één persoon als één persoon te tellen, en staat nergens op het scherm. Niemand ziet zichzelf.
 - **Grenzen:** voor de grenzen op het aantal verbindingen houdt de server het IP-adres en de gebruikersidentificatie uit het token tijdelijk in het geheugen bij, net als bij de rate limiting.
 - **Serverlogs:** elke verbinding die eindigt geeft één logregel met de sluitcode en de duur, zonder iets over de persoon. Weigert de server een verbinding om een grens per IP-adres, dan staat dat adres in de logregel, net als bij een gewoon verzoek.
 
