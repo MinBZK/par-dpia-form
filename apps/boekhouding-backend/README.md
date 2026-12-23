@@ -92,18 +92,29 @@ sluit zodra een van deze dingen gebeurt:
 - Ze krijgt een beschrijving, bij het opslaan of later via `PATCH`.
 - Iemand herstelt een versie of een antwoord. Dat is een opslag met een beschrijving.
 - Een eigenaar slaat op met `newVersion: true`.
+- Een client roept `POST /versions/_close` aan.
 
 De eerstvolgende opslag opent dan een nieuwe versie. In versie 1, de beginversie, komt
 nooit een latere opslag terecht.
 
-Een beschrijving sluit een versie zolang ze er staat. Wordt de beschrijving leeggemaakt,
-dan kan een volgende opslag binnen de tijdsgrenzen weer in die versie terechtkomen. Dat
-geldt ook voor een versie die door terugzetten is ontstaan.
+Wanneer het afsluiten wordt vastgelegd en wat er dan vastligt, staat in
+[Afsluiten en de hash van een versie](#afsluiten-en-de-hash-van-een-versie).
 
 De regel staat in één functie, `joinsRunningVersion` in `src/utils/versionSession.ts`.
 PostgreSQL meet de stilte en de leeftijd zelf, met `now()` tegen `updated_at` en
 `created_at` van de versie, en schrijft die tijdstempels ook zelf. De klok van de pod
 speelt daardoor geen rol.
+
+**Welke versie loopt.** De versielijst geeft elke versie `running`: `true` bij de versie
+waar een gewone opslag van dit moment nog in terecht zou komen. De lijst vraagt dat aan
+`joinsRunningVersion` en meet de tijd met dezelfde SQL als het opslaan (`sessionColumns`
+in hetzelfde bestand). Alleen de nieuwste versie kan lopen. `running` is `false` bij een
+afgesloten versie, bij versie 1, bij een versie met een beschrijving en bij een versie
+die voorbij de stilte- of de leeftijdsgrens is. Zo'n versie kan dus `closedAt: null`
+hebben en toch niet lopen: bij een herstel bijvoorbeeld wordt het afsluiten pas
+vastgelegd bij de volgende opslag of de volgende sluit-aanroep. `running` is een
+momentopname. Tussen het ophalen van de lijst en de volgende opslag kan een grens
+verstrijken.
 
 **Wie eraan werkte.** De auteurs van een versie zijn degene die haar opende en iedereen
 van wie er een wijziging in staat (`assessment_edits.edited_by`). De versielijst geeft
@@ -126,11 +137,166 @@ Tijdens een uitrol schrijft een pod van de vorige release de kolom niet, waardoo
 De editor haalt de stand altijd op zodra de revisieteller hoger is dan wat het tabblad
 heeft, wat `lastModifiedBySelf` ook zegt.
 
+## Afsluiten en de hash van een versie
+
+Een afgesloten versie heeft drie kolommen in `assessment_versions`: `closed_at`,
+`content_hash` en `content_urn`, de URN waaronder de hash is berekend. Die laatste is leeg
+als de inhoud geen URN noemde. De API geeft de eerste twee als `closedAt` en
+`contentHash`, in de versielijst en bij één versie. `content_urn` is er voor de controle
+van een herbouwde versie. De versielijst en `GET /versions/:version` geven hem niet. Het
+antwoord van `PATCH /versions/:version` is de hele rij, dus met `contentUrn`. De drie
+worden samen geschreven, en per versie één keer. Voor versie 1 doet het aanmaken van het
+assessment dat zelf, in `src/routes/projects.ts`: die versie is vanaf het begin
+afgesloten, met de hash van de inhoud waarmee het assessment begint. Voor elke latere
+versie doet `recordClosing` in `src/utils/versionClosing.ts` het, altijd onder de rij-lock
+op het assessment. De hash hoort dus bij de inhoud die op dat moment is opgeslagen.
+
+Het afsluiten wordt op vier momenten vastgelegd:
+
+- Bij het aanmaken van een assessment, voor versie 1.
+- Bij een opslag die een nieuwe versie opent, voor de versie daarvóór. De hash komt uit
+  de inhoud zoals die er stond voordat deze opslag haar verving.
+- Bij `POST /api/v1/assessments/:assessmentId/versions/_close`, voor de nieuwste versie.
+- Bij `PATCH /versions/:version` met een beschrijving, als dat de nieuwste versie is.
+
+De tijdsgrenzen worden alleen bij een opslag getoetst, nooit bij het lezen. Een versie
+die al een uur stil ligt, heeft dus nog geen `closedAt`. Dat komt bij de eerstvolgende
+opslag, sluit-aanroep of beschrijving.
+
+**Een assessment zonder inhoud begint met een URN.** Wie een assessment aanmaakt zonder
+inhoud mee te sturen, zoals de projectpagina doet, krijgt een begintoestand met de URN
+van het type: `ASSESSMENT_TYPE_URNS` in `src/utils/normalizeCreateState.ts`. Een test
+bewaakt dat die URN's gelijk blijven aan `urn` en `version` in `sources/<type>.yaml`. De
+hash van versie 1 dekt die URN dus, net als de hash van elke latere versie.
+
+Vóór deze release begon zo'n assessment met een leeg object. Opgeslagen inhoud zonder URN
+bestaat daardoor nog, tot de eerste opslag: de editor stuurt de URN altijd mee. Voor die
+inhoud geldt:
+
+- De eerste opslag die alleen de URN brengt, is geen wijziging van de inhoud. Hij maakt
+  geen versie en hoogt de revisieteller niet op.
+- De sluit-aanroep vergelijkt de meegestuurde inhoud dan zonder URN: dezelfde antwoorden
+  zijn dezelfde inhoud. De hash in het antwoord is die van de opgeslagen inhoud, dus
+  berekend zonder URN, en `urn` is `null`.
+- Een versie die is afgesloten voordat een opslag de URN bracht, blijft de versie die de
+  inhoud bevat. De sluit-aanroep noemt haar, met haar hash en met `urn: null`.
+- Die versie heeft `content_urn` leeg: de controle van een herbouwde versie hasht haar
+  inhoud zonder URN.
+
+**Een URN van een ander soort assessment.** Een opslag waarvan `metadata.urn` bij een
+ander soort assessment hoort dan het assessment zelf, zoals `urn:nl:iama:2.0` bij een
+DPIA, krijgt een 400 met `Deze gegevens horen bij een ander soort assessment.` en een
+logregel `Assessment state rejected: URN of another type of assessment`. Een andere
+versie van dezelfde vragenlijst mag wel: dat is een vernieuwd formulier. Noemt de
+opgeslagen inhoud die URN al, dan mag een opslag haar houden. Een assessment kan zo'n URN
+hebben gekregen bij het aanmaken uit een geïmporteerd bestand, waar deze regel niet
+geldt, en een herstel stuurt de opgeslagen URN terug.
+
+**Afsluiten is definitief.** In een versie met `closed_at` komt geen opslag meer
+terecht, ook niet binnen de tijdsgrenzen. De hash wordt nooit overschreven. Een lege
+beschrijving via `PATCH` wist de beschrijving en verandert niets aan een vastgelegde
+afsluiting. Kreeg een versie haar beschrijving bij het opslaan (een herstel bijvoorbeeld)
+en is haar afsluiting nog niet vastgelegd, dan kan een opslag na het wissen van die
+beschrijving binnen de tijdsgrenzen nog in die versie terechtkomen.
+
+**Wat de hash dekt.** De hash is de SHA-256, in kleine letters hex, over de canonieke
+JSON (RFC 8785) van de inhoud van de versie:
+
+- de URN van de definitie (`metadata.urn`)
+- de waarde van elk antwoord, benoemd zoals de geschiedenis een veld benoemt
+  (`2.1.1[0]` voor een antwoord in de eerste rij van een groep)
+- de afgeronde onderdelen, gesorteerd
+- rijen zonder antwoorden, behalve de eerste rij van een groep
+
+Tijdstempels, namen, `metadata.createdAt`, `metadata.createdBy` en de meegenomen
+pre-scan-antwoorden (`_prescanAnswers`) tellen niet mee. Een lege waarde telt als geen
+antwoord. Twee versies met dezelfde inhoud hebben daardoor dezelfde hash: wie een
+antwoord terugtypt, krijgt een nieuw versienummer met de hash van de eerdere versie. Voor
+het herstellen van een versie geldt dat onder twee voorwaarden. De vragenlijst is
+intussen niet vernieuwd, want een herstel houdt de huidige `metadata.urn` en die telt mee
+in de hash. En de geschiedenis bouwt de herstelde versie volledig op (zie "Een herbouwde
+versie controleren" hieronder). Anders krijgt de nieuwe versie een andere hash dan de
+versie die is hersteld.
+
+De berekening staat in één functie, `versionHash` in `src/utils/versionHash.ts`. De
+browser rekent nooit een hash uit. Een opgeslagen stand van vóór het huidige formaat, met
+de antwoorden onder `answers.dpia` of `answers.prescan`, wordt eerst uitgepakt door
+`unwrapLegacyState` in `src/utils/legacyState.ts`. Het herbouwen van een versie gebruikt
+dezelfde functie, zodat zo'n stand dezelfde hash heeft als dezelfde antwoorden in het
+huidige formaat.
+
+**De sluit-aanroep.** `POST /api/v1/assessments/:assessmentId/versions/_close` antwoordt
+met `version`, `contentHash`, `closedAt`, `urn`, `currentVersion` en `stateMatches`. De
+aanroep legt het afsluiten van de lopende versie vast als dat nog niet was gebeurd en
+noemt de versie die de inhoud bevat zoals die nu is opgeslagen. `urn` is de URN waarmee
+de hash is berekend. `currentVersion` is de revisieteller op dat moment. Er ontstaat
+nooit een versie, en herhalen geeft hetzelfde antwoord.
+
+De aanroep is gemaakt voor een export. Een client stuurt in de body de inhoud mee die hij
+gaat wegschrijven: `{ "state": ... }`, in het formaat van een opslag. De server leest die
+zoals een opslag dat doet (onbekende sleutels vallen weg, daarna de schemacontrole, met
+een 400 als die faalt) en berekent er met `versionHash` de hash van. `stateMatches` zegt
+of die hash gelijk is aan de hash van de opgeslagen inhoud. Zo bepaalt de server of die
+inhoud bij een versie hoort, en niet de boekhouding van de client. Omdat de hash
+vergelijkt, maken tijdstempels en een lege eerste rij geen verschil. Van de body wordt
+niets opgeslagen.
+
+- Zonder body, of zonder `state` erin, is `stateMatches` `null` en doet de aanroep wat
+  hierboven staat.
+- Is `stateMatches` `true`, dan doet de aanroep hetzelfde.
+- Is `stateMatches` `false`, dan sluit de aanroep niets af en noemt hij geen versie:
+  `version`, `contentHash` en `closedAt` zijn `null`. De lopende versie blijft lopen en
+  de volgende opslag komt er gewoon in terecht. `urn` is dan de URN van de opgeslagen
+  inhoud, waaraan een client kan zien of het formulier intussen is vernieuwd. Is `urn`
+  `null`, dan noemt de opgeslagen inhoud geen URN. Dat is geen vernieuwd formulier.
+
+De hash van de meegestuurde inhoud wordt berekend vóórdat de rij van het assessment wordt
+vergrendeld. De lock wordt dus niet vastgehouden voor dat werk. Het werk zelf loopt wel
+op de ene thread van de pod: zolang een pod een grote body inleest, controleert en hasht,
+wachten alle andere verzoeken aan die pod.
+
+Voor de aanroep geldt daarom een eigen limiet van 20 verzoeken per minuut per gebruiker.
+Een export heeft er hooguit drie nodig. Het 21e verzoek krijgt een 429, in dezelfde vorm
+als bij de algemene limiet. De teller staat los van `RATE_LIMIT_USER_MAX`.
+
+`version`, `contentHash`, `closedAt` en `urn` zijn ook `null` als geen versie de
+opgeslagen inhoud bevat. Dat is zo bij een assessment zonder versies, en als de nieuwste
+versie al was afgesloten terwijl de opgeslagen inhoud een andere hash heeft. Dat laatste
+kan alleen door een opslag van een pod van de vorige release (zie hieronder) en geeft een
+logregel `Stored state does not match the hash of its closed version`. `stateMatches`
+zegt ook dan of de meegestuurde inhoud de opgeslagen inhoud is: `true` met
+`version: null` betekent dat de inhoud klopt, maar dat geen versie die bevat.
+
+Elk lid dat mag lezen, mag de aanroep doen, want elk lid mag exporteren. Een lezer legt
+daarmee het afsluiten van een versie vast. Voor de body geldt de grens van een opslag
+(`STATE_BODY_LIMIT`). De rol staat op één plek: `MAY_CLOSE_VERSION` in
+`src/routes/assessments.ts`.
+
+De OpenAPI-specificatie noemt de body verplicht, omdat `@fastify/swagger` elke body met
+een schema zo beschrijft. De route neemt een verzoek zonder body aan.
+
 ## Wijzigingsregels en herbouwen
 
-**Opslaan zonder wijziging.** Een opslag zonder wijzigingsregels bewaart de inhoud die hij
-meekrijgt en hoogt de revisieteller (`current_version`) niet op. Ook deze opslag toetst
-`expectedVersion` en geeft een 409 als iemand intussen heeft opgeslagen.
+**Opslaan zonder wijziging.** Een opslag zonder inhoudelijke wijziging hoogt de
+revisieteller niet op. Dat pad geldt alleen als er geen wijzigingsregels zijn én de hash
+van de oude en de nieuwe inhoud gelijk is. Ook deze opslag toetst `expectedVersion` en
+geeft een 409 als iemand intussen heeft opgeslagen. Verschilt de hash terwijl er geen
+wijzigingsregel is, dan zijn er twee gevallen. Verschillen alleen de URN of de rijen die
+als leeg tellen, zoals na een vernieuwd formulier, dan loopt de opslag het gewone pad: de
+revisieteller gaat omhoog onder de lock en er komt een logregel
+`Save changes the content without an edit to record`, zonder inhoud. Verschilt een
+antwoord of een afgeronde sectie, dan heeft de vergelijking een wijziging gemist. Die
+opslag krijgt een 500 (`application/problem+json`) en er wordt niets opgeslagen, want
+anders zou een antwoord veranderen zonder spoor in de versiegeschiedenis. In het log staat
+dan op `error`-niveau de regel
+`Save changes an answer without an edit to record: nothing is stored`, met het id van het
+assessment en zonder inhoud. Er is geen invoer bekend waarbij dat gebeurt. Het tabblad
+behandelt de 500 als elke mislukte opslag: het houdt de wijziging vast en probeert het
+opnieuw.
+
+Een groep met twee rijen met hetzelfde `_index` wordt geweigerd met een 400. Zulke rijen
+kunnen alleen uit een geïmporteerd of met de hand gemaakt bestand komen. De editor leest
+ze als één rij, waarin een later antwoord een eerder vervangt, en slaat ze zo ook op.
 
 **Een antwoord dat twee keer in de gegevens staat.** Een antwoord uit een rij kan op meer
 dan één plek staan: in zijn rij en onder een losse sleutel (`2.1.1[0]`), of in de rijen
@@ -141,8 +307,8 @@ en aanmaken bewaart hij alleen die ene kopie en schrijft hij een logregel
 `Initial assessment state held an answer more than once`), met het aantal weggelaten
 kopieën (`repeated`) en de plek van de eerste twintig (`places`), zonder het antwoord. Er
 komt geen 400, want de versiegeschiedenis stuurt zo'n dubbel antwoord als iemand één
-antwoord herstelt nadat een hele versie is hersteld. De wijzigingsregels lezen de
-gegevens via één functie, `answersById` in `src/utils/answersById.ts`.
+antwoord herstelt nadat een hele versie is hersteld. De wijzigingsregels en de hash lezen
+de gegevens via dezelfde functie, `answersById` in `src/utils/answersById.ts`.
 De editor leest op dezelfde manier (`flattenGroupedAnswers` in assessment-core).
 `test/answersByIdConformance.test.ts` bewaakt dat die twee gelijk blijven.
 
@@ -175,6 +341,64 @@ Geschiedenis van vóór deze release kan één antwoord in één opslag twee kee
 rij die erbij kwam, en als losse sleutel die leeg werd. Het naspelen herkent de regels
 van één opslag aan hun versie en hun tijdstip. Binnen één opslag haalt een sleutel die
 leeg werd geen antwoord weg dat dezelfde opslag een waarde gaf.
+
+Bij elke opslag met wijzigingsregels speelt de server die regels na op de inhoud van
+vóór de opslag en vergelijkt hij de hash van de uitkomst met de hash van wat hij opslaat.
+De opslag gaat altijd door. De uitkomst staat alleen in het log, zonder inhoud:
+
+- `Save has edits that do not rebuild its content` (`warn`): de wijzigingsregels bouwen
+  niet de opgeslagen inhoud op. Een herstel van die versie kan dan afwijken.
+- `Save is too large to check against its edits` (`info`, met `edits` en `bytes`): de
+  controle is overgeslagen. Dat gebeurt boven een body van 4 MB en boven 10.000 stappen,
+  waarbij een stap ongeveer één rij, één antwoord of één wijzigingsregel is. Een gewoon
+  assessment vraagt er rond de 1.250.
+- `Save could not be checked against its edits` (`warn`, met de naam van de fout): het
+  naspelen liep stuk op de inhoud van vóór de opslag.
+
+De grenzen staan in `src/routes/assessments.ts` (`REPLAY_CHECK_MAX_BYTES` en
+`REPLAY_CHECK_MAX_STEPS`). Binnen die grenzen kost de controle hooguit enkele tientallen
+milliseconden.
+
+**Een herbouwde versie controleren.** `GET /versions/:version?includeState=true` bouwt
+de inhoud van een versie op uit de wijzigingsregels. Het antwoord bevat
+`stateMatchesHash`: of de hash van die herbouwde inhoud gelijk is aan `contentHash`.
+Met `checkState=true` komt alleen die uitkomst mee, zonder de inhoud. De waarde is
+`null` bij een versie zonder hash. De opgeslagen hash blijft staan, ook bij een verschil.
+Een verschil komt voor bij geschiedenis van vóór deze release: een eerste antwoord in een
+nieuwe rij van een groep kwam toen niet in de wijzigingsregels, en een tabblad met een
+verouderde stand kon zonder wijzigingsregel opslaan.
+
+De wijzigingsregels bewaren de URN van de inhoud niet. De versie bewaart haar daarom zelf,
+naast de hash: `content_urn` is de URN waaronder de hash is berekend, en is leeg als de
+inhoud geen URN noemde. De controle hasht de herbouwde inhoud één keer, onder die URN, en
+vergelijkt de uitkomst met `contentHash`. Krijgt het assessment later een andere URN, ook
+met een opslag die verder niets wijzigt, dan verandert dat de uitkomst voor deze versie
+niet.
+
+Een verschil geeft ook een logregel `Rebuilt version does not match its content hash`,
+met `assessmentId` en `version` en zonder inhoud. De regel staat op niveau `info`: bij
+bestaande assessments is een verschil voorlopig gewoon, en de regel komt bij elk verzoek
+dat zo'n versie controleert. Hij betekent dat de wijzigingsregels van die versie niet de
+inhoud opbouwen waarover de hash is berekend. Met de opgeslagen antwoorden is dan niets
+mis. Het gevolg is dat een herstel van die versie op een enkel antwoord kan afwijken van
+wat er toen stond.
+
+**Tijdens een uitrol.** Een pod van de vorige release kent `closed_at` niet. Zolang zo'n
+pod naast de nieuwe draait, kan dit gebeuren:
+
+- De oude pod schrijft een opslag in een versie waarvan het afsluiten al is vastgelegd.
+  De hash blijft staan, maar hoort dan niet meer bij de inhoud. De sluit-aanroep geeft
+  voor die versie geen nummer, en `stateMatchesHash` is `false`. De eerstvolgende opslag
+  door een nieuwe pod opent een nieuwe versie, en daarna kloppen nummer en hash weer.
+- De oude pod opent een versie zonder de vorige af te sluiten. Die vorige versie houdt
+  `closedAt` en `contentHash` leeg, net als de versies van vóór deze release.
+- De release tot en met 2026.12.18 verhoogt bij een opslag ook het nummer van de lopende
+  versie. De hash blijft bij de rij, dus bij het nieuwe nummer. Had iemand versie N met
+  haar hash genoteerd, dan bestaat versie N daarna niet meer. Die hash staat dan voorgoed
+  bij een ander nummer, met andere inhoud.
+
+Er gaat geen opslag verloren en nummers blijven uniek. Het venster is de duur van de
+uitrol.
 
 ## Schalen en de connectie-limiet
 
@@ -244,6 +468,14 @@ Over de hoogte van beide getallen:
   Keycloak, dat zijn eigen brute-force-detectie heeft. Eén symptoom om te herkennen:
   bij een Keycloak-storing kan een heel kantoor achter één NAT deze emmer leegtrekken
   met verlopen tokens, en dan zie je 429's waar 401's horen.
+
+**Routes met een eigen limiet.** Waar één verzoek veel werk kan vragen, heeft een route
+een krapper budget dan `RATE_LIMIT_USER_MAX`. De teller is per gebruiker en per pod en
+staat los van de algemene limiet. Het verzoek boven de limiet krijgt een 429, in dezelfde
+vorm als bij de algemene limiet.
+
+- `POST /versions/_close`: 20 per minuut. Zie "De sluit-aanroep" bij
+  [Afsluiten en de hash van een versie](#afsluiten-en-de-hash-van-een-versie).
 
 ## Graceful shutdown in Kubernetes
 
