@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest'
+import { answersById } from '../src/utils/answersById.js'
 import { diffStates } from '../src/utils/diffStates.js'
 import { parseInstanceId, buildFieldUrn } from '../src/utils/fieldId.js'
+import { replaySave } from '../src/utils/rebuildState.js'
 
 const USER = '00000000-0000-0000-0000-000000000002'
 const URN = 'urn:nl:dpia:3.0'
@@ -209,14 +211,75 @@ describe('diffStates', () => {
       })
     })
 
-    it('handles transition from empty to grouped array (default index skipped)', () => {
+    it('records the first answer in the first row as a change of that answer', () => {
       const old = state({ answers: {} })
       const cur = state({
         answers: { '2.1': grouped([{ _index: 0, '2.1.1': answer('E-mailadres') }]) },
       })
+      // The row itself is the implicit default: it is not added, its answer is.
+      expect(diffStates(old, cur, USER)).toEqual([{
+        fieldId: `${URN}?=task_id=2.1.1&task_index=0`,
+        editType: 'answer_change',
+        editedBy: USER,
+        oldValue: null,
+        newValue: answer('E-mailadres'),
+      }])
+    })
+
+    it('records every answer of a first row, next to the rows that were added', () => {
+      const old = state({ answers: {} })
+      const cur = state({
+        answers: {
+          '2.1': grouped([
+            { _index: 0, '2.1.1': answer('E-mailadres'), '2.1.2': answer('Medewerkers') },
+            { _index: 1, '2.1.1': answer('Telefoon') },
+          ]),
+        },
+      })
       const edits = diffStates(old, cur, USER)
-      // Default index 0 is skipped — no edits
-      expect(edits).toHaveLength(0)
+      expect(edits.map(e => [e.editType, e.fieldId]).sort()).toEqual([
+        ['answer_change', `${URN}?=task_id=2.1.1&task_index=0`],
+        ['answer_change', `${URN}?=task_id=2.1.2&task_index=0`],
+        ['instance_added', `${URN}?=task_id=2.1&task_index=1`],
+      ])
+    })
+
+    it('does not record an empty first row that comes or goes on its own', () => {
+      const without = state({ answers: {} })
+      const withRow = state({ answers: { '19.1': grouped([{ _index: 0 }]) } })
+      expect(diffStates(without, withRow, USER)).toEqual([])
+      expect(diffStates(withRow, without, USER)).toEqual([])
+    })
+
+    it('records the answers of the only row when the group is gone', () => {
+      const old = state({
+        answers: { '2.1': grouped([{ _index: 0, '2.1.1': answer('E-mailadres') }]) },
+      })
+      const cur = state({ answers: {} })
+      expect(diffStates(old, cur, USER)).toEqual([{
+        fieldId: `${URN}?=task_id=2.1.1&task_index=0`,
+        editType: 'answer_change',
+        editedBy: USER,
+        oldValue: answer('E-mailadres'),
+        newValue: null,
+      }])
+    })
+
+    it('removes the other rows as rows when the whole group is gone', () => {
+      const old = state({
+        answers: {
+          '2.1': grouped([
+            { _index: 0, '2.1.1': answer('E-mailadres') },
+            { _index: 1, '2.1.1': answer('Telefoon') },
+          ]),
+        },
+      })
+      const cur = state({ answers: {} })
+      const edits = diffStates(old, cur, USER)
+      expect(edits.map(e => [e.editType, e.fieldId]).sort()).toEqual([
+        ['answer_change', `${URN}?=task_id=2.1.1&task_index=0`],
+        ['instance_removed', `${URN}?=task_id=2.1&task_index=1`],
+      ])
     })
 
     it('detects added empty instance (no child fields)', () => {
@@ -297,5 +360,422 @@ describe('diffStates', () => {
         fieldId: `${URN}?=task_id=19.1&task_index=0`,
       })
     })
+
+    // A version rebuilt from the edits holds an answer of a first row under a
+    // loose key until the row exists, and a restore saves that state as it is.
+    describe('an answer under a loose key and inside its row', () => {
+      const loose = state({ answers: { '2.1.1[0]': answer('E-mailadres') } })
+      const inRow = state({
+        answers: { '2.1': grouped([{ _index: 0, '2.1.1': answer('E-mailadres') }]) },
+      })
+
+      it('is one answer, whichever state holds it which way', () => {
+        expect(diffStates(loose, inRow, USER)).toEqual([])
+        expect(diffStates(inRow, loose, USER)).toEqual([])
+      })
+
+      it('is recorded once when it changed on the way into its row', () => {
+        const changed = state({
+          answers: { '2.1': grouped([{ _index: 0, '2.1.1': answer('Telefoon') }]) },
+        })
+        expect(diffStates(loose, changed, USER)).toEqual([{
+          fieldId: `${URN}?=task_id=2.1.1&task_index=0`,
+          editType: 'answer_change',
+          editedBy: USER,
+          oldValue: answer('E-mailadres'),
+          newValue: answer('Telefoon'),
+        }])
+      })
+
+      it('is recorded once when it changed on the way out of its row', () => {
+        const changed = state({ answers: { '2.1.1[0]': answer('Telefoon') } })
+        expect(diffStates(inRow, changed, USER)).toEqual([{
+          fieldId: `${URN}?=task_id=2.1.1&task_index=0`,
+          editType: 'answer_change',
+          editedBy: USER,
+          oldValue: answer('E-mailadres'),
+          newValue: answer('Telefoon'),
+        }])
+      })
+
+      it('is one answer in a row both states have', () => {
+        const looseNextToRow = state({
+          answers: {
+            '2.1': grouped([{ _index: 0, '2.1.2': answer('Medewerkers') }]),
+            '2.1.1[0]': answer('E-mailadres'),
+          },
+        })
+        const allInRow = state({
+          answers: {
+            '2.1': grouped([{ _index: 0, '2.1.1': answer('E-mailadres'), '2.1.2': answer('Medewerkers') }]),
+          },
+        })
+        expect(diffStates(looseNextToRow, allInRow, USER)).toEqual([])
+        expect(diffStates(allInRow, looseNextToRow, USER)).toEqual([])
+      })
+
+      it('goes with a row that is added, without a removal of the loose key', () => {
+        const looseSecond = state({
+          answers: {
+            '2.1': grouped([{ _index: 0 }]),
+            '2.1.1[1]': answer('Telefoon'),
+          },
+        })
+        const secondRow = state({
+          answers: { '2.1': grouped([{ _index: 0 }, { _index: 1, '2.1.1': answer('Telefoon') }]) },
+        })
+        const edits = diffStates(looseSecond, secondRow, USER)
+        expect(edits.map(e => [e.editType, e.fieldId])).toEqual([
+          ['instance_added', `${URN}?=task_id=2.1&task_index=1`],
+        ])
+      })
+
+      it('is still removed when no row holds it any more', () => {
+        const other = state({
+          answers: { '2.1': grouped([{ _index: 0, '2.1.2': answer('Medewerkers') }]) },
+        })
+        const edits = diffStates(loose, other, USER)
+        expect(edits.map(e => [e.editType, e.fieldId, e.newValue]).sort()).toEqual([
+          ['answer_change', `${URN}?=task_id=2.1.1&task_index=0`, null],
+          ['answer_change', `${URN}?=task_id=2.1.2&task_index=0`, answer('Medewerkers')],
+        ])
+      })
+    })
+
+    // One state can hold an answer in more than one place. The row is then
+    // what the state says, as answersById reads it.
+    describe('an answer that one state holds in two places', () => {
+      const inRow = state({
+        answers: { '2.1': grouped([{ _index: 0, '2.1.1': answer('E-mailadres') }]) },
+      })
+      const change = (oldValue: string, newValue: string) => [{
+        fieldId: `${URN}?=task_id=2.1.1&task_index=0`,
+        editType: 'answer_change',
+        editedBy: USER,
+        oldValue: answer(oldValue),
+        newValue: answer(newValue),
+      }]
+
+      it('has the value of the row, in the new state and in the old one', () => {
+        const withLooseCopy = state({
+          answers: {
+            '2.1': grouped([{ _index: 0, '2.1.1': answer('E-mailadres') }]),
+            '2.1.1[0]': answer('Iets anders'),
+          },
+        })
+        expect(diffStates(inRow, withLooseCopy, USER)).toEqual([])
+        expect(diffStates(withLooseCopy, inRow, USER)).toEqual([])
+      })
+
+      it('changes when the row changes, from the value the row had', () => {
+        const before = state({
+          answers: {
+            '2.1.1[0]': answer('Los, van eerder'),
+            '2.1': grouped([{ _index: 0, '2.1.1': answer('E-mailadres') }]),
+          },
+        })
+        const after = state({
+          answers: {
+            '2.1': grouped([{ _index: 0, '2.1.1': answer('Telefoon') }]),
+            '2.1.1[0]': answer('Los, van eerder'),
+          },
+        })
+        expect(diffStates(before, after, USER)).toEqual(change('E-mailadres', 'Telefoon'))
+      })
+
+      it('is compared once when the rows of two groups hold it', () => {
+        const twice = state({
+          answers: {
+            '2.10': grouped([{ _index: 0, '2.1.1': answer('Telefoon') }]),
+            '2.1': grouped([{ _index: 0, '2.1.1': answer('E-mailadres') }]),
+          },
+        })
+        expect(diffStates(inRow, twice, USER)).toEqual(change('E-mailadres', 'Telefoon'))
+        expect(diffStates(twice, inRow, USER)).toEqual(change('Telefoon', 'E-mailadres'))
+      })
+
+      it('has not changed when the group inside a group holds what the outer group held as well', () => {
+        // A version rebuilt from the edits can hold an early answer of an inner
+        // group in the row of the outer group, next to the later one.
+        const rebuilt = state({
+          answers: {
+            '6.1': grouped([{ _index: 0, '6.1.1.3': answer('Eerst') }, { _index: 1 }]),
+            '6.1.1': grouped([{ _index: 0, '6.1.1.3': answer('Daarna') }, { _index: 1 }]),
+          },
+        })
+        const saved = state({
+          answers: {
+            '6.1': grouped([{ _index: 0 }, { _index: 1 }]),
+            '6.1.1': grouped([{ _index: 0, '6.1.1.3': answer('Daarna') }, { _index: 1 }]),
+          },
+        })
+        expect(diffStates(saved, rebuilt, USER)).toEqual([])
+        expect(diffStates(rebuilt, saved, USER)).toEqual([])
+      })
+    })
+
+    // A row that goes or comes as a whole is one edit, with the answers of the
+    // row in it. That edit does not explain an answer of the row that the
+    // other state holds in another place.
+    describe('a row that goes or comes while the other state holds its answer elsewhere', () => {
+      const SECOND = `${URN}?=task_id=2.1.1&task_index=1`
+      const firstRow = { _index: 0, '2.1.1': answer('E-mailadres') }
+      const inSecondRow = (value: string) => state({
+        answers: { '2.1': grouped([firstRow, { _index: 1, '2.1.1': answer(value) }]) },
+      })
+      const underLooseKey = (value: string) => state({
+        answers: { '2.1': grouped([firstRow]), '2.1.1[1]': answer(value) },
+      })
+      const rowEdit = (editType: string, value: string, group = '2.1') => ({
+        fieldId: `${URN}?=task_id=${group}&task_index=1`,
+        editType,
+        editedBy: USER,
+        oldValue: editType === 'instance_removed' ? { '2.1.1': answer(value) } : null,
+        newValue: editType === 'instance_added' ? { '2.1.1': answer(value) } : null,
+      })
+      const change = (oldValue: string, newValue: string) => ({
+        fieldId: SECOND,
+        editType: 'answer_change',
+        editedBy: USER,
+        oldValue: answer(oldValue),
+        newValue: answer(newValue),
+      })
+
+      it('records the answer that a loose key takes over from a row that goes', () => {
+        expect(diffStates(inSecondRow('Telefoon'), underLooseKey('Ongezien gewijzigd'), USER)).toEqual([
+          rowEdit('instance_removed', 'Telefoon'),
+          change('Telefoon', 'Ongezien gewijzigd'),
+        ])
+      })
+
+      // The edit of the row takes the answer along in a rebuilt version, so
+      // the answer is named again, after it.
+      it('names the answer that outlives its row again, also when it is the same', () => {
+        expect(diffStates(inSecondRow('Telefoon'), underLooseKey('Telefoon'), USER)).toEqual([
+          rowEdit('instance_removed', 'Telefoon'),
+          change('Telefoon', 'Telefoon'),
+        ])
+      })
+
+      it('records the change of an answer that comes with its row from a loose key', () => {
+        expect(diffStates(underLooseKey('Telefoon'), inSecondRow('Ongezien gewijzigd'), USER)).toEqual([
+          rowEdit('instance_added', 'Ongezien gewijzigd'),
+          change('Telefoon', 'Ongezien gewijzigd'),
+        ])
+      })
+
+      it('leaves it at the edit of the row when the row comes with the answer the loose key held', () => {
+        expect(diffStates(underLooseKey('Telefoon'), inSecondRow('Telefoon'), USER)).toEqual([
+          rowEdit('instance_added', 'Telefoon'),
+        ])
+      })
+
+      it('records the change when the row of one group goes and the row of another comes with the answer', () => {
+        const inOtherGroup = (value: string) => state({
+          answers: { '2.1': grouped([firstRow]), '2.10': grouped([{ _index: 0 }, { _index: 1, '2.1.1': answer(value) }]) },
+        })
+        expect(diffStates(inSecondRow('Telefoon'), inOtherGroup('Ongezien gewijzigd'), USER)).toEqual([
+          rowEdit('instance_removed', 'Telefoon'),
+          rowEdit('instance_added', 'Ongezien gewijzigd', '2.10'),
+          change('Telefoon', 'Ongezien gewijzigd'),
+        ])
+        expect(diffStates(inSecondRow('Telefoon'), inOtherGroup('Telefoon'), USER)).toEqual([
+          rowEdit('instance_removed', 'Telefoon'),
+          rowEdit('instance_added', 'Telefoon', '2.10'),
+        ])
+      })
+
+      it('records the change once when a row both states have was compared as well', () => {
+        // A state stored before one copy was kept: the row that goes holds a
+        // copy of what a row of the other group holds, and that row stays.
+        const twice = state({
+          answers: {
+            '2.1': grouped([firstRow, { _index: 1, '2.1.1': answer('Kopie') }]),
+            '2.10': grouped([{ _index: 0 }, { _index: 1, '2.1.1': answer('Telefoon') }]),
+          },
+        })
+        const once = state({
+          answers: {
+            '2.1': grouped([firstRow]),
+            '2.10': grouped([{ _index: 0 }, { _index: 1, '2.1.1': answer('Ongezien gewijzigd') }]),
+          },
+        })
+        expect(diffStates(twice, once, USER)).toEqual([
+          { ...rowEdit('instance_removed', 'Kopie') },
+          change('Telefoon', 'Ongezien gewijzigd'),
+        ])
+      })
+
+      it('still compares a loose key that no row holds', () => {
+        const before = state({ answers: { '2.1': grouped([firstRow, { _index: 1 }]), '7.2[1]': answer('Actiepunt') } })
+        const after = state({ answers: { '2.1': grouped([firstRow]), '7.2[1]': answer('Ander actiepunt') } })
+        expect(diffStates(before, after, USER)).toEqual([
+          { fieldId: `${URN}?=task_id=2.1&task_index=1`, editType: 'instance_removed', editedBy: USER, oldValue: null, newValue: null },
+          { fieldId: `${URN}?=task_id=7.2&task_index=1`, editType: 'answer_change', editedBy: USER, oldValue: answer('Actiepunt'), newValue: answer('Ander actiepunt') },
+        ])
+      })
+    })
+  })
+
+  // A question can become a repeatable group after it was answered, and the
+  // other way round. The rows then take the key the plain answer sat under.
+  describe('a key that changes between a plain answer and rows', () => {
+    const plain = (value: string) => state({ answers: { '2.1': answer(value) } })
+    const onlyRow = state({ answers: { '2.1': [{ _index: 0 }] } })
+    const rows = state({
+      answers: { '2.1': [{ _index: 0, '2.1.1': answer('E-mailadres') }, { _index: 1, '2.1.1': answer('Telefoon') }] },
+    })
+    const edit = (editType: string, id: string, oldValue: unknown, newValue: unknown) =>
+      ({ fieldId: buildFieldUrn(URN, id), editType, editedBy: USER, oldValue, newValue })
+
+    // What a state holds: every answer by its id, and the rows of a group
+    // beyond the first one, which is there without anyone adding it.
+    const held = (of: any) => ({
+      answers: Object.fromEntries([...answersById(of.answers)].map(([id, { value }]) => [id, value])),
+      rows: Object.fromEntries(Object.entries<any>(of.answers)
+        .filter(([, value]) => Array.isArray(value))
+        .map(([key, value]) => [key, value.map((row: any) => row._index).filter((index: number) => index !== 0)])
+        .filter(([, later]) => later.length > 0)),
+    })
+
+    it('records the plain answer that goes when an empty first row takes its key', () => {
+      expect(diffStates(plain('x'), onlyRow, USER)).toEqual([edit('answer_change', '2.1', answer('x'), null)])
+    })
+
+    it('records the plain answer that comes where an empty first row was', () => {
+      expect(diffStates(onlyRow, plain('y'), USER)).toEqual([edit('answer_change', '2.1', null, answer('y'))])
+    })
+
+    it('records the plain answer that goes beside the rows that come with answers', () => {
+      expect(diffStates(plain('x'), rows, USER)).toEqual([
+        edit('answer_change', '2.1.1[0]', null, answer('E-mailadres')),
+        edit('instance_added', '2.1[1]', null, { '2.1.1': answer('Telefoon') }),
+        edit('answer_change', '2.1', answer('x'), null),
+      ])
+    })
+
+    it('records the plain answer that comes beside the rows that go with answers', () => {
+      expect(diffStates(rows, plain('y'), USER)).toEqual([
+        edit('answer_change', '2.1.1[0]', answer('E-mailadres'), null),
+        edit('instance_removed', '2.1[1]', { '2.1.1': answer('Telefoon') }, null),
+        edit('answer_change', '2.1', null, answer('y')),
+      ])
+    })
+
+    it('records nothing for the key itself while both states hold rows under it', () => {
+      const more = state({ answers: { '2.1': [{ _index: 0, '2.1.1': answer('E-mailadres') }] } })
+      expect(diffStates(rows, more, USER)).toEqual([edit('instance_removed', '2.1[1]', { '2.1.1': answer('Telefoon') }, null)])
+    })
+
+    it('records nothing for the key itself when rows come where an array without rows was, or go for one', () => {
+      const empty = state({ answers: { '2.1': [] } })
+      expect(diffStates(empty, onlyRow, USER)).toEqual([])
+      expect(diffStates(onlyRow, empty, USER)).toEqual([])
+      expect(diffStates(empty, rows, USER).map(e => e.fieldId)).not.toContain(buildFieldUrn(URN, '2.1'))
+      expect(diffStates(rows, empty, USER).map(e => e.fieldId)).not.toContain(buildFieldUrn(URN, '2.1'))
+    })
+
+    // The row counts before the loose key, also for the answers of the rows
+    // that take the key of a plain answer.
+    it('compares an answer of the new rows with the loose key the old state held it under', () => {
+      const before = state({ answers: { '2.1': answer('x'), '2.1.1[0]': answer('Los') } })
+      const after = state({ answers: { '2.1': [{ _index: 0, '2.1.1': answer('In de rij') }] } })
+      expect(diffStates(before, after, USER)).toEqual([
+        edit('answer_change', '2.1.1[0]', answer('Los'), answer('In de rij')),
+        edit('answer_change', '2.1', answer('x'), null),
+      ])
+      expect(held(replaySave(before, diffStates(before, after, USER)))).toEqual(held(after))
+    })
+
+    it.each<[string, any[]]>([
+      ['plain, an empty first row, plain', [plain('x'), onlyRow, plain('y')]],
+      ['plain, rows with answers, plain', [plain('x'), rows, plain('y')]],
+      ['rows with answers, plain, rows with answers', [rows, plain('y'), rows]],
+      ['plain, a later row only, plain', [plain('x'), state({ answers: { '2.1': [{ _index: 2 }] } }), plain('y')]],
+      ['plain, no answer, rows, an array without rows, plain',
+        [plain('x'), state({}), rows, state({ answers: { '2.1': [] } }), plain('y')]],
+      // A rebuild holds the answer of the inner group in the first row of the
+      // outer one, which it knows as a group and the inner one not.
+      ['rows that hold an answer of an inner group, plain', [
+        state({}),
+        state({ answers: { '6.1': [{ _index: 0 }, { _index: 1 }], '6.1.1': [{ _index: 0, '6.1.1.3': answer('Binnen') }] } }),
+        state({ answers: { '6.1': answer('y'), '6.1.1': [{ _index: 0, '6.1.1.3': answer('Binnen') }] } }),
+      ]],
+      ['rows, plain beside an answer of the first row under a loose key', [
+        rows,
+        state({ answers: { '2.1': answer('y'), '2.1.1[0]': answer('E-mailadres') } }),
+      ]],
+      ['an answer of a row under a loose key, rows under that key, the answer again', [
+        state({ answers: { '2.1.1[1]': answer('los') } }),
+        state({ answers: { '2.1.1[1]': [{ _index: 1, '2.1.1.1': answer('in de rij') }] } }),
+        state({ answers: { '2.1.1[1]': answer('weer los') } }),
+      ]],
+    ])('replays to what each state holds: %s', (_name, states) => {
+      let rebuilt: unknown = states[0]
+      for (let save = 1; save < states.length; save++) {
+        const edits = diffStates(states[save - 1], states[save], USER)
+        expect(edits.length).toBeGreaterThan(0)
+        // From the state before the save, and from what the history rebuilt.
+        expect(held(replaySave(states[save - 1], edits))).toEqual(held(states[save]))
+        rebuilt = replaySave(rebuilt, edits)
+        expect(held(rebuilt)).toEqual(held(states[save]))
+      }
+    })
+  })
+
+  // Rows that repeat a number are one row to answersById and to the editor: a
+  // later answer replaces an earlier one. Stored states from before such rows
+  // were refused can hold them.
+  describe('rows that repeat a number', () => {
+    const twice = state({ answers: { '2.1': [{ _index: 1, '2.1.1': answer('een') }, { _index: 1, '2.1.2': answer('twee') }] } })
+    const change = (id: string, oldValue: unknown, newValue: unknown) =>
+      ({ fieldId: buildFieldUrn(URN, id), editType: 'answer_change', editedBy: USER, oldValue, newValue })
+
+    it('records an answer that only the earlier of them held when it goes', () => {
+      const once = state({ answers: { '2.1': [{ _index: 1, '2.1.2': answer('twee') }] } })
+      expect(diffStates(twice, once, USER)).toEqual([change('2.1.1[1]', answer('een'), null)])
+      expect(diffStates(once, twice, USER)).toEqual([change('2.1.1[1]', null, answer('een'))])
+    })
+
+    it('records nothing when one row holds what the two held', () => {
+      const merged = state({ answers: { '2.1': [{ _index: 1, '2.1.1': answer('een'), '2.1.2': answer('twee') }] } })
+      expect(diffStates(twice, merged, USER)).toEqual([])
+    })
+
+    it('carries the answers of all of them in the edit of the row that comes or goes', () => {
+      const fields = { '2.1.1': answer('een'), '2.1.2': answer('twee') }
+      const without = state({ answers: { '2.1': [{ _index: 0 }] } })
+      const withRows = state({ answers: { '2.1': [{ _index: 0 }, ...(twice.answers['2.1'] as any[])] } })
+      expect(diffStates(without, withRows, USER)).toEqual([
+        { fieldId: buildFieldUrn(URN, '2.1[1]'), editType: 'instance_added', editedBy: USER, oldValue: null, newValue: fields },
+      ])
+      expect(diffStates(withRows, without, USER)).toEqual([
+        { fieldId: buildFieldUrn(URN, '2.1[1]'), editType: 'instance_removed', editedBy: USER, oldValue: fields, newValue: null },
+      ])
+    })
+  })
+
+  // The index in a field id is a number, so "2.1.1[01]" and "2.1.1[1]" are two
+  // keys with one field id. The comparison tells answers apart by their key.
+  it('records the change of an answer whose row went beside that of another key with its field id', () => {
+    const before = state({
+      answers: {
+        '2.1': [{ _index: 0 }, { _index: 1, '2.1.1': answer('In de rij') }],
+        '2.1.1[01]': answer('Andere sleutel'),
+      },
+    })
+    const after = state({
+      answers: {
+        '2.1': [{ _index: 0 }],
+        '2.1.1[1]': answer('Ongezien gewijzigd'),
+        '2.1.1[01]': answer('Andere sleutel, gewijzigd'),
+      },
+    })
+    const fieldId = `${URN}?=task_id=2.1.1&task_index=1`
+    expect(diffStates(before, after, USER)).toEqual([
+      { fieldId: `${URN}?=task_id=2.1&task_index=1`, editType: 'instance_removed', editedBy: USER, oldValue: { '2.1.1': answer('In de rij') }, newValue: null },
+      { fieldId, editType: 'answer_change', editedBy: USER, oldValue: answer('Andere sleutel'), newValue: answer('Andere sleutel, gewijzigd') },
+      { fieldId, editType: 'answer_change', editedBy: USER, oldValue: answer('In de rij'), newValue: answer('Ongezien gewijzigd') },
+    ])
   })
 })

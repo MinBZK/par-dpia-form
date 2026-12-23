@@ -9,6 +9,7 @@ import { rebuildState } from '../utils/rebuildState.js'
 import { hasOnlyAllowedImages } from '../utils/imageValidator.js'
 import { validateState } from '../utils/validateState.js'
 import { stripUnknownStateKeys } from '../utils/sanitizeState.js'
+import { dropRepeatedAnswers, REPEATED_PLACES_LOGGED } from '../utils/answersById.js'
 import { parsePagination, pageQuerySchema, type PageQuery } from '../utils/pagination.js'
 import { assessmentParams, assessmentVersionParams, dutchSchemaErrorFormatter, STATE_BODY_LIMIT } from '../utils/routeSchemas.js'
 
@@ -108,12 +109,12 @@ export async function assessmentRoutes(app: FastifyInstance) {
 
     // Strip before validating, never reject: a legacy row can still carry keys
     // the v2 schema dropped, and its owner must stay able to save.
-    const { state: cleanState, dropped } = stripUnknownStateKeys(state)
+    const { state: strippedState, dropped } = stripUnknownStateKeys(state)
     if (dropped.length > 0) {
       request.log.warn({ dropped }, 'Assessment state carried keys the schema does not define')
     }
 
-    const stateValidation = validateState(cleanState)
+    const stateValidation = validateState(strippedState)
     if (!stateValidation.valid) {
       request.log.warn({ errors: stateValidation.errors }, 'Assessment state rejected: schema validation failed')
       return reply.status(400).type('application/problem+json').send({
@@ -123,6 +124,14 @@ export async function assessmentRoutes(app: FastifyInstance) {
         detail: 'Assessmentgegevens voldoen niet aan het verwachte formaat.',
         instance: request.url,
       })
+    }
+
+    const { state: cleanState, dropped: repeated } = dropRepeatedAnswers(strippedState)
+    if (repeated.length > 0) {
+      request.log.warn(
+        { assessmentId, repeated: repeated.length, places: repeated.slice(0, REPEATED_PLACES_LOGGED) },
+        'Assessment state held an answer more than once',
+      )
     }
 
     // Optimistic locking — expectedVersion is required for state saves.
