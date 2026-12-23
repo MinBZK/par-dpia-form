@@ -259,6 +259,44 @@ describe('flattenGroupedAnswers', () => {
   })
 })
 
+// A stored state can hold an answer of a row in more than one place. The
+// server reads the row before a loose key and the group nearest to the answer
+// before another, and what is on screen has to be what the server reads.
+describe('flattenGroupedAnswers on a state that holds an answer twice', () => {
+  const inOrder = (...entries: Array<[string, unknown]>) =>
+    Object.fromEntries(entries) as Parameters<typeof flattenGroupedAnswers>[0]
+
+  it('reads the row before a loose key, whichever comes first', () => {
+    const loose: [string, unknown] = ['2.1.1[0]', answer('los')]
+    const group: [string, unknown] = ['2.1', [{ _index: 0, '2.1.1': answer('in de rij') }]]
+
+    expect(flattenGroupedAnswers(inOrder(loose, group))).toEqual({ '2.1.1[0]': answer('in de rij') })
+    expect(flattenGroupedAnswers(inOrder(group, loose))).toEqual({ '2.1.1[0]': answer('in de rij') })
+  })
+
+  it('reads the group with the longer key before a shorter one, whichever comes first', () => {
+    const outer: [string, unknown] = ['6.1', [{ _index: 0, '6.1.1.3': answer('buiten') }]]
+    const inner: [string, unknown] = ['6.1.1', [{ _index: 0, '6.1.1.3': answer('binnen') }]]
+
+    expect(flattenGroupedAnswers(inOrder(outer, inner))).toEqual({ '6.1.1.3[0]': answer('binnen') })
+    expect(flattenGroupedAnswers(inOrder(inner, outer))).toEqual({ '6.1.1.3[0]': answer('binnen') })
+  })
+
+  it('reads the later key of two groups with keys of the same length, whichever comes first', () => {
+    const earlier: [string, unknown] = ['2.1', [{ _index: 0, '2.1.1': answer('eerder') }]]
+    const later: [string, unknown] = ['2.2', [{ _index: 0, '2.1.1': answer('later') }]]
+
+    expect(flattenGroupedAnswers(inOrder(earlier, later))).toEqual({ '2.1.1[0]': answer('later') })
+    expect(flattenGroupedAnswers(inOrder(later, earlier))).toEqual({ '2.1.1[0]': answer('later') })
+  })
+
+  it('reads the last of two rows with the same number in one group', () => {
+    expect(flattenGroupedAnswers({
+      '2.1': [{ _index: 0, '2.1.1': answer('eerste') }, { _index: 0, '2.1.1': answer('tweede') }],
+    })).toEqual({ '2.1.1[0]': answer('tweede') })
+  })
+})
+
 describe('roundtrip: group → flatten', () => {
   it('preserves all data through a group/flatten cycle', () => {
     const original: Record<string, Answer> = {
