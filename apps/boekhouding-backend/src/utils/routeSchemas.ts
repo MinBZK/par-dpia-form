@@ -73,7 +73,7 @@ export const VERSION_COUNTERS_DOC = '`currentVersion` is een revisieteller voor 
 
 export const VERSION_CLOSING_DOC = '`closedAt` is het moment waarop het afsluiten van de versie is vastgelegd. Vanaf dan komt er geen opslag meer in terecht. `contentHash` is de SHA-256 van de inhoud op dat moment: de URN, de waarde van elk antwoord en de afgeronde onderdelen, zonder tijdstempels en namen. Beide zijn null zolang de versie loopt, en bij versies die al waren opgevolgd voordat het afsluiten werd vastgelegd.'
 
-// Only the two routes that carry a full assessment state need room for embedded
+// Only the routes that carry a full assessment state need room for embedded
 // images. Every other route accepts a few fields capped at 2000 characters, so
 // the server default stays small and these opt in explicitly.
 //
