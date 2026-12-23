@@ -3,7 +3,7 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
-import { effectScope, nextTick, watch } from 'vue'
+import { effectScope, nextTick, ref, watch } from 'vue'
 import {
   useTaskStore,
   useAnswerStore,
@@ -32,6 +32,13 @@ class MockSessionExpiredError extends Error {
     this.name = 'SessionExpiredError'
   }
 }
+
+// The signed-in person, whose id goes with the edits kept over a new login.
+const mockUser: { value: { id: string } | null } = { value: { id: 'user-sam' } }
+const mockSessionExpired = ref(false)
+vi.mock('../../src/composables/useAuth', () => ({
+  useAuth: () => ({ user: mockUser, sessionExpired: mockSessionExpired }),
+}))
 
 vi.mock('../../src/api', () => ({
   assessments: {
@@ -147,6 +154,8 @@ beforeEach(() => {
   setActivePinia(createPinia())
   mockGet.mockReset()
   mockUpdate.mockReset()
+  mockUser.value = { id: 'user-sam' }
+  mockSessionExpired.value = false
   vi.spyOn(console, 'error').mockImplementation(() => {})
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   vi.spyOn(console, 'info').mockImplementation(() => {})
@@ -362,26 +371,35 @@ describe('applyAppState', () => {
 describe('snapshotBaseline + restorePendingFromSession', () => {
   it('captures a baseline and restores pending session changes', async () => {
     const { answerStore } = initStores()
-    sessionStorage.setItem('pending:a1', JSON.stringify([
-      ['1.1', { key: '1.1', value: { value: 'uit sessie' } }],
-      ['completed.0', { key: 'completed.0', value: true }],
-      ['del', { key: 'del', value: null }],
-    ]))
+    sessionStorage.setItem('pending:a1', JSON.stringify({
+      userId: 'user-sam',
+      entries: [
+        ['1.1', { key: '1.1', value: { value: 'uit sessie' }, base: null }],
+        ['completed.0', { key: 'completed.0', value: true, base: false }],
+        ['del', { key: 'del', value: null, base: null }],
+      ],
+    }))
 
+    mockGet.mockResolvedValueOnce(getResponse())
+    mockUpdate.mockResolvedValue({ currentVersion: 2 })
     const { createApiPersistence } = await loadModule()
     const p = createApiPersistence('a1')
+    await p.loadAppState(FormType.DPIA)
     p.snapshotBaseline()
 
     expect(answerStore.answers[FormType.DPIA]['1.1']).toEqual({ value: 'uit sessie' })
     expect(answerStore.answers[FormType.DPIA]['del']).toBeUndefined()
   })
 
-  it('ignores malformed session JSON', async () => {
+  it('ignores malformed session JSON, and removes it', async () => {
     initStores()
     sessionStorage.setItem('pending:a1', '{not json')
+    mockGet.mockResolvedValueOnce(getResponse())
     const { createApiPersistence } = await loadModule()
     const p = createApiPersistence('a1')
+    await p.loadAppState(FormType.DPIA)
     expect(() => p.snapshotBaseline()).not.toThrow()
+    expect(sessionStorage.getItem('pending:a1')).toBeNull()
   })
 
   it('returns early when no pending session entry exists', async () => {
@@ -903,9 +921,10 @@ describe('saveAppState — error handling', () => {
     answerStore.answers[FormType.DPIA]['1.1'] = { value: 'verloren sessie', lastEditedAt: 't' }
     await p.saveAppState()
 
-    const raw = sessionStorage.getItem('pending:a1')
-    expect(raw).not.toBeNull()
-    expect(raw).toContain('1.1')
+    expect(JSON.parse(sessionStorage.getItem('pending:a1')!)).toEqual({
+      userId: 'user-sam',
+      entries: [['1.1', { key: '1.1', value: { value: 'verloren sessie', lastEditedAt: 't' }, base: null }]],
+    })
   })
 
   it('writes the list anew when a later save finds the session over again, with what waits by then', async () => {
@@ -1225,9 +1244,12 @@ describe('handleConflict (409) — auto-merge (no field overlap)', () => {
 
     await p.saveAppState()
     expect(p.conflictState.active).toBe(false)
-    expect(JSON.parse(sessionStorage.getItem('pending:a1')!)).toEqual([
-      ['1.1', { key: '1.1', value: { value: 'x', lastEditedAt: 't' } }],
-    ])
+    expect(JSON.parse(sessionStorage.getItem('pending:a1')!)).toEqual({
+      userId: 'user-sam',
+      entries: [
+        ['1.1', { key: '1.1', value: { value: 'x', lastEditedAt: 't' }, base: null }],
+      ],
+    })
     // The login takes it from here: this is no failed save, and nothing tries again.
     await vi.advanceTimersByTimeAsync(60_000)
     expect(mockUpdate).toHaveBeenCalledTimes(1)
@@ -1336,9 +1358,12 @@ describe('handleConflict (409) — auto-merge retry failures', () => {
     await p.saveAppState()
     expect(p.conflictState.active).toBe(false)
     // Only this user's edit: the server already holds what the colleague changed.
-    expect(JSON.parse(sessionStorage.getItem('pending:a1')!)).toEqual([
-      ['1.1', { key: '1.1', value: { value: 'mijn', lastEditedAt: 't' } }],
-    ])
+    expect(JSON.parse(sessionStorage.getItem('pending:a1')!)).toEqual({
+      userId: 'user-sam',
+      entries: [
+        ['1.1', { key: '1.1', value: { value: 'mijn', lastEditedAt: 't' }, base: null }],
+      ],
+    })
     // The login takes it from here: this is no failed save, and nothing tries again.
     await vi.advanceTimersByTimeAsync(60_000)
     expect(mockUpdate).toHaveBeenCalledTimes(2)
@@ -1621,10 +1646,13 @@ describe('handleConflict (409) — true conflict → dialog + resolution', () =>
 
     expect(p.sync.saveFailing.value).toBe(false)
     expect(console.error).not.toHaveBeenCalledWith('Failed to save resolved state:', expect.anything())
-    expect(JSON.parse(sessionStorage.getItem('pending:a1')!)).toEqual([
-      ['1.1', { key: '1.1', value: { value: 'mijn tekst', lastEditedAt: 't' } }],
-      ['completed.1', { key: 'completed.1', value: true }],
-    ])
+    expect(JSON.parse(sessionStorage.getItem('pending:a1')!)).toEqual({
+      userId: 'user-sam',
+      entries: [
+        ['1.1', { key: '1.1', value: { value: 'mijn tekst', lastEditedAt: 't' }, base: { value: 'collega tekst' } }],
+        ['completed.1', { key: 'completed.1', value: true, base: false }],
+      ],
+    })
   })
 
   it('clears an earlier save failure once the resolution lands', async () => {
@@ -2650,9 +2678,10 @@ describe('teardown stops late writes', () => {
     await saving
 
     // Read from the emptied stores, the entry would also say that 0.1 was cleared.
-    expect(JSON.parse(sessionStorage.getItem('pending:a1')!)).toEqual([
-      ['1.1', { key: '1.1', value: { value: 'net voor het weggaan', lastEditedAt: 't' } }],
-    ])
+    expect(JSON.parse(sessionStorage.getItem('pending:a1')!)).toEqual({
+      userId: 'user-sam',
+      entries: [['1.1', { key: '1.1', value: { value: 'net voor het weggaan', lastEditedAt: 't' }, base: null }]],
+    })
   })
 
   it('leaves the list of a later visit alone when the session expires on a request of the closed editor', async () => {
@@ -2786,7 +2815,10 @@ describe('an editor whose stores another editor has claimed', () => {
     answerStore.answers[FormType.DPIA] = { '0.1': { value: 'van de tweede beoordeling', lastEditedAt: 't' } }
   }
 
-  const ownEditOnly = [['1.1', { key: '1.1', value: { value: 'mijn', lastEditedAt: 't' } }]]
+  const ownEditOnly = {
+    userId: 'user-sam',
+    entries: [['1.1', { key: '1.1', value: { value: 'mijn', lastEditedAt: 't' }, base: null }]],
+  }
 
   it('keeps only its own edit when the session expires during a save, after the next editor took the stores', async () => {
     const { answerStore, createApiPersistence, first } = await twoEditors()
@@ -2855,9 +2887,10 @@ describe('an editor whose stores another editor has claimed', () => {
     await new Promise(resolve => setTimeout(resolve))
 
     // Not the answer the user gave up for the colleague's.
-    expect(JSON.parse(sessionStorage.getItem('pending:first')!)).toEqual([
-      ['0.1', { key: '0.1', value: { value: 'ook mijn', lastEditedAt: 't' } }],
-    ])
+    expect(JSON.parse(sessionStorage.getItem('pending:first')!)).toEqual({
+      userId: 'user-sam',
+      entries: [['0.1', { key: '0.1', value: { value: 'ook mijn', lastEditedAt: 't' }, base: null }]],
+    })
   })
 
   it('abandons a conflict merge when the next editor loads during the fetch', async () => {
@@ -3598,6 +3631,1281 @@ describe('the save queued behind a request follows the same rules', () => {
     await vi.advanceTimersByTimeAsync(4000)
 
     expect(mockUpdate).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('edits kept over a new login', () => {
+  // The page loads again after the login, with what the server holds by then.
+  async function afterTheLogin(
+    stored: string | null,
+    onServer: Record<string, unknown> = {},
+    completedOnServer: string[] = [],
+    save: () => Promise<unknown> = async () => ({ currentVersion: 5 }),
+  ) {
+    vi.useFakeTimers()
+    const fixtures = initStores()
+    if (stored !== null) sessionStorage.setItem('pending:a1', stored)
+    mockGet.mockResolvedValueOnce(getResponse({
+      currentVersion: 4,
+      state: { metadata: { createdAt: '2026-01-01', urn: 'urn:nl:dpia:3.0', completedTasks: completedOnServer }, answers: onServer },
+    }))
+    mockUpdate.mockImplementation(save)
+    const { createApiPersistence } = await loadModule()
+    const p = createApiPersistence('a1')
+    p.applyAppState((await p.loadAppState(FormType.DPIA))!)
+    p.snapshotBaseline()
+    const teardown = p.setupWatchers()
+    return { p, teardown, ...fixtures }
+  }
+
+  const answer = (value: string) => ({ value, lastEditedAt: 't' })
+  // An edit as it is kept: the value, and the value it was typed over.
+  const kept = (...edits: [key: string, value: unknown, base: unknown][]) => JSON.stringify({
+    userId: 'user-sam',
+    entries: edits.map(([key, value, base]) => [key, { key, value, base }]),
+  })
+  const keptEdit = [['1.1', { key: '1.1', value: answer('getypt voor het inloggen'), base: null }]]
+
+  it('are sent at once after it, and are out of the session as soon as they are back in the form', async () => {
+    let answerSave!: (value: unknown) => void
+    const stored = JSON.stringify({ userId: 'user-sam', entries: keptEdit })
+    const { p, teardown } = await afterTheLogin(stored, {}, [], () => new Promise((resolve) => { answerSave = resolve }))
+
+    // Nobody is typing, so there is nothing to wait out.
+    expect(mockUpdate).toHaveBeenCalledTimes(1)
+    expect(mockUpdate.mock.calls[0][1].answers['1.1'].value).toBe('getypt voor het inloggen')
+    expect(mockUpdate.mock.calls[0][2]).toEqual({ expectedVersion: 4 })
+    // From here they are unsent edits like any other: flagged, and no longer kept.
+    expect(p.sync.hasUnsavedChanges.value).toBe(true)
+    expect(sessionStorage.getItem('pending:a1')).toBeNull()
+
+    answerSave({ currentVersion: 5 })
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(p.sync.hasUnsavedChanges.value).toBe(false)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(mockUpdate).toHaveBeenCalledTimes(1)
+    teardown()
+  })
+
+  it('are unsent edits like any other when the save after the login fails: flagged and retried, not kept', async () => {
+    const save = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ currentVersion: 5 })
+    const { p, teardown } = await afterTheLogin(JSON.stringify({ userId: 'user-sam', entries: keptEdit }), {}, [], save)
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(sessionStorage.getItem('pending:a1')).toBeNull()
+    expect(p.sync.hasUnsavedChanges.value).toBe(true)
+
+    await vi.advanceTimersByTimeAsync(5_000)
+
+    expect(mockUpdate).toHaveBeenCalledTimes(2)
+    expect(p.sync.hasUnsavedChanges.value).toBe(false)
+    teardown()
+  })
+
+  it('do not come back at a next visit as the last text, when their save failed and they were typed over since', async () => {
+    const down = async () => { throw new MockApiError('Storing', 503) }
+    const first = await afterTheLogin(kept(['1.1', answer('versie 1'), { value: 'stond er' }]), { '1.1': { value: 'stond er' } }, [], down)
+    await vi.advanceTimersByTimeAsync(0)
+    first.answerStore.answers[FormType.DPIA]['1.1'] = answer('versie 2, verbeterd')
+    await nextTick()
+    first.p.flushSave()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(mockUpdate).toHaveBeenCalledTimes(2)
+    first.teardown()
+
+    setActivePinia(createPinia())
+    mockUpdate.mockReset()
+    const next = await afterTheLogin(null, { '1.1': { value: 'stond er' } })
+    await vi.advanceTimersByTimeAsync(60_000)
+
+    expect(next.answerStore.answers[FormType.DPIA]['1.1']).toEqual({ value: 'stond er' })
+    expect(mockUpdate).not.toHaveBeenCalled()
+    next.teardown()
+  })
+
+  it('come back once, not at every visit, when the server refuses them', async () => {
+    const refuse = async () => { throw new MockApiError('Geen rechten', 403) }
+    const first = await afterTheLogin(kept(['1.1', answer('van mij'), { value: 'stond er' }]), { '1.1': { value: 'stond er' } }, [], refuse)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(first.answerStore.answers[FormType.DPIA]['1.1']).toEqual(answer('van mij'))
+    expect(mockUpdate).toHaveBeenCalledTimes(1)
+    expect(first.p.sync.hasUnsavedChanges.value).toBe(true)
+    first.teardown()
+
+    setActivePinia(createPinia())
+    mockUpdate.mockReset()
+    const second = await afterTheLogin(null, { '1.1': { value: 'stond er' } }, [], refuse)
+    await vi.advanceTimersByTimeAsync(60_000)
+
+    expect(second.answerStore.answers[FormType.DPIA]['1.1']).toEqual({ value: 'stond er' })
+    expect(second.p.sync.hasUnsavedChanges.value).toBe(false)
+    expect(mockUpdate).not.toHaveBeenCalled()
+    second.teardown()
+  })
+
+  it('are kept again from what waits by then, when the session ends once more', async () => {
+    const down = async () => { throw new MockApiError('Storing', 503) }
+    const { answerStore, teardown } = await afterTheLogin(kept(['1.1', answer('versie 1'), { value: 'stond er' }]), { '1.1': { value: 'stond er' } }, [], down)
+    await vi.advanceTimersByTimeAsync(0)
+    answerStore.answers[FormType.DPIA]['1.1'] = answer('versie 2, verbeterd')
+    await nextTick()
+
+    mockSessionExpired.value = true
+    await nextTick()
+
+    expect(JSON.parse(sessionStorage.getItem('pending:a1')!)).toEqual({
+      userId: 'user-sam',
+      entries: [['1.1', { key: '1.1', value: answer('versie 2, verbeterd'), base: { value: 'stond er' } }]],
+    })
+    teardown()
+  })
+
+  it.each([
+    ['an entry that is not an edit', null],
+    ['an entry that is not a pair of a field and its edit', { 0: '1.1', 1: { key: '1.1', value: { value: 'x' }, base: null } }],
+    ['an entry without the name of its field', [{ key: '1.1', value: { value: 'x' }, base: null }]],
+    ['a field that is not named by a text', [5, { key: 5, value: { value: 'x' }, base: null }]],
+    ['an edit without a value', ['1.1', { key: '1.1' }]],
+    ['an edit filed under another field', ['1.1', { key: '0.1', value: { value: 'x' }, base: null }]],
+  ])('are dropped as a whole, not shown and not sent, when the list holds %s', async (_, unreadable) => {
+    const { p, answerStore, teardown } = await afterTheLogin(JSON.stringify({
+      userId: 'user-sam',
+      entries: [['0.1', { key: '0.1', value: { value: 'mijn titel' }, base: null }], unreadable],
+    }))
+
+    expect(answerStore.answers[FormType.DPIA]['0.1']).toBeUndefined()
+    expect(p.conflictState.active).toBe(false)
+    expect(sessionStorage.getItem('pending:a1')).toBeNull()
+    expect(p.sync.hasUnsavedChanges.value).toBe(false)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(mockUpdate).not.toHaveBeenCalled()
+    teardown()
+  })
+
+  describe('when the answers did not load after the login', () => {
+    const stored = JSON.stringify({
+      userId: 'user-sam',
+      entries: [
+        ['1.1', { key: '1.1', value: { value: 'van mij' }, base: { value: 'stond er' } }],
+        ['0.1', { key: '0.1', value: { value: 'mijn titel' }, base: null }],
+      ],
+    })
+
+    it('show in the form at once and stay in the session: nothing is asked or sent', async () => {
+      vi.useFakeTimers()
+      const { answerStore } = initStores()
+      sessionStorage.setItem('pending:a1', stored)
+      mockGet.mockRejectedValueOnce(new MockApiError('Storing', 503))
+      const { createApiPersistence } = await loadModule()
+      const p = createApiPersistence('a1')
+      expect(await p.loadAppState(FormType.DPIA)).toBeNull()
+      p.snapshotBaseline()
+      p.setupWatchers()
+
+      expect(answerStore.answers[FormType.DPIA]).toEqual({ '1.1': { value: 'van mij' }, '0.1': { value: 'mijn titel' } })
+      expect(sessionStorage.getItem('pending:a1')).toBe(stored)
+      expect(p.conflictState.active).toBe(false)
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(mockUpdate).not.toHaveBeenCalled()
+    })
+
+    it('do not show when they are of someone else, and go once a poll brings the answers', async () => {
+      const { p, answerStore } = await pageThatDidNotLoad(JSON.stringify({ ...JSON.parse(stored), userId: 'user-noor' }))
+      expect(answerStore.answers[FormType.DPIA]).toEqual({})
+      pollBrings({})
+
+      await p.sync.handleRemoteChange('0')
+      await vi.advanceTimersByTimeAsync(60_000)
+
+      expect(sessionStorage.getItem('pending:a1')).toBeNull()
+      expect(answerStore.answers[FormType.DPIA]).toEqual({})
+      expect(mockUpdate).not.toHaveBeenCalled()
+    })
+
+    async function pageThatDidNotLoad(list = stored) {
+      vi.useFakeTimers()
+      const fixtures = initStores()
+      sessionStorage.setItem('pending:a1', list)
+      mockGet.mockRejectedValueOnce(new MockApiError('Storing', 503))
+      const { createApiPersistence } = await loadModule()
+      const p = createApiPersistence('a1')
+      await p.loadAppState(FormType.DPIA)
+      p.snapshotBaseline()
+      p.setupWatchers()
+      mockUpdate.mockResolvedValue({ currentVersion: 5 })
+      return { p, ...fixtures }
+    }
+    // A colleague saves, and the poll that follows does reach the server.
+    const pollBrings = (answers: Record<string, unknown>) => mockGet.mockResolvedValueOnce(getResponse({
+      currentVersion: 4,
+      state: { metadata: { createdAt: '2026-01-01', urn: 'urn:nl:dpia:3.0' }, answers },
+    }))
+
+    it('stay there through a save pass and a new end of the session on the page that did not load', async () => {
+      const { p, answerStore, taskStore } = await pageThatDidNotLoad()
+
+      // A save pass, as any write to the stores sets off. It has no version to send
+      // against, and the list is held.
+      taskStore.toggleCompleteForTaskId('1')
+      await nextTick()
+      taskStore.toggleCompleteForTaskId('1')
+      await nextTick()
+      await vi.advanceTimersByTimeAsync(500)
+      expect(p.sync.hasUnsavedChanges.value).toBe(true)
+      expect(sessionStorage.getItem('pending:a1')).toBe(stored)
+
+      // What is typed in a form without its answers does not replace what was kept.
+      answerStore.answers[FormType.DPIA]['2.1.1[0]'] = { value: 'toch getypt' }
+      await nextTick()
+      mockSessionExpired.value = true
+      await nextTick()
+      expect(sessionStorage.getItem('pending:a1')).toBe(stored)
+    })
+
+    it('stay in the session through a save pass that finds nothing unsent, when all they did was take a tick back', async () => {
+      const list = kept(['completed.1', false, true])
+      const { p, taskStore } = await pageThatDidNotLoad(list)
+
+      taskStore.toggleCompleteForTaskId('0')
+      await nextTick()
+      taskStore.toggleCompleteForTaskId('0')
+      await nextTick()
+      await vi.advanceTimersByTimeAsync(500)
+
+      expect(p.sync.hasUnsavedChanges.value).toBe(false)
+      expect(sessionStorage.getItem('pending:a1')).toBe(list)
+    })
+
+    it('are settled once a poll brings the answers: back over what the poll wrote, sent at once and out of the session', async () => {
+      const { p, answerStore } = await pageThatDidNotLoad()
+      pollBrings({ '1.1': { value: 'stond er' } })
+
+      await p.sync.handleRemoteChange('0')
+
+      expect(answerStore.answers[FormType.DPIA]).toEqual({ '1.1': { value: 'van mij' }, '0.1': { value: 'mijn titel' } })
+      expect(sessionStorage.getItem('pending:a1')).toBeNull()
+      expect(mockUpdate).toHaveBeenCalledTimes(1)
+      expect(mockUpdate.mock.calls[0][1].answers).toEqual({ '1.1': { value: 'van mij' }, '0.1': { value: 'mijn titel' } })
+      expect(mockUpdate.mock.calls[0][2]).toEqual({ expectedVersion: 4 })
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(mockUpdate).toHaveBeenCalledTimes(1)
+      expect(p.sync.hasUnsavedChanges.value).toBe(false)
+    })
+
+    it('are read as well when the poll finds a form that holds no answers', async () => {
+      const { p } = await pageThatDidNotLoad(kept(['0.1', answer('mijn titel'), null]))
+      pollBrings({})
+
+      await p.sync.handleRemoteChange('0')
+
+      expect(sessionStorage.getItem('pending:a1')).toBeNull()
+      expect(mockUpdate).toHaveBeenCalledTimes(1)
+      expect(mockUpdate.mock.calls[0][1].answers).toEqual({ '0.1': answer('mijn titel') })
+    })
+
+    it('no longer hold back what is typed after that, when the session ends again', async () => {
+      const { p, answerStore } = await pageThatDidNotLoad()
+      pollBrings({ '1.1': { value: 'stond er' } })
+      await p.sync.handleRemoteChange('0')
+      await vi.advanceTimersByTimeAsync(500)
+
+      answerStore.answers[FormType.DPIA]['2.1.1[0]'] = { value: 'daarna getypt' }
+      await nextTick()
+      mockSessionExpired.value = true
+      await nextTick()
+
+      expect(JSON.parse(sessionStorage.getItem('pending:a1')!).entries).toEqual([
+        ['2.1.1[0]', { key: '2.1.1[0]', value: { value: 'daarna getypt' }, base: null }],
+      ])
+    })
+
+    it('ask, once a poll brings the answers, where a colleague changed the field', async () => {
+      const { p, answerStore } = await pageThatDidNotLoad()
+      pollBrings({ '1.1': { value: 'van een collega' } })
+
+      await p.sync.handleRemoteChange('0')
+
+      expect(p.conflictState.active).toBe(true)
+      expect(p.conflictState.fields.map(f => [f.fieldId, f.myFormatted, f.theirFormatted])).toEqual([['1.1', 'van mij', 'van een collega']])
+      expect(answerStore.answers[FormType.DPIA]).toEqual({ '1.1': { value: 'van een collega' }, '0.1': { value: 'mijn titel' } })
+      expect(sessionStorage.getItem('pending:a1')).toBe(stored)
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(mockUpdate).not.toHaveBeenCalled()
+
+      p.conflictState.resolve(new Map([['1.1', 'mine']]))
+
+      expect(sessionStorage.getItem('pending:a1')).toBeNull()
+      expect(mockUpdate).toHaveBeenCalledTimes(1)
+      expect(mockUpdate.mock.calls[0][1].answers).toEqual({ '1.1': { value: 'van mij' }, '0.1': { value: 'mijn titel' } })
+    })
+
+    it('go into the form as they are where the poll holds a value back for the open section, which asks before anything is sent', async () => {
+      const { p, answerStore } = await pageThatDidNotLoad(kept(
+        ['1.1', { value: 'van mij' }, { value: 'stond er' }],
+        ['0.1', { value: 'mijn titel' }, { value: 'titel' }],
+      ))
+      pollBrings({ '1.1': { value: 'van een collega' }, '0.1': { value: 'titel van een collega' } })
+
+      // Section 0 is open: its value waits for [Bijwerken], the other one is taken in.
+      await p.sync.handleRemoteChange('0')
+
+      expect(p.conflictState.fields.map(f => f.fieldId)).toEqual(['1.1'])
+      expect(answerStore.answers[FormType.DPIA]['0.1']).toEqual({ value: 'mijn titel' })
+      // [Bijwerken] behind the question does not replace it.
+      expect(await p.sync.applyDeferredChanges()).toBe('stale')
+      expect(p.conflictState.fields.map(f => f.fieldId)).toEqual(['1.1'])
+
+      p.conflictState.resolve(new Map([['1.1', 'mine']]))
+      await vi.advanceTimersByTimeAsync(0)
+
+      // The save takes the value that was held back in first, and that asks about the title.
+      expect(p.conflictState.active).toBe(true)
+      expect(p.conflictState.fields.map(f => [f.fieldId, f.myFormatted, f.theirFormatted])).toEqual([['0.1', 'mijn titel', 'titel van een collega']])
+      expect(mockUpdate).not.toHaveBeenCalled()
+
+      p.conflictState.resolve(new Map([['0.1', 'mine']]))
+      await vi.advanceTimersByTimeAsync(500)
+
+      expect(mockUpdate).toHaveBeenCalledTimes(1)
+      expect(mockUpdate.mock.calls[0][1].answers).toEqual({ '1.1': { value: 'van mij' }, '0.1': { value: 'mijn titel' } })
+    })
+
+    it('are what the form holds when the answers come: typed over on the page that did not load', async () => {
+      const { p, answerStore } = await pageThatDidNotLoad(kept(
+        ['1.1', answer('bewaard, ouder'), null],
+        ['0.1', answer('mijn titel'), null],
+      ))
+      answerStore.answers[FormType.DPIA]['1.1'] = answer('na het inloggen getypt')
+      await nextTick()
+      pollBrings({})
+
+      await p.sync.handleRemoteChange('1')
+      await vi.advanceTimersByTimeAsync(60_000)
+
+      expect(answerStore.answers[FormType.DPIA]['1.1']).toEqual(answer('na het inloggen getypt'))
+      expect(sessionStorage.getItem('pending:a1')).toBeNull()
+      expect(mockUpdate.mock.calls.map(call => call[1].answers)).toEqual([
+        { '1.1': answer('na het inloggen getypt'), '0.1': answer('mijn titel') },
+      ])
+    })
+
+    it('leave what was typed over them to the ordinary question, where the poll holds the value of that field back', async () => {
+      const { p, answerStore } = await pageThatDidNotLoad(kept(['1.1', answer('bewaard, ouder'), { value: 'stond er' }]))
+      answerStore.answers[FormType.DPIA]['1.1'] = answer('na het inloggen getypt')
+      await nextTick()
+      await vi.advanceTimersByTimeAsync(1000)
+      pollBrings({ '1.1': { value: 'stond er' } })
+
+      await p.sync.handleRemoteChange('1')
+      await vi.advanceTimersByTimeAsync(500)
+
+      expect(p.conflictState.fields.map(f => [f.fieldId, f.myFormatted, f.theirFormatted])).toEqual([['1.1', 'na het inloggen getypt', 'stond er']])
+      expect(sessionStorage.getItem('pending:a1')).toBeNull()
+      expect(mockUpdate).not.toHaveBeenCalled()
+
+      p.conflictState.resolve(new Map([['1.1', 'mine']]))
+      await vi.advanceTimersByTimeAsync(500)
+
+      expect(mockUpdate.mock.calls.map(call => call[1].answers)).toEqual([{ '1.1': answer('na het inloggen getypt') }])
+    })
+
+    it('are asked about as the form holds them, where a colleague changed a field that was typed over since', async () => {
+      const { p, answerStore } = await pageThatDidNotLoad()
+      answerStore.answers[FormType.DPIA]['1.1'] = answer('na het inloggen getypt')
+      await nextTick()
+      pollBrings({ '1.1': { value: 'van een collega' } })
+
+      await p.sync.handleRemoteChange('0')
+
+      expect(p.conflictState.fields.map(f => [f.fieldId, f.myFormatted, f.theirFormatted])).toEqual([['1.1', 'na het inloggen getypt', 'van een collega']])
+      p.conflictState.resolve(new Map([['1.1', 'mine']]))
+      expect(mockUpdate.mock.calls.map(call => call[1].answers)).toEqual([
+        { '1.1': answer('na het inloggen getypt'), '0.1': { value: 'mijn titel' } },
+      ])
+    })
+
+    it('stay emptied where the user emptied the field on the page that did not load', async () => {
+      const { p, answerStore, taskStore } = await pageThatDidNotLoad(kept(
+        ['1.1', answer('van mij'), { value: 'stond er' }],
+        ['completed.1', true, false],
+      ))
+      expect(taskStore.completedRootTaskIds[FormType.DPIA].has('1')).toBe(true)
+      answerStore.answers[FormType.DPIA]['1.1'] = answer('')
+      taskStore.toggleCompleteForTaskId('1')
+      await nextTick()
+      pollBrings({ '1.1': { value: 'stond er' } })
+
+      await p.sync.handleRemoteChange('0')
+      await vi.advanceTimersByTimeAsync(60_000)
+
+      expect(p.conflictState.active).toBe(false)
+      expect(sessionStorage.getItem('pending:a1')).toBeNull()
+      expect(mockUpdate.mock.calls.map(call => [call[1].answers, call[1].metadata.completedTasks])).toEqual([
+        [{ '1.1': answer('') }, undefined],
+      ])
+    })
+
+    it('send a tick that shows on the page that did not load, also after it was taken back and set again there', async () => {
+      const { p, taskStore } = await pageThatDidNotLoad(kept(['completed.1', true, false]))
+      expect(taskStore.completedRootTaskIds[FormType.DPIA].has('1')).toBe(true)
+      taskStore.toggleCompleteForTaskId('1')
+      await nextTick()
+      taskStore.toggleCompleteForTaskId('1')
+      await nextTick()
+      pollBrings({ '0.1': { value: 'titel van een collega' } })
+
+      await p.sync.handleRemoteChange('1')
+      await vi.advanceTimersByTimeAsync(60_000)
+
+      expect(taskStore.completedRootTaskIds[FormType.DPIA].has('1')).toBe(true)
+      expect(sessionStorage.getItem('pending:a1')).toBeNull()
+      expect(mockUpdate.mock.calls.map(call => call[1].metadata.completedTasks)).toEqual([['1']])
+    })
+
+    it('are sent as a removal where the answer is gone from the form, as after a picture is removed there', async () => {
+      const { p, answerStore } = await pageThatDidNotLoad()
+      delete answerStore.answers[FormType.DPIA]['1.1']
+      await nextTick()
+      pollBrings({ '1.1': { value: 'stond er' } })
+
+      await p.sync.handleRemoteChange('0')
+      await vi.advanceTimersByTimeAsync(60_000)
+
+      expect(p.conflictState.active).toBe(false)
+      expect(sessionStorage.getItem('pending:a1')).toBeNull()
+      expect(answerStore.answers[FormType.DPIA]).toEqual({ '0.1': { value: 'mijn titel' } })
+      expect(mockUpdate.mock.calls.map(call => [call[1].answers, call[2]])).toEqual([
+        [{ '0.1': { value: 'mijn titel' } }, { expectedVersion: 4 }],
+      ])
+      expect(p.sync.hasUnsavedChanges.value).toBe(false)
+    })
+
+    describe('where the answer is gone from the form and a colleague changed the field', () => {
+      async function askedAboutARemovedAnswer() {
+        const fixtures = await pageThatDidNotLoad(kept(['1.1', answer('van mij'), { value: 'stond er' }]))
+        delete fixtures.answerStore.answers[FormType.DPIA]['1.1']
+        await nextTick()
+        pollBrings({ '1.1': { value: 'van een collega' } })
+        await fixtures.p.sync.handleRemoteChange('0')
+        expect(fixtures.p.conflictState.fields.map(f => [f.fieldId, f.myFormatted, f.theirFormatted])).toEqual([['1.1', 'Leeg', 'van een collega']])
+        expect(mockUpdate).not.toHaveBeenCalled()
+        return fixtures
+      }
+
+      it('send the removal when the user keeps the own value', async () => {
+        const { p, answerStore } = await askedAboutARemovedAnswer()
+
+        p.conflictState.resolve(new Map([['1.1', 'mine']]))
+        await vi.advanceTimersByTimeAsync(60_000)
+
+        expect(answerStore.answers[FormType.DPIA]).toEqual({})
+        expect(sessionStorage.getItem('pending:a1')).toBeNull()
+        expect(mockUpdate.mock.calls.map(call => [call[1].answers, call[2]])).toEqual([[{}, { expectedVersion: 4 }]])
+        expect(p.sync.hasUnsavedChanges.value).toBe(false)
+      })
+
+      it('send nothing when the user takes the value of the colleague', async () => {
+        const { p, answerStore } = await askedAboutARemovedAnswer()
+
+        p.conflictState.resolve(new Map([['1.1', 'theirs']]))
+        await vi.advanceTimersByTimeAsync(60_000)
+
+        expect(answerStore.answers[FormType.DPIA]).toEqual({ '1.1': { value: 'van een collega' } })
+        expect(sessionStorage.getItem('pending:a1')).toBeNull()
+        expect(mockUpdate).not.toHaveBeenCalled()
+        expect(p.sync.hasUnsavedChanges.value).toBe(false)
+      })
+    })
+
+    describe('where a colleague emptied the field and the server holds nothing for it', () => {
+      async function askedAboutAnEmptiedField() {
+        const fixtures = await pageThatDidNotLoad(kept(['1.1', answer('van mij'), { value: 'stond er' }]))
+        pollBrings({})
+        await fixtures.p.sync.handleRemoteChange('0')
+        expect(fixtures.p.conflictState.fields.map(f => [f.fieldId, f.myFormatted, f.theirFormatted])).toEqual([['1.1', 'van mij', 'Leeg']])
+        // Behind the question the form holds what the server has, as on a page that loaded.
+        expect(fixtures.answerStore.answers[FormType.DPIA]).toEqual({})
+        return fixtures
+      }
+
+      it('send nothing when the user takes the value of the colleague', async () => {
+        const { p, answerStore } = await askedAboutAnEmptiedField()
+
+        p.conflictState.resolve(new Map([['1.1', 'theirs']]))
+        await vi.advanceTimersByTimeAsync(60_000)
+
+        expect(answerStore.answers[FormType.DPIA]).toEqual({})
+        expect(sessionStorage.getItem('pending:a1')).toBeNull()
+        expect(mockUpdate).not.toHaveBeenCalled()
+        expect(p.sync.hasUnsavedChanges.value).toBe(false)
+      })
+
+      it('are sent when the user keeps the own value', async () => {
+        const { p } = await askedAboutAnEmptiedField()
+
+        p.conflictState.resolve(new Map([['1.1', 'mine']]))
+
+        expect(mockUpdate.mock.calls.map(call => call[1].answers)).toEqual([{ '1.1': answer('van mij') }])
+      })
+    })
+
+    it('start no save for a tick taken back in the open section, so the tick of the server stays held back', async () => {
+      const { p, taskStore } = await pageThatDidNotLoad(kept(['completed.0', false, true]))
+      mockGet.mockResolvedValueOnce(getResponse({
+        currentVersion: 4,
+        state: { metadata: { createdAt: '2026-01-01', urn: 'urn:nl:dpia:3.0', completedTasks: ['0'] }, answers: {} },
+      }))
+
+      await p.sync.handleRemoteChange('0')
+      await vi.advanceTimersByTimeAsync(60_000)
+
+      expect(sessionStorage.getItem('pending:a1')).toBeNull()
+      expect(p.sync.hasDeferredChanges()).toBe(true)
+      expect(taskStore.completedRootTaskIds[FormType.DPIA].has('0')).toBe(false)
+      expect(p.sync.hasUnsavedChanges.value).toBe(false)
+      expect(mockUpdate).not.toHaveBeenCalled()
+    })
+
+    it('start no save when nothing of them is left to put back, so a value held back for the open section stays held back', async () => {
+      // The tick was taken back before the login, and the server holds no tick either.
+      const { p, answerStore } = await pageThatDidNotLoad(kept(['completed.1', false, true]))
+      pollBrings({ '0.1': { value: 'titel van een collega' } })
+
+      await p.sync.handleRemoteChange('0')
+      await vi.advanceTimersByTimeAsync(60_000)
+
+      expect(sessionStorage.getItem('pending:a1')).toBeNull()
+      expect(p.sync.hasDeferredChanges()).toBe(true)
+      expect(answerStore.answers[FormType.DPIA]['0.1']).toBeUndefined()
+      expect(p.sync.hasUnsavedChanges.value).toBe(false)
+      expect(mockUpdate).not.toHaveBeenCalled()
+    })
+
+    it('do not hold back what a page that did not load keeps of its own, when the session held nothing', async () => {
+      vi.useFakeTimers()
+      const { answerStore } = initStores()
+      mockGet.mockRejectedValueOnce(new MockApiError('Storing', 503))
+      const { createApiPersistence } = await loadModule()
+      const p = createApiPersistence('a1')
+      await p.loadAppState(FormType.DPIA)
+      p.snapshotBaseline()
+      p.setupWatchers()
+
+      answerStore.answers[FormType.DPIA]['1.1'] = { value: 'getypt' }
+      await nextTick()
+      mockSessionExpired.value = true
+      await nextTick()
+
+      expect(JSON.parse(sessionStorage.getItem('pending:a1')!).entries).toEqual([
+        ['1.1', { key: '1.1', value: { value: 'getypt' }, base: null }],
+      ])
+    })
+
+    it('are put back and sent by the next load that works', async () => {
+      initStores()
+      sessionStorage.setItem('pending:a1', stored)
+      mockGet.mockRejectedValueOnce(new MockApiError('Storing', 503))
+      const { createApiPersistence } = await loadModule()
+      const failed = createApiPersistence('a1')
+      await failed.loadAppState(FormType.DPIA)
+      failed.snapshotBaseline()
+
+      setActivePinia(createPinia())
+      const { teardown } = await afterTheLogin(null, { '1.1': { value: 'stond er' } })
+
+      expect(mockUpdate).toHaveBeenCalledTimes(1)
+      expect(mockUpdate.mock.calls[0][1].answers).toEqual({ '1.1': { value: 'van mij' }, '0.1': { value: 'mijn titel' } })
+      teardown()
+    })
+  })
+
+  it('are dropped, not shown and not sent, when an older version of the app kept them as a bare list that names nobody', async () => {
+    const { p, answerStore, teardown } = await afterTheLogin(JSON.stringify(keptEdit))
+
+    expect(answerStore.answers[FormType.DPIA]['1.1']).toBeUndefined()
+    expect(sessionStorage.getItem('pending:a1')).toBeNull()
+    expect(p.sync.hasUnsavedChanges.value).toBe(false)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(mockUpdate).not.toHaveBeenCalled()
+    teardown()
+  })
+
+  it.each([
+    ['someone else signed in in this tab', { id: 'user-noor' }, 'user-sam'],
+    ['nobody is known to be signed in', null, 'user-sam'],
+    ['they were kept without a person and nobody is known to be signed in', null, undefined],
+  ])('are dropped, not shown and not sent, when %s', async (_, signedIn, keptBy) => {
+    mockUser.value = signedIn
+    const { p, answerStore, teardown } = await afterTheLogin(JSON.stringify({ userId: keptBy, entries: keptEdit }))
+
+    expect(answerStore.answers[FormType.DPIA]['1.1']).toBeUndefined()
+    expect(sessionStorage.getItem('pending:a1')).toBeNull()
+    expect(p.sync.hasUnsavedChanges.value).toBe(false)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(mockUpdate).not.toHaveBeenCalled()
+    teardown()
+  })
+
+  it.each([
+    ['held nothing', null],
+    ['held an empty list', '[]'],
+    ['held an empty list of this person', '{"userId":"user-sam","entries":[]}'],
+    ['held something that is not a list of edits', '{"userId":"user-sam"}'],
+    ['held nothing readable', 'null'],
+  ])('schedule no save when the session %s', async (_, stored) => {
+    const { p, teardown } = await afterTheLogin(stored)
+
+    expect(sessionStorage.getItem('pending:a1')).toBeNull()
+    expect(p.sync.hasUnsavedChanges.value).toBe(false)
+    expect(vi.getTimerCount()).toBe(0)
+    teardown()
+  })
+
+  it('go into the session with the value they were typed over', async () => {
+    const { answerStore, taskStore, teardown } = await afterTheLogin(null, { '1.1': { value: 'stond er', lastEditedAt: 'eerder' } })
+    mockUpdate.mockReset()
+    mockUpdate.mockRejectedValueOnce(new MockSessionExpiredError())
+
+    answerStore.answers[FormType.DPIA]['1.1'] = answer('van mij')
+    answerStore.answers[FormType.DPIA]['0.1'] = answer('nieuw')
+    taskStore.toggleCompleteForTaskId('1')
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(500)
+
+    expect(JSON.parse(sessionStorage.getItem('pending:a1')!).entries).toEqual([
+      ['1.1', { key: '1.1', value: answer('van mij'), base: { value: 'stond er', lastEditedAt: 'eerder' } }],
+      ['0.1', { key: '0.1', value: answer('nieuw'), base: null }],
+      ['completed.1', { key: 'completed.1', value: true, base: false }],
+    ])
+    teardown()
+  })
+
+  describe('when a colleague saved while this user was signed out', () => {
+    it('do not overwrite what the colleague typed in the same field: from the expiry to the page after the login', async () => {
+      const before = await afterTheLogin(null, { '1.1': { value: 'stond er', lastEditedAt: 'eerder' } })
+      mockUpdate.mockReset()
+      mockUpdate.mockRejectedValueOnce(new MockSessionExpiredError())
+      before.answerStore.answers[FormType.DPIA]['1.1'] = answer('van mij')
+      await nextTick()
+      await vi.advanceTimersByTimeAsync(500)
+      before.teardown()
+      const stored = sessionStorage.getItem('pending:a1')
+      expect(stored).not.toBeNull()
+
+      setActivePinia(createPinia())
+      mockUpdate.mockReset()
+      const { p, answerStore, teardown } = await afterTheLogin(stored, { '1.1': { value: 'van een collega', lastEditedAt: 'later' } })
+
+      expect(answerStore.answers[FormType.DPIA]['1.1'].value).toBe('van een collega')
+      expect(p.conflictState.active).toBe(true)
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(mockUpdate).not.toHaveBeenCalled()
+      teardown()
+    })
+
+    it('are put back and sent when the server still holds what they were typed over', async () => {
+      const onServer = { '1.1': { value: 'stond er', lastEditedAt: 'eerder' }, '0.1': { value: 'titel', lastEditedAt: 'eerder' } }
+      const { p, answerStore, taskStore, teardown } = await afterTheLogin(kept(
+        ['1.1', answer('van mij'), { value: 'stond er', lastEditedAt: 'eerder' }],
+        ['0.1', null, { value: 'titel', lastEditedAt: 'eerder' }],
+        ['completed.1', true, false],
+        ['completed.0', false, true],
+      ), onServer, ['0'])
+
+      expect(p.conflictState.active).toBe(false)
+      expect(answerStore.answers[FormType.DPIA]['1.1']).toEqual(answer('van mij'))
+      expect(answerStore.answers[FormType.DPIA]['0.1']).toBeUndefined()
+      expect(taskStore.completedRootTaskIds[FormType.DPIA].has('1')).toBe(true)
+      expect(taskStore.completedRootTaskIds[FormType.DPIA].has('0')).toBe(false)
+
+      expect(mockUpdate).toHaveBeenCalledTimes(1)
+      expect(mockUpdate.mock.calls[0][1].answers).toEqual({ '1.1': answer('van mij') })
+      expect(mockUpdate.mock.calls[0][1].metadata.completedTasks).toEqual(['1'])
+      expect(mockUpdate.mock.calls[0][2]).toEqual({ expectedVersion: 4 })
+      teardown()
+    })
+
+    it('ask which value to keep where the colleague changed the same field, and nothing is sent until then', async () => {
+      const stored = kept(['1.1', answer('van mij'), { value: 'stond er' }], ['0.1', answer('mijn titel'), null])
+      const { p, answerStore, teardown } = await afterTheLogin(stored, { '1.1': { value: 'van een collega' } })
+
+      expect(p.conflictState.active).toBe(true)
+      expect(p.conflictState.fields).toEqual([{
+        fieldId: '1.1',
+        label: '1.1. Beschrijf de verwerking',
+        myValue: answer('van mij'),
+        theirValue: { value: 'van een collega' },
+        myFormatted: 'van mij',
+        theirFormatted: 'van een collega',
+      }])
+      // The field shows what the server holds, the edit nobody else touched is back.
+      expect(answerStore.answers[FormType.DPIA]['1.1']).toEqual({ value: 'van een collega' })
+      expect(answerStore.answers[FormType.DPIA]['0.1']).toEqual(answer('mijn titel'))
+      expect(p.sync.hasUnsavedChanges.value).toBe(true)
+      // The value this user typed is in no store while the question is open.
+      expect(sessionStorage.getItem('pending:a1')).toBe(stored)
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(mockUpdate).not.toHaveBeenCalled()
+      teardown()
+    })
+
+    it('ask again when the page loads again before the user has chosen', async () => {
+      const first = await afterTheLogin(
+        kept(['1.1', answer('van mij'), { value: 'stond er' }], ['0.1', answer('mijn titel'), null]),
+        { '1.1': { value: 'van een collega' } },
+      )
+      first.teardown()
+
+      setActivePinia(createPinia())
+      const { p, answerStore, teardown } = await afterTheLogin(null, { '1.1': { value: 'van een collega' } })
+
+      expect(p.conflictState.active).toBe(true)
+      expect(p.conflictState.fields.map(field => [field.fieldId, field.myValue])).toEqual([['1.1', answer('van mij')]])
+      expect(answerStore.answers[FormType.DPIA]['0.1']).toEqual(answer('mijn titel'))
+      expect(mockUpdate).not.toHaveBeenCalled()
+      teardown()
+    })
+
+    it('are not replaced in the session when the session ends again while the question is open', async () => {
+      const stored = kept(['1.1', answer('van mij'), { value: 'stond er' }], ['0.1', answer('mijn titel'), null])
+      const { teardown } = await afterTheLogin(stored, { '1.1': { value: 'van een collega' } })
+
+      mockSessionExpired.value = true
+      await nextTick()
+
+      expect(sessionStorage.getItem('pending:a1')).toBe(stored)
+      teardown()
+    })
+
+    it('send nothing while the question is open, whatever asks for a save', async () => {
+      const { p, answerStore, teardown } = await afterTheLogin(
+        kept(['1.1', answer('van mij'), { value: 'stond er' }], ['0.1', answer('mijn titel'), null]),
+        { '1.1': { value: 'van een collega' } },
+      )
+      const question = p.conflictState.fields
+
+      // A write to the stores, as when an edit that was put back hides a question that depends on it.
+      answerStore.answers[FormType.DPIA]['2.1.1[0]'] = answer('intussen geschreven')
+      await nextTick()
+      await vi.advanceTimersByTimeAsync(500)
+      answerStore.answers[FormType.DPIA]['2.1.2[0]'] = answer('en nog iets')
+      await nextTick()
+      p.flushSave()
+      await p.saveAppState()
+      await p.sync.retrySaveNow()
+      await vi.advanceTimersByTimeAsync(60_000)
+
+      expect(mockUpdate).not.toHaveBeenCalled()
+      expect(mockGet).toHaveBeenCalledTimes(1)
+      expect(p.conflictState.active).toBe(true)
+      expect(p.conflictState.fields).toBe(question)
+
+      p.conflictState.resolve(new Map([['1.1', 'mine']]))
+
+      expect(mockUpdate).toHaveBeenCalledTimes(1)
+      expect(mockUpdate.mock.calls[0][1].answers).toEqual({
+        '1.1': answer('van mij'),
+        '0.1': answer('mijn titel'),
+        '2.1': [{ _index: 0, '2.1.1': answer('intussen geschreven'), '2.1.2': answer('en nog iets') }],
+      })
+      teardown()
+    })
+
+    it('are not sent against a state that a poll fetched behind the open question', async () => {
+      vi.useFakeTimers()
+      const { answerStore } = initStores()
+      sessionStorage.setItem('pending:a1', kept(['1.1', answer('van mij'), { value: 'stond er' }]))
+      const serverHolds = (version: number, value: string) => getResponse({
+        currentVersion: version,
+        state: { metadata: { createdAt: '2026-01-01', urn: 'urn:nl:dpia:3.0' }, answers: { '1.1': { value }, '0.1': { value: `titel ${version}` } } },
+      })
+      mockGet.mockResolvedValueOnce(serverHolds(4, 'van een collega'))
+      mockUpdate.mockResolvedValue({ currentVersion: 6 })
+      const { createApiPersistence } = await loadModule()
+      const p = createApiPersistence('a1')
+      p.applyAppState((await p.loadAppState(FormType.DPIA))!)
+      // The poll is under way when the form is ready and the question opens.
+      let answerPoll!: (value: unknown) => void
+      mockGet.mockReturnValueOnce(new Promise((resolve) => { answerPoll = resolve }))
+      const poll = p.sync.handleRemoteChange('1')
+      await vi.advanceTimersByTimeAsync(0)
+      p.snapshotBaseline()
+      p.setupWatchers()
+      expect(p.conflictState.fields.map(field => field.theirFormatted)).toEqual(['van een collega'])
+
+      answerPoll(serverHolds(5, 'nieuwer van een collega'))
+      const result = await poll
+
+      expect(result).toMatchObject({ backgroundMerged: 0, activeSectionChanges: [] })
+      expect(p.sync.knownVersion.value).toBe(4)
+      expect(answerStore.answers[FormType.DPIA]['0.1']).toEqual({ value: 'titel 4' })
+      expect(p.sync.hasDeferredChanges()).toBe(false)
+
+      // The choice is about the value the dialog showed, so it goes out against that version.
+      p.conflictState.resolve(new Map([['1.1', 'mine']]))
+      expect(mockUpdate.mock.calls[0][2]).toEqual({ expectedVersion: 4 })
+    })
+
+    it('leave the session at the choice, so a page that loads again asks nothing and sends nothing', async () => {
+      const { p, teardown } = await afterTheLogin(
+        kept(['1.1', answer('van mij'), { value: 'stond er' }], ['0.1', answer('mijn titel'), null]),
+        { '1.1': { value: 'van een collega' } },
+        [],
+        async () => { throw new Error('offline') },
+      )
+
+      p.conflictState.resolve(new Map([['1.1', 'mine']]))
+      await vi.advanceTimersByTimeAsync(0)
+
+      expect(sessionStorage.getItem('pending:a1')).toBeNull()
+      expect(p.sync.hasUnsavedChanges.value).toBe(true)
+      teardown()
+
+      setActivePinia(createPinia())
+      mockUpdate.mockReset()
+      const again = await afterTheLogin(null, { '1.1': { value: 'van een collega' } })
+
+      expect(again.p.conflictState.active).toBe(false)
+      expect(mockUpdate).not.toHaveBeenCalled()
+      again.teardown()
+    })
+
+    it('are kept again without the value the user gave up, when the session ends after the choice', async () => {
+      const { p, teardown } = await afterTheLogin(
+        kept(['1.1', answer('van mij'), { value: 'stond er' }], ['0.1', answer('mijn titel'), null]),
+        { '1.1': { value: 'van een collega' } },
+        [],
+        async () => { throw new Error('offline') },
+      )
+
+      p.conflictState.resolve(new Map([['1.1', 'theirs']]))
+      await vi.advanceTimersByTimeAsync(0)
+      mockSessionExpired.value = true
+      await nextTick()
+
+      expect(JSON.parse(sessionStorage.getItem('pending:a1')!).entries).toEqual([
+        ['0.1', { key: '0.1', value: answer('mijn titel'), base: null }],
+      ])
+      teardown()
+    })
+
+    it('send the value of this user once it is chosen, together with the edits nobody else touched', async () => {
+      const { p, answerStore, teardown } = await afterTheLogin(
+        kept(['1.1', answer('van mij'), { value: 'stond er' }], ['0.1', answer('mijn titel'), null]),
+        { '1.1': { value: 'van een collega' } },
+      )
+
+      p.conflictState.resolve(new Map([['1.1', 'mine']]))
+
+      expect(p.conflictState.active).toBe(false)
+      expect(answerStore.answers[FormType.DPIA]['1.1']).toEqual(answer('van mij'))
+      // At once: the choice is the user's go-ahead, there is no typing to wait out.
+      expect(mockUpdate).toHaveBeenCalledTimes(1)
+      expect(mockUpdate.mock.calls[0][1].answers).toEqual({ '1.1': answer('van mij'), '0.1': answer('mijn titel') })
+      expect(mockUpdate.mock.calls[0][2]).toEqual({ expectedVersion: 4 })
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(mockUpdate).toHaveBeenCalledTimes(1)
+      expect(p.sync.hasUnsavedChanges.value).toBe(false)
+      teardown()
+    })
+
+    it('keep the value of the colleague when that is chosen, and still send the edits nobody else touched', async () => {
+      const { p, answerStore, teardown } = await afterTheLogin(
+        kept(['1.1', answer('van mij'), { value: 'stond er' }], ['0.1', answer('mijn titel'), null]),
+        { '1.1': { value: 'van een collega' } },
+      )
+
+      p.conflictState.resolve(new Map([['1.1', 'theirs']]))
+
+      expect(p.conflictState.active).toBe(false)
+      expect(answerStore.answers[FormType.DPIA]['1.1']).toEqual({ value: 'van een collega' })
+      expect(mockUpdate).toHaveBeenCalledTimes(1)
+      expect(mockUpdate.mock.calls[0][1].answers).toEqual({ '1.1': { value: 'van een collega' }, '0.1': answer('mijn titel') })
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(mockUpdate).toHaveBeenCalledTimes(1)
+      teardown()
+    })
+
+    it('send nothing when the value of the colleague is chosen and no other edit was kept', async () => {
+      const { p, teardown } = await afterTheLogin(
+        kept(['1.1', answer('van mij'), { value: 'stond er' }]),
+        { '1.1': { value: 'van een collega' } },
+      )
+      expect(p.sync.hasUnsavedChanges.value).toBe(true)
+
+      p.conflictState.resolve(new Map([['1.1', 'theirs']]))
+
+      expect(p.sync.hasUnsavedChanges.value).toBe(false)
+      expect(sessionStorage.getItem('pending:a1')).toBeNull()
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(mockUpdate).not.toHaveBeenCalled()
+      teardown()
+    })
+
+    it('ask about a field the colleague emptied, and about an edit that emptied a field the colleague changed', async () => {
+      const { p, teardown } = await afterTheLogin(
+        kept(['1.1', answer('van mij'), { value: 'stond er' }], ['0.1', null, { value: 'titel' }]),
+        { '0.1': { value: 'titel van een collega' } },
+      )
+
+      expect(p.conflictState.fields.map(f => [f.fieldId, f.myFormatted, f.theirFormatted])).toEqual([
+        ['1.1', 'van mij', 'Leeg'],
+        ['0.1', 'Leeg', 'titel van een collega'],
+      ])
+      teardown()
+    })
+
+    it('raise no question and send nothing when the colleague made the same change', async () => {
+      const { p, answerStore, taskStore, teardown } = await afterTheLogin(
+        kept(['1.1', answer('hetzelfde'), { value: 'stond er' }], ['completed.1', false, true]),
+        { '1.1': { value: 'hetzelfde', lastEditedAt: 'later' } },
+        ['0'],
+      )
+
+      expect(p.conflictState.active).toBe(false)
+      expect(answerStore.answers[FormType.DPIA]['1.1']).toEqual({ value: 'hetzelfde', lastEditedAt: 'later' })
+      expect(taskStore.completedRootTaskIds[FormType.DPIA].has('1')).toBe(false)
+      expect(p.sync.hasUnsavedChanges.value).toBe(false)
+      expect(sessionStorage.getItem('pending:a1')).toBeNull()
+      expect(vi.getTimerCount()).toBe(0)
+      expect(mockUpdate).not.toHaveBeenCalled()
+      teardown()
+    })
+
+    it('ask about an edit that does not say what it was typed over, where the server holds something else', async () => {
+      const stored = JSON.stringify({ userId: 'user-sam', entries: [['1.1', { key: '1.1', value: answer('van mij') }]] })
+      const { p, answerStore, teardown } = await afterTheLogin(stored, { '1.1': { value: 'staat er nu' } })
+
+      expect(p.conflictState.active).toBe(true)
+      expect(answerStore.answers[FormType.DPIA]['1.1']).toEqual({ value: 'staat er nu' })
+      teardown()
+    })
+  })
+
+  it('include what was typed while the save that found the session expired was under way', async () => {
+    const { answerStore, teardown } = await afterTheLogin(null)
+    mockUpdate.mockReset()
+    let rejectSave!: (error: unknown) => void
+    mockUpdate.mockImplementationOnce(() => new Promise((_, reject) => { rejectSave = reject }))
+    answerStore.answers[FormType.DPIA]['1.1'] = { value: 'verstuurd', lastEditedAt: 't' }
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(500)
+
+    answerStore.answers[FormType.DPIA]['0.1'] = { value: 'daarna getypt', lastEditedAt: 't' }
+    await nextTick()
+    rejectSave(new MockSessionExpiredError())
+    await vi.advanceTimersByTimeAsync(0)
+
+    const kept = JSON.parse(sessionStorage.getItem('pending:a1')!).entries.map(([key]: [string]) => key)
+    expect(kept.sort()).toEqual(['0.1', '1.1'])
+    teardown()
+  })
+
+  it('go into the session with the person who made them', async () => {
+    mockUser.value = { id: 'user-noor' }
+    const { answerStore, teardown } = await afterTheLogin(null)
+    mockUpdate.mockReset()
+    mockUpdate.mockRejectedValueOnce(new MockSessionExpiredError())
+
+    answerStore.answers[FormType.DPIA]['1.1'] = { value: 'van Noor', lastEditedAt: 't' }
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(500)
+
+    expect(JSON.parse(sessionStorage.getItem('pending:a1')!).userId).toBe('user-noor')
+    teardown()
+  })
+
+  it('leave the session when they are taken back before the login', async () => {
+    const { taskStore, teardown } = await afterTheLogin(null)
+    mockUpdate.mockReset()
+    mockUpdate.mockImplementation(async () => {
+      mockSessionExpired.value = true
+      throw new MockSessionExpiredError()
+    })
+    taskStore.toggleCompleteForTaskId('1')
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(500)
+    expect(JSON.parse(sessionStorage.getItem('pending:a1')!).entries).toEqual([
+      ['completed.1', { key: 'completed.1', value: true, base: false }],
+    ])
+
+    taskStore.toggleCompleteForTaskId('1')
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(500)
+
+    expect(sessionStorage.getItem('pending:a1')).toBeNull()
+    expect(mockUpdate).toHaveBeenCalledTimes(1)
+    teardown()
+  })
+
+  it('leave the session when they are taken back while an added group still waits to be sent', async () => {
+    const { answerStore, taskStore, teardown } = await afterTheLogin(null, { '1.1': { value: 'stond er' } })
+    mockUpdate.mockReset()
+    mockUpdate.mockImplementation(async () => {
+      mockSessionExpired.value = true
+      throw new MockSessionExpiredError()
+    })
+    answerStore.answers[FormType.DPIA]['1.1'] = answer('getypt')
+    taskStore.addRepeatableTaskInstance('2.1')
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(500)
+    expect(sessionStorage.getItem('pending:a1')).not.toBeNull()
+
+    answerStore.answers[FormType.DPIA]['1.1'] = { value: 'stond er' }
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(500)
+
+    expect(sessionStorage.getItem('pending:a1')).toBeNull()
+    teardown()
+  })
+
+  describe('where the session has no room for an answer and the value it was typed over', () => {
+    // The storage of a tab holds about five million characters.
+    const picture = (letter: string, length: number) => ({
+      value: { type: 'image', filename: 'foto.webp', data: letter.repeat(length) },
+      lastEditedAt: 't',
+    })
+
+    it('go in without that value for the large answer, and with it for the others', async () => {
+      const { answerStore, teardown } = await afterTheLogin(null, { '1.1': picture('A', 2_600_000), '0.1': { value: 'titel' } })
+      mockUpdate.mockReset()
+      mockUpdate.mockRejectedValueOnce(new MockSessionExpiredError())
+
+      answerStore.answers[FormType.DPIA]['1.1'] = picture('B', 2_600_000)
+      answerStore.answers[FormType.DPIA]['0.1'] = answer('nieuwe titel')
+      await nextTick()
+      await vi.advanceTimersByTimeAsync(500)
+
+      expect(JSON.parse(sessionStorage.getItem('pending:a1')!)).toEqual({
+        userId: 'user-sam',
+        entries: [
+          ['1.1', { key: '1.1', value: picture('B', 2_600_000) }],
+          ['0.1', { key: '0.1', value: answer('nieuwe titel'), base: { value: 'titel' } }],
+        ],
+      })
+      teardown()
+    })
+
+    it('keep nothing, without breaking the form, when the answer alone does not fit', async () => {
+      const { p, answerStore, teardown } = await afterTheLogin(null, { '0.1': { value: 'titel' } })
+      mockUpdate.mockReset()
+      mockUpdate.mockRejectedValueOnce(new MockSessionExpiredError())
+
+      answerStore.answers[FormType.DPIA]['1.1'] = picture('B', 5_100_000)
+      await nextTick()
+      await vi.advanceTimersByTimeAsync(500)
+
+      expect(sessionStorage.getItem('pending:a1')).toBeNull()
+      expect(p.sync.hasUnsavedChanges.value).toBe(true)
+      teardown()
+    })
+
+    it('do not leave an older list behind when the newer one does not fit', async () => {
+      const { answerStore, teardown } = await afterTheLogin(null, { '0.1': { value: 'titel' } })
+      mockUpdate.mockReset()
+      mockUpdate.mockRejectedValue(new MockSessionExpiredError())
+      answerStore.answers[FormType.DPIA]['0.1'] = answer('nieuwe titel')
+      await nextTick()
+      await vi.advanceTimersByTimeAsync(500)
+      expect(sessionStorage.getItem('pending:a1')).not.toBeNull()
+
+      answerStore.answers[FormType.DPIA]['1.1'] = picture('B', 5_100_000)
+      await nextTick()
+      await vi.advanceTimersByTimeAsync(500)
+
+      expect(sessionStorage.getItem('pending:a1')).toBeNull()
+      teardown()
+    })
+
+    it('go in whole, also with a large value they were typed over, as long as there is room', async () => {
+      const { answerStore, teardown } = await afterTheLogin(null, { '1.1': picture('A', 150_000) })
+      mockUpdate.mockReset()
+      mockUpdate.mockRejectedValueOnce(new MockSessionExpiredError())
+
+      answerStore.answers[FormType.DPIA]['1.1'] = picture('B', 150_000)
+      await nextTick()
+      await vi.advanceTimersByTimeAsync(500)
+
+      expect(JSON.parse(sessionStorage.getItem('pending:a1')!).entries).toEqual([
+        ['1.1', { key: '1.1', value: picture('B', 150_000), base: picture('A', 150_000) }],
+      ])
+      teardown()
+    })
+
+    it('go in without a value they were typed over that is no larger than a small picture, where only that makes room', async () => {
+      const { answerStore, teardown } = await afterTheLogin(null, { '1.1': picture('A', 150_000) })
+      mockUpdate.mockReset()
+      mockUpdate.mockRejectedValueOnce(new MockSessionExpiredError())
+
+      answerStore.answers[FormType.DPIA]['1.1'] = picture('B', 4_900_000)
+      await nextTick()
+      await vi.advanceTimersByTimeAsync(500)
+
+      expect(JSON.parse(sessionStorage.getItem('pending:a1')!).entries).toEqual([
+        ['1.1', { key: '1.1', value: picture('B', 4_900_000) }],
+      ])
+      teardown()
+    })
+
+    it('are weighed by the value they were typed over, not by the answer: a text over a picture loses it, a picture over a text keeps it', async () => {
+      const { answerStore, teardown } = await afterTheLogin(null, { '1.1': { value: 'stond er' }, '0.1': picture('A', 2_600_000) })
+      mockUpdate.mockReset()
+      mockUpdate.mockRejectedValueOnce(new MockSessionExpiredError())
+
+      answerStore.answers[FormType.DPIA]['1.1'] = picture('B', 2_600_000)
+      answerStore.answers[FormType.DPIA]['0.1'] = answer('toch maar tekst')
+      await nextTick()
+      await vi.advanceTimersByTimeAsync(500)
+
+      expect(JSON.parse(sessionStorage.getItem('pending:a1')!).entries).toEqual([
+        ['1.1', { key: '1.1', value: picture('B', 2_600_000), base: { value: 'stond er' } }],
+        ['0.1', { key: '0.1', value: answer('toch maar tekst') }],
+      ])
+      teardown()
+    })
+
+    it('keep a value they were typed over that is exactly at the limit', async () => {
+      const atTheLimit = { value: 'x'.repeat(99_988) }
+      expect(JSON.stringify(atTheLimit)).toHaveLength(100_000)
+      const { answerStore, teardown } = await afterTheLogin(null, { '1.1': picture('A', 2_600_000), '0.1': atTheLimit })
+      mockUpdate.mockReset()
+      mockUpdate.mockRejectedValueOnce(new MockSessionExpiredError())
+
+      answerStore.answers[FormType.DPIA]['1.1'] = picture('B', 2_400_000)
+      answerStore.answers[FormType.DPIA]['0.1'] = answer('ingekort')
+      await nextTick()
+      await vi.advanceTimersByTimeAsync(500)
+
+      expect(JSON.parse(sessionStorage.getItem('pending:a1')!).entries).toEqual([
+        ['1.1', { key: '1.1', value: picture('B', 2_400_000) }],
+        ['0.1', { key: '0.1', value: answer('ingekort'), base: atTheLimit }],
+      ])
+      teardown()
+    })
+  })
+
+  describe('when the token refresh, not a save, finds the session over', () => {
+    it('are kept with an edit that still waits for its retry', async () => {
+      const { answerStore, teardown } = await afterTheLogin(null, { '1.1': { value: 'stond er' } })
+      mockUpdate.mockReset()
+      mockUpdate.mockRejectedValue(new Error('offline'))
+      answerStore.answers[FormType.DPIA]['1.1'] = answer('getypt')
+      await nextTick()
+      await vi.advanceTimersByTimeAsync(500)
+      expect(sessionStorage.getItem('pending:a1')).toBeNull()
+
+      mockSessionExpired.value = true
+      await nextTick()
+
+      expect(JSON.parse(sessionStorage.getItem('pending:a1')!)).toEqual({
+        userId: 'user-sam',
+        entries: [['1.1', { key: '1.1', value: answer('getypt'), base: { value: 'stond er' } }]],
+      })
+      teardown()
+    })
+
+    it('are kept with an edit that still waits for its turn to be sent', async () => {
+      const { answerStore, teardown } = await afterTheLogin(null)
+      mockUpdate.mockReset()
+      answerStore.answers[FormType.DPIA]['1.1'] = answer('net getypt')
+      await nextTick()
+
+      mockSessionExpired.value = true
+      await nextTick()
+
+      expect(JSON.parse(sessionStorage.getItem('pending:a1')!).entries).toEqual([
+        ['1.1', { key: '1.1', value: answer('net getypt'), base: null }],
+      ])
+      expect(mockUpdate).not.toHaveBeenCalled()
+      teardown()
+    })
+
+    it('keep nothing when nothing waits to be sent', async () => {
+      const { teardown } = await afterTheLogin(null, { '1.1': { value: 'stond er' } })
+
+      mockSessionExpired.value = true
+      await nextTick()
+
+      expect(sessionStorage.getItem('pending:a1')).toBeNull()
+      teardown()
+    })
+
+    it('stay kept when a save that was under way still gets through, with an edit typed meanwhile', async () => {
+      const { p, answerStore, teardown } = await afterTheLogin(null)
+      mockUpdate.mockReset()
+      let answerSave!: (value: unknown) => void
+      mockUpdate.mockImplementationOnce(() => new Promise((resolve) => { answerSave = resolve }))
+      mockUpdate.mockRejectedValue(new MockSessionExpiredError())
+      answerStore.answers[FormType.DPIA]['1.1'] = answer('verstuurd')
+      await nextTick()
+      await vi.advanceTimersByTimeAsync(500)
+      answerStore.answers[FormType.DPIA]['0.1'] = answer('daarna getypt')
+      await nextTick()
+      mockSessionExpired.value = true
+      await nextTick()
+
+      answerSave({ currentVersion: 5 })
+      await vi.advanceTimersByTimeAsync(0)
+
+      const keptFields = () => JSON.parse(sessionStorage.getItem('pending:a1') ?? '{"entries":[]}').entries.map(([key]: [string]) => key)
+      expect(keptFields()).toContain('0.1')
+      expect(p.sync.hasUnsavedChanges.value).toBe(true)
+
+      // The next attempt finds the session over itself, and keeps what is left with what the server now holds.
+      await vi.advanceTimersByTimeAsync(500)
+      expect(JSON.parse(sessionStorage.getItem('pending:a1')!).entries).toEqual([
+        ['0.1', { key: '0.1', value: answer('daarna getypt'), base: null }],
+      ])
+      teardown()
+    })
+
+    it.each([
+      ['brings a change of a colleague', { '1.1': { value: 'stond er' }, '0.1': { value: 'titel van een collega' } }],
+      ['finds no change', { '1.1': { value: 'stond er' } }],
+    ])('are not read back by a poll that was already out and %s', async (_, onServerByThen) => {
+      const { p, answerStore, teardown } = await afterTheLogin(null, { '1.1': { value: 'stond er' } })
+      mockUpdate.mockReset()
+      mockUpdate.mockRejectedValue(new MockSessionExpiredError())
+      let answerPoll!: (value: unknown) => void
+      mockGet.mockImplementationOnce(() => new Promise((resolve) => { answerPoll = resolve }))
+      answerStore.answers[FormType.DPIA]['1.1'] = answer('getypt')
+      await nextTick()
+      const poll = p.sync.handleRemoteChange('1')
+      await vi.advanceTimersByTimeAsync(0)
+      mockSessionExpired.value = true
+      await nextTick()
+      const stored = sessionStorage.getItem('pending:a1')
+      expect(JSON.parse(stored!).entries.map(([key]: [string]) => key)).toEqual(['1.1'])
+
+      answerPoll(getResponse({
+        currentVersion: 5,
+        state: { metadata: { createdAt: '2026-01-01', urn: 'urn:nl:dpia:3.0' }, answers: onServerByThen },
+      }))
+      await poll
+
+      // The edit is in the form already. It waits for its turn like any other.
+      expect(sessionStorage.getItem('pending:a1')).toBe(stored)
+      expect(mockUpdate).not.toHaveBeenCalled()
+      expect(answerStore.answers[FormType.DPIA]['1.1']).toEqual(answer('getypt'))
+      teardown()
+    })
+  })
+
+  it('do not stop a save when the browser refuses the storage of the tab', async () => {
+    const { p, answerStore, teardown } = await afterTheLogin(null)
+    vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => { throw new Error('SecurityError') })
+
+    answerStore.answers[FormType.DPIA]['1.1'] = answer('getypt')
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(500)
+
+    expect(mockUpdate).toHaveBeenCalledTimes(1)
+    expect(p.sync.hasUnsavedChanges.value).toBe(false)
+    expect(p.sync.saveFailing.value).toBe(false)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(mockUpdate).toHaveBeenCalledTimes(1)
+    teardown()
   })
 })
 
@@ -4724,9 +6032,9 @@ describe('the save of a choice in the conflict dialog takes its turn', () => {
         teardown()
         await vi.advanceTimersByTimeAsync(0)
 
-        expect(JSON.parse(sessionStorage.getItem('pending:a1')!)).toEqual([
-          ['1.1', { key: '1.1', value: { value: 'mijn', lastEditedAt: 't' } }],
-          ['0.1', { key: '0.1', value: { value: 'mijn titel', lastEditedAt: 't' } }],
+        expect(JSON.parse(sessionStorage.getItem('pending:a1')!).entries).toEqual([
+          ['1.1', { key: '1.1', value: { value: 'mijn', lastEditedAt: 't' }, base: { value: 'van een collega' } }],
+          ['0.1', { key: '0.1', value: { value: 'mijn titel', lastEditedAt: 't' }, base: null }],
         ])
       })
 
@@ -4739,10 +6047,10 @@ describe('the save of a choice in the conflict dialog takes its turn', () => {
         teardown()
         await vi.advanceTimersByTimeAsync(0)
 
-        expect(Object.fromEntries(JSON.parse(sessionStorage.getItem('pending:a1')!))).toEqual({
-          '1.1': { key: '1.1', value: { value: 'mijn', lastEditedAt: 't' } },
-          '0.1': { key: '0.1', value: { value: 'mijn titel', lastEditedAt: 't' } },
-          '1.2': { key: '1.2', value: { value: 'nog iets', lastEditedAt: 't' } },
+        expect(Object.fromEntries(JSON.parse(sessionStorage.getItem('pending:a1')!).entries)).toEqual({
+          '1.1': { key: '1.1', value: { value: 'mijn', lastEditedAt: 't' }, base: { value: 'van een collega' } },
+          '0.1': { key: '0.1', value: { value: 'mijn titel', lastEditedAt: 't' }, base: null },
+          '1.2': { key: '1.2', value: { value: 'nog iets', lastEditedAt: 't' }, base: null },
         })
       })
 
@@ -4784,8 +6092,8 @@ describe('the save of a choice in the conflict dialog takes its turn', () => {
         teardown()
         await vi.advanceTimersByTimeAsync(0)
 
-        expect(JSON.parse(sessionStorage.getItem('pending:a1')!)).toEqual([
-          ['0.1', { key: '0.1', value: { value: 'mijn titel', lastEditedAt: 't' } }],
+        expect(JSON.parse(sessionStorage.getItem('pending:a1')!).entries).toEqual([
+          ['0.1', { key: '0.1', value: { value: 'mijn titel', lastEditedAt: 't' }, base: null }],
         ])
       })
 

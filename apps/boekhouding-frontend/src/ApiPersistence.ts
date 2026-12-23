@@ -16,6 +16,7 @@ import {
   type GroupedAnswerValue,
 } from '@overheid-assessment/core'
 import { assessments, ApiError, SessionExpiredError } from './api'
+import { useAuth } from './composables/useAuth'
 import { computeFieldDiff } from './utils/fieldDiff'
 import { escapeHtml, stripHtml } from './utils/html'
 import { PENDING_STORAGE_PREFIX, UI_STORAGE_PREFIX } from './storageKeys'
@@ -23,6 +24,33 @@ import type { ConflictField } from './components/ConflictResolutionDialog.vue'
 
 const DEBOUNCE_MS = 500
 const RETRY_DELAYS_MS = [5_000, 15_000, 45_000]
+// Only an uploaded picture gets this long, and the storage of a tab has no room for two.
+const LARGE_ANSWER_CHARS = 100_000
+
+// base is what the server held for the field, as far as this tab knew.
+interface PendingChange {
+  key: string
+  value: unknown
+  base: unknown
+}
+// As the session keeps it: a large answer may have been kept without its base.
+type KeptEdit = Omit<PendingChange, 'base'> & { base?: unknown }
+
+// The edits that the session kept, or null when they are not this person's or not
+// readable to the last one. Kept edits are sent as this user's own, and a list
+// that is put back in part leaves edits in the form that nothing sends.
+function readKeptEdits(raw: string, userId: string | undefined): [string, KeptEdit][] | null {
+  try {
+    const stored = JSON.parse(raw)
+    if (!userId || stored.userId !== userId) return null
+    const readable = stored.entries.every((entry: unknown) =>
+      Array.isArray(entry) && typeof entry[0] === 'string' && entry[1]?.key === entry[0] && 'value' in entry[1])
+    return readable ? stored.entries : null
+  } catch {
+    return null
+  }
+}
+
 export interface ConflictState {
   active: boolean
   fields: ConflictField[]
@@ -37,6 +65,8 @@ const storeOwners = new WeakMap<object, string>()
 export function createApiPersistence(assessmentId: string, namespace?: FormType) {
   const answerStore = useAnswerStore()
   const taskStore = useTaskStore()
+  const { user, sessionExpired } = useAuth()
+  const keptEditsKey = PENDING_STORAGE_PREFIX + assessmentId
   const claimStores = () => storeOwners.set(answerStore, assessmentId)
   const ownsStores = () => (storeOwners.get(answerStore) ?? assessmentId) === assessmentId
 
@@ -72,7 +102,11 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
   let saveComplete: Promise<void> = Promise.resolve()
 
   let lastSavedState: AssessmentState | null = null
-  const pendingChanges = new Map<string, { key: string; value: unknown }>()
+  const pendingChanges = new Map<string, PendingChange>()
+  // The session holds edits that are not settled here: unread because the answers
+  // did not load, or with a question open because a colleague changed their field.
+  // Until that ends the list is not replaced or removed.
+  let keptEditsWait: 'unread' | 'question' | null = null
   let instancesDirty = false
   let pinnedNamespace: FormType | null = namespace ?? null
 
@@ -178,12 +212,14 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     const diff = computeFieldDiff(lastSavedState, buildState())
     pendingChanges.clear()
     for (const [key, change] of diff) {
-      pendingChanges.set(key, { key, value: change.newValue })
+      pendingChanges.set(key, { key, value: change.newValue, base: change.oldValue })
     }
   }
 
   async function saveAppState(): Promise<void> {
-    if (disposed || !ownsStores()) return
+    // The question about kept edits sends them itself, with what the user chose.
+    // A save before that could meet a conflict, whose dialog would replace it.
+    if (disposed || !ownsStores() || keptEditsWait === 'question') return
 
     // One PUT at a time. Two saves in flight carry the same expectedVersion, so
     // the second always loses the optimistic lock: a 409 against the user's own
@@ -325,6 +361,9 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     // An edit made while the request was under way still waits for its own save.
     updatePendingChanges()
     hasUnsavedChanges.value = pendingChanges.size > 0 || instancesDirty
+    // With the session over, an edit can be taken back after it was kept, and a
+    // request that was already out can still deliver it.
+    if (pendingChanges.size === 0) forgetKeptEdits()
     if (retryTimer) {
       clearTimeout(retryTimer)
       retryTimer = null
@@ -747,6 +786,11 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
 
     const serverState = normalizeServerResponse(fresh.state)
     const serverDiff = computeFieldDiff(lastSavedState, flattenForDiff(serverState))
+    // On a page that did not load the form holds the kept edits, as the user left
+    // them there. Read before anything of the server is written into the stores.
+    const shown: AssessmentState | undefined = keptEditsWait === 'unread'
+      ? JSON.parse(JSON.stringify(buildState()))
+      : undefined
 
     if (serverDiff.size === 0) {
       // No actual content changes, just sync versions
@@ -756,6 +800,7 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
       if (saveInProgress) dropHeldBack()
       knownVersion.value = fresh.currentVersion
       knownUpdatedAt.value = fresh.updatedAt
+      if (shown) restorePendingFromSession(shown)
       resumeSaving(false)
       return { backgroundMerged: 0, activeSectionChanges: [], backgroundSectionLabels: [], activeSectionFieldLabels: [], changeId: deferredChangeId }
     }
@@ -797,6 +842,8 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
       dropHeldBack()
     }
 
+    // The answers that did not load at first are here now.
+    if (shown) restorePendingFromSession(shown)
     // After a change of a colleague an unsent edit gets its save whatever else
     // waits: the editor may be left before a retry, and the retry goes with it.
     resumeSaving(true)
@@ -843,6 +890,8 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
 
     // Guard against concurrent invocations (e.g., rapid double-click on [Overnemen])
     if (applyingDeferred) return 'stale'
+    // A conflict here would open over the question about kept edits, which then never ends.
+    if (keptEditsWait === 'question') return 'stale'
     applyingDeferred = true
 
     try {
@@ -1054,6 +1103,10 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
       { deep: true },
     )
 
+    // A save that finds the session over keeps the edits itself. The token refresh
+    // can find it first, with an edit that still waits for its turn or for a retry.
+    watch(sessionExpired, () => persistPendingToSession())
+
     const onVisibilityChange = () => {
       if (document.visibilityState === 'hidden' && debounceTimer) {
         clearTimeout(debounceTimer)
@@ -1094,29 +1147,124 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
   }
 
   function persistPendingToSession() {
+    if (keptEditsWait) return
     try {
       // This runs after a request. The editor may have closed meanwhile, and the
       // stores may be empty or hold another assessment: the list from before the
       // request is then the last that is known of this one.
       if (!disposed && ownsStores()) updatePendingChanges()
       // A list that is there by then is of a later visit, with newer edits.
-      else if (sessionStorage.getItem(PENDING_STORAGE_PREFIX + assessmentId) !== null) return
+      else if (sessionStorage.getItem(keptEditsKey) !== null) return
+      // Out first: where the new list does not fit, an older one must not pass for it.
+      sessionStorage.removeItem(keptEditsKey)
       if (pendingChanges.size === 0) return
+      const keep = (entries: [string, KeptEdit][]) =>
+        sessionStorage.setItem(keptEditsKey, JSON.stringify({ userId: user.value?.id, entries }))
       const entries = Array.from(pendingChanges.entries())
-      sessionStorage.setItem(PENDING_STORAGE_PREFIX + assessmentId, JSON.stringify(entries))
+      try {
+        keep(entries)
+      } catch {
+        // No room. Without the value it was typed over, a large answer is asked
+        // about after the login, which beats keeping nothing at all.
+        keep(entries.map(([fieldId, { key, value, base }]) =>
+          [fieldId, JSON.stringify(base).length > LARGE_ANSWER_CHARS ? { key, value } : { key, value, base }]))
+      }
     } catch { /* sessionStorage may be unavailable */ }
   }
 
-  function restorePendingFromSession() {
+  function forgetKeptEdits() {
+    if (keptEditsWait) return
     try {
-      const raw = sessionStorage.getItem(PENDING_STORAGE_PREFIX + assessmentId)
+      sessionStorage.removeItem(keptEditsKey)
+    } catch { /* sessionStorage may be unavailable */ }
+  }
+
+  // The list lives from the moment the session is found over until its edits are
+  // back in a form that has its answers, which is here or at the user's choice.
+  // From then on they are unsent edits like any other.
+  function restorePendingFromSession(shown?: AssessmentState) {
+    try {
+      keptEditsWait = null
+      const raw = sessionStorage.getItem(keptEditsKey)
       if (!raw) return
-      sessionStorage.removeItem(PENDING_STORAGE_PREFIX + assessmentId)
-      const entries: [string, { key: string; value: unknown }][] = JSON.parse(raw)
-      for (const [, change] of entries) {
-        applyFieldChange(change.key, change.value)
+      const entries = readKeptEdits(raw, user.value?.id)
+      // Without a version nothing can be saved, and the stores do not hold what the
+      // server has. The edits show in the form, and the list waits for a state that
+      // does load: only then can they be held against what a colleague did.
+      if (knownVersion.value === undefined) {
+        keptEditsWait = 'unread'
+        for (const [fieldId, change] of entries ?? []) applyFieldChange(fieldId, change.value)
+        return
       }
-    } catch { /* ignore parse errors */ }
+      if (!entries) {
+        forgetKeptEdits()
+        return
+      }
+
+      const valueIn = (state: AssessmentState, fieldId: string) => fieldId.startsWith('completed.')
+        ? (state.metadata.completedTasks ?? []).includes(fieldId.substring('completed.'.length))
+        : (state.answers as Record<string, unknown>)[fieldId] ?? null
+      // The baseline is what the server holds now. Where that is no longer what an
+      // edit was typed over, a colleague changed the field while this user was
+      // signed out, and sending the edit would overwrite that unseen.
+      const baseline = lastSavedState!
+      // After a load that failed, a poll can hold the server's value of a field back
+      // for [Bijwerken], outside the baseline. An edit to such a field stays in the
+      // form as it is: taking that value in asks about it before anything is sent.
+      const heldBack = (fieldId: string) => deferredChanges.some(change => change.fieldId === fieldId)
+      const fields: ConflictField[] = []
+      let restored = false
+      for (const [fieldId, change] of entries) {
+        // Shown on a page that did not load, the edit is what the form held when the
+        // answers came: the user may have typed over it there, or emptied the field.
+        const myValue = shown ? valueIn(shown, fieldId) : change.value
+        const theirValue = valueIn(baseline, fieldId)
+        if (heldBack(fieldId) || valuesEqual(theirValue, change.base)) {
+          applyFieldChange(fieldId, myValue)
+          // A tick taken back or an answer removed can be what the baseline holds
+          // already, and then there is nothing to send.
+          if (!valuesEqual(myValue, theirValue)) restored = true
+        } else if (!valuesEqual(theirValue, myValue)) {
+          // Behind the question the form holds the server's value, as on a page that loaded.
+          if (shown) applyFieldChange(fieldId, theirValue)
+          fields.push({
+            fieldId,
+            label: getFieldLabel(fieldId),
+            myValue,
+            theirValue,
+            myFormatted: formatConflictValue(myValue),
+            theirFormatted: formatConflictValue(theirValue),
+          })
+        }
+      }
+
+      if (fields.length > 0) {
+        // The list stays until the choice, so a page that goes away with the
+        // question open asks again. Nothing is sent before it, also not the edits
+        // put back above.
+        keptEditsWait = 'question'
+        resolveCallback = (resolutions) => {
+          for (const field of fields) {
+            if (resolutions.get(field.fieldId) === 'mine') applyFieldChange(field.fieldId, field.myValue)
+          }
+          conflictState.active = false
+          keptEditsWait = null
+          forgetKeptEdits()
+          saveAppState()
+        }
+        hasUnsavedChanges.value = true
+        conflictState.fields = fields
+        conflictState.active = true
+        return
+      }
+      forgetKeptEdits()
+      if (restored) {
+        hasUnsavedChanges.value = true
+        // At once, not after the debounce: nobody is typing, and the watchers that
+        // would ask for this save may not be set up yet.
+        saveAppState()
+      }
+    } catch { /* sessionStorage may be unavailable */ }
   }
 
   const persistence: PersistenceProvider = {
