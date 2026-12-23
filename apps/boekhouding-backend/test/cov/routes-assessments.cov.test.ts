@@ -323,7 +323,7 @@ describe('PUT /assessments/:id', () => {
 
     const versions = await db.select().from(assessmentVersions)
     expect(versions).toHaveLength(1)
-    expect(versions[0].version).toBe(3)
+    expect(versions[0].version).toBe(2)
   })
 
   it('consolidates with edits.length === 0 when cachedState was nulled after a version existed', async () => {
@@ -354,7 +354,7 @@ describe('PUT /assessments/:id', () => {
     expect(res.json().currentVersion).toBe(3)
     const versions = await db.select().from(assessmentVersions)
     expect(versions).toHaveLength(1)
-    expect(versions[0].version).toBe(3)
+    expect(versions[0].version).toBe(2)
     const editsAfterSecond = await db.select().from(assessmentEdits)
     expect(editsAfterSecond).toHaveLength(editsAfterFirst.length)
   })
@@ -385,7 +385,7 @@ describe('PUT /assessments/:id', () => {
     expect(res.json().name).toBe('Test assessment')
     const versions = await db.select().from(assessmentVersions)
     expect(versions).toHaveLength(1)
-    expect(versions[0].version).toBe(3)
+    expect(versions[0].version).toBe(2)
   })
 
   it('consolidates without inserting edits when the consolidated save has no field changes', async () => {

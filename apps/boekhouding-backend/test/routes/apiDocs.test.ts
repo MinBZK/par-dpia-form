@@ -22,6 +22,29 @@ describe('API docs exposure', () => {
     expect(ui.statusCode).not.toBe(404) // 200 or 302 to /api/docs/
   })
 
+  it('tells the revision counter and the version number apart', async () => {
+    app = await buildApp({ logger: false, exposeApiDocs: true })
+    await app.ready()
+
+    const spec = (await app.inject({ method: 'GET', url: '/api/openapi.json' })).json()
+    const assessment = spec.paths['/api/v1/assessments/{assessmentId}']
+    const sync = spec.paths['/api/v1/assessments/{assessmentId}/sync'].get.responses['200'].content['application/json'].schema
+
+    for (const description of [
+      assessment.get.description,
+      assessment.put.description,
+      spec.paths['/api/v1/projects/{projectId}/assessments'].get.description,
+    ]) {
+      expect(description).toContain('`currentVersion` is een revisieteller')
+      expect(description).toContain('`latestVersion` is het nummer van de nieuwste versie')
+    }
+    expect(assessment.put.requestBody.content['application/json'].schema.properties.expectedVersion.description)
+      .toContain('geen versienummer')
+    expect(sync.properties.version.description).toContain('not a version number')
+    expect(sync.properties.latestVersion).toMatchObject({ type: 'integer', nullable: true })
+    expect(spec.paths['/api/v1/assessments/{assessmentId}/versions'].get.description).toContain('`previousVersion`')
+  })
+
   it('returns 404 for the spec and UI when exposeApiDocs is false', async () => {
     app = await buildApp({ logger: false, exposeApiDocs: false })
     await app.ready()
