@@ -287,6 +287,15 @@ dat assessment verbonden is, en dat zijn alleen mensen met een rol in het projec
   `4408` en de reden "Connection Timeout". Een pong telt als teken van leven, dus bij
   een client die antwoordt gebeurt dat niet.
 
+Valt een verbinding weg zonder dat ze gesloten wordt, dan blijft haar laatste toestand
+staan tot iemand merkt dat ze dood is. Komt hetzelfde tabblad intussen terug op een
+nieuwe verbinding, dan heeft het een nieuw client-id, en zien collega's die persoon een
+tijd op twee plekken: waar hij was en waar hij nu is. Gemeten met twee echte gebruikers
+in de browser: van 3,7 tot 31,9 seconden na het wegvallen. Het houdt op als de browser
+van de collega de oude toestand opruimt, omdat hij er 30 seconden niets over hoorde. De
+frontend doet hier niets aan: hij telt een persoon één keer in de lijst onder de titel,
+maar toont elke plek van elk tabblad.
+
 ### Grenzen
 
 Alles hieronder telt **per pod** en staat in het geheugen van die pod.

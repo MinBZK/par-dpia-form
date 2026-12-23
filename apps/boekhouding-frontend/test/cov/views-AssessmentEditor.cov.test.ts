@@ -180,6 +180,23 @@ const { sanitizeAnswers } = vi.hoisted(() => ({
   })),
 }))
 
+const { livePresence, useLivePresence } = vi.hoisted(() => {
+  const { ref, shallowRef } = require('vue')
+  const livePresence = {
+    enabled: false,
+    state: ref('off'),
+    people: shallowRef([] as Array<{ id: string; name: string; places: unknown[] }>),
+    presentInRootTasks: ref({} as Record<string, string[]>),
+    announcement: ref(''),
+    connect: vi.fn().mockResolvedValue(undefined),
+    onSignal: vi.fn(),
+    formStarted: vi.fn(),
+  }
+  return { livePresence, useLivePresence: vi.fn((_assessmentId: string, _contentReadonly: { value: boolean }) => ({ ...livePresence })) }
+})
+
+vi.mock('../../src/live/useLivePresence', () => ({ useLivePresence }))
+
 // Drives the header slot props the real Form passes down.
 const formStubState = { tocCollapsed: false, tocOpen: false, toggleToc: vi.fn() }
 
@@ -191,7 +208,8 @@ vi.mock('@overheid-assessment/core', async () => ({
   focusWhenReady: async (el?: HTMLElement | null) => { el?.focus() },
   Form: {
     name: 'Form',
-    props: ['navigation', 'namespace', 'validData', 'showBanner', 'showNavHeader', 'showFileActions', 'autoStart', 'commentedRootTaskIds', 'headingLevel'],
+    props: ['navigation', 'namespace', 'validData', 'showBanner', 'showNavHeader', 'showFileActions', 'autoStart', 'commentedRootTaskIds', 'presentInRootTasks', 'headingLevel'],
+    emits: ['started'],
     // The editor puts its title bar in Form's header slot, where the section
     // lines it up with the two columns; render it so it stays assertable. The
     // real Form hands down the folded-away state of the table of contents and
@@ -356,6 +374,11 @@ beforeEach(async () => {
   collaborationStore.unresolvedCountByField = new Map()
   collaborationStore.threadsByField = new Map()
   collaborationStore.load.mockResolvedValue(undefined)
+  livePresence.enabled = false
+  livePresence.people.value = []
+  livePresence.presentInRootTasks.value = {}
+  livePresence.announcement.value = ''
+  livePresence.connect.mockResolvedValue(undefined)
 
   assessmentsApi.get.mockResolvedValue(makeAssessment())
   assessmentsApi.rename.mockResolvedValue(makeAssessment({ name: 'DPIA: Nieuw' }))
@@ -1733,6 +1756,304 @@ describe('AssessmentEditor — navigation functions', () => {
     expect([...commented].sort()).toEqual(['1.0', '5'])
     expect(taskStore.getRootTaskId).not.toHaveBeenCalledWith('9.9')
     wrapper.unmount()
+  })
+})
+
+describe('AssessmentEditor - colleagues in the assessment', () => {
+  const noor = { id: 'u-noor', name: 'Noor de Vries', places: [] }
+  const ali = { id: 'u-ali', name: 'Ali Yılmaz', places: [] }
+  const sam = { id: 'u-sam', name: 'Sam Jansen', places: [] }
+  const ROW = 'nldd-container[min-height]'
+  const BUTTON = 'nldd-button[start-icon="person-2"]'
+
+  // Unmounted after every test, also one that failed halfway: a mounted editor
+  // left behind keeps reacting to the shared mocks of the tests after it.
+  const mounted: Array<ReturnType<typeof mount>> = []
+  async function open(props: { assessmentId?: string } = {}) {
+    const wrapper = await mountEditor(props)
+    mounted.push(wrapper)
+    return wrapper
+  }
+
+  beforeEach(() => {
+    schemaStore.isInitialized = true
+  })
+
+  afterEach(() => {
+    for (const wrapper of mounted.splice(0)) wrapper.unmount()
+  })
+
+  it('opens the live connection for this assessment once it has loaded', async () => {
+    await open({ assessmentId: 'a-42' })
+    expect(useLivePresence).toHaveBeenCalledExactlyOnceWith('a-42', expect.anything())
+    expect(livePresence.connect).toHaveBeenCalledTimes(1)
+  })
+
+  // Who can only read is shown at a step and not at a field.
+  it.each([
+    ['owner', false],
+    ['editor', false],
+    ['commenter', true],
+    ['viewer', true],
+  ])('tells the live connection whether a %s can only read the answers', async (role, readonly) => {
+    assessmentsApi.get.mockResolvedValue(makeAssessment({ role }))
+    await open()
+    expect(useLivePresence.mock.calls[0][1].value).toBe(readonly)
+  })
+
+  it('does not connect while the assessment is still loading', async () => {
+    let resolveGet!: (assessment: ReturnType<typeof makeAssessment>) => void
+    assessmentsApi.get.mockReturnValueOnce(new Promise((resolve) => { resolveGet = resolve }))
+    mounted.push(mount(AssessmentEditor, { props: { assessmentId: 'a1' }, global: { stubs } }))
+    await flushPromises()
+    expect(livePresence.connect).not.toHaveBeenCalled()
+
+    resolveGet(makeAssessment())
+    await vi.waitFor(() => expect(livePresence.connect).toHaveBeenCalledTimes(1))
+  })
+
+  it('does not connect when the assessment could not be loaded', async () => {
+    assessmentsApi.get.mockRejectedValueOnce(new Error('Kapot'))
+    await open()
+    expect(livePresence.connect).not.toHaveBeenCalled()
+  })
+
+  it('does not connect when the editor is left while the comments load', async () => {
+    let resolveLoad!: () => void
+    collaborationStore.load.mockReturnValueOnce(new Promise<void>((resolve) => { resolveLoad = resolve }))
+    const wrapper = mount(AssessmentEditor, { props: { assessmentId: 'a1' }, global: { stubs } })
+    await flushPromises()
+
+    wrapper.unmount()
+    resolveLoad()
+    await flushPromises()
+
+    expect(livePresence.connect).not.toHaveBeenCalled()
+  })
+
+  it.each(['owner', 'editor', 'commenter', 'viewer'])('connects for a %s as well', async (role) => {
+    assessmentsApi.get.mockResolvedValue(makeAssessment({ role }))
+    await open()
+    expect(livePresence.connect).toHaveBeenCalledTimes(1)
+  })
+
+  it('tells the connection when the form has started', async () => {
+    const wrapper = await open()
+    expect(livePresence.formStarted).not.toHaveBeenCalled()
+    wrapper.findComponent({ name: 'Form' }).vm.$emit('started')
+    expect(livePresence.formStarted).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the row under the title in place while nobody else is there', async () => {
+    livePresence.enabled = true
+    const wrapper = await open()
+
+    const row = wrapper.get(ROW)
+    expect(row.element.children).toHaveLength(0)
+    expect(wrapper.find('nldd-avatar').exists()).toBe(false)
+    // Below the title, in the header of the form.
+    expect(wrapper.get('.form-stub h1').element.compareDocumentPosition(row.element) & Node.DOCUMENT_POSITION_FOLLOWING)
+      .toBeTruthy()
+  })
+
+  it('names the others in that row, two by name and the rest as a number', async () => {
+    livePresence.enabled = true
+    livePresence.people.value = [ali, noor]
+    const wrapper = await open()
+
+    const button = wrapper.get(`${ROW} ${BUTTON}`)
+    expect(button.attributes('text')).toBe('Ook aanwezig: Ali Yılmaz en Noor de Vries')
+
+    livePresence.people.value = [ali, noor, sam]
+    await nextTick()
+    expect(button.attributes('text')).toBe('Ook aanwezig: Ali Yılmaz, Noor de Vries en 1 andere')
+  })
+
+  it('lists everyone behind that button, by full name', async () => {
+    // The real element keeps `name` as a property and does not reflect it.
+    customElements.define('nldd-avatar', class extends HTMLElement { name = '' })
+    livePresence.enabled = true
+    livePresence.people.value = [ali, noor, sam]
+    const wrapper = await open()
+
+    const list = wrapper.get(`${BUTTON} > nldd-popover[slot="popup"]`)
+    expect(list.attributes('accessible-label')).toBe('Ook aanwezig')
+    expect(list.findAll('nldd-list-item').map((row) => row.text())).toEqual(['Ali Yılmaz', 'Noor de Vries', 'Sam Jansen'])
+    // The name as an attribute: the avatar takes its initials from there, and
+    // it is decoration beside the name in words.
+    expect(list.findAll('nldd-avatar').map((avatar) => avatar.element.getAttribute('name')))
+      .toEqual(['Ali Yılmaz', 'Noor de Vries', 'Sam Jansen'])
+    expect(list.findAll('nldd-avatar').every((avatar) => avatar.element.hasAttribute('decorative'))).toBe(true)
+  })
+
+  it('follows who comes and goes without replacing the row', async () => {
+    livePresence.enabled = true
+    const wrapper = await open()
+    const row = wrapper.get(ROW).element
+
+    livePresence.people.value = [noor]
+    await nextTick()
+    expect(wrapper.get(BUTTON).attributes('text')).toBe('Ook aanwezig: Noor de Vries')
+    expect(wrapper.get(ROW).element).toBe(row)
+
+    livePresence.people.value = []
+    await nextTick()
+    expect(wrapper.find(BUTTON).exists()).toBe(false)
+    expect(wrapper.get(ROW).element).toBe(row)
+  })
+
+  // Taking the control away with the last colleague would take the keyboard
+  // focus with it, and with it the reader's place on the page.
+  it('keeps the button while it has the focus when the last colleague leaves, and lets it go after', async () => {
+    livePresence.enabled = true
+    livePresence.people.value = [noor]
+    const wrapper = await open()
+    const button = wrapper.get(BUTTON)
+
+    await button.trigger('focusin')
+    livePresence.people.value = []
+    await nextTick()
+    expect(wrapper.get(BUTTON).element).toBe(button.element)
+    expect(button.attributes('text')).toBe('Ook aanwezig: niemand')
+    expect(button.find('nldd-list').exists()).toBe(false)
+    expect(button.get('nldd-popover nldd-text').text()).toBe('Er is nu niemand anders aanwezig.')
+
+    await button.trigger('focusout')
+    expect(wrapper.find(BUTTON).exists()).toBe(false)
+  })
+
+  it('keeps the button while its list is open, and lets it go when the list closes', async () => {
+    livePresence.enabled = true
+    livePresence.people.value = [noor]
+    const wrapper = await open()
+    const button = wrapper.get(BUTTON)
+
+    await button.get('nldd-popover').trigger('open')
+    livePresence.people.value = []
+    await nextTick()
+    expect(wrapper.get(BUTTON).element).toBe(button.element)
+    expect(button.get('nldd-popover nldd-text').text()).toBe('Er is nu niemand anders aanwezig.')
+
+    // The component sends its close without bubbling.
+    button.get('nldd-popover').element.dispatchEvent(new Event('close'))
+    await nextTick()
+    expect(wrapper.find(BUTTON).exists()).toBe(false)
+  })
+
+  it('keeps it when the list closes and the focus comes back to the button', async () => {
+    livePresence.enabled = true
+    livePresence.people.value = [noor]
+    const wrapper = await open()
+    const button = wrapper.get(BUTTON)
+    await button.get('nldd-popover').trigger('open')
+    livePresence.people.value = []
+
+    button.get('nldd-popover').element.dispatchEvent(new Event('close'))
+    await button.trigger('focusin')
+    expect(wrapper.get(BUTTON).element).toBe(button.element)
+
+    await button.trigger('focusout')
+    expect(wrapper.find(BUTTON).exists()).toBe(false)
+  })
+
+  it('keeps it through a move of the focus from the button into its list', async () => {
+    livePresence.enabled = true
+    livePresence.people.value = [noor]
+    const wrapper = await open()
+    const button = wrapper.get(BUTTON)
+    await button.trigger('focusin')
+    livePresence.people.value = []
+    await nextTick()
+
+    button.element.dispatchEvent(new FocusEvent('focusout', { bubbles: true }))
+    button.get('nldd-popover').element.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
+    await nextTick()
+    expect(wrapper.get(BUTTON).element).toBe(button.element)
+  })
+
+  it('keeps it while the reader is in another window, where the focus stays on the button', async () => {
+    livePresence.enabled = true
+    livePresence.people.value = [noor]
+    const wrapper = await open()
+    const button = wrapper.get(BUTTON)
+    await button.trigger('focusin')
+    livePresence.people.value = []
+
+    const hasFocus = vi.spyOn(document, 'hasFocus').mockReturnValue(false)
+    await button.trigger('focusout')
+    expect(wrapper.get(BUTTON).element).toBe(button.element)
+
+    hasFocus.mockReturnValue(true)
+    await button.trigger('focusout')
+    expect(wrapper.find(BUTTON).exists()).toBe(false)
+    hasFocus.mockRestore()
+  })
+
+  it('shows the names again when a colleague comes back while it was kept', async () => {
+    livePresence.enabled = true
+    livePresence.people.value = [noor]
+    const wrapper = await open()
+    const button = wrapper.get(BUTTON)
+    await button.trigger('focusin')
+    livePresence.people.value = []
+    await nextTick()
+
+    livePresence.people.value = [ali]
+    await nextTick()
+    expect(wrapper.get(BUTTON).element).toBe(button.element)
+    expect(button.attributes('text')).toBe('Ook aanwezig: Ali Yılmaz')
+    expect(button.findAll('nldd-list-item').map((row) => row.text())).toEqual(['Ali Yılmaz'])
+    expect(button.find('nldd-popover nldd-text').exists()).toBe(false)
+  })
+
+  it('takes a name with markup as text', async () => {
+    livePresence.enabled = true
+    livePresence.people.value = [{ id: 'u-x', name: '<img src=x onerror=alert(1)> **vet**', places: [] }]
+    const wrapper = await open()
+
+    expect(wrapper.get(BUTTON).attributes('text'))
+      .toBe('Ook aanwezig: <img src=x onerror=alert(1)> **vet**')
+    const row = wrapper.get('nldd-popover[slot="popup"] nldd-list-item')
+    expect(row.get('nldd-text-cell p').text()).toBe('<img src=x onerror=alert(1)> **vet**')
+    expect(row.find('img, strong, b').exists()).toBe(false)
+  })
+
+  it('hands Form who is in which step', async () => {
+    livePresence.enabled = true
+    livePresence.presentInRootTasks.value = { '2': ['Noor de Vries'] }
+    const wrapper = await open()
+    const form = wrapper.findComponent({ name: 'Form' })
+    expect(form.props('presentInRootTasks')).toEqual({ '2': ['Noor de Vries'] })
+
+    livePresence.presentInRootTasks.value = { '2': ['Noor de Vries'], '3': ['Ali Yılmaz'] }
+    await nextTick()
+    expect(form.props('presentInRootTasks')).toEqual({ '2': ['Noor de Vries'], '3': ['Ali Yılmaz'] })
+  })
+
+  it('says who came or went in a polite live region that is always there', async () => {
+    livePresence.enabled = true
+    const wrapper = await open()
+    const region = wrapper.get('p[role="status"][aria-live="polite"]')
+    expect(region.classes()).toContain('sr-only')
+    expect(region.text()).toBe('')
+
+    livePresence.announcement.value = 'Noor de Vries is nu ook aanwezig.'
+    await nextTick()
+    expect(region.text()).toBe('Noor de Vries is nu ook aanwezig.')
+    expect(wrapper.get('p[role="status"][aria-live="polite"]').element).toBe(region.element)
+  })
+
+  it('has nothing of this with the switch off', async () => {
+    livePresence.people.value = [noor]
+    livePresence.presentInRootTasks.value = { '2': ['Noor de Vries'] }
+    const wrapper = await open()
+
+    expect(wrapper.find('p[role="status"][aria-live="polite"]').exists()).toBe(false)
+    expect(wrapper.find(ROW).exists()).toBe(false)
+    expect(wrapper.find(BUTTON).exists()).toBe(false)
+    expect(wrapper.find('nldd-avatar').exists()).toBe(false)
+    // Without it the form reserves no place in the rows of the step list.
+    expect(wrapper.findComponent({ name: 'Form' }).props('presentInRootTasks')).toBeUndefined()
   })
 })
 
