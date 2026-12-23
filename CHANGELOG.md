@@ -141,6 +141,8 @@ build) staan kort onder "Onder de motorkap".
   direct na het opnieuw inloggen opgeslagen. Heeft een collega intussen
   hetzelfde antwoord gewijzigd, dan kies je zelf welke waarde blijft. Eerder
   overschreef jouw wijziging die van je collega ongemerkt.
+* Staan er opmerkingen bij meer dan drie vragen die nu niet getoond worden, dan
+  kun je ze allemaal openen. Vanaf de vierde vraag ontbrak de knop.
 
 ### Beveiliging
 
