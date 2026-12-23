@@ -164,6 +164,18 @@ export interface AssessmentVersion {
   createdAt: string
   updatedAt: string
   changeDescription: string | null
+  // When the closing of the version was recorded, and the SHA-256 of its
+  // content at that moment. Null while the version can still take saves, and
+  // for a version from before the hash existed. A server of the previous
+  // release sends neither.
+  closedAt?: string | null
+  contentHash?: string | null
+  // Whether a save made now would still go into this version. Only the version
+  // list has it, and a server of the previous release does not send it.
+  running?: boolean
+  // Only with includeState or checkState: whether the rebuilt state has the
+  // content the hash was taken over. Null when the version has no hash.
+  stateMatchesHash?: boolean | null
   state?: unknown
 }
 
@@ -204,8 +216,8 @@ export const assessments = {
     request<void>(`/api/v1/assessments/${assessmentId}`, { method: 'DELETE' }),
   versions: (assessmentId: string, page: number, pageSize: number) =>
     requestPaged<AssessmentVersion>(`/api/v1/assessments/${assessmentId}/versions?page=${page}&pageSize=${pageSize}`),
-  version: (assessmentId: string, version: number, options?: { includeState?: boolean }) =>
-    request<AssessmentVersion>(`/api/v1/assessments/${assessmentId}/versions/${version}${options?.includeState ? '?includeState=true' : ''}`),
+  version: (assessmentId: string, version: number, options?: { includeState?: boolean; checkState?: boolean }) =>
+    request<AssessmentVersion>(`/api/v1/assessments/${assessmentId}/versions/${version}${options?.includeState ? '?includeState=true' : options?.checkState ? '?checkState=true' : ''}`),
   versionEdits: async (assessmentId: string, version: number): Promise<VersionEdit[]> => {
     // Load the full edit set for the version (paged) so the diff is never truncated.
     const items: VersionEdit[] = []
