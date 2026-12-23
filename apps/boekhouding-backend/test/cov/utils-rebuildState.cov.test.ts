@@ -1,5 +1,12 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
-import { rebuildState, replayRank, replaySave } from '../../src/utils/rebuildState.js'
+import { describe, it, expect, beforeAll, afterAll, afterEach, beforeEach, vi } from 'vitest'
+import { eq, sql } from 'drizzle-orm'
+import { PgDialect } from 'drizzle-orm/pg-core'
+import {
+  eachEdit, editBatches, endedForItsTime, rebuildLimits, rebuildState, replayRank, replaySave, ReplayTooLong,
+  type ReplayedEdit,
+} from '../../src/utils/rebuildState.js'
+import { giveRebuildTurn, RebuildAbandoned, RebuildsBusy, rebuildTurns, takeRebuildTurn } from '../../src/utils/rebuildTurns.js'
+import { config } from '../../src/config.js'
 import { db } from '../../src/db/connection.js'
 import {
   assessmentEdits,
@@ -734,6 +741,677 @@ describe('rebuildState, the edits of one save', () => {
     expect(['answer_change', 'instance_added', 'section_complete', 'instance_removed', 'initial_state']
       .sort((a, b) => replayRank(a) - replayRank(b)))
       .toEqual(['instance_removed', 'instance_added', 'answer_change', 'section_complete', 'initial_state'])
+  })
+})
+
+// The tests set a limit of a rebuild small, so that none of them needs a
+// history of the size the limit has.
+function limit(name: keyof typeof rebuildLimits, value: number) {
+  return vi.spyOn(rebuildLimits, name, 'get').mockReturnValue(value)
+}
+
+describe('rebuildState, what a rebuild may cost', () => {
+  it('is 400,000 edits, 2,000,000 steps, forty saves of the largest size and 45 seconds', () => {
+    expect(rebuildLimits).toMatchObject({ edits: 400_000, steps: 2_000_000, bytes: 40 * 50 * 1024 * 1024, ms: 45_000 })
+  })
+
+  it('gives its turn back five seconds after that time at the latest', () => {
+    expect(rebuildLimits.graceMs).toBe(5_000)
+  })
+
+  it('reads in batches that end at 500 edits or 16 MiB', () => {
+    expect(rebuildLimits).toMatchObject({ batchEdits: 500, batchBytes: 16 * 1024 * 1024 })
+  })
+})
+
+// A history whose every edit after the first scans 500 completed sections,
+// which is 500 steps and more.
+async function historyOfToggles(toggles: number) {
+  const completed = Array.from({ length: 500 }, (_, index) => `1.${index}`)
+  const instance = await createAssessment(projectId, user.id, {})
+  const versionId = await addVersion(instance.id, 1)
+  await addEdit(versionId, '__initial__', 'initial_state', { metadata: { completedTasks: completed }, answers: {} }, new Date(2024, 0, 1))
+  await db.execute(sql`
+    insert into assessment_edits (assessment_version_id, field_id, edit_type, new_value, edited_by, edited_at)
+    select ${versionId}, 'completed.9', 'section_complete', to_jsonb(i % 2 = 0), ${user.id}, timestamp '2024-01-02' + i * interval '1 second'
+    from generate_series(1, ${toggles}) i`)
+  return instance.id
+}
+
+describe('rebuildState, a history too long to replay', () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  it('gives up with ReplayTooLong, and not with a part of the state', async () => {
+    limit('steps', 20_000)
+    const instanceId = await historyOfToggles(40)
+
+    await expect(rebuildState(instanceId, 1)).rejects.toEqual(new ReplayTooLong('steps'))
+  })
+
+  it('replays a history that stays within the steps', async () => {
+    limit('steps', 20_000)
+    const instanceId = await historyOfToggles(30)
+
+    expect(((await rebuildState(instanceId, 1)) as any).metadata.completedTasks).toHaveLength(501)
+  })
+})
+
+// The database makes the edits itself: a value of `bytes` characters in each,
+// a second apart unless `oneSave` gives them all the time of one save.
+async function historyOf(edits: number, bytes: number, options: { fieldId?: ReturnType<typeof sql>; oneSave?: boolean } = {}) {
+  const instance = await createAssessment(projectId, user.id, {})
+  const versionId = await addVersion(instance.id, 1)
+  await db.execute(sql`
+    insert into assessment_edits (assessment_version_id, field_id, edit_type, new_value, edited_by, edited_at)
+    select ${versionId}, ${options.fieldId ?? sql`'1.' || i`}, 'answer_change', jsonb_build_object('value', repeat('x', ${bytes}), 'save', i), ${user.id},
+      timestamp '2024-01-01' + ${options.oneSave ? 0 : 1} * i * interval '1 second'
+    from generate_series(1, ${edits}) i`)
+  return instance.id
+}
+
+// A rebuild reads inside one transaction that sees one moment of the database.
+function reading<T>(run: Parameters<typeof db.transaction<T>>[0]) {
+  return db.transaction(run, { isolationLevel: 'repeatable read', accessMode: 'read only' })
+}
+
+// The statements that the rebuilds from here on send besides their selects:
+// the measuring of the batches, the cursor and every batch it fetches, and the
+// time it gives a statement. `instead` can send another statement in the place
+// of one, or wait before it sends it.
+function statementsOfRebuilds(instead?: (statement: string, send: () => Promise<unknown>, tx: any) => Promise<unknown>): string[] {
+  const sent: string[] = []
+  const begin = db.transaction.bind(db)
+  vi.spyOn(db, 'transaction').mockImplementation(((run: (tx: any) => unknown, config: never) => begin((tx: any) => {
+    const execute = tx.execute.bind(tx)
+    tx.execute = (query: never) => {
+      const { sql: text, params } = new PgDialect().sqlToQuery(query)
+      const statement = text.includes('statement_timeout') ? `statement_timeout ${params[0]}` : text.trim().split(/\s+/).slice(0, 2).join(' ')
+      sent.push(statement)
+      return instead ? instead(statement, () => execute(query), { execute }) : execute(query)
+    }
+    return run(tx)
+  }, config)) as never)
+  return sent
+}
+
+describe('rebuildState, a history too large to read', () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  it('refuses more edits than a rebuild may read, and measures or reads none of them', async () => {
+    limit('edits', 50)
+    const instanceId = await historyOf(51, 1)
+    const sent = statementsOfRebuilds()
+
+    await expect(rebuildState(instanceId, 1)).rejects.toEqual(new ReplayTooLong('edits'))
+
+    // The count is a select: nothing else was sent.
+    expect(sent).toEqual([])
+  })
+
+  it('rebuilds a history of as many edits as a rebuild may read', async () => {
+    limit('edits', 50)
+    const instanceId = await historyOf(50, 1)
+
+    expect(Object.keys(((await rebuildState(instanceId, 1)) as any).answers)).toHaveLength(50)
+  })
+
+  it('refuses more bytes of field ids and values than a rebuild may read, and reads none of them', async () => {
+    const instanceId = await historyOf(41, 100)
+    const bytes = (await reading(tx => editBatches(tx, instanceId, 1))).reduce((sum, batch) => sum + batch.bytes, 0)
+    limit('bytes', bytes - 1)
+    const sent = statementsOfRebuilds()
+
+    await expect(rebuildState(instanceId, 1)).rejects.toEqual(new ReplayTooLong('bytes'))
+
+    expect(sent).toEqual(['select count(*)::int'])
+  })
+
+  it('rebuilds a history of as many bytes as a rebuild may read', async () => {
+    const instanceId = await historyOf(41, 100)
+    const bytes = (await reading(tx => editBatches(tx, instanceId, 1))).reduce((sum, batch) => sum + batch.bytes, 0)
+    limit('bytes', bytes)
+
+    expect(Object.keys(((await rebuildState(instanceId, 1)) as any).answers)).toHaveLength(41)
+  })
+
+  // A picture is saved again with every change of its title.
+  it('rebuilds a history that writes one large answer again and again', async () => {
+    const bytes = 900
+    limit('batchBytes', 1000)
+    const instanceId = await historyOf(6, bytes, { fieldId: sql`'1.1'` })
+    const sent = statementsOfRebuilds()
+
+    const state: any = await rebuildState(instanceId, 1)
+
+    expect(Object.keys(state.answers)).toEqual(['1.1'])
+    expect(state.answers['1.1'].save).toBe(6)
+    expect(state.answers['1.1'].value).toHaveLength(bytes)
+    // Each save is a batch of its own: no two of them were held at once.
+    expect(sent).toEqual(['select count(*)::int', 'declare rebuild_edits', ...Array(6).fill('fetch 1')])
+  })
+
+  it('reads no batch after the one in which the replay ran out of steps', async () => {
+    limit('steps', 20_000)
+    limit('batchEdits', 5)
+    // The steps are gone in the eighth batch of 5. Twenty more come after it.
+    const instanceId = await historyOfToggles(40 + 100)
+    const sent = statementsOfRebuilds()
+
+    await expect(rebuildState(instanceId, 1)).rejects.toEqual(new ReplayTooLong('steps'))
+
+    expect(sent).toEqual(['select count(*)::int', 'declare rebuild_edits', ...Array(8).fill('fetch 5')])
+  })
+})
+
+describe('rebuildState, the time a rebuild may take', () => {
+  const ms = rebuildLimits.ms
+  // What the pool gives one statement.
+  const ofPool = config.db.statementTimeout * 1000
+  beforeEach(() => {
+    vi.spyOn(rebuildTurns, 'atOnce', 'get').mockReturnValue(1)
+    limit('batchEdits', 2)
+  })
+  afterEach(() => vi.restoreAllMocks())
+
+  it('ends a rebuild that lasts longer than it may before the next batch is read, and gives its turn back', async () => {
+    const instanceId = await historyOf(5, 1)
+    const sent = statementsOfRebuilds()
+    // Read when the rebuild has its turn, and then before the count, the
+    // measuring and each batch.
+    const clock = [0, 1, 2, 3, ms]
+
+    await expect(rebuildState(instanceId, 1, { now: () => clock.shift()! })).rejects.toEqual(new ReplayTooLong('time'))
+
+    expect(sent).toEqual(['select count(*)::int', 'declare rebuild_edits', 'fetch 2'])
+    expect(clock).toEqual([])
+    expect(Object.keys(((await rebuildState(instanceId, 1)) as any).answers)).toHaveLength(5)
+  })
+
+  it.each([
+    ['counts', [0, ms], []],
+    ['measures', [0, 1, ms + 1], []],
+  ])('ends a rebuild whose time is over before it %s the edits', async (_what, clock, statements) => {
+    const instanceId = await historyOf(5, 1)
+    const sent = statementsOfRebuilds()
+
+    await expect(rebuildState(instanceId, 1, { now: () => clock.shift()! })).rejects.toEqual(new ReplayTooLong('time'))
+
+    expect(sent).toEqual(statements)
+    expect(clock).toEqual([])
+  })
+
+  // The pool ends a statement after its own time, which is less than a
+  // rebuild has. Near the end of a rebuild that would be too late.
+  it('gives a statement what is left of the time of the rebuild when the pool would give it more', async () => {
+    const instanceId = await historyOf(5, 1)
+    const sent = statementsOfRebuilds()
+    const clock = [0, ms - (ofPool - 1), ms - 5000.5, ms - 3000, ms - 2000, ms - 1000]
+
+    const state: any = await rebuildState(instanceId, 1, { now: () => clock.shift()! })
+
+    expect(Object.keys(state.answers)).toHaveLength(5)
+    expect(sent).toEqual([
+      `statement_timeout ${ofPool - 1}ms`,
+      'statement_timeout 5001ms', 'select count(*)::int',
+      'declare rebuild_edits',
+      'statement_timeout 3000ms', 'fetch 2',
+      'statement_timeout 2000ms', 'fetch 2',
+      'statement_timeout 1000ms', 'fetch 1',
+    ])
+  })
+
+  it('leaves a statement the time the pool gives it while the rebuild has more left', async () => {
+    const instanceId = await historyOf(5, 1)
+    const sent = statementsOfRebuilds()
+    const clock = [0, 1, 2, 3, 4, ms - ofPool]
+
+    await rebuildState(instanceId, 1, { now: () => clock.shift()! })
+
+    expect(sent).toEqual(['select count(*)::int', 'declare rebuild_edits', 'fetch 2', 'fetch 2', 'fetch 1'])
+  })
+
+  it('leaves every connection of the pool the time the pool gives a statement, after a rebuild that gave its own less', async () => {
+    const instanceId = await historyOf(5, 1)
+    let ofTheRebuild: unknown
+    statementsOfRebuilds(async (_statement, send, tx) => {
+      ofTheRebuild ??= (await tx.execute(sql`select pg_backend_pid() as pid`))[0].pid
+      return send()
+    })
+    const clock = [0, ms - 5000, ms - 4000, ms - 3000, ms - 2000, ms - 1000]
+
+    await rebuildState(instanceId, 1, { now: () => clock.shift()! })
+
+    // Each asked while the others are busy, so no connection answers twice.
+    const asked = await Promise.all(Array.from({ length: config.db.max }, () => db.execute(sql`
+      select pg_backend_pid() as pid, extract(epoch from current_setting('statement_timeout')::interval)::int as seconds, pg_sleep(0.05)`)))
+    const seconds = new Map(asked.map(([row]) => [row.pid, row.seconds]))
+    expect(seconds.get(ofTheRebuild)).toBe(config.db.statementTimeout)
+    expect([...new Set(seconds.values())]).toEqual([config.db.statementTimeout])
+  })
+
+  it('reads in a transaction that sees one moment of the database and can write nothing', async () => {
+    const instanceId = await historyOf(5, 1)
+    let transaction: unknown
+    statementsOfRebuilds(async (_statement, send, tx) => {
+      transaction ??= (await tx.execute(sql`
+        select current_setting('transaction_isolation') as isolation, current_setting('transaction_read_only') as "readOnly"`))[0]
+      return send()
+    })
+
+    await rebuildState(instanceId, 1)
+
+    expect(transaction).toEqual({ isolation: 'repeatable read', readOnly: 'on' })
+  })
+
+  it('says of a statement that the database ended for its time that the rebuild took too long', async () => {
+    const instanceId = await historyOf(5, 1)
+    // The second batch takes a second to arrive, and the rebuild has 50 ms left.
+    const sent = statementsOfRebuilds((statement, send, tx) => (
+      sent.filter(one => one === 'fetch 2').length === 2 && statement === 'fetch 2' ? tx.execute(sql`select pg_sleep(1)`) : send()
+    ))
+    const clock = [0, 1, 2, 3, ms - 50]
+
+    await expect(rebuildState(instanceId, 1, { now: () => clock.shift()! })).rejects.toEqual(new ReplayTooLong('time'))
+
+    expect(sent).toEqual(['select count(*)::int', 'declare rebuild_edits', 'fetch 2', 'statement_timeout 50ms', 'fetch 2'])
+    // The turn is back.
+    expect(Object.keys(((await rebuildState(instanceId, 1)) as any).answers)).toHaveLength(5)
+  })
+
+  it('passes another failure of the database on as it is', async () => {
+    const instanceId = await historyOf(5, 1)
+    statementsOfRebuilds((statement, send, tx) => (statement === 'fetch 2' ? tx.execute(sql`select 1 / 0`) : send()))
+
+    const failure = await rebuildState(instanceId, 1).catch(error => error)
+
+    expect(failure).not.toBeInstanceOf(ReplayTooLong)
+    expect(failure.cause.code).toBe('22012')
+  })
+
+  describe('when the connection answers nothing', () => {
+    it('gives its turn back a while after its time, and says the rebuild took too long', async () => {
+      limit('ms', 30)
+      limit('graceMs', 20)
+      const instanceId = await historyOf(5, 1)
+      vi.spyOn(db, 'transaction').mockReturnValue(new Promise(() => {}) as never)
+      const begun = performance.now()
+
+      await expect(rebuildState(instanceId, 1, { user: 'sam' })).rejects.toEqual(new ReplayTooLong('time'))
+
+      expect(performance.now() - begun).toBeGreaterThanOrEqual(45)
+      // Sam holds no turn: the next one comes at once.
+      await takeRebuildTurn('sam')
+      giveRebuildTurn('sam')
+    })
+
+    it('reads nothing in a rebuild that gets its connection after its turn went back', async () => {
+      limit('ms', 30)
+      limit('graceMs', 20)
+      const instanceId = await historyOf(5, 1)
+      const begin = db.transaction.bind(db)
+      const selected = vi.fn()
+      let left: Promise<unknown> | undefined
+      vi.spyOn(db, 'transaction').mockImplementation(((run: (tx: any) => unknown, config: never) => {
+        left = new Promise(resolve => setTimeout(resolve, 120)).then(() => begin((tx: any) => {
+          const select = tx.select.bind(tx)
+          tx.select = (fields: never) => {
+            selected()
+            return select(fields)
+          }
+          return run(tx)
+        }, config))
+        return left
+      }) as never)
+
+      await expect(rebuildState(instanceId, 1)).rejects.toEqual(new ReplayTooLong('time'))
+      await expect(left).rejects.toEqual(new ReplayTooLong('time'))
+
+      expect(selected).not.toHaveBeenCalled()
+    })
+
+    it('reads no further in the rebuild it left when the connection answers after all', async () => {
+      limit('ms', 300)
+      limit('graceMs', 50)
+      const instanceId = await historyOf(5, 1)
+      // The first batch is asked for after the turn went back.
+      const sent = statementsOfRebuilds(async (statement, send) => {
+        if (statement === 'fetch 2') await new Promise(resolve => setTimeout(resolve, 500))
+        return send()
+      })
+
+      await expect(rebuildState(instanceId, 1)).rejects.toEqual(new ReplayTooLong('time'))
+      await new Promise(resolve => setTimeout(resolve, 400))
+
+      expect(sent.filter(statement => statement.startsWith('fetch'))).toEqual(['fetch 2'])
+    })
+
+    it('leaves no timer behind after a rebuild that ended in time', async () => {
+      const set = vi.spyOn(globalThis, 'setTimeout')
+      const cleared = vi.spyOn(globalThis, 'clearTimeout')
+      const instanceId = await historyOf(5, 1)
+
+      await rebuildState(instanceId, 1)
+
+      const ofTheTurn = set.mock.results[set.mock.calls.findIndex(([, delay]) => delay === ms + rebuildLimits.graceMs)].value
+      expect(cleared).toHaveBeenCalledWith(ofTheTurn)
+    })
+  })
+})
+
+describe('endedForItsTime', () => {
+  it('knows the failure of a statement that the database ended for its time, in a transaction that gave it less than the pool', async () => {
+    const failure = await db.transaction(async (tx) => {
+      await tx.execute(sql`select set_config('statement_timeout', '30ms', true)`)
+      await tx.execute(sql`select pg_sleep(1)`)
+    }).catch(error => error)
+
+    expect(endedForItsTime(failure)).toBe(true)
+  })
+
+  it.each([[new Error('other')], [{ cause: { code: '22012' } }], [null], ['57014']])('says no of %o', (failure) => {
+    expect(endedForItsTime(failure)).toBe(false)
+  })
+})
+
+// What the rebuild relies on in the database, and the documentation of
+// PostgreSQL does not say in so many words.
+describe('the time of a statement, set for one transaction', () => {
+  it('ends a fetch from a cursor that was declared before it was set', async () => {
+    const failure = await reading(async (tx) => {
+      await tx.execute(sql`declare slow no scroll cursor for select pg_sleep(1) from generate_series(1, 3)`)
+      await tx.execute(sql`select set_config('statement_timeout', '30ms', true)`)
+      await tx.execute(sql`fetch 1 from slow`)
+    }).catch(error => error)
+
+    expect(endedForItsTime(failure)).toBe(true)
+  })
+
+  it.each([
+    ['ended well', async () => {}],
+    ['failed', async () => { throw new Error('failed') }],
+  ])('is gone from the connection after a transaction that %s', async (_how, end) => {
+    const one = (await import('postgres')).default(process.env.DATABASE_SERVER_FULL!, { max: 1, connection: { statement_timeout: 15_000 } })
+    try {
+      let inside
+      await one.begin(async (tx) => {
+        await tx`select set_config('statement_timeout', '30ms', true)`
+        inside = (await tx`show statement_timeout`)[0].statement_timeout
+        await end()
+      }).catch(() => {})
+
+      expect(inside).toBe('30ms')
+      expect((await one`show statement_timeout`)[0].statement_timeout).toBe('15s')
+    } finally {
+      await one.end()
+    }
+  })
+})
+
+describe('rebuildState, the rebuilds that run at once', () => {
+  beforeEach(() => {
+    vi.spyOn(rebuildTurns, 'atOnce', 'get').mockReturnValue(1)
+  })
+  afterEach(() => vi.restoreAllMocks())
+
+  it('waits for its turn, and reads nothing before it has one', async () => {
+    const instanceId = await historyOf(3, 1)
+    await takeRebuildTurn('noor')
+    const begun = vi.spyOn(db, 'transaction')
+
+    const rebuilding = rebuildState(instanceId, 1, { user: 'sam' })
+    await new Promise(resolve => setTimeout(resolve, 50))
+    const begunWhileWaiting = begun.mock.calls.length
+    giveRebuildTurn('noor')
+
+    expect(Object.keys(((await rebuilding) as any).answers)).toHaveLength(3)
+    expect(begunWhileWaiting).toBe(0)
+    expect(begun).toHaveBeenCalledTimes(1)
+  })
+
+  it('gives up when its turn does not come in time', async () => {
+    vi.spyOn(rebuildTurns, 'maxWaitMs', 'get').mockReturnValue(20)
+    const instanceId = await historyOf(3, 1)
+    await takeRebuildTurn('noor')
+
+    try {
+      await expect(rebuildState(instanceId, 1, { user: 'sam' })).rejects.toBeInstanceOf(RebuildsBusy)
+    } finally {
+      giveRebuildTurn('noor')
+    }
+  })
+
+  it('takes one turn for the rebuilds that name no user', async () => {
+    vi.spyOn(rebuildTurns, 'atOnce', 'get').mockReturnValue(2)
+    vi.spyOn(rebuildTurns, 'maxWaitMs', 'get').mockReturnValue(20)
+    const instanceId = await historyOf(3, 1)
+    await takeRebuildTurn('')
+
+    try {
+      await expect(rebuildState(instanceId, 1)).rejects.toBeInstanceOf(RebuildsBusy)
+      expect(Object.keys(((await rebuildState(instanceId, 1, { user: 'sam' })) as any).answers)).toHaveLength(3)
+    } finally {
+      giveRebuildTurn('')
+    }
+  })
+
+  // Without edits the rebuild hands back what is stored now, which a save can
+  // still replace.
+  it('does not keep what it read for a version without edits', async () => {
+    const instance = await createAssessment(projectId, user.id, { cachedState: { answers: { '0.1': 'first' } } })
+
+    expect(await rebuildState(instance.id, 1, { immutable: true })).toEqual({ answers: { '0.1': 'first' } })
+    await db.update(assessmentInstances).set({ cachedState: { answers: { '0.1': 'second' } } }).where(eq(assessmentInstances.id, instance.id))
+
+    expect(await rebuildState(instance.id, 1, { immutable: true })).toEqual({ answers: { '0.1': 'second' } })
+  })
+
+  it('takes no turn for a version it has kept', async () => {
+    vi.spyOn(rebuildTurns, 'maxWaitMs', 'get').mockReturnValue(20)
+    const instanceId = await historyOf(3, 1)
+    const kept = await rebuildState(instanceId, 1, { immutable: true })
+    await takeRebuildTurn('')
+
+    try {
+      expect(await rebuildState(instanceId, 1, { immutable: true })).toBe(kept)
+    } finally {
+      giveRebuildTurn('')
+    }
+  })
+})
+
+describe('rebuildState, a rebuild whose client has gone', () => {
+  beforeEach(() => {
+    vi.spyOn(rebuildTurns, 'atOnce', 'get').mockReturnValue(1)
+    limit('batchEdits', 2)
+  })
+  afterEach(() => vi.restoreAllMocks())
+
+  it('does not begin', async () => {
+    const instanceId = await historyOf(5, 1)
+    const begun = vi.spyOn(db, 'transaction')
+
+    await expect(rebuildState(instanceId, 1, { signal: AbortSignal.abort() })).rejects.toBeInstanceOf(RebuildAbandoned)
+
+    expect(begun).not.toHaveBeenCalled()
+  })
+
+  it('leaves the queue, so the turn that comes back is not spent on it', async () => {
+    const instanceId = await historyOf(5, 1)
+    const client = new AbortController()
+    await takeRebuildTurn('noor')
+    const begun = vi.spyOn(db, 'transaction')
+    const rebuilding = rebuildState(instanceId, 1, { user: 'sam', signal: client.signal })
+
+    client.abort()
+    await expect(rebuilding).rejects.toBeInstanceOf(RebuildAbandoned)
+    giveRebuildTurn('noor')
+    await new Promise(resolve => setTimeout(resolve, 30))
+
+    expect(begun).not.toHaveBeenCalled()
+  })
+
+  it('stops before the next batch is read, and gives its turn back', async () => {
+    const instanceId = await historyOf(5, 1)
+    const client = new AbortController()
+    const sent = statementsOfRebuilds((statement, send) => {
+      if (statement === 'fetch 2') client.abort()
+      return send()
+    })
+
+    await expect(rebuildState(instanceId, 1, { user: 'sam', signal: client.signal })).rejects.toBeInstanceOf(RebuildAbandoned)
+
+    expect(sent).toEqual(['select count(*)::int', 'declare rebuild_edits', 'fetch 2'])
+    await takeRebuildTurn('sam')
+    giveRebuildTurn('sam')
+  })
+})
+
+describe('editBatches', () => {
+  const KB = 1024
+  const batchesOf = (instanceId: string, upToVersion = 1) => reading(tx => editBatches(tx, instanceId, upToVersion))
+
+  afterEach(() => vi.restoreAllMocks())
+
+  it('ends a batch at 500 edits', async () => {
+    const instanceId = await historyOf(1001, 1)
+
+    expect((await batchesOf(instanceId)).map(batch => batch.edits)).toEqual([500, 500, 1])
+  })
+
+  it('ends a batch when its bytes pass the bytes of a batch, so a batch holds at most that and one edit', async () => {
+    limit('batchBytes', 16 * KB)
+    const instanceId = await historyOf(4, 9 * KB)
+
+    const batches = await batchesOf(instanceId)
+
+    expect(batches.map(batch => batch.edits)).toEqual([1, 2, 1])
+    expect(batches.map(batch => Math.round(batch.bytes / KB))).toEqual([9, 18, 9])
+  })
+
+  // The order of a replay leaves the edits of one save that are of one kind
+  // free, and the cursor may give them in another order than they were
+  // measured in.
+  it('keeps the edits of one save that the order leaves free in one batch, whatever their number and their bytes', async () => {
+    limit('batchBytes', 16 * KB)
+    const instanceId = await historyOf(600, 100, { oneSave: true })
+
+    const batches = await batchesOf(instanceId)
+
+    expect(batches.map(batch => batch.edits)).toEqual([600])
+    expect(batches[0].bytes).toBeGreaterThan(3 * 16 * KB)
+  })
+
+  it('counts the field id and the new value of an edit as text, and the old value of a row that went', async () => {
+    const instance = await createAssessment(projectId, user.id, {})
+    const versionId = await addVersion(instance.id, 1)
+    // As text a jsonb value has a space after every colon and comma.
+    await addEdit(versionId, '2.1.1[0]', 'answer_change', { value: 'na' }, new Date(2024, 0, 1), { value: 'niet geteld' })
+    await addEdit(versionId, '2.1[0]', 'instance_removed', null, new Date(2024, 0, 2), { '2.1.1': 'weg' })
+
+    expect(await batchesOf(instance.id)).toEqual([
+      { edits: 2, bytes: '2.1.1[0]'.length + '{"value": "na"}'.length + '2.1[0]'.length + '{"2.1.1": "weg"}'.length },
+    ])
+  })
+
+  it('leaves out the versions above the one that is rebuilt', async () => {
+    const instance = await createAssessment(projectId, user.id, {})
+    await addEdit(await addVersion(instance.id, 1), '1.1', 'answer_change', { value: 'v1' }, new Date(2024, 0, 1))
+    await addEdit(await addVersion(instance.id, 2), '1.1', 'answer_change', { value: 'v2' }, new Date(2024, 0, 2))
+
+    expect((await batchesOf(instance.id, 1)).map(batch => batch.edits)).toEqual([1])
+    expect((await batchesOf(instance.id, 2)).map(batch => batch.edits)).toEqual([2])
+  })
+})
+
+describe('eachEdit', () => {
+  async function history(edits: Array<{ fieldId: string; editType: string; newValue: unknown; oldValue?: unknown; version?: number; second?: number }>) {
+    const instance = await createAssessment(projectId, user.id, {})
+    const versionIds = new Map<number, string>()
+    for (const [place, edit] of edits.entries()) {
+      const version = edit.version ?? 1
+      if (!versionIds.has(version)) versionIds.set(version, await addVersion(instance.id, version))
+      await addEdit(versionIds.get(version)!, edit.fieldId, edit.editType, edit.newValue, new Date(2024, 0, 1, 0, 0, edit.second ?? place), edit.oldValue)
+    }
+    return instance.id
+  }
+  async function handed(instanceId: string, upToVersion: number): Promise<ReplayedEdit[]> {
+    const edits: ReplayedEdit[] = []
+    await reading(async tx => eachEdit(tx, instanceId, upToVersion, await editBatches(tx, instanceId, upToVersion), edit => edits.push(edit)))
+    return edits
+  }
+
+  it('hands over the edits by version, then by time, then the rows that went, the rows that came and the answers', async () => {
+    const instanceId = await history([
+      { fieldId: 'late', editType: 'answer_change', newValue: { value: 'v2' }, version: 2, second: 0 },
+      { fieldId: 'answer', editType: 'answer_change', newValue: { value: 'a' }, second: 5 },
+      { fieldId: '2.1[1]', editType: 'instance_added', newValue: {}, second: 5 },
+      { fieldId: '2.1[0]', editType: 'instance_removed', newValue: null, second: 5 },
+      { fieldId: 'first', editType: 'answer_change', newValue: { value: 'f' }, second: 1 },
+      { fieldId: 'beyond', editType: 'answer_change', newValue: { value: 'v3' }, version: 3, second: 0 },
+    ])
+
+    expect((await handed(instanceId, 2)).map(edit => edit.fieldId)).toEqual(['first', '2.1[0]', '2.1[1]', 'answer', 'late'])
+  })
+
+  it('hands over every edit of every batch, each once', async () => {
+    const instanceId = await historyOf(1001, 1)
+
+    expect((await handed(instanceId, 1)).map(edit => (edit.newValue as { save: number }).save)).toEqual(Array.from({ length: 1001 }, (_, index) => index + 1))
+  })
+
+  it('hands over the old value of a row that went, and of no other edit', async () => {
+    const instanceId = await history([
+      { fieldId: '2.1.1[0]', editType: 'answer_change', oldValue: { value: 'before' }, newValue: { value: 'after' } },
+      { fieldId: '2.1[0]', editType: 'instance_removed', oldValue: { '2.1.1': { value: 'after' } }, newValue: null },
+    ])
+
+    expect((await handed(instanceId, 1)).map(({ save: _save, ...edit }) => edit)).toEqual([
+      { fieldId: '2.1.1[0]', editType: 'answer_change', oldValue: null, newValue: { value: 'after' } },
+      { fieldId: '2.1[0]', editType: 'instance_removed', oldValue: { '2.1.1': { value: 'after' } }, newValue: null },
+    ])
+  })
+
+  it('hands over with every edit what its save shares with no other: its version and its time', async () => {
+    const instanceId = await history([
+      { fieldId: 'a', editType: 'answer_change', newValue: { value: 'a' }, second: 5 },
+      { fieldId: 'b', editType: 'answer_change', newValue: { value: 'b' }, second: 5 },
+      { fieldId: 'c', editType: 'answer_change', newValue: { value: 'c' }, second: 6 },
+      { fieldId: 'd', editType: 'answer_change', newValue: { value: 'd' }, version: 2, second: 5 },
+    ])
+
+    const saves = (await handed(instanceId, 2)).map(edit => edit.save)
+    expect(saves[1]).toBe(saves[0])
+    expect(new Set(saves).size).toBe(3)
+  })
+
+  // The edits were selected with drizzle before, and a rebuild has to stay
+  // what it was for the histories that exist.
+  it('reads the value of an edit as a select of the column reads it', async () => {
+    const values = [{ value: 'tekst' }, [{ _index: 0 }], true, 7, 'tekst', '12', 'null', '{"a":1}', ' naïve "quoted" \\\\ 🙂 ', null]
+    const instanceId = await history(values.map((newValue, place) => ({ fieldId: `1.${place}`, editType: 'answer_change', newValue })))
+
+    const selected = await db.select({ newValue: assessmentEdits.newValue }).from(assessmentEdits).orderBy(assessmentEdits.editedAt)
+
+    expect((await handed(instanceId, 1)).map(edit => edit.newValue)).toEqual(selected.map(row => row.newValue))
+    expect(selected).toHaveLength(values.length)
+  })
+
+  it('reads no batch after one in which the handling of an edit threw', async () => {
+    const instanceId = await historyOf(1001, 1)
+    const seen: string[] = []
+
+    const left = await reading(async (tx) => {
+      const batches = await editBatches(tx, instanceId, 1)
+      await expect(eachEdit(tx, instanceId, 1, batches, (edit) => {
+        seen.push(edit.fieldId)
+        if (seen.length === 2) throw new Error('no further')
+      })).rejects.toThrow('no further')
+      // What the cursor still has to give: everything but the first batch.
+      return tx.execute(sql`fetch all from rebuild_edits`)
+    })
+
+    expect(seen).toEqual(['1.1', '1.2'])
+    expect(left).toHaveLength(501)
   })
 })
 
