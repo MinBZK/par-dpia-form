@@ -2437,7 +2437,7 @@ describe('buildApiState with null pinnedNamespace (save after an unpinned remote
 })
 
 describe('persistPendingToSession — no pending changes (size === 0 early return)', () => {
-  it('does not write to sessionStorage when an instances-only save expires with no field changes', async () => {
+  it('does not write to sessionStorage when a save expires after a row was added and removed again', async () => {
     vi.useFakeTimers()
     const { taskStore } = initStores()
     mockGet.mockResolvedValue(getResponse({ currentVersion: 1 }))
@@ -2449,7 +2449,7 @@ describe('persistPendingToSession — no pending changes (size === 0 early retur
     p.snapshotBaseline()
     const teardown = p.setupWatchers()
 
-    taskStore.addRepeatableTaskInstance('2.1')
+    taskStore.removeRepeatableTaskInstance(taskStore.addRepeatableTaskInstance('2.1'))
     await nextTick()
     await vi.runAllTimersAsync()
 
