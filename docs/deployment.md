@@ -77,7 +77,7 @@ De frontend fetcht `/config.json` bij het laden. Dit bestand en `/.well-known/se
 | `OIDC_REALM`            | `invulhulpen` | Auto-inject door ZAD Keycloak |
 | `OIDC_PUBLIC_CLIENT_ID` | `boekhouding-frontend`   | Auto-inject door ZAD Keycloak |
 | `STANDALONE_URL`        | `/zonder-account/`          | Default is correct            |
-| `LIVE_ENABLED`          | `false`                  | Niet zetten. Komt als `liveEnabled` in `config.json` en is bedoeld voor het deel van de frontend dat de live-verbinding gebruikt. Dat deel is er nog niet, dus de vlag doet hier nu niets. Alleen de letterlijke waarde `true` zet hem aan, leeg of afwezig is uit. Hoort samen met dezelfde variabele op de `api`-component. |
+| `LIVE_ENABLED`          | `false`                  | Niet zetten buiten een preview. Komt als `liveEnabled` in `config.json`. Met `true` opent de editor per open assessment een live-verbinding en toont hij wie er nog meer in het assessment is, in welke stap en bij welk veld. Alleen dan haalt de browser de bibliotheken voor de verbinding op (Hocuspocus en Yjs, een los bestand van ongeveer 106 kB, 30 kB gecomprimeerd). De eigen code voor de verbinding en de onderdelen die aanwezigheid tekenen zitten altijd in de bundel van de editor, en doen met de vlag uit niets. Alleen de letterlijke waarde `true` zet hem aan, leeg of afwezig is uit. Zet hem samen met dezelfde variabele op de `api`-component aan en samen weer uit, zie [Aanzetten](#aanzetten). |
 | `PUBLIC_HOST`           | (geen)                   | Auto-inject volgt webadres; bepaalt de `Canonical` in `/.well-known/security.txt`. Onbekend/leeg (lokale build, of ZAD-injectie die uitvalt) laat de `Canonical`-regel gewoon weg in plaats van er een gok op te wagen: de container start altijd. |
 
 ### Backend (runtime)
@@ -339,9 +339,10 @@ Wat je moet weten voordat je hierop bouwt:
 
 Voor het live samenwerken luistert de backend op `/api/v1/live` naar websockets,
 achter een vlag die standaard uit staat. In deze fase gaat er over die lijn wie er in
-een assessment aanwezig is en waar, en nog geen inhoud. De frontend gebruikt de
-verbinding nog niet. Het protocol, de grenzen, de sluitcodes en de logregels staan in
-`apps/boekhouding-backend/README.md`, onder "Live-verbinding".
+een assessment aanwezig is en waar, en nog geen inhoud. De editor opent per open
+assessment één verbinding en toont daarmee wie er nog meer is. Het protocol, de
+grenzen, de sluitcodes en de logregels staan in `apps/boekhouding-backend/README.md`,
+onder "Live-verbinding".
 
 Wie verbindt, logt in met zijn access token. De server zoekt daarbij het account en de
 rol in het project op, met dezelfde functie als de REST-routes. Wat het platform met
@@ -362,10 +363,17 @@ preview-deployment (`pr-<nummer>`):
    bevat. Staat er een ander adres, dan weigert de server elke live-verbinding,
    terwijl de rest van de app gewoon werkt. Zie
    [De herkomst van de pagina](#de-herkomst-van-de-pagina-origin).
-3. Rol opnieuw uit. De component leest de waarde bij het starten.
+3. Zet `LIVE_ENABLED=true` op de component `frontend`.
+4. Rol opnieuw uit. Beide componenten lezen de waarde bij het starten.
 
-De component `frontend` kent dezelfde variabele en gebruikt hem nog niet. Zet hem daar
-samen met die op `api` aan zodra de frontend de verbinding gebruikt.
+Zet de vlag op de twee componenten samen aan en samen weer uit. Staat hij alleen op
+`api` aan, dan opent geen browser een verbinding. Staat hij alleen op `frontend` aan,
+dan werkt de editor zoals altijd, maar blijft elke open editor het op de achtergrond
+proberen zolang hij open staat: met een willekeurige wachttijd tussen 1 en 30
+seconden, gemiddeld om de 15 seconden, en dat houdt niet op. Elke poging is een
+geweigerd verzoek aan de backend en één foutregel in de browserconsole (lokaal
+gemeten: 14 pogingen en 14 foutregels in 150 seconden). Onder de titel van een
+assessment blijft dan een lege regel staan: de plek voor wie er nog meer is.
 
 Zet de vlag niet op `acceptatie` of `productie`.
 
@@ -453,9 +461,22 @@ verbinding eindigt dus, in deze volgorde:
 2. **Na `SHUTDOWN_DELAY`** krijgt elke open verbinding sluitcode **1012**, met de reden
    "De server wordt herstart". Een client die antwoordt is direct weg, een stille
    client na twee seconden.
-3. **De client verbindt zelf opnieuw.** De Hocuspocus-provider doet dat na elke
-   sluiting, lokaal gemeten na ongeveer een seconde. Hij komt dan op de nieuwe pod uit
-   en logt opnieuw in, met het token dat hij op dat moment heeft.
+3. **De client verbindt zelf opnieuw.** De frontend opent na elke sluiting een nieuwe
+   verbinding, onder een nieuw Yjs-client-id. Hij wacht daar een willekeurige tijd
+   tussen één en vijf seconden mee, zodat niet elk tabblad in dezelfde seconde
+   terugkomt. Hij komt dan op de nieuwe pod uit en logt opnieuw in, met het token dat
+   hij op dat moment heeft. Is er nog geen pod die antwoordt, dan probeert de
+   Hocuspocus-provider het zelf opnieuw, en lopen de pogingen op tot hooguit 30
+   seconden uit elkaar. Lokaal gemeten, na 20 seconden zonder server: het ene tabblad
+   was 3 seconden na de herstart terug, het andere 28 seconden. Neemt de server de
+   verbinding wel aan maar sluit hij haar weer voordat een login een minuut heeft
+   standgehouden (bijvoorbeeld met 1011 omdat de database niet bereikbaar is), dan
+   wacht het tabblad elke keer twee keer zo lang, tot hooguit acht keer zijn eigen
+   wachttijd: 8 tot 40 seconden. Na een login die een minuut standhoudt, is de
+   wachttijd weer die van het tabblad zelf. Weigert de server de
+   login met `unauthenticated` of `too-many-connections`, dan begint het tabblad na
+   een minuut opnieuw, oplopend tot eens per tien minuten. Na `forbidden` probeert
+   het tabblad het niet meer tot de pagina opnieuw geladen is.
 4. **Aanwezigheid komt terug bij het inloggen.** De server bewaart haar niet: elk
    tabblad meldt na zijn login opnieuw waar het is.
 
@@ -468,6 +489,11 @@ Waar je bij een rollout op let:
   REST-routes. De grens op nieuwe verbindingen per adres (`LIVE_MAX_CONNECTS_PER_IP`)
   is daarom ruimer dan wat een pod aan verbindingen heeft: een heel kantoor achter één
   adres moet in één keer terug kunnen komen.
+- **Een tabblad van vóór de rollout.** De bibliotheken voor de verbinding haalt een
+  tabblad pas op als het een assessment opent. Vraagt een tabblad dat vóór de rollout
+  geladen is dan om een bestand dat er niet meer is, dan mislukt dat en probeert het
+  het niet opnieuw: het werkt zonder live-verbinding tot de pagina opnieuw geladen is.
+  Opslaan en ophalen gaan gewoon door.
 - **Grenzen en aanwezigheid gelden per pod.** Zolang de oude en de nieuwe pod naast
   elkaar draaien, zien twee mensen op verschillende pods elkaar niet. Dat duurt tot de
   oude pod zijn verbindingen sluit. Met meer dan één replica is het blijvend, zie
@@ -483,7 +509,7 @@ Waar je bij een rollout op let:
 
 ### Meten op een preview
 
-Tot de frontend de verbinding gebruikt, kun je op een preview twee dingen meten:
+Zonder browser kun je op een preview twee dingen meten:
 
 - **Met curl** (zie hierboven): of de upgrade door de ingress komt, of een vreemde
   herkomst wordt geweigerd, en of `PUBLIC_HOST` zonder handwerk klopt.
@@ -492,8 +518,8 @@ Tot de frontend de verbinding gebruikt, kun je op een preview twee dingen meten:
   begon: `server`, `client`, of `dropped` als de verbinding wegviel zonder
   sluitbericht. De velden staan in `apps/boekhouding-backend/README.md`.
 
-De rest vraagt een ingelogde browser en kan dus pas als de frontend de verbinding
-gebruikt. Let dan hierop:
+De rest vraagt een ingelogde browser met een assessment open, op een preview waar de
+vlag ook op `frontend` aan staat. Let dan hierop:
 
 - **Houd de laptop wakker en noteer het netwerk** (thuis, kantoor, een VPN of een
   proxy van de organisatie). Een laptop die in slaap valt of een proxy ertussen

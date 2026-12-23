@@ -15,6 +15,14 @@ build) staan kort onder "Onder de motorkap".
 
 ## [Unreleased]
 
+### Toegevoegd
+
+* Je ziet wie er nog meer in een assessment aan het werk is: onder de titel,
+  in de inhoudsopgave bij de stap waar iemand is en bij het veld waar iemand
+  aan werkt. Wie erbij komt of weggaat, wordt ook aan schermlezers gemeld. Dit
+  hoort bij het live samenwerken en staat nog standaard uit, dus je merkt er
+  nog niets van.
+
 ### Onder de motorkap
 
 * De tests en builds in CI draaien nu op dezelfde Node-versie (26) als
@@ -26,9 +34,9 @@ build) staan kort onder "Onder de motorkap".
 * De markdown-renderer van de verdwenen leesweergave is opgeruimd. De
   PDF-export verandert niet.
 * Voor het live samenwerken staat de verbinding met de server klaar: wie
-  inlogt en een rol in het project heeft, kan straks zien wie er nog meer in
-  een assessment aan het werk is. Ze staat standaard uit en de schermen
-  gebruiken haar nog niet, dus je merkt er nog niets van.
+  inlogt en een rol in het project heeft, ziet daarover wie er nog meer in
+  een assessment aan het werk is. Ze staat standaard uit, dus je merkt er nog
+  niets van.
 
 ## [2026.12.18]
 
