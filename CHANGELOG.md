@@ -17,11 +17,29 @@ build) staan kort onder "Onder de motorkap".
 
 ### Opgelost
 
+* Het eerste antwoord in de eerste rij van een herhaalbare groep, zoals de
+  eerste categorie persoonsgegevens, komt nu in de versiegeschiedenis. Eerder
+  werd het opgeslagen zonder dat de geschiedenis het vastlegde. Een collega die
+  het antwoord nog niet had binnengekregen, kon het daardoor ongemerkt
+  overschrijven. En wie een versie herstelde waar dat antwoord in hoorde, kreeg
+  het niet terug.
+* Een tabblad dat achterliep, kon bij een opslag zonder wijzigingen de
+  antwoorden van een collega ongemerkt terugzetten naar een oudere stand. Zo'n
+  opslag wordt nu geweigerd, waarna het tabblad eerst de wijzigingen van je
+  collega ophaalt.
+* Werd een vraag een herhaalbare groep nadat hij al was beantwoord, of
+  andersom, dan kon het oude antwoord verdwijnen zonder dat de
+  versiegeschiedenis dat vastlegde. Dat antwoord krijgt nu een eigen regel in
+  de geschiedenis.
 * De versiegeschiedenis legt een afbeelding alleen nog vast als je haar
   verandert.
 
 ### Onder de motorkap
 
+* Staat een antwoord uit een rij twee keer in wat wordt opgeslagen, in de rij
+  en nog eens los ernaast, dan bewaart de server alleen het antwoord uit de
+  rij. De versiegeschiedenis en het scherm lezen zo'n antwoord op dezelfde
+  manier.
 * De tests en builds in CI draaien nu op dezelfde Node-versie (26) als
   productie. Een controle voorkomt dat die twee weer uit elkaar lopen.
 * pnpm wordt nu geïnstalleerd vanuit een lockfile met een gecontroleerde
