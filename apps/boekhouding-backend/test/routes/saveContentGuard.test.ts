@@ -210,6 +210,120 @@ describe('a save without an edit', () => {
   })
 })
 
+// A version is rebuilt from the edits of its saves. Which rows are empty
+// depends on the place an answer is held in, and an edit names the answer
+// without its place.
+describe('a save whose edits do not rebuild what it stores', () => {
+  it('is saved, and says so in the log without content', async () => {
+    const { sam, assessmentId } = await newAssessment({})
+    const warn = vi.spyOn(app.log, 'warn')
+    const besideItsRow = makeState({ '2.1': [{ _index: 0 }, { _index: 1 }], '2.1.1[1]': answer('vertrouwelijk antwoord') })
+
+    const res = await put(sam, assessmentId, besideItsRow, 1)
+
+    expect(res.statusCode).toBe(200)
+    expect(await stored(assessmentId)).toMatchObject({ currentVersion: 2, cachedState: besideItsRow })
+    expect(warn).toHaveBeenCalledWith({ assessmentId }, 'Save has edits that do not rebuild its content')
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('vertrouwelijk')
+  })
+
+  it('stays out of the log for a save the editor sends', async () => {
+    const { sam, assessmentId } = await newAssessment({})
+    const warn = vi.spyOn(app.log, 'warn')
+    const inItsRow = makeState({ '2.1': [{ _index: 0 }, { _index: 1, '2.1.1': answer('een') }], '0.1': answer('twee') })
+
+    expect((await put(sam, assessmentId, inItsRow, 1)).statusCode).toBe(200)
+    expect((await put(sam, assessmentId, makeState({ '2.1': [{ _index: 0, '2.1.1': answer('drie') }] }), 2)).statusCode).toBe(200)
+
+    expect(await editCount(assessmentId)).toBe(5)
+    expect(warn).not.toHaveBeenCalled()
+  })
+})
+
+describe('the check of a save against its edits', () => {
+  async function editsOf(assessmentId: string) {
+    return db
+      .select({ fieldId: assessmentEdits.fieldId, editType: assessmentEdits.editType, newValue: assessmentEdits.newValue })
+      .from(assessmentEdits)
+      .innerJoin(assessmentVersions, eq(assessmentEdits.assessmentVersionId, assessmentVersions.id))
+      .where(eq(assessmentVersions.assessmentInstanceId, assessmentId))
+  }
+
+  it('leaves the state and the edits that are stored as the save sent them', async () => {
+    const { sam, assessmentId } = await newAssessment({})
+    const warn = vi.spyOn(app.log, 'warn')
+    const emptyGroup = makeState({ '2.1': [], '2.1.1[1]': answer('een') })
+
+    const res = await put(sam, assessmentId, emptyGroup, 1)
+
+    expect(res.statusCode).toBe(200)
+    expect((await stored(assessmentId)).cachedState).toEqual(emptyGroup)
+    expect(await editsOf(assessmentId)).toContainEqual({ fieldId: `${URN}?=task_id=2.1`, editType: 'answer_change', newValue: [] })
+    expect(warn).not.toHaveBeenCalled()
+  })
+
+  it('is left out for a state with more rows than it replays in a few milliseconds, and the log says so', async () => {
+    const rows = (first: string) => Array.from({ length: 5000 }, (_, index) => ({ _index: index, '2.1.1': answer(index === 0 ? first : 'rij') }))
+    const { sam, assessmentId } = await newAssessment({ '2.1': rows('een') })
+    const info = vi.spyOn(app.log, 'info')
+    const warn = vi.spyOn(app.log, 'warn')
+
+    const res = await put(sam, assessmentId, makeState({ '2.1': rows('twee') }), 1)
+
+    expect(res.statusCode).toBe(200)
+    expect((await stored(assessmentId)).currentVersion).toBe(2)
+    expect(info).toHaveBeenCalledWith(
+      { assessmentId, edits: 1, bytes: Number(res.raw.req.headers['content-length']) },
+      'Save is too large to check against its edits',
+    )
+    expect(warn).not.toHaveBeenCalled()
+  })
+
+  it('is left out for a body of more than 4 MB', async () => {
+    const { sam, assessmentId } = await newAssessment({})
+    const info = vi.spyOn(app.log, 'info')
+    const large = makeState({ '0.1': answer('a'.repeat(4 * 1024 * 1024)) })
+
+    const res = await put(sam, assessmentId, large, 1)
+
+    expect(res.statusCode).toBe(200)
+    const [details, message] = info.mock.calls.find(call => call[1] === 'Save is too large to check against its edits')!
+    expect(details).toMatchObject({ assessmentId, edits: 1 })
+    expect((details as unknown as { bytes: number }).bytes).toBeGreaterThan(4 * 1024 * 1024)
+    expect(message).not.toContain('aaaa')
+  })
+
+  it('runs for a body just under that size', async () => {
+    const { sam, assessmentId } = await newAssessment({})
+    const info = vi.spyOn(app.log, 'info')
+
+    const res = await put(sam, assessmentId, makeState({ '0.1': answer('a'.repeat(4 * 1024 * 1024 - 1024)) }), 1)
+
+    expect(res.statusCode).toBe(200)
+    expect(info).not.toHaveBeenCalledWith(expect.anything(), 'Save is too large to check against its edits')
+  })
+
+  it('does not stop a save over a stored state that it cannot replay, and the log says so without content', async () => {
+    const { sam, assessmentId } = await newAssessment({ '0.1': answer('vertrouwelijk antwoord') })
+    // A row from before the state was validated on its way in.
+    await db.update(assessmentInstances)
+      .set({ cachedState: { ...makeState({ '0.1': answer('vertrouwelijk antwoord') }), metadata: 'vertrouwelijke tekst' } })
+      .where(eq(assessmentInstances.id, assessmentId))
+    const warn = vi.spyOn(app.log, 'warn')
+    const completed = makeState({ '0.1': answer('vertrouwelijk antwoord') }, { completedTasks: ['0'] })
+
+    const res = await put(sam, assessmentId, completed, 1)
+
+    expect(res.statusCode).toBe(200)
+    expect(await stored(assessmentId)).toMatchObject({ currentVersion: 2, cachedState: completed })
+    expect(warn).toHaveBeenCalledWith(
+      { assessmentId, edits: 1, bytes: Number(res.raw.req.headers['content-length']), error: 'TypeError' },
+      'Save could not be checked against its edits',
+    )
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('vertrouwelijk')
+  })
+})
+
 describe('a group with two rows of the same number', () => {
   const twice = { '2.1': [{ _index: 0, '2.1.1': answer('een') }, { _index: 0, '2.1.1': answer('twee') }] }
 
