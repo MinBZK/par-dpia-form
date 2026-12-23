@@ -58,6 +58,7 @@ import { pendingAnchor, useCommentAnchors } from '../composables/useCommentAncho
 import { clearCommentDrafts } from '../commentDrafts'
 import { useLivePresence } from '../live/useLivePresence'
 import { summarizeNames } from '../live/presence'
+import { useLiveRefresh } from '../live/useLiveRefresh'
 
 const props = defineProps<{
   assessmentId: string
@@ -275,6 +276,7 @@ watch(deleteModalOpen, (open) => {
 // Provide API persistence for this assessment
 const { conflictState, sync, ...persistence } = createApiPersistence(props.assessmentId)
 provide(PERSISTENCE_KEY, persistence)
+useLiveRefresh(live, sync.knownVersion, sync.waitForSaveComplete)
 
 function handleConflictResolve(resolutions: Map<string, 'mine' | 'theirs'>) {
   conflictState.resolve(resolutions)
