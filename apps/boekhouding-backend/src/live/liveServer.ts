@@ -118,6 +118,11 @@ export interface LiveNotifier {
   memberChanged(projectId: string, userId: string): void
   assessmentDeleted(assessmentId: string): void
   projectDeleted(projectId: string): void
+  /**
+   * Something the tabs fetch over REST changed. With `revision`: a save brought
+   * the assessment to that revision. Without it: its comments changed.
+   */
+  assessmentChanged(assessmentId: string, revision?: number): void
 }
 
 /** With the flag off the routes talk to this. */
@@ -125,6 +130,7 @@ export const liveDisabled: LiveNotifier = {
   memberChanged() {},
   assessmentDeleted() {},
   projectDeleted() {},
+  assessmentChanged() {},
 }
 
 type RefusalReason = 'unauthenticated' | 'forbidden' | 'too-many-connections'
@@ -796,6 +802,16 @@ export function attachLiveServer(app: FastifyInstance, options: LiveServerOption
       accessChanges += 1
       const project = projectId.toLowerCase()
       closeSessions(session => session.projectId === project)
+    },
+    // The change is committed by now. Whatever goes wrong here, the request
+    // that made it still succeeded, and the tabs find it at their next poll.
+    assessmentChanged(assessmentId, revision) {
+      try {
+        // A REST path may spell the id in upper case, a document name never does.
+        hocuspocus.documents.get(assessmentId.toLowerCase())?.broadcastStateless(JSON.stringify({ type: 'changed', revision }))
+      } catch (err) {
+        app.log.error(failureKind(err), 'Live: signal failed')
+      }
     },
   }
 }

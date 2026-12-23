@@ -9,7 +9,7 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { get, type IncomingHttpHeaders } from 'node:http'
 import type { FastifyInstance } from 'fastify'
 import { HocuspocusProvider, HocuspocusProviderWebsocket } from '@hocuspocus/provider'
-import { Hocuspocus } from '@hocuspocus/server'
+import { Document, Hocuspocus } from '@hocuspocus/server'
 import { eq } from 'drizzle-orm'
 import postgres from 'postgres'
 import WebSocket, { WebSocketServer, type ClientOptions } from 'ws'
@@ -538,6 +538,24 @@ describe('flag off', () => {
     expect((await app.inject({ method: 'DELETE', url: `${members}/${noor.id}`, headers })).statusCode).toBe(204)
     expect((await app.inject({ method: 'DELETE', url: `/api/v1/assessments/${assessment.id}`, headers })).statusCode).toBe(204)
     expect((await app.inject({ method: 'DELETE', url: `/api/v1/projects/${project.id}`, headers })).statusCode).toBe(204)
+    expect(liveLog()).toEqual([])
+  })
+
+  it('leaves the save and the comment routes as they were', async () => {
+    const { sam, assessment } = await scene()
+    const { app } = await startApp({ enabled: false })
+    const token = await tokenFor(sam)
+    const headers = authorization(token)
+    const comments = `/api/v1/assessments/${assessment.id}/comments`
+
+    const answer = await save(app, assessment.id, token, { state: stateWith({ '1.1': 'een' }), expectedVersion: 1 })
+    expect(answer.json()).toMatchObject({ currentVersion: 2 })
+    const created = await app.inject({ method: 'POST', url: comments, headers, payload: { fieldId: '2.1', body: 'Klopt dit?' } })
+    expect(created.statusCode).toBe(201)
+    const comment = `${comments}/${created.json().id}`
+    expect((await app.inject({ method: 'PATCH', url: comment, headers, payload: { body: 'Klopt dit nog?' } })).statusCode).toBe(200)
+    expect((await app.inject({ method: 'PATCH', url: comment, headers, payload: { resolvedAt: new Date().toISOString() } })).statusCode).toBe(200)
+    expect((await app.inject({ method: 'DELETE', url: comment, headers })).statusCode).toBe(204)
     expect(liveLog()).toEqual([])
   })
 })
@@ -1752,6 +1770,340 @@ describe('what the REST routes report', () => {
   })
 })
 
+const OUTPUT_SCHEMA = 'https://github.com/MinBZK/par-dpia-form/blob/main/schemas/assessment-output.v2.schema.json'
+
+// A state the save route takes.
+function stateWith(answers: Record<string, string>, completedTasks: string[] = []) {
+  const lastEditedAt = '2026-01-01T00:00:00Z'
+  return {
+    $schema: OUTPUT_SCHEMA,
+    metadata: { createdAt: lastEditedAt, urn: 'urn:nl:dpia:3.0', completedTasks },
+    answers: Object.fromEntries(Object.entries(answers).map(([field, value]) => [field, { value, lastEditedAt }])),
+  }
+}
+
+function save(app: FastifyInstance, assessmentId: string, token: string, payload: Record<string, unknown>) {
+  return app.inject({ method: 'PUT', url: `/api/v1/assessments/${assessmentId}`, headers: authorization(token), payload })
+}
+
+const COMMENTS_CHANGED = { type: 'changed' }
+
+function saved(revision: number) {
+  return { type: 'changed', revision }
+}
+
+// Everything a tab was told since its login, once the server has nothing left
+// to send it.
+async function heard(client: Client, expected: unknown[]) {
+  await eventually(() => expect(client.signals.slice(1)).toEqual(expected))
+  await handledEverythingFrom(client)
+  expect(client.signals.slice(1)).toEqual(expected)
+}
+
+// A query of the app waits for a row that another transaction holds.
+async function waitingForRow() {
+  const sql = postgres(DATABASE_URL, { max: 1 })
+  databaseClients.push(sql)
+  await eventually(async () => {
+    const [{ waiting }] = await sql`
+      select count(*)::int as waiting from pg_stat_activity
+      where datname = current_database() and wait_event_type = 'Lock' and wait_event in ('transactionid', 'tuple')`
+    expect(waiting).toBe(1)
+  })
+}
+
+describe('what tabs hear about a change', () => {
+  it('tells every tab on the assessment about a save, with the revision it brought, and nobody else', async () => {
+    const { sam, project, assessment } = await scene()
+    const noor = await member(project.id, 'editor')
+    const second = await createAssessment(project.id, sam.id)
+    const unopened = await createAssessment(project.id, sam.id)
+    ids.add(second.id).add(unopened.id)
+    const { app, url } = await startApp()
+    // The author's own tab is one of them: another tab of theirs has to follow too.
+    const tabs = [await logIn(url, assessment.id, await tokenFor(sam)), await logIn(url, assessment.id, await tokenFor(noor))]
+    const elsewhere = await logIn(url, second.id, await tokenFor(noor))
+
+    const first = await save(app, assessment.id, await tokenFor(sam), { state: stateWith({ '1.1': 'een' }), expectedVersion: 1 })
+    expect(first.statusCode).toBe(200)
+    expect(first.json().currentVersion).toBe(2)
+    for (const tab of tabs) await heard(tab, [saved(2)])
+
+    // In upper case it is the same assessment to the database.
+    const next = await save(app, assessment.id.toUpperCase(), await tokenFor(noor), { state: stateWith({ '1.1': 'twee' }), expectedVersion: 2 })
+    expect(next.json()).toMatchObject({ currentVersion: 3 })
+    for (const tab of tabs) await heard(tab, [saved(2), saved(3)])
+
+    const unseen = await save(app, unopened.id, await tokenFor(sam), { state: stateWith({ '1.1': 'een' }), expectedVersion: 1 })
+    expect(unseen.statusCode).toBe(200)
+
+    await heard(elsewhere, [])
+    for (const tab of tabs) await heard(tab, [saved(2), saved(3)])
+    expect(liveLog()).toEqual([])
+  })
+
+  it('tells a tab nothing more once the server closed it for withdrawn access', async () => {
+    const { sam, project, assessment } = await scene()
+    const noor = await member(project.id, 'editor')
+    const { app, url } = await startApp()
+    const samsTab = await logIn(url, assessment.id, await tokenFor(sam))
+    const noorsTab = await logIn(url, assessment.id, await tokenFor(noor))
+
+    const removal = await app.inject({
+      method: 'DELETE',
+      url: `/api/v1/projects/${project.id}/members/${noor.id}`,
+      headers: authorization(await tokenFor(sam)),
+    })
+    expect(removal.statusCode).toBe(204)
+    expect(await closed(noorsTab)).toEqual({ code: 4403, reason: 'Toegang ingetrokken' })
+    const next = await save(app, assessment.id, await tokenFor(sam), { state: stateWith({ '1.1': 'een' }), expectedVersion: 1 })
+    expect(next.statusCode).toBe(200)
+    await heard(samsTab, [saved(2)])
+    expect(noorsTab.signals).toHaveLength(1)
+
+    // Not between the server's close frame and the answer to it either.
+    app.live.projectDeleted(project.id)
+    app.live.assessmentChanged(assessment.id, 3)
+    expect(await closed(samsTab)).toEqual({ code: 4403, reason: 'Toegang ingetrokken' })
+    expect(samsTab.signals.slice(1)).toEqual([saved(2)])
+    await eventually(() => expect(liveLog()).toEqual([closedLine(4403, 'server', true), closedLine(4403, 'server', true)]))
+    await nothingLeftBehind(app)
+  })
+
+  it('counts a completed section, a restore and a save that also renames as saves', async () => {
+    const { sam, project, assessment } = await scene()
+    const noor = await member(project.id, 'viewer')
+    const { app, url } = await startApp()
+    const tab = await logIn(url, assessment.id, await tokenFor(noor))
+    const token = await tokenFor(sam)
+
+    const saves = [
+      { state: stateWith({ '1.1': 'een' }) },
+      { state: stateWith({ '1.1': 'een' }, ['1']) },
+      { state: stateWith({ '1.1': 'een' }, ['1']), newVersion: true, changeDescription: 'Hersteld naar versie 1' },
+      { state: stateWith({ '1.1': 'twee' }, ['1']), name: 'Nieuwe naam' },
+    ]
+    for (const [index, payload] of saves.entries()) {
+      const answer = await save(app, assessment.id, token, { ...payload, expectedVersion: index + 1 })
+      expect(answer.json()).toMatchObject({ currentVersion: index + 2 })
+    }
+    await heard(tab, [saved(2), saved(3), saved(4), saved(5)])
+  })
+
+  it('says nothing when a save is refused or brings no new revision', async () => {
+    const { sam, project, assessment } = await scene()
+    const noor = await member(project.id, 'viewer')
+    const { app, url } = await startApp()
+    const tab = await logIn(url, assessment.id, await tokenFor(sam))
+    const token = await tokenFor(sam)
+    const state = stateWith({ '1.1': 'een' })
+    const other = stateWith({ '1.1': 'twee' })
+    expect((await save(app, assessment.id, token, { state, expectedVersion: 1 })).statusCode).toBe(200)
+
+    const attempts: [status: number, token: string, payload: Record<string, unknown>][] = [
+      [409, token, { state: other, expectedVersion: 1 }],
+      [400, token, { state: other }],
+      [400, token, { state: { answers: 'geen antwoorden' }, expectedVersion: 2 }],
+      [400, token, {}],
+      [403, await tokenFor(noor), { state: other, expectedVersion: 2 }],
+      // The same answers once more.
+      [200, token, { state, expectedVersion: 2 }],
+      [200, token, { name: 'Nieuwe naam' }],
+    ]
+    for (const [status, bearer, payload] of attempts) {
+      expect((await save(app, assessment.id, bearer, payload)).statusCode).toBe(status)
+    }
+    const described = await app.inject({
+      method: 'PATCH',
+      url: `/api/v1/assessments/${assessment.id}/versions/2`,
+      headers: authorization(token),
+      payload: { changeDescription: 'Eerste opzet' },
+    })
+    expect(described.statusCode).toBe(200)
+
+    await heard(tab, [saved(2)])
+    const [{ currentVersion }] = await db
+      .select({ currentVersion: assessmentInstances.currentVersion })
+      .from(assessmentInstances)
+      .where(eq(assessmentInstances.id, assessment.id))
+    expect(currentVersion).toBe(2)
+  })
+
+  it('says nothing for the save that loses a race, and nothing before the winner is committed', async () => {
+    const { sam, project, assessment } = await scene()
+    const noor = await member(project.id, 'editor')
+    const { app, url } = await startApp()
+    const tab = await logIn(url, assessment.id, await tokenFor(noor))
+    const lock = await lockTable('assessment_edits')
+
+    // The winner holds the row of the assessment and waits for the table of the
+    // edits. The loser waits for that row.
+    const winner = save(app, assessment.id, await tokenFor(sam), { state: stateWith({ '1.1': 'een' }), expectedVersion: 1 })
+    await lock.queued()
+    const loser = save(app, assessment.id, await tokenFor(noor), { state: stateWith({ '1.1': 'twee' }), expectedVersion: 1 })
+    await waitingForRow()
+    await heard(tab, [])
+
+    await lock.release()
+    expect((await winner).json()).toMatchObject({ currentVersion: 2 })
+    expect((await loser).json()).toMatchObject({ status: 409, currentVersion: 2 })
+    await heard(tab, [saved(2)])
+  })
+
+  it('tells every tab about each change to the comments, once and without a revision', async () => {
+    const { sam, project, assessment } = await scene()
+    const noor = await member(project.id, 'commenter')
+    const second = await createAssessment(project.id, sam.id)
+    ids.add(second.id)
+    const { app, url } = await startApp()
+    const tabs = [await logIn(url, assessment.id, await tokenFor(sam)), await logIn(url, assessment.id, await tokenFor(noor))]
+    const elsewhere = await logIn(url, second.id, await tokenFor(sam))
+    const comments = `/api/v1/assessments/${assessment.id}/comments`
+    const asSam = authorization(await tokenFor(sam))
+    const asNoor = authorization(await tokenFor(noor))
+    let changes = 0
+    const told = async () => {
+      changes += 1
+      for (const tab of tabs) await heard(tab, Array(changes).fill(COMMENTS_CHANGED))
+    }
+
+    const created = await app.inject({ method: 'POST', url: comments, headers: asNoor, payload: { fieldId: '2.1', body: 'Klopt dit?' } })
+    expect(created.statusCode).toBe(201)
+    await told()
+    const thread = `${comments}/${created.json().id}`
+    const reply = await app.inject({ method: 'POST', url: comments, headers: asSam, payload: { fieldId: '2.1', body: 'Ja.', parentId: created.json().id } })
+    expect(reply.statusCode).toBe(201)
+    await told()
+    expect((await app.inject({ method: 'PATCH', url: thread, headers: asNoor, payload: { body: 'Klopt dit nog?' } })).statusCode).toBe(200)
+    await told()
+    expect((await app.inject({ method: 'PATCH', url: thread, headers: asSam, payload: { resolvedAt: new Date().toISOString() } })).statusCode).toBe(200)
+    await told()
+    expect((await app.inject({ method: 'PATCH', url: thread, headers: asSam, payload: { resolvedAt: null } })).statusCode).toBe(200)
+    await told()
+    // With its reply, in one transaction.
+    expect((await app.inject({ method: 'DELETE', url: thread, headers: asNoor })).statusCode).toBe(204)
+    await told()
+    // In upper case it is the same assessment to the database.
+    const shouted = comments.replace(assessment.id, assessment.id.toUpperCase())
+    expect(shouted).not.toBe(comments)
+    expect((await app.inject({ method: 'POST', url: shouted, headers: asSam, payload: { fieldId: '2.1', body: 'En dit?' } })).statusCode).toBe(201)
+    await told()
+
+    await heard(elsewhere, [])
+    expect(liveLog()).toEqual([])
+  })
+
+  it('says nothing about a comment request that is refused', async () => {
+    const { sam, project, assessment } = await scene()
+    const noor = await member(project.id, 'commenter')
+    const lars = await member(project.id, 'viewer', 'Lars Jansen')
+    const { app, url } = await startApp()
+    const tab = await logIn(url, assessment.id, await tokenFor(sam))
+    const comments = `/api/v1/assessments/${assessment.id}/comments`
+    const asSam = authorization(await tokenFor(sam))
+    const asNoor = authorization(await tokenFor(noor))
+    const asLars = authorization(await tokenFor(lars))
+    const created = await app.inject({ method: 'POST', url: comments, headers: asSam, payload: { fieldId: '2.1', body: 'Klopt dit?' } })
+    const reply = await app.inject({ method: 'POST', url: comments, headers: asNoor, payload: { fieldId: '2.1', body: 'Ja.', parentId: created.json().id } })
+    const thread = `${comments}/${created.json().id}`
+    const unknown = `${comments}/${randomUUID()}`
+
+    const attempts = [
+      [403, 'POST', comments, asLars, { fieldId: '2.1', body: 'Mag dit?' }],
+      [404, 'POST', comments, asSam, { fieldId: '2.1', body: 'Op niets', parentId: randomUUID() }],
+      [400, 'POST', comments, asSam, { fieldId: '2.1', body: 'Op een reactie', parentId: reply.json().id }],
+      [400, 'POST', comments, asSam, { fieldId: '2.1' }],
+      [403, 'PATCH', thread, asNoor, { body: 'Niet van mij' }],
+      [404, 'PATCH', unknown, asSam, { body: 'Bestaat niet' }],
+      [404, 'PATCH', `${comments}/${reply.json().id}`, asSam, { resolvedAt: new Date().toISOString() }],
+      [403, 'DELETE', thread, asNoor, undefined],
+      [404, 'DELETE', unknown, asSam, undefined],
+    ] as const
+    for (const [status, method, target, headers, payload] of attempts) {
+      expect((await app.inject({ method, url: target, headers, payload })).statusCode).toBe(status)
+    }
+
+    await heard(tab, [COMMENTS_CHANGED, COMMENTS_CHANGED])
+  })
+
+  it('says nothing about a comment before the database has it', async () => {
+    const { sam, assessment } = await scene()
+    const { app, url } = await startApp()
+    const tab = await logIn(url, assessment.id, await tokenFor(sam))
+    const lock = await lockTable('comments')
+
+    const request = app.inject({
+      method: 'POST',
+      url: `/api/v1/assessments/${assessment.id}/comments`,
+      headers: authorization(await tokenFor(sam)),
+      payload: { fieldId: '2.1', body: 'Klopt dit?' },
+    })
+    await lock.queued()
+    await heard(tab, [])
+
+    await lock.release()
+    expect((await request).statusCode).toBe(201)
+    await heard(tab, [COMMENTS_CHANGED])
+  })
+
+  it('never speaks from inside a transaction', async () => {
+    const { sam, assessment } = await scene()
+    const { app, url } = await startApp()
+    const tab = await logIn(url, assessment.id, await tokenFor(sam))
+    const token = await tokenFor(sam)
+    const comments = `/api/v1/assessments/${assessment.id}/comments`
+    let open = 0
+    const transaction = db.transaction.bind(db)
+    vi.spyOn(db, 'transaction').mockImplementation((async (...args: Parameters<typeof transaction>) => {
+      open += 1
+      try {
+        return await transaction(...args)
+      } finally {
+        open -= 1
+      }
+    }) as typeof db.transaction)
+    const openAtSignal: number[] = []
+    const { assessmentChanged } = app.live
+    vi.spyOn(app.live, 'assessmentChanged').mockImplementation((...args) => {
+      openAtSignal.push(open)
+      assessmentChanged(...args)
+    })
+
+    expect((await save(app, assessment.id, token, { state: stateWith({ '1.1': 'een' }), expectedVersion: 1 })).statusCode).toBe(200)
+    const created = await app.inject({ method: 'POST', url: comments, headers: authorization(token), payload: { fieldId: '2.1', body: 'Klopt dit?' } })
+    const removed = await app.inject({ method: 'DELETE', url: `${comments}/${created.json().id}`, headers: authorization(token) })
+    expect(removed.statusCode).toBe(204)
+
+    expect(openAtSignal).toEqual([0, 0, 0])
+    await heard(tab, [saved(2), COMMENTS_CHANGED, COMMENTS_CHANGED])
+  })
+
+  it('answers the request as usual when the signal cannot be sent', async () => {
+    const { sam, assessment } = await scene()
+    const { app, url } = await startApp()
+    const tab = await logIn(url, assessment.id, await tokenFor(sam))
+    const token = await tokenFor(sam)
+    vi.spyOn(Document.prototype, 'broadcastStateless').mockImplementation(() => {
+      throw new Error(`Kon ${sam.displayName} niet bereiken`)
+    })
+
+    const answer = await save(app, assessment.id, token, { state: stateWith({ '1.1': 'een' }), expectedVersion: 1 })
+    expect(answer.statusCode).toBe(200)
+    expect(answer.json()).toMatchObject({ currentVersion: 2 })
+    const comment = await app.inject({
+      method: 'POST',
+      url: `/api/v1/assessments/${assessment.id}/comments`,
+      headers: authorization(token),
+      payload: { fieldId: '2.1', body: 'Klopt dit?' },
+    })
+    expect(comment.statusCode).toBe(201)
+
+    const failed = { level: ERROR, msg: 'Live: signal failed', error: 'Error' }
+    expect(liveLog()).toEqual([failed, failed])
+    await heard(tab, [])
+  })
+})
+
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
 function problem(status: number, title: string, detail: string) {
@@ -2271,7 +2623,7 @@ describe('a client that does not read', () => {
 })
 
 // Holds every query on a table until it is released.
-async function lockTable(table: 'users' | 'project_members') {
+async function lockTable(table: 'users' | 'project_members' | 'comments' | 'assessment_edits') {
   const sql = postgres(DATABASE_URL, { max: 2 })
   databaseClients.push(sql)
   let letGo!: () => void

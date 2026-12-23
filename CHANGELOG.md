@@ -22,6 +22,14 @@ build) staan kort onder "Onder de motorkap".
   aan werkt. Wie erbij komt of weggaat, wordt ook aan schermlezers gemeld. Dit
   hoort bij het live samenwerken en staat nog standaard uit, dus je merkt er
   nog niets van.
+* Wat een collega opslaat of als opmerking plaatst, zie je na een rustig
+  moment sneller: binnen een seconde of twee, waar dat eerder tot tien
+  seconden kon duren. Werkt je collega door, dan blijft het bij ongeveer
+  elke tien seconden. Een opmerking verschijnt vanzelf. Bij een antwoord in
+  de stap die je open hebt, krijg je net als nu de melding dat een collega
+  iets heeft gewijzigd, met de knop "Bijwerken". Het antwoord staat pas in
+  het veld als je daarop klikt. Ook dit hoort bij het live samenwerken en
+  staat nog standaard uit.
 
 ### Onder de motorkap
 

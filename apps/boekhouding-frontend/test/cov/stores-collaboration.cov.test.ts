@@ -30,6 +30,9 @@ class FakeApiError extends Error {
   }
 }
 
+const liveConfig = vi.hoisted(() => ({ liveEnabled: false }))
+vi.mock('../../src/config', () => ({ getConfig: () => liveConfig }))
+
 vi.mock('../../src/api', () => ({
   commentsApi: {
     list: (...args: unknown[]) => mockCommentsList(...args),
@@ -106,6 +109,7 @@ async function freshStore(): Promise<Store> {
 beforeEach(() => {
   setActivePinia(createPinia())
   vi.resetModules()
+  liveConfig.liveEnabled = false
   mockCommentsList.mockReset()
   mockCommentsCreate.mockReset()
   mockCommentsUpdate.mockReset()
@@ -113,6 +117,9 @@ beforeEach(() => {
   mockCommentsResolve.mockReset()
   mockCommentsReopen.mockReset()
   mockSyncGet.mockReset()
+  // A poll that a signal brings forward waits a random moment on top. Zero here, so the
+  // tests can name the moment. The wait has its own tests.
+  vi.spyOn(Math, 'random').mockReturnValue(0)
 })
 
 afterEach(() => {
@@ -623,6 +630,27 @@ describe('createComment()', () => {
 
     expect(store.threads[0].replies).toEqual([])
   })
+
+  it('shows the comment once when a poll fetched it before its own answer came', async () => {
+    const store = await freshStore()
+    store.assessmentId = 'assessment-1'
+    vi.useFakeTimers()
+    store.startPolling()
+    const created = makeThread({ id: 'c3' })
+    let answer!: (value: unknown) => void
+    mockCommentsCreate.mockReturnValueOnce(new Promise((resolve) => { answer = resolve }))
+    mockSyncGet.mockResolvedValue(syncResponse({ commentCount: 1 }))
+    mockCommentsList.mockResolvedValue(commentsResponse({ comments: [makeThread({ id: 'c3' })] }))
+
+    const placing = store.createComment('field-a', 'tekst')
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(store.threads.map((t) => t.id)).toEqual(['c3'])
+    answer(created)
+
+    expect(await placing).toBe(created)
+    expect(store.threads.map((t) => t.id)).toEqual(['c3'])
+    store.stopPolling()
+  })
 })
 
 describe('createReply()', () => {
@@ -660,6 +688,30 @@ describe('createReply()', () => {
       createdAt: 'C',
       updatedAt: 'U',
     })
+  })
+
+  it('shows the reply once when a poll fetched it before its own answer came', async () => {
+    const store = await freshStore()
+    store.assessmentId = 'assessment-1'
+    store.threads = [makeThread({ id: 'parent', replies: [] })]
+    vi.useFakeTimers()
+    store.startPolling()
+    const created = makeThread({ id: 'r-new', parentId: 'parent' })
+    let answer!: (value: unknown) => void
+    mockCommentsCreate.mockReturnValueOnce(new Promise((resolve) => { answer = resolve }))
+    mockSyncGet.mockResolvedValue(syncResponse({ commentCount: 2 }))
+    mockCommentsList.mockResolvedValue(commentsResponse({
+      comments: [makeThread({ id: 'parent', replies: [makeReply({ id: 'r-new', parentId: 'parent' })] })],
+    }))
+
+    const placing = store.createReply('parent', 'field-a', 'reactie')
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(store.threads[0].replies.map((r) => r.id)).toEqual(['r-new'])
+    answer(created)
+
+    expect(await placing).toBe(created)
+    expect(store.threads[0].replies.map((r) => r.id)).toEqual(['r-new'])
+    store.stopPolling()
   })
 
   it('does not append when the parent thread is missing (thread falsy branch)', async () => {
@@ -1018,5 +1070,989 @@ describe('syncFailing — reporting a sync that stays stuck', () => {
     await vi.advanceTimersByTimeAsync(10_000)
     expect(mockSyncGet).toHaveBeenCalledTimes(2)
     store.stopPolling()
+  })
+})
+
+describe('polling that ends while a poll is still out', () => {
+  function deferred<T>() {
+    let resolve!: (value: T) => void
+    const promise = new Promise<T>((r) => { resolve = r })
+    return { promise, resolve }
+  }
+
+  async function pollingStore() {
+    const store = await freshStore()
+    store.assessmentId = 'assessment-1'
+    vi.useFakeTimers()
+    store.startPolling()
+    return store
+  }
+
+  it('asks nothing more once the session has expired on a scheduled poll', async () => {
+    mockSyncGet.mockRejectedValue(new FakeSessionExpiredError())
+    await pollingStore()
+
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(mockSyncGet).toHaveBeenCalledTimes(1)
+
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(mockSyncGet).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not come back to life after reset()', async () => {
+    const answer = deferred<unknown>()
+    mockSyncGet.mockReturnValueOnce(answer.promise)
+    const store = await pollingStore()
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    store.reset()
+    answer.resolve(syncResponse())
+    await vi.advanceTimersByTimeAsync(0)
+    store.assessmentId = 'assessment-2'
+    await vi.advanceTimersByTimeAsync(60_000)
+
+    expect(mockSyncGet).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps one rhythm when polling is started again meanwhile', async () => {
+    const answer = deferred<unknown>()
+    mockSyncGet.mockReturnValueOnce(answer.promise)
+    mockSyncGet.mockResolvedValue(syncResponse())
+    mockCommentsList.mockResolvedValue(commentsResponse())
+    const store = await pollingStore()
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    store.startPolling()
+    await vi.advanceTimersByTimeAsync(5_000)
+    answer.resolve(syncResponse())
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(mockSyncGet).toHaveBeenCalledTimes(2)
+
+    await vi.advanceTimersByTimeAsync(9_000)
+    expect(mockSyncGet).toHaveBeenCalledTimes(2)
+
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(mockSyncGet).toHaveBeenCalledTimes(3)
+    store.stopPolling()
+  })
+})
+
+describe('pollSoon() - a signal that something changed', () => {
+  function setVisibility(state: 'visible' | 'hidden') {
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => state,
+    })
+  }
+
+  function deferred<T>() {
+    let resolve!: (value: T) => void
+    const promise = new Promise<T>((r) => { resolve = r })
+    return { promise, resolve }
+  }
+
+  afterEach(() => setVisibility('visible'))
+
+  async function pollingStore() {
+    const store = await freshStore()
+    store.assessmentId = 'assessment-1'
+    mockSyncGet.mockResolvedValue(syncResponse())
+    mockCommentsList.mockResolvedValue(commentsResponse())
+    vi.useFakeTimers()
+    setVisibility('visible')
+    store.startPolling()
+    return store
+  }
+
+  it('fetches at once when the last poll is more than ten seconds old', async () => {
+    const store = await pollingStore()
+    store.setLiveConnected(true)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(mockSyncGet).toHaveBeenCalledTimes(1)
+    mockSyncGet.mockResolvedValue(syncResponse({ version: 2, commentCount: 1 }))
+    mockCommentsList.mockResolvedValue(commentsResponse({ comments: [makeThread()] }))
+
+    await vi.advanceTimersByTimeAsync(12_000)
+    store.pollSoon()
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(mockSyncGet).toHaveBeenCalledTimes(2)
+    expect(store.assessmentVersion).toBe(2)
+    expect(store.threads).toHaveLength(1)
+    store.stopPolling()
+  })
+
+  it('waits until ten seconds have passed since the last poll', async () => {
+    const store = await pollingStore()
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(mockSyncGet).toHaveBeenCalledTimes(1)
+
+    await vi.advanceTimersByTimeAsync(4_000)
+    store.pollSoon()
+    await vi.advanceTimersByTimeAsync(5_999)
+    expect(mockSyncGet).toHaveBeenCalledTimes(1)
+
+    await vi.advanceTimersByTimeAsync(1)
+    expect(mockSyncGet).toHaveBeenCalledTimes(2)
+    store.stopPolling()
+  })
+
+  it('counts opening the assessment as the last poll', async () => {
+    const store = await pollingStore()
+
+    await vi.advanceTimersByTimeAsync(2_000)
+    store.pollSoon()
+    await vi.advanceTimersByTimeAsync(7_999)
+    expect(mockSyncGet).not.toHaveBeenCalled()
+
+    await vi.advanceTimersByTimeAsync(1)
+    expect(mockSyncGet).toHaveBeenCalledTimes(1)
+    store.stopPolling()
+  })
+
+  it('answers ten signals with one round of requests', async () => {
+    const store = await pollingStore()
+    store.setLiveConnected(true)
+    await vi.advanceTimersByTimeAsync(10_000)
+    mockSyncGet.mockClear()
+    mockCommentsList.mockClear()
+
+    await vi.advanceTimersByTimeAsync(3_000)
+    for (let i = 0; i < 10; i++) {
+      store.pollSoon()
+      await vi.advanceTimersByTimeAsync(100)
+    }
+    await vi.advanceTimersByTimeAsync(20_000)
+
+    expect(mockSyncGet).toHaveBeenCalledTimes(1)
+    expect(mockCommentsList).toHaveBeenCalledTimes(1)
+    store.stopPolling()
+  })
+
+  it('runs once more after a scheduled poll that was already out', async () => {
+    const store = await pollingStore()
+    store.setLiveConnected(true)
+    const answer = deferred<unknown>()
+    mockSyncGet.mockReturnValueOnce(answer.promise)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(mockSyncGet).toHaveBeenCalledTimes(1)
+
+    store.pollSoon()
+    store.pollSoon()
+    await vi.advanceTimersByTimeAsync(1_000)
+    answer.resolve(syncResponse())
+    await vi.advanceTimersByTimeAsync(9_999)
+    expect(mockSyncGet).toHaveBeenCalledTimes(1)
+
+    await vi.advanceTimersByTimeAsync(1)
+    expect(mockSyncGet).toHaveBeenCalledTimes(2)
+
+    await vi.advanceTimersByTimeAsync(29_999)
+    expect(mockSyncGet).toHaveBeenCalledTimes(2)
+    store.stopPolling()
+  })
+
+  it('runs once more after a poll that started when the tab came back into view', async () => {
+    const store = await pollingStore()
+    store.setLiveConnected(true)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(mockSyncGet).toHaveBeenCalledTimes(1)
+    const answer = deferred<unknown>()
+    mockSyncGet.mockReturnValueOnce(answer.promise)
+
+    await vi.advanceTimersByTimeAsync(15_000)
+    document.dispatchEvent(new Event('visibilitychange'))
+    expect(mockSyncGet).toHaveBeenCalledTimes(2)
+    store.pollSoon()
+    await vi.advanceTimersByTimeAsync(12_000)
+    answer.resolve(syncResponse())
+    await vi.advanceTimersByTimeAsync(9_999)
+    expect(mockSyncGet).toHaveBeenCalledTimes(2)
+
+    await vi.advanceTimersByTimeAsync(1)
+    expect(mockSyncGet).toHaveBeenCalledTimes(3)
+    store.stopPolling()
+  })
+
+  it('keeps the signal when the scheduled moment falls inside a poll from coming back into view', async () => {
+    const store = await pollingStore()
+    store.setLiveConnected(true)
+    await vi.advanceTimersByTimeAsync(10_000)
+    const answer = deferred<unknown>()
+    mockSyncGet.mockReturnValueOnce(answer.promise)
+
+    await vi.advanceTimersByTimeAsync(28_000)
+    document.dispatchEvent(new Event('visibilitychange'))
+    store.pollSoon()
+    await vi.advanceTimersByTimeAsync(3_000)
+    expect(mockSyncGet).toHaveBeenCalledTimes(2)
+    answer.resolve(syncResponse())
+    await vi.advanceTimersByTimeAsync(9_999)
+    expect(mockSyncGet).toHaveBeenCalledTimes(2)
+
+    await vi.advanceTimersByTimeAsync(1)
+    expect(mockSyncGet).toHaveBeenCalledTimes(3)
+    store.stopPolling()
+  })
+
+  it('leaves a poll from coming back into view alone when no signal came', async () => {
+    const store = await pollingStore()
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    await vi.advanceTimersByTimeAsync(4_000)
+    document.dispatchEvent(new Event('visibilitychange'))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(mockSyncGet).toHaveBeenCalledTimes(2)
+
+    await vi.advanceTimersByTimeAsync(6_000)
+    expect(mockSyncGet).toHaveBeenCalledTimes(3)
+    store.stopPolling()
+  })
+
+  it('does not fetch inside the Retry-After of a 429', async () => {
+    const store = await pollingStore()
+    mockSyncGet.mockRejectedValueOnce(new FakeApiError('Te veel verzoeken', 429, 60))
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(mockSyncGet).toHaveBeenCalledTimes(1)
+
+    await vi.advanceTimersByTimeAsync(15_000)
+    store.pollSoon()
+    await vi.advanceTimersByTimeAsync(20_000)
+
+    expect(mockSyncGet).toHaveBeenCalledTimes(1)
+    store.stopPolling()
+  })
+
+  it('does not fetch while the tab is out of view, and catches up when it returns', async () => {
+    const store = await pollingStore()
+    await vi.advanceTimersByTimeAsync(10_000)
+    mockSyncGet.mockClear()
+
+    setVisibility('hidden')
+    await vi.advanceTimersByTimeAsync(15_000)
+    store.pollSoon()
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(mockSyncGet).not.toHaveBeenCalled()
+
+    setVisibility('visible')
+    document.dispatchEvent(new Event('visibilitychange'))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(mockSyncGet).toHaveBeenCalledTimes(1)
+    store.stopPolling()
+  })
+
+  it('does not fetch after the session expired', async () => {
+    const store = await pollingStore()
+    mockSyncGet.mockRejectedValueOnce(new FakeSessionExpiredError())
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(mockSyncGet).toHaveBeenCalledTimes(1)
+
+    store.pollSoon()
+    await vi.advanceTimersByTimeAsync(60_000)
+
+    expect(mockSyncGet).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not fetch after reset(), nor carry the signal into the next assessment', async () => {
+    const store = await pollingStore()
+    store.reset()
+
+    store.pollSoon()
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(mockSyncGet).not.toHaveBeenCalled()
+
+    store.assessmentId = 'assessment-2'
+    store.setLiveConnected(true)
+    store.startPolling()
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(mockSyncGet).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(29_999)
+    expect(mockSyncGet).toHaveBeenCalledTimes(1)
+    store.stopPolling()
+  })
+
+  it('does not fetch when polling stopped while a signalled poll was out', async () => {
+    const store = await pollingStore()
+    const answer = deferred<unknown>()
+    mockSyncGet.mockReturnValueOnce(answer.promise)
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    store.pollSoon()
+    store.reset()
+    answer.resolve(syncResponse())
+    store.assessmentId = 'assessment-2'
+    await vi.advanceTimersByTimeAsync(60_000)
+
+    expect(mockSyncGet).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('setLiveConnected() - the poll as a safety net', () => {
+  async function pollingStore() {
+    const store = await freshStore()
+    store.assessmentId = 'assessment-1'
+    mockSyncGet.mockResolvedValue(syncResponse())
+    mockCommentsList.mockResolvedValue(commentsResponse())
+    vi.useFakeTimers()
+    store.startPolling()
+    return store
+  }
+
+  it('polls every thirty seconds while the live connection is up', async () => {
+    const store = await pollingStore()
+    store.setLiveConnected(true)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(mockSyncGet).toHaveBeenCalledTimes(1)
+
+    await vi.advanceTimersByTimeAsync(29_999)
+    expect(mockSyncGet).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(mockSyncGet).toHaveBeenCalledTimes(2)
+
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(mockSyncGet).toHaveBeenCalledTimes(4)
+    store.stopPolling()
+  })
+
+  it('polls every ten seconds without a live connection, as before', async () => {
+    const store = await pollingStore()
+
+    await vi.advanceTimersByTimeAsync(60_000)
+
+    expect(mockSyncGet).toHaveBeenCalledTimes(6)
+    store.stopPolling()
+  })
+
+  it('polls at once when the connection comes up after a quiet spell', async () => {
+    const store = await pollingStore()
+    setHidden(true)
+    await vi.advanceTimersByTimeAsync(25_000)
+    setHidden(false)
+    expect(mockSyncGet).not.toHaveBeenCalled()
+
+    store.setLiveConnected(true)
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(mockSyncGet).toHaveBeenCalledTimes(1)
+    store.stopPolling()
+  })
+
+  it('goes back to ten seconds the moment the connection drops', async () => {
+    const store = await pollingStore()
+    store.setLiveConnected(true)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(mockSyncGet).toHaveBeenCalledTimes(1)
+
+    await vi.advanceTimersByTimeAsync(4_000)
+    store.setLiveConnected(false)
+    await vi.advanceTimersByTimeAsync(5_999)
+    expect(mockSyncGet).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(mockSyncGet).toHaveBeenCalledTimes(2)
+
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(mockSyncGet).toHaveBeenCalledTimes(3)
+    store.stopPolling()
+  })
+
+  it('polls at once when the connection drops more than ten seconds after the last poll', async () => {
+    const store = await pollingStore()
+    store.setLiveConnected(true)
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    await vi.advanceTimersByTimeAsync(20_000)
+    store.setLiveConnected(false)
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(mockSyncGet).toHaveBeenCalledTimes(2)
+    store.stopPolling()
+  })
+
+  it('does not ask more often than every ten seconds when the connection flaps', async () => {
+    const store = await pollingStore()
+    await vi.advanceTimersByTimeAsync(10_000)
+    mockSyncGet.mockClear()
+
+    for (let i = 0; i < 30; i++) {
+      store.setLiveConnected(i % 2 === 0)
+      await vi.advanceTimersByTimeAsync(1_000)
+    }
+
+    expect(mockSyncGet).toHaveBeenCalledTimes(3)
+    store.stopPolling()
+  })
+
+  it('ignores a state that did not change', async () => {
+    const store = await pollingStore()
+    store.setLiveConnected(true)
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    await vi.advanceTimersByTimeAsync(15_000)
+    store.setLiveConnected(true)
+    await vi.advanceTimersByTimeAsync(14_999)
+
+    expect(mockSyncGet).toHaveBeenCalledTimes(1)
+    store.stopPolling()
+  })
+
+  it('starts the next assessment on the ten second interval', async () => {
+    const store = await pollingStore()
+    store.setLiveConnected(true)
+    store.reset()
+
+    store.assessmentId = 'assessment-2'
+    store.startPolling()
+    await vi.advanceTimersByTimeAsync(30_000)
+
+    expect(mockSyncGet).toHaveBeenCalledTimes(3)
+    store.stopPolling()
+  })
+
+  function setHidden(hidden: boolean) {
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => (hidden ? 'hidden' : 'visible'),
+    })
+  }
+
+  afterEach(() => setHidden(false))
+})
+
+describe('the wait of a signalled poll - the tabs of one save do not ask at once', () => {
+  async function pollingStore() {
+    const store = await freshStore()
+    store.assessmentId = 'assessment-1'
+    mockSyncGet.mockResolvedValue(syncResponse())
+    mockCommentsList.mockResolvedValue(commentsResponse())
+    vi.useFakeTimers()
+    store.startPolling()
+    return store
+  }
+
+  async function connectedAndQuiet() {
+    const store = await pollingStore()
+    store.setLiveConnected(true)
+    await vi.advanceTimersByTimeAsync(22_000)
+    expect(mockSyncGet).toHaveBeenCalledTimes(1)
+    return store
+  }
+
+  it.each([
+    [0.25, 250],
+    [0.5, 500],
+    [0.999, 999],
+  ])('waits its share of a second before it fetches: %f of it is %i ms', async (share, wait) => {
+    const store = await connectedAndQuiet()
+    vi.mocked(Math.random).mockReturnValue(share)
+
+    store.pollSoon()
+    await vi.advanceTimersByTimeAsync(wait - 1)
+    expect(mockSyncGet).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
+
+    expect(mockSyncGet).toHaveBeenCalledTimes(2)
+    store.stopPolling()
+  })
+
+  it('adds the wait to the ten seconds between two polls', async () => {
+    const store = await pollingStore()
+    store.setLiveConnected(true)
+    await vi.advanceTimersByTimeAsync(10_000)
+    vi.mocked(Math.random).mockReturnValue(0.5)
+
+    await vi.advanceTimersByTimeAsync(4_000)
+    store.pollSoon()
+    await vi.advanceTimersByTimeAsync(6_499)
+    expect(mockSyncGet).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
+
+    expect(mockSyncGet).toHaveBeenCalledTimes(2)
+    store.stopPolling()
+  })
+
+  it('draws a wait for every poll, not one for the tab', async () => {
+    const store = await connectedAndQuiet()
+
+    vi.mocked(Math.random).mockReturnValue(0.2)
+    store.pollSoon()
+    await vi.advanceTimersByTimeAsync(200)
+    expect(mockSyncGet).toHaveBeenCalledTimes(2)
+
+    await vi.advanceTimersByTimeAsync(15_000)
+    vi.mocked(Math.random).mockReturnValue(0.8)
+    store.pollSoon()
+    await vi.advanceTimersByTimeAsync(799)
+    expect(mockSyncGet).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(1)
+
+    expect(mockSyncGet).toHaveBeenCalledTimes(3)
+    store.stopPolling()
+  })
+
+  it('does not start the wait again for every further signal', async () => {
+    const store = await connectedAndQuiet()
+    vi.mocked(Math.random).mockReturnValue(0.5)
+    store.pollSoon()
+
+    vi.mocked(Math.random).mockReturnValue(0.9)
+    for (let i = 0; i < 4; i++) {
+      await vi.advanceTimersByTimeAsync(100)
+      store.pollSoon()
+    }
+    await vi.advanceTimersByTimeAsync(99)
+    expect(mockSyncGet).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
+
+    expect(mockSyncGet).toHaveBeenCalledTimes(2)
+    store.stopPolling()
+  })
+
+  it('takes a signal again once the poll it brought forward has run', async () => {
+    const store = await connectedAndQuiet()
+    store.pollSoon()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(mockSyncGet).toHaveBeenCalledTimes(2)
+
+    store.pollSoon()
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    expect(mockSyncGet).toHaveBeenCalledTimes(3)
+    store.stopPolling()
+  })
+
+  it('adds nothing to the timer of a tab without a live connection', async () => {
+    const store = await pollingStore()
+    vi.mocked(Math.random).mockReturnValue(0.999)
+
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(mockSyncGet).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    expect(mockSyncGet).toHaveBeenCalledTimes(2)
+    store.stopPolling()
+  })
+
+  it('adds nothing to the safety net of a connected tab', async () => {
+    const store = await pollingStore()
+    store.setLiveConnected(true)
+    await vi.advanceTimersByTimeAsync(10_000)
+    vi.mocked(Math.random).mockReturnValue(0.999)
+
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(mockSyncGet).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(30_000)
+
+    expect(mockSyncGet).toHaveBeenCalledTimes(3)
+    store.stopPolling()
+  })
+
+  it('never waits longer than ten seconds and its share for a signalled poll, whenever the signal comes', async () => {
+    const store = await pollingStore()
+    store.setLiveConnected(true)
+    vi.mocked(Math.random).mockReturnValue(0.999)
+    await vi.advanceTimersByTimeAsync(11_000)
+
+    for (const quiet of [0, 1, 3_000, 9_999, 10_000, 17_000, 29_000]) {
+      await vi.advanceTimersByTimeAsync(quiet)
+      mockSyncGet.mockClear()
+      store.pollSoon()
+      await vi.advanceTimersByTimeAsync(10_999)
+      expect(mockSyncGet, `signal ${quiet} ms after the last poll`).toHaveBeenCalledTimes(1)
+    }
+    store.stopPolling()
+  })
+})
+
+describe('a poll that missed - the next one comes after ten seconds, live connection or not', () => {
+  function setVisibility(state: 'visible' | 'hidden') {
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => state,
+    })
+  }
+
+  afterEach(() => setVisibility('visible'))
+
+  async function connectedStore() {
+    const store = await freshStore()
+    store.assessmentId = 'assessment-1'
+    mockSyncGet.mockResolvedValue(syncResponse())
+    mockCommentsList.mockResolvedValue(commentsResponse())
+    vi.useFakeTimers()
+    setVisibility('visible')
+    store.startPolling()
+    store.setLiveConnected(true)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(mockSyncGet).toHaveBeenCalledTimes(1)
+    return store
+  }
+
+  it('asks again ten seconds after the poll of a signal failed, and shows the change then', async () => {
+    const store = await connectedStore()
+    await vi.advanceTimersByTimeAsync(4_000)
+    mockSyncGet.mockRejectedValueOnce(new Error('netwerk weg'))
+    mockSyncGet.mockResolvedValue(syncResponse({ version: 2 }))
+
+    store.pollSoon()
+    await vi.advanceTimersByTimeAsync(6_000)
+    expect(mockSyncGet).toHaveBeenCalledTimes(2)
+    expect(store.assessmentVersion).toBe(1)
+    await vi.advanceTimersByTimeAsync(9_999)
+    expect(mockSyncGet).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(1)
+
+    expect(mockSyncGet).toHaveBeenCalledTimes(3)
+    expect(store.assessmentVersion).toBe(2)
+    store.stopPolling()
+  })
+
+  it('goes back to thirty seconds after the poll that made up for it', async () => {
+    const store = await connectedStore()
+    mockSyncGet.mockRejectedValueOnce(new Error('netwerk weg'))
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(mockSyncGet).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(mockSyncGet).toHaveBeenCalledTimes(3)
+
+    await vi.advanceTimersByTimeAsync(29_999)
+    expect(mockSyncGet).toHaveBeenCalledTimes(3)
+    await vi.advanceTimersByTimeAsync(1)
+
+    expect(mockSyncGet).toHaveBeenCalledTimes(4)
+    store.stopPolling()
+  })
+
+  it('tells the reader twenty seconds after the first failed poll, as without a live connection', async () => {
+    const store = await connectedStore()
+    mockSyncGet.mockRejectedValue(new Error('netwerk weg'))
+    await vi.advanceTimersByTimeAsync(4_000)
+
+    store.pollSoon()
+    await vi.advanceTimersByTimeAsync(6_000)
+    expect(mockSyncGet).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(19_999)
+    expect(store.syncFailing).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+
+    expect(mockSyncGet).toHaveBeenCalledTimes(4)
+    expect(store.syncFailing).toBe(true)
+    store.stopPolling()
+  })
+
+  it('keeps asking every ten seconds for as long as the polls fail', async () => {
+    const store = await connectedStore()
+    mockSyncGet.mockRejectedValue(new Error('netwerk weg'))
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(mockSyncGet).toHaveBeenCalledTimes(2)
+
+    await vi.advanceTimersByTimeAsync(60_000)
+
+    expect(mockSyncGet).toHaveBeenCalledTimes(8)
+    store.stopPolling()
+  })
+
+  it('fetches the comments again after ten seconds when a change of this tab overlapped the poll', async () => {
+    const store = await connectedStore()
+    await vi.advanceTimersByTimeAsync(12_000)
+    let answerList!: (value: unknown) => void
+    mockSyncGet.mockResolvedValue(syncResponse({ commentCount: 1 }))
+    mockCommentsList.mockReturnValueOnce(new Promise((resolve) => { answerList = resolve }))
+    mockCommentsList.mockResolvedValue(commentsResponse({ comments: [makeThread({ id: 'van-collega' })] }))
+    mockCommentsResolve.mockRejectedValue(new FakeApiError('Conflict', 409))
+
+    store.pollSoon()
+    await vi.advanceTimersByTimeAsync(0)
+    await store.resolveThread('bestaat-niet').catch(() => {})
+    answerList(commentsResponse({ comments: [makeThread({ id: 'van-collega' })] }))
+    await vi.advanceTimersByTimeAsync(9_999)
+    expect(store.threads).toEqual([])
+    expect(mockSyncGet).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(1)
+
+    expect(mockSyncGet).toHaveBeenCalledTimes(3)
+    expect(store.threads.map((t) => t.id)).toEqual(['van-collega'])
+    await vi.advanceTimersByTimeAsync(29_999)
+    expect(mockSyncGet).toHaveBeenCalledTimes(3)
+    store.stopPolling()
+  })
+
+  it('does not leave a failed poll from coming back into view to the thirty seconds that were set', async () => {
+    const store = await connectedStore()
+    await vi.advanceTimersByTimeAsync(5_000)
+    mockSyncGet.mockRejectedValueOnce(new Error('netwerk weg'))
+
+    document.dispatchEvent(new Event('visibilitychange'))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(mockSyncGet).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(9_999)
+    expect(mockSyncGet).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(1)
+
+    expect(mockSyncGet).toHaveBeenCalledTimes(3)
+    store.stopPolling()
+  })
+
+  it('leaves the ten second timer of a tab without a live connection where it was', async () => {
+    const store = await freshStore()
+    store.assessmentId = 'assessment-1'
+    mockSyncGet.mockResolvedValue(syncResponse())
+    mockCommentsList.mockResolvedValue(commentsResponse())
+    vi.useFakeTimers()
+    setVisibility('visible')
+    store.startPolling()
+    await vi.advanceTimersByTimeAsync(4_000)
+    mockSyncGet.mockRejectedValueOnce(new Error('netwerk weg'))
+
+    document.dispatchEvent(new Event('visibilitychange'))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(mockSyncGet).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(6_000)
+
+    expect(mockSyncGet).toHaveBeenCalledTimes(2)
+    store.stopPolling()
+  })
+
+  it('polls within ten seconds of the end of a Retry-After, also when a signal came inside it', async () => {
+    const store = await connectedStore()
+    mockSyncGet.mockRejectedValueOnce(new FakeApiError('Te veel verzoeken', 429, 25))
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(mockSyncGet).toHaveBeenCalledTimes(2)
+
+    await vi.advanceTimersByTimeAsync(12_000)
+    store.pollSoon()
+    await vi.advanceTimersByTimeAsync(12_999)
+    expect(mockSyncGet).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(10_001)
+
+    expect(mockSyncGet).toHaveBeenCalledTimes(3)
+    store.stopPolling()
+  })
+
+  it('does not carry a miss into the next assessment', async () => {
+    const store = await connectedStore()
+    mockSyncGet.mockRejectedValueOnce(new Error('netwerk weg'))
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(mockSyncGet).toHaveBeenCalledTimes(2)
+    store.reset()
+
+    store.assessmentId = 'assessment-2'
+    store.setLiveConnected(true)
+    store.startPolling()
+    await vi.advanceTimersByTimeAsync(29_999)
+    expect(mockSyncGet).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(1)
+
+    expect(mockSyncGet).toHaveBeenCalledTimes(3)
+    store.stopPolling()
+  })
+
+  it('keeps the ten seconds in the next assessment while a Retry-After still runs, and no longer than that', async () => {
+    const store = await connectedStore()
+    mockSyncGet.mockRejectedValueOnce(new FakeApiError('Te veel verzoeken', 429, 25))
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(mockSyncGet).toHaveBeenCalledTimes(2)
+    store.reset()
+
+    store.assessmentId = 'assessment-2'
+    store.setLiveConnected(true)
+    store.startPolling()
+    await vi.advanceTimersByTimeAsync(12_000)
+    store.pollSoon()
+    await vi.advanceTimersByTimeAsync(12_999)
+    expect(mockSyncGet).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(10_001)
+    expect(mockSyncGet).toHaveBeenCalledTimes(3)
+
+    // That poll was answered, so the long interval is back.
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(mockSyncGet).toHaveBeenCalledTimes(3)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(mockSyncGet).toHaveBeenCalledTimes(4)
+    store.stopPolling()
+  })
+})
+
+describe('a system clock that is set - the poll measures time that has passed', () => {
+  async function connectedStore() {
+    const store = await freshStore()
+    store.assessmentId = 'assessment-1'
+    mockSyncGet.mockResolvedValue(syncResponse())
+    mockCommentsList.mockResolvedValue(commentsResponse())
+    vi.useFakeTimers({ now: Date.parse('2026-04-12T12:00:00Z') })
+    store.startPolling()
+    store.setLiveConnected(true)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(mockSyncGet).toHaveBeenCalledTimes(1)
+    return store
+  }
+
+  it.each([
+    ['five seconds', 5_000],
+    ['a minute', 60_000],
+    ['an hour', 3_600_000],
+  ])('keeps polling when the clock is set back %s: a signal is followed ten seconds after the last poll', async (_, step) => {
+    const store = await connectedStore()
+    vi.setSystemTime(Date.now() - step)
+    await vi.advanceTimersByTimeAsync(2_000)
+
+    store.pollSoon()
+    await vi.advanceTimersByTimeAsync(7_999)
+    expect(mockSyncGet).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(mockSyncGet).toHaveBeenCalledTimes(2)
+
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(mockSyncGet).toHaveBeenCalledTimes(3)
+    store.setLiveConnected(false)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(mockSyncGet).toHaveBeenCalledTimes(4)
+    store.stopPolling()
+  })
+
+  it('keeps two polls ten seconds apart when the clock is set forward an hour', async () => {
+    const store = await connectedStore()
+    vi.setSystemTime(Date.now() + 3_600_000)
+    await vi.advanceTimersByTimeAsync(2_000)
+
+    store.pollSoon()
+    await vi.advanceTimersByTimeAsync(7_999)
+    expect(mockSyncGet).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
+
+    expect(mockSyncGet).toHaveBeenCalledTimes(2)
+    store.stopPolling()
+  })
+
+  it.each([
+    ['back', -3_600_000],
+    ['forward', 3_600_000],
+  ])('ends a Retry-After when its seconds have passed, with the clock set %s an hour meanwhile', async (_, step) => {
+    const store = await connectedStore()
+    mockSyncGet.mockRejectedValueOnce(new FakeApiError('Te veel verzoeken', 429, 25))
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(mockSyncGet).toHaveBeenCalledTimes(2)
+    vi.setSystemTime(Date.now() + step)
+
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(mockSyncGet).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    expect(mockSyncGet).toHaveBeenCalledTimes(3)
+    store.stopPolling()
+  })
+})
+
+describe('polledAt - when the server last answered a poll', () => {
+  it('is set by every poll the server answers, and by nothing else', async () => {
+    const store = await freshStore()
+    mockSyncGet.mockResolvedValue(syncResponse())
+    mockCommentsList.mockResolvedValue(commentsResponse())
+    await store.load('assessment-1')
+    expect(store.polledAt).toBeNull()
+    vi.useFakeTimers({ now: new Date('2026-04-12T12:00:00.000Z') })
+    store.startPolling()
+
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(store.polledAt).toBe(Date.parse('2026-04-12T12:00:10.000Z'))
+
+    mockSyncGet.mockRejectedValue(new FakeApiError('Forbidden', 403))
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(store.polledAt).toBe(Date.parse('2026-04-12T12:00:10.000Z'))
+
+    mockSyncGet.mockResolvedValue(syncResponse())
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(store.polledAt).toBe(Date.parse('2026-04-12T12:00:40.000Z'))
+
+    store.reset()
+    expect(store.polledAt).toBeNull()
+  })
+
+  it('stays as it was when the comments of that poll could not be fetched', async () => {
+    const store = await freshStore()
+    store.assessmentId = 'assessment-1'
+    mockSyncGet.mockResolvedValue(syncResponse())
+    mockCommentsList.mockRejectedValue(new FakeApiError('Forbidden', 403))
+    vi.useFakeTimers()
+    store.startPolling()
+
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    expect(store.polledAt).toBeNull()
+    store.stopPolling()
+  })
+})
+
+describe('the mark on a poll that says whether the tab has its live connection', () => {
+  async function pollingStore() {
+    const store = await freshStore()
+    store.assessmentId = 'assessment-1'
+    mockSyncGet.mockResolvedValue(syncResponse())
+    mockCommentsList.mockResolvedValue(commentsResponse())
+    vi.useFakeTimers()
+    store.startPolling()
+    return store
+  }
+
+  const marks = () => mockSyncGet.mock.calls.map(([, live]) => live)
+
+  it('sends no mark with the switch off, connected or not', async () => {
+    const store = await pollingStore()
+    await vi.advanceTimersByTimeAsync(10_000)
+    store.setLiveConnected(true)
+    await vi.advanceTimersByTimeAsync(40_000)
+
+    expect(mockSyncGet.mock.calls.length).toBeGreaterThan(1)
+    expect(mockSyncGet.mock.calls.every((call) => call[0] === 'assessment-1')).toBe(true)
+    expect(marks().every((live) => live === undefined)).toBe(true)
+    store.stopPolling()
+  })
+
+  it('says wanted while the switch is on and the connection is not there', async () => {
+    liveConfig.liveEnabled = true
+    const store = await pollingStore()
+
+    await vi.advanceTimersByTimeAsync(30_000)
+
+    expect(marks()).toEqual(['wanted', 'wanted', 'wanted'])
+    store.stopPolling()
+  })
+
+  it('says connected while the connection is up, and wanted again once it is gone', async () => {
+    liveConfig.liveEnabled = true
+    const store = await pollingStore()
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    store.setLiveConnected(true)
+    await vi.advanceTimersByTimeAsync(40_000)
+    store.setLiveConnected(false)
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    expect(marks()).toEqual(['wanted', 'connected', 'connected', 'wanted'])
+    store.stopPolling()
+  })
+
+  it('says wanted again on the next assessment, until its own connection is up', async () => {
+    liveConfig.liveEnabled = true
+    const store = await pollingStore()
+    store.setLiveConnected(true)
+    store.reset()
+
+    store.assessmentId = 'assessment-2'
+    store.startPolling()
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    expect(mockSyncGet.mock.calls).toEqual([['assessment-2', 'wanted']])
+    store.stopPolling()
+  })
+
+  it('leaves the first fetch of an assessment unmarked: no tab has its connection by then', async () => {
+    liveConfig.liveEnabled = true
+    mockSyncGet.mockResolvedValue(syncResponse())
+    mockCommentsList.mockResolvedValue(commentsResponse())
+    const store = await freshStore()
+
+    await store.load('assessment-1')
+
+    expect(mockSyncGet.mock.calls).toEqual([['assessment-1']])
   })
 })

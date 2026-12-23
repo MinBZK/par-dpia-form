@@ -229,6 +229,27 @@ describe('the live connection with the real provider', () => {
     expect(socket.tokens()).toEqual(['geheim-token-1'])
   })
 
+  it('opens a new socket after forbidden once it is asked to, and logs in on it', async () => {
+    const first = await connectAndLogIn()
+    connection.setPosition({ namespace: 'dpia', section: '2', field: null })
+    const [firstId] = first.messages(MESSAGE.awareness).flatMap(ownIds)
+    first.receive(denied('forbidden'))
+    expect(connection.state.value).toBe('refused')
+
+    connection.retryAfterForbidden()
+
+    expect(connection.state.value).toBe('connecting')
+    await vi.waitFor(() => expect(FakeSocket.instances).toHaveLength(2))
+    const second = FakeSocket.instances[1]
+    second.open()
+    await vi.waitFor(() => expect(second.tokens()).toHaveLength(1))
+    second.receive(authenticated())
+    expect(connection.state.value).toBe('connected')
+    const ids = second.messages(MESSAGE.awareness).flatMap(ownIds)
+    expect(ids.length).toBeGreaterThan(0)
+    expect(ids).not.toContain(firstId)
+  })
+
   it('does not log in at all when no token can be had, and stops after a few tries', async () => {
     token.mockRejectedValue(new Error('Sessie verlopen'))
     vi.useFakeTimers()

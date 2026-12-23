@@ -207,6 +207,7 @@ export function useLivePresence(
     presentInRootTasks,
     announcement,
     connect: connection.connect,
+    retryAfterForbidden: connection.retryAfterForbidden,
     onSignal: connection.onSignal,
     // Before the form has started the task store still names the first step.
     formStarted: () => {

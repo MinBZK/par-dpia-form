@@ -8,6 +8,7 @@ import { setActivePinia, createPinia } from 'pinia'
 const mockCommentsList = vi.fn()
 const mockSyncGet = vi.fn()
 
+vi.mock('../src/config', () => ({ getConfig: () => ({ liveEnabled: false }) }))
 vi.mock('../src/api', () => ({
   commentsApi: { list: (...args: unknown[]) => mockCommentsList(...args) },
   syncApi: { get: (...args: unknown[]) => mockSyncGet(...args) },
