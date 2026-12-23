@@ -717,6 +717,21 @@ describe('saveAppState — early returns', () => {
 })
 
 describe('saveAppState — success path', () => {
+  it('moves the time of the last own save, which the poll compares', async () => {
+    const { answerStore } = initStores()
+    mockGet.mockResolvedValueOnce(getResponse({ currentVersion: 1, updatedAt: '2026-04-12T12:00:00.000Z' }))
+    mockUpdate.mockResolvedValueOnce({ currentVersion: 2 })
+    const { createApiPersistence } = await loadModule()
+    const p = createApiPersistence('a1')
+    await p.loadAppState(FormType.DPIA)
+    p.snapshotBaseline()
+
+    answerStore.answers[FormType.DPIA]['1.1'] = { value: 'x', lastEditedAt: 't' }
+    await p.saveAppState()
+
+    expect(p.sync.knownUpdatedAt.value).not.toBe('2026-04-12T12:00:00.000Z')
+  })
+
   it('persists pending changes and updates known version', async () => {
     const { answerStore } = initStores()
     mockGet.mockResolvedValueOnce(getResponse({ currentVersion: 4 }))
@@ -891,6 +906,23 @@ describe('saveAppState — error handling', () => {
     const raw = sessionStorage.getItem('pending:a1')
     expect(raw).not.toBeNull()
     expect(raw).toContain('1.1')
+  })
+
+  it('writes the list anew when a later save finds the session over again, with what waits by then', async () => {
+    const { answerStore } = initStores()
+    mockGet.mockResolvedValueOnce(getResponse({ currentVersion: 1 }))
+    mockUpdate.mockRejectedValue(new MockSessionExpiredError())
+    const { createApiPersistence } = await loadModule()
+    const p = createApiPersistence('a1')
+    await p.loadAppState(FormType.DPIA)
+    p.snapshotBaseline()
+
+    answerStore.answers[FormType.DPIA]['1.1'] = { value: 'eerste', lastEditedAt: 't' }
+    await p.saveAppState()
+    answerStore.answers[FormType.DPIA]['0.1'] = { value: 'daarna getypt', lastEditedAt: 't' }
+    await p.saveAppState()
+
+    expect(sessionStorage.getItem('pending:a1')).toContain('daarna getypt')
   })
 
   it('logs an unexpected non-409 ApiError', async () => {
@@ -1152,7 +1184,8 @@ describe('handleConflict (409) — auto-merge (no field overlap)', () => {
     expect(answerStore.answers[FormType.DPIA]['1.1']).toEqual({ value: 'mijn wijziging', lastEditedAt: 't' })
   })
 
-  it('returns early during conflict when server has no state', async () => {
+  it('tries again with the version of the server when the server has no state to merge with', async () => {
+    vi.useFakeTimers()
     const { answerStore } = initStores()
     mockGet.mockResolvedValueOnce(getResponse({ currentVersion: 1 }))
     const { createApiPersistence } = await loadModule()
@@ -1162,13 +1195,23 @@ describe('handleConflict (409) — auto-merge (no field overlap)', () => {
 
     answerStore.answers[FormType.DPIA]['1.1'] = { value: 'x', lastEditedAt: 't' }
     mockUpdate.mockRejectedValueOnce(new MockApiError('Conflict', 409))
-    mockGet.mockResolvedValueOnce(getResponse({ state: null }))
+    mockGet.mockResolvedValueOnce(getResponse({ currentVersion: 4, state: null }))
+    mockUpdate.mockResolvedValueOnce({ currentVersion: 5 })
 
     await p.saveAppState()
     expect(p.conflictState.active).toBe(false)
+    expect(p.sync.hasUnsavedChanges.value).toBe(true)
+
+    await vi.advanceTimersByTimeAsync(5000)
+
+    expect(mockUpdate).toHaveBeenCalledTimes(2)
+    expect(mockUpdate.mock.calls[1][2]).toEqual({ expectedVersion: 4 })
+    expect(mockUpdate.mock.calls[1][1].answers['1.1'].value).toBe('x')
+    expect(p.sync.hasUnsavedChanges.value).toBe(false)
   })
 
   it('aborts conflict handling when the conflict GET fails with SessionExpiredError', async () => {
+    vi.useFakeTimers()
     const { answerStore } = initStores()
     mockGet.mockResolvedValueOnce(getResponse({ currentVersion: 1 }))
     const { createApiPersistence } = await loadModule()
@@ -1182,9 +1225,16 @@ describe('handleConflict (409) — auto-merge (no field overlap)', () => {
 
     await p.saveAppState()
     expect(p.conflictState.active).toBe(false)
+    expect(JSON.parse(sessionStorage.getItem('pending:a1')!)).toEqual([
+      ['1.1', { key: '1.1', value: { value: 'x', lastEditedAt: 't' } }],
+    ])
+    // The login takes it from here: this is no failed save, and nothing tries again.
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(mockUpdate).toHaveBeenCalledTimes(1)
   })
 
-  it('rethrows when the conflict GET fails with a non-session error', async () => {
+  it('counts a conflict it cannot look into as a failed save, and tries again', async () => {
+    vi.useFakeTimers()
     const { answerStore } = initStores()
     mockGet.mockResolvedValueOnce(getResponse({ currentVersion: 1 }))
     const { createApiPersistence } = await loadModule()
@@ -1196,7 +1246,25 @@ describe('handleConflict (409) — auto-merge (no field overlap)', () => {
     mockUpdate.mockRejectedValueOnce(new MockApiError('Conflict', 409))
     mockGet.mockRejectedValueOnce(new Error('GET kapot'))
 
-    await expect(p.saveAppState()).rejects.toThrow('GET kapot')
+    await expect(p.saveAppState()).resolves.toBeUndefined()
+    expect(p.sync.hasUnsavedChanges.value).toBe(true)
+    expect(p.sync.saveFailing.value).toBe(false)
+
+    mockUpdate.mockRejectedValueOnce(new MockApiError('Conflict', 409))
+    mockGet.mockRejectedValueOnce(new Error('GET kapot'))
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(mockUpdate).toHaveBeenCalledTimes(2)
+    expect(p.sync.saveFailing.value).toBe(true)
+
+    mockUpdate.mockRejectedValueOnce(new MockApiError('Conflict', 409))
+    mockGet.mockResolvedValueOnce(getResponse({ currentVersion: 9, state: serverState({ '0.1': { value: 'van een collega' } }) }))
+    mockUpdate.mockResolvedValueOnce({ currentVersion: 10 })
+    await vi.advanceTimersByTimeAsync(15_000)
+
+    expect(mockUpdate).toHaveBeenCalledTimes(4)
+    expect(mockUpdate.mock.calls[3][1].answers['1.1'].value).toBe('x')
+    expect(p.sync.saveFailing.value).toBe(false)
+    expect(p.sync.hasUnsavedChanges.value).toBe(false)
   })
 
   it('clears a pending debounce timer on conflict', async () => {
@@ -1249,6 +1317,7 @@ describe('handleConflict (409) — auto-merge (no field overlap)', () => {
 
 describe('handleConflict (409) — auto-merge retry failures', () => {
   it('aborts when the merged-state retry fails with SessionExpiredError', async () => {
+    vi.useFakeTimers()
     const { answerStore } = initStores()
     mockGet.mockResolvedValueOnce(getResponse({ currentVersion: 1 }))
     const { createApiPersistence } = await loadModule()
@@ -1266,6 +1335,41 @@ describe('handleConflict (409) — auto-merge retry failures', () => {
 
     await p.saveAppState()
     expect(p.conflictState.active).toBe(false)
+    // Only this user's edit: the server already holds what the colleague changed.
+    expect(JSON.parse(sessionStorage.getItem('pending:a1')!)).toEqual([
+      ['1.1', { key: '1.1', value: { value: 'mijn', lastEditedAt: 't' } }],
+    ])
+    // The login takes it from here: this is no failed save, and nothing tries again.
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(mockUpdate).toHaveBeenCalledTimes(2)
+  })
+
+  it('still sends the edit when the merge failed and the server holds no answers to replace the form with', async () => {
+    vi.useFakeTimers()
+    const { answerStore } = initStores()
+    mockGet.mockResolvedValueOnce(getResponse({ currentVersion: 1 }))
+    const { createApiPersistence } = await loadModule()
+    const p = createApiPersistence('a1')
+    await p.loadAppState(FormType.DPIA)
+    p.snapshotBaseline()
+
+    answerStore.answers[FormType.DPIA]['1.1'] = { value: 'mijn', lastEditedAt: 't' }
+    mockUpdate.mockRejectedValueOnce(new MockApiError('Conflict', 409))
+    mockGet.mockResolvedValueOnce(getResponse({
+      currentVersion: 9,
+      state: { metadata: { createdAt: '2026-01-01', urn: 'urn:nl:dpia:3.0', completedTasks: ['0'] }, answers: {} },
+    }))
+    mockUpdate.mockRejectedValueOnce(new MockApiError('Serverfout', 500))
+    mockUpdate.mockResolvedValueOnce({ currentVersion: 10 })
+
+    await p.saveAppState()
+    expect(p.sync.hasUnsavedChanges.value).toBe(true)
+    await vi.advanceTimersByTimeAsync(5000)
+
+    expect(mockUpdate).toHaveBeenCalledTimes(3)
+    expect(mockUpdate.mock.calls[2][1].answers['1.1'].value).toBe('mijn')
+    expect(mockUpdate.mock.calls[2][2]).toEqual({ expectedVersion: 9 })
+    expect(p.sync.hasUnsavedChanges.value).toBe(false)
   })
 
   it('recurses into handleConflict when the merged-state retry returns 409 again', async () => {
@@ -1443,17 +1547,38 @@ describe('handleConflict (409) — true conflict → dialog + resolution', () =>
     mockUpdate.mockRejectedValueOnce(new MockApiError('Conflict', 409))
     mockGet.mockResolvedValueOnce(getResponse({
       currentVersion: 20,
-      state: { metadata: { createdAt: '2026-01-01', urn: 'urn:nl:dpia:3.0' }, answers: { '0.1': { value: 'iets anders' } } },
+      state: {
+        metadata: { createdAt: '2026-01-01', urn: 'urn:nl:dpia:3.0' },
+        answers: { '1.1': { value: 'collega tekst' }, '0.1': { value: 'iets anders' } },
+      },
     }))
     mockUpdate.mockResolvedValueOnce(getResponse({ currentVersion: 21 }))
 
     p.conflictState.resolve(new Map([['1.1', 'mine']]))
-    await nextTick()
-    await Promise.resolve()
-    await Promise.resolve()
-    await nextTick()
+    await new Promise(resolve => setTimeout(resolve))
 
+    expect(p.conflictState.active).toBe(false)
     expect(p.sync.knownVersion.value).toBe(21)
+  })
+
+  it('asks again when the colleague changed the chosen field once more in the meantime', async () => {
+    const { p } = await setupConflict()
+    mockUpdate.mockRejectedValueOnce(new MockApiError('Conflict', 409))
+    mockGet.mockResolvedValueOnce(getResponse({
+      currentVersion: 20,
+      state: {
+        metadata: { createdAt: '2026-01-01', urn: 'urn:nl:dpia:3.0' },
+        answers: { '1.1': { value: 'collega, nog een keer' } },
+      },
+    }))
+
+    p.conflictState.resolve(new Map([['1.1', 'mine']]))
+    await new Promise(resolve => setTimeout(resolve))
+
+    expect(p.conflictState.active).toBe(true)
+    const field = p.conflictState.fields.find(f => f.fieldId === '1.1')!
+    expect(field.myFormatted).toContain('mijn tekst')
+    expect(field.theirFormatted).toContain('collega, nog een keer')
   })
 
   it('logs when the resolution save fails with a generic error', async () => {
@@ -1496,6 +1621,10 @@ describe('handleConflict (409) — true conflict → dialog + resolution', () =>
 
     expect(p.sync.saveFailing.value).toBe(false)
     expect(console.error).not.toHaveBeenCalledWith('Failed to save resolved state:', expect.anything())
+    expect(JSON.parse(sessionStorage.getItem('pending:a1')!)).toEqual([
+      ['1.1', { key: '1.1', value: { value: 'mijn tekst', lastEditedAt: 't' } }],
+      ['completed.1', { key: 'completed.1', value: true }],
+    ])
   })
 
   it('clears an earlier save failure once the resolution lands', async () => {
@@ -2268,7 +2397,7 @@ describe('handleConflict — overlapping field with equal values (no conflict)',
 })
 
 describe('handleConflict — resolution with a non-pending fieldId (mine)', () => {
-  it('ignores a "mine" choice for a field absent from pendingChanges', async () => {
+  it('ignores a "mine" choice for a field the dialog did not ask about', async () => {
     const { answerStore } = initStores()
     mockGet.mockResolvedValueOnce(getResponse({ currentVersion: 1 }))
     const { createApiPersistence } = await loadModule()
@@ -2295,7 +2424,7 @@ describe('handleConflict — resolution with a non-pending fieldId (mine)', () =
 })
 
 describe('applyDeferredChangesInner — resolution with a non-pending fieldId (mine)', () => {
-  it('ignores a "mine" choice for a field absent from pendingChanges', async () => {
+  it('ignores a "mine" choice for a field the dialog did not ask about', async () => {
     initStores()
     mockGet.mockResolvedValueOnce(getResponse({ currentVersion: 1 }))
     const { createApiPersistence } = await loadModule()
@@ -2501,6 +2630,53 @@ describe('teardown stops late writes', () => {
     expect(mockUpdate).not.toHaveBeenCalled()
   })
 
+  it('keeps only the unsent edit when the session expires after the editor closed and the stores were emptied', async () => {
+    const { answerStore } = initStores()
+    mockGet.mockResolvedValueOnce(getResponse({ currentVersion: 1, state: serverState({ '0.1': { value: 'stond er al' } }) }))
+    const { createApiPersistence } = await loadModule()
+    const p = createApiPersistence('a1')
+    p.applyAppState((await p.loadAppState(FormType.DPIA))!)
+    p.snapshotBaseline()
+    const teardown = p.setupWatchers()
+    answerStore.answers[FormType.DPIA]['1.1'] = { value: 'net voor het weggaan', lastEditedAt: 't' }
+    let rejectSave!: (error: unknown) => void
+    mockUpdate.mockImplementationOnce(() => new Promise((_, reject) => { rejectSave = reject }))
+
+    // What leaving the editor does: send what waits, stop, and the next page empties the stores.
+    const saving = p.saveAppState()
+    teardown()
+    answerStore.reset()
+    rejectSave(new MockSessionExpiredError())
+    await saving
+
+    // Read from the emptied stores, the entry would also say that 0.1 was cleared.
+    expect(JSON.parse(sessionStorage.getItem('pending:a1')!)).toEqual([
+      ['1.1', { key: '1.1', value: { value: 'net voor het weggaan', lastEditedAt: 't' } }],
+    ])
+  })
+
+  it('leaves the list of a later visit alone when the session expires on a request of the closed editor', async () => {
+    const { answerStore } = initStores()
+    mockGet.mockResolvedValueOnce(getResponse({ currentVersion: 1 }))
+    const { createApiPersistence } = await loadModule()
+    const p = createApiPersistence('a1')
+    await p.loadAppState(FormType.DPIA)
+    p.snapshotBaseline()
+    const teardown = p.setupWatchers()
+    answerStore.answers[FormType.DPIA]['1.1'] = { value: 'eerste bezoek', lastEditedAt: 't' }
+    let rejectSave!: (error: unknown) => void
+    mockUpdate.mockImplementationOnce(() => new Promise((_, reject) => { rejectSave = reject }))
+
+    const saving = p.saveAppState()
+    teardown()
+    // The assessment was opened again, and that visit kept its own edits since.
+    sessionStorage.setItem('pending:a1', 'de lijst van het latere bezoek')
+    rejectSave(new MockSessionExpiredError())
+    await saving
+
+    expect(sessionStorage.getItem('pending:a1')).toBe('de lijst van het latere bezoek')
+  })
+
   it('handleConflict abandons the merge when the fetch resolves after teardown', async () => {
     const { answerStore } = initStores()
     mockGet.mockResolvedValueOnce(getResponse({ currentVersion: 1 }))
@@ -2549,6 +2725,33 @@ describe('teardown stops late writes', () => {
     expect(await remotePromise).toMatchObject({ backgroundMerged: 0, activeSectionChanges: [] })
     expect(answerStore.answers[FormType.DPIA]['1.1']).toBeUndefined()
   })
+
+  it('puts nothing into the emptied stores when a colleague had put back what a save of the closed editor took out', async () => {
+    vi.useFakeTimers()
+    const { answerStore } = initStores()
+    const loaded = { '1.1': { value: 'stond er al' } }
+    mockGet.mockResolvedValueOnce(getResponse({ currentVersion: 1, state: serverState(loaded) }))
+    const { createApiPersistence } = await loadModule()
+    const p = createApiPersistence('a1')
+    p.applyAppState((await p.loadAppState(FormType.DPIA))!)
+    p.snapshotBaseline()
+    const teardown = p.setupWatchers()
+    delete answerStore.answers[FormType.DPIA]['1.1']
+    let answerSave!: (value: unknown) => void
+    mockUpdate.mockImplementationOnce(() => new Promise((resolve) => { answerSave = resolve }))
+    const saving = p.saveAppState()
+    mockGet.mockResolvedValueOnce(getResponse({ currentVersion: 3, state: serverState({ ...loaded, '0.1': { value: 'hersteld' } }) }))
+    const poll = p.sync.handleRemoteChange('1')
+    await vi.advanceTimersByTimeAsync(2000)
+    await poll
+    teardown()
+    answerStore.reset()
+
+    answerSave({ currentVersion: 2 })
+    await saving
+
+    expect(answerStore.answers[FormType.DPIA]).toEqual({})
+  })
 })
 
 describe('an editor whose stores another editor has claimed', () => {
@@ -2573,6 +2776,90 @@ describe('an editor whose stores another editor has claimed', () => {
     expect(mockUpdate).not.toHaveBeenCalled()
   })
 
+  // The next assessment loads and fills the stores while a request of the first is still out.
+  async function nextEditorTakesTheStores(
+    answerStore: ReturnType<typeof useAnswerStore>,
+    createApiPersistence: Awaited<ReturnType<typeof loadModule>>['createApiPersistence'],
+  ) {
+    mockGet.mockResolvedValueOnce(getResponse({ id: 'second', currentVersion: 4 }))
+    await createApiPersistence('second').loadAppState(FormType.DPIA)
+    answerStore.answers[FormType.DPIA] = { '0.1': { value: 'van de tweede beoordeling', lastEditedAt: 't' } }
+  }
+
+  const ownEditOnly = [['1.1', { key: '1.1', value: { value: 'mijn', lastEditedAt: 't' } }]]
+
+  it('keeps only its own edit when the session expires during a save, after the next editor took the stores', async () => {
+    const { answerStore, createApiPersistence, first } = await twoEditors()
+    answerStore.answers[FormType.DPIA]['1.1'] = { value: 'mijn', lastEditedAt: 't' }
+    let rejectSave!: (error: unknown) => void
+    mockUpdate.mockImplementationOnce(() => new Promise((_, reject) => { rejectSave = reject }))
+
+    const saving = first.saveAppState()
+    await nextEditorTakesTheStores(answerStore, createApiPersistence)
+    rejectSave(new MockSessionExpiredError())
+    await saving
+
+    expect(JSON.parse(sessionStorage.getItem('pending:first')!)).toEqual(ownEditOnly)
+    expect(sessionStorage.getItem('pending:second')).toBeNull()
+  })
+
+  it('keeps only its own edit when the session expires during the fetch after a conflict', async () => {
+    const { answerStore, createApiPersistence, first } = await twoEditors()
+    answerStore.answers[FormType.DPIA]['1.1'] = { value: 'mijn', lastEditedAt: 't' }
+    mockUpdate.mockRejectedValueOnce(new MockApiError('conflict', 409))
+    let rejectFetch!: (error: unknown) => void
+    mockGet.mockReturnValueOnce(new Promise((_, reject) => { rejectFetch = reject }))
+
+    const saving = first.saveAppState()
+    await new Promise(resolve => setTimeout(resolve))
+    await nextEditorTakesTheStores(answerStore, createApiPersistence)
+    rejectFetch(new MockSessionExpiredError())
+    await saving
+
+    expect(JSON.parse(sessionStorage.getItem('pending:first')!)).toEqual(ownEditOnly)
+  })
+
+  it('keeps only its own edit when the session expires during the save of a merge', async () => {
+    const { answerStore, createApiPersistence, first } = await twoEditors()
+    answerStore.answers[FormType.DPIA]['1.1'] = { value: 'mijn', lastEditedAt: 't' }
+    mockUpdate.mockRejectedValueOnce(new MockApiError('conflict', 409))
+    mockGet.mockResolvedValueOnce(getResponse({ currentVersion: 2, state: serverState({ '2.1': [{ _index: 0, '2.1.1': { value: 'van een collega' } }] }) }))
+    let rejectMerge!: (error: unknown) => void
+    mockUpdate.mockImplementationOnce(() => new Promise((_, reject) => { rejectMerge = reject }))
+
+    const saving = first.saveAppState()
+    await new Promise(resolve => setTimeout(resolve))
+    expect(mockUpdate).toHaveBeenCalledTimes(2)
+    await nextEditorTakesTheStores(answerStore, createApiPersistence)
+    rejectMerge(new MockSessionExpiredError())
+    await saving
+
+    expect(JSON.parse(sessionStorage.getItem('pending:first')!)).toEqual(ownEditOnly)
+  })
+
+  it('keeps what the user chose when the session expires during the save of that choice', async () => {
+    const { answerStore, createApiPersistence, first } = await twoEditors()
+    answerStore.answers[FormType.DPIA]['1.1'] = { value: 'mijn', lastEditedAt: 't' }
+    answerStore.answers[FormType.DPIA]['0.1'] = { value: 'ook mijn', lastEditedAt: 't' }
+    mockUpdate.mockRejectedValueOnce(new MockApiError('conflict', 409))
+    mockGet.mockResolvedValueOnce(getResponse({ currentVersion: 2, state: serverState({ '1.1': { value: 'van een collega' } }) }))
+    await first.saveAppState()
+    await nextTick()
+    expect(first.conflictState.active).toBe(true)
+    let rejectChoice!: (error: unknown) => void
+    mockUpdate.mockImplementationOnce(() => new Promise((_, reject) => { rejectChoice = reject }))
+
+    first.conflictState.resolve(new Map([['1.1', 'theirs']]))
+    await nextEditorTakesTheStores(answerStore, createApiPersistence)
+    rejectChoice(new MockSessionExpiredError())
+    await new Promise(resolve => setTimeout(resolve))
+
+    // Not the answer the user gave up for the colleague's.
+    expect(JSON.parse(sessionStorage.getItem('pending:first')!)).toEqual([
+      ['0.1', { key: '0.1', value: { value: 'ook mijn', lastEditedAt: 't' } }],
+    ])
+  })
+
   it('abandons a conflict merge when the next editor loads during the fetch', async () => {
     const { answerStore, createApiPersistence, first } = await twoEditors()
     answerStore.answers[FormType.DPIA]['1.1'] = { value: 'mijn', lastEditedAt: 't' }
@@ -2581,7 +2868,7 @@ describe('an editor whose stores another editor has claimed', () => {
     mockGet.mockReturnValueOnce(new Promise(resolve => { release = resolve }))
 
     const savePromise = first.saveAppState()
-    await Promise.resolve()
+    await new Promise(resolve => setTimeout(resolve))
     mockGet.mockResolvedValueOnce(getResponse({ id: 'second', currentVersion: 4 }))
     await createApiPersistence('second').loadAppState(FormType.DPIA)
     release(getResponse({ currentVersion: 2 }))
@@ -2589,6 +2876,27 @@ describe('an editor whose stores another editor has claimed', () => {
 
     expect(mockUpdate).toHaveBeenCalledTimes(1)
     expect(mockUpdate.mock.calls[0][0]).toBe('first')
+  })
+
+  it('leaves a section of the next assessment ticked when a colleague unticked it in the first', async () => {
+    vi.useFakeTimers()
+    const { answerStore, createApiPersistence, first } = await twoEditors()
+    const taskStore = useTaskStore()
+    taskStore.toggleCompleteForTaskId('1')
+    let answerSave!: (value: unknown) => void
+    mockUpdate.mockImplementationOnce(() => new Promise((resolve) => { answerSave = resolve }))
+    const saving = first.saveAppState()
+    mockGet.mockResolvedValueOnce(getResponse({ currentVersion: 3, state: serverState({ '0.1': { value: 'hersteld' } }) }))
+    const poll = first.sync.handleRemoteChange('1')
+    await vi.advanceTimersByTimeAsync(2000)
+    await poll
+    // The next assessment has the same section ticked.
+    await nextEditorTakesTheStores(answerStore, createApiPersistence)
+
+    answerSave({ currentVersion: 2 })
+    await saving
+
+    expect(taskStore.completedRootTaskIds[FormType.DPIA].has('1')).toBe(true)
   })
 })
 
@@ -3290,6 +3598,1360 @@ describe('the save queued behind a request follows the same rules', () => {
     await vi.advanceTimersByTimeAsync(4000)
 
     expect(mockUpdate).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('a write to the form while a conflict question is open', () => {
+  const serverHolds = (version: number, answers: Record<string, unknown>) => getResponse({
+    currentVersion: version,
+    state: { metadata: { createdAt: '2026-01-01', urn: 'urn:nl:dpia:3.0' }, answers },
+  })
+
+  async function editorOn(answers: Record<string, unknown>) {
+    vi.useFakeTimers()
+    const fixtures = initStores()
+    mockGet.mockResolvedValueOnce(serverHolds(1, answers))
+    const { createApiPersistence } = await loadModule()
+    const p = createApiPersistence('a1')
+    p.applyAppState((await p.loadAppState(FormType.DPIA))!)
+    p.snapshotBaseline()
+    const teardown = p.setupWatchers()
+    return { p, teardown, ...fixtures }
+  }
+  const asked = (p: { conflictState: { fields: { fieldId: string }[] } }) => p.conflictState.fields.map(field => field.fieldId)
+
+  it('is not sent along with the choice unasked: its save meets the conflict, and the question comes back with every field', async () => {
+    const { p, answerStore, teardown } = await editorOn({ '1.1': { value: 'stond er' }, '0.1': { value: 'titel' } })
+    mockUpdate.mockRejectedValue(new MockApiError('Conflict', 409))
+    mockGet.mockResolvedValue(serverHolds(2, { '1.1': { value: 'van een collega' }, '0.1': { value: 'titel van een collega' } }))
+    answerStore.answers[FormType.DPIA]['1.1'] = { value: 'van mij' }
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(500)
+    expect(asked(p)).toEqual(['1.1'])
+
+    // As a date field does that commits its value when the dialog takes the focus.
+    answerStore.answers[FormType.DPIA]['0.1'] = { value: 'mijn titel' }
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(500)
+
+    expect(p.conflictState.active).toBe(true)
+    expect(asked(p).sort()).toEqual(['0.1', '1.1'])
+    teardown()
+  })
+
+  it('does not overwrite what the colleague changed in that field, when it lands just before the choice', async () => {
+    const { p, answerStore, teardown } = await editorOn({ '1.1': { value: 'stond er' }, '0.1': { value: 'titel' } })
+    mockUpdate.mockRejectedValueOnce(new MockApiError('Conflict', 409))
+    mockGet.mockResolvedValueOnce(serverHolds(2, { '1.1': { value: 'van een collega' }, '0.1': { value: 'titel van een collega' } }))
+    answerStore.answers[FormType.DPIA]['1.1'] = { value: 'van mij' }
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(500)
+    expect(asked(p)).toEqual(['1.1'])
+    mockUpdate.mockResolvedValue({ currentVersion: 3 })
+
+    // Nobody was asked about the title, so the choice does not carry this write.
+    answerStore.answers[FormType.DPIA]['0.1'] = { value: 'mijn titel' }
+    await nextTick()
+    p.conflictState.resolve(new Map([['1.1', 'mine']]))
+    await vi.advanceTimersByTimeAsync(60_000)
+
+    expect(mockUpdate).toHaveBeenCalledTimes(2)
+    expect(mockUpdate.mock.calls[1][1].answers).toEqual({ '1.1': { value: 'van mij' }, '0.1': { value: 'titel van een collega' } })
+    teardown()
+  })
+
+  it('reaches the question about a change in the open section, with its newer value', async () => {
+    const { p, answerStore, teardown } = await editorOn({ '1.1': { value: 'stond er' }, '0.1': { value: 'titel' } })
+    mockGet.mockResolvedValueOnce(serverHolds(2, { '1.1': { value: 'van een collega' }, '0.1': { value: 'titel' } }))
+    answerStore.answers[FormType.DPIA]['1.1'] = { value: 'van mij' }
+    answerStore.answers[FormType.DPIA]['0.1'] = { value: 'titel 1' }
+    await nextTick()
+    await p.sync.handleRemoteChange('1')
+    expect(await p.sync.applyDeferredChanges()).toBe('conflict')
+    mockUpdate.mockResolvedValue({ currentVersion: 3 })
+
+    answerStore.answers[FormType.DPIA]['0.1'] = { value: 'titel 1 en meer' }
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(500)
+    expect(mockUpdate).not.toHaveBeenCalled()
+
+    p.conflictState.resolve(new Map([['1.1', 'mine']]))
+    await vi.advanceTimersByTimeAsync(500)
+
+    expect(mockUpdate).toHaveBeenCalledTimes(1)
+    expect(mockUpdate.mock.calls[0][1].answers).toEqual({ '1.1': { value: 'van mij' }, '0.1': { value: 'titel 1 en meer' } })
+    teardown()
+  })
+
+  it('does not change what a choice of "mine" keeps, which is the value the question showed', async () => {
+    const { p, answerStore, teardown } = await editorOn({ '1.1': { value: 'stond er' } })
+    mockUpdate.mockRejectedValueOnce(new MockApiError('Conflict', 409))
+    mockGet.mockResolvedValueOnce(serverHolds(2, { '1.1': { value: 'van een collega' } }))
+    answerStore.answers[FormType.DPIA]['1.1'] = { value: 'van mij' }
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(500)
+    expect(p.conflictState.fields[0].myFormatted).toBe('van mij')
+    mockUpdate.mockResolvedValue({ currentVersion: 3 })
+
+    // The save of this write finds nothing to send, and takes the field off the list of pending changes.
+    answerStore.answers[FormType.DPIA]['1.1'] = { value: 'stond er' }
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(500)
+    expect(mockUpdate).toHaveBeenCalledTimes(1)
+    p.conflictState.resolve(new Map([['1.1', 'mine']]))
+    await vi.advanceTimersByTimeAsync(500)
+
+    expect(answerStore.answers[FormType.DPIA]['1.1']).toEqual({ value: 'van mij' })
+    expect(mockUpdate).toHaveBeenCalledTimes(2)
+    expect(mockUpdate.mock.calls[1][1].answers).toEqual({ '1.1': { value: 'van mij' } })
+    teardown()
+  })
+})
+
+describe('an edit made while a merge is being sent', () => {
+  it('is sent after an automatic merge, and counts as unsaved until then', async () => {
+    vi.useFakeTimers()
+    const { p, answerStore } = await watchedPersistence()
+    answerStore.answers[FormType.DPIA]['1.1'] = { value: 'mijn', lastEditedAt: 't' }
+    await nextTick()
+    mockUpdate.mockRejectedValueOnce(new MockApiError('Conflict', 409))
+    mockGet.mockResolvedValueOnce(getResponse({ currentVersion: 5, state: serverState({ '0.1': { value: 'van een collega' } }) }))
+    let release!: (value: unknown) => void
+    mockUpdate.mockImplementationOnce(() => new Promise((resolve) => { release = resolve }))
+    mockUpdate.mockResolvedValue({ currentVersion: 7 })
+    await vi.advanceTimersByTimeAsync(500)
+    expect(mockUpdate).toHaveBeenCalledTimes(2)
+
+    answerStore.answers[FormType.DPIA]['1.1'] = { value: 'mijn, en verder getypt', lastEditedAt: 't2' }
+    await nextTick()
+    release({ currentVersion: 6 })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(p.sync.hasUnsavedChanges.value).toBe(true)
+
+    await vi.advanceTimersByTimeAsync(500)
+    expect(mockUpdate).toHaveBeenCalledTimes(3)
+    expect(mockUpdate.mock.calls[2][1].answers['1.1'].value).toBe('mijn, en verder getypt')
+    expect(mockUpdate.mock.calls[2][2]).toEqual({ expectedVersion: 6 })
+    expect(p.sync.hasUnsavedChanges.value).toBe(false)
+  })
+
+  it('is sent after a choice in the conflict dialog, and counts as unsaved until then', async () => {
+    vi.useFakeTimers()
+    const { p, answerStore } = await watchedPersistence()
+    answerStore.answers[FormType.DPIA]['1.1'] = { value: 'mijn', lastEditedAt: 't' }
+    await nextTick()
+    mockUpdate.mockRejectedValueOnce(new MockApiError('Conflict', 409))
+    mockGet.mockResolvedValueOnce(getResponse({ currentVersion: 5, state: serverState({ '1.1': { value: 'van een collega' } }) }))
+    await vi.advanceTimersByTimeAsync(500)
+    expect(p.conflictState.active).toBe(true)
+    let release!: (value: unknown) => void
+    mockUpdate.mockImplementationOnce(() => new Promise((resolve) => { release = resolve }))
+    mockUpdate.mockResolvedValue({ currentVersion: 7 })
+
+    p.conflictState.resolve(new Map([['1.1', 'mine']]))
+    await nextTick()
+    expect(mockUpdate).toHaveBeenCalledTimes(2)
+    answerStore.answers[FormType.DPIA]['0.1'] = { value: 'na de keuze getypt', lastEditedAt: 't2' }
+    await nextTick()
+    release({ currentVersion: 6 })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(p.sync.hasUnsavedChanges.value).toBe(true)
+
+    await vi.advanceTimersByTimeAsync(500)
+    expect(mockUpdate).toHaveBeenCalledTimes(3)
+    expect(mockUpdate.mock.calls[2][1].answers['0.1'].value).toBe('na de keuze getypt')
+    expect(p.sync.hasUnsavedChanges.value).toBe(false)
+  })
+})
+
+describe('a group added to a repeatable question', () => {
+  function sentGroups(call: number) {
+    return mockUpdate.mock.calls[call][1].answers['2.1']
+  }
+
+  it('is sent when it was added while a save was under way', async () => {
+    vi.useFakeTimers()
+    const { p, answerStore, taskStore } = await watchedPersistence()
+    let release!: (value: unknown) => void
+    mockUpdate.mockImplementationOnce(() => new Promise((resolve) => { release = resolve }))
+    mockUpdate.mockResolvedValue({ currentVersion: 3 })
+    answerStore.answers[FormType.DPIA]['1.1'] = { value: 'mijn', lastEditedAt: 't' }
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(500)
+    expect(mockUpdate).toHaveBeenCalledTimes(1)
+    const groupsBefore = sentGroups(0)
+
+    taskStore.addRepeatableTaskInstance('2.1')
+    await nextTick()
+    release({ currentVersion: 2 })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(p.sync.hasUnsavedChanges.value).toBe(true)
+
+    await vi.advanceTimersByTimeAsync(500)
+    expect(mockUpdate).toHaveBeenCalledTimes(2)
+    expect(sentGroups(1)).not.toEqual(groupsBefore)
+    expect(p.sync.hasUnsavedChanges.value).toBe(false)
+  })
+
+  it('is sent again when the save of only that group failed', async () => {
+    vi.useFakeTimers()
+    const { p, taskStore } = await watchedPersistence()
+    mockUpdate.mockRejectedValueOnce(new MockApiError('Serverfout', 500))
+    mockUpdate.mockResolvedValue({ currentVersion: 2 })
+
+    taskStore.addRepeatableTaskInstance('2.1')
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(500)
+    expect(mockUpdate).toHaveBeenCalledTimes(1)
+    expect(p.sync.hasUnsavedChanges.value).toBe(true)
+
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(mockUpdate).toHaveBeenCalledTimes(2)
+    expect(sentGroups(1)).toEqual(sentGroups(0))
+    expect(p.sync.hasUnsavedChanges.value).toBe(false)
+  })
+
+  it('counts as saved once an automatic merge has sent it', async () => {
+    vi.useFakeTimers()
+    const { p, answerStore, taskStore } = await watchedPersistence()
+    mockUpdate.mockRejectedValueOnce(new MockApiError('Conflict', 409))
+    mockGet.mockResolvedValueOnce(getResponse({ currentVersion: 5, state: serverState({ '0.1': { value: 'van een collega' } }) }))
+    mockUpdate.mockResolvedValue({ currentVersion: 6 })
+    answerStore.answers[FormType.DPIA]['1.1'] = { value: 'mijn', lastEditedAt: 't' }
+    taskStore.addRepeatableTaskInstance('2.1')
+    await nextTick()
+
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    expect(mockUpdate).toHaveBeenCalledTimes(2)
+    expect(p.sync.hasUnsavedChanges.value).toBe(false)
+  })
+
+  it('counts as saved once a choice in the conflict dialog has sent it', async () => {
+    vi.useFakeTimers()
+    const { p, answerStore, taskStore } = await watchedPersistence()
+    mockUpdate.mockRejectedValueOnce(new MockApiError('Conflict', 409))
+    mockGet.mockResolvedValueOnce(getResponse({ currentVersion: 5, state: serverState({ '1.1': { value: 'van een collega' } }) }))
+    mockUpdate.mockResolvedValue({ currentVersion: 6 })
+    answerStore.answers[FormType.DPIA]['1.1'] = { value: 'mijn', lastEditedAt: 't' }
+    taskStore.addRepeatableTaskInstance('2.1')
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(500)
+    expect(p.conflictState.active).toBe(true)
+
+    p.conflictState.resolve(new Map([['1.1', 'mine']]))
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    expect(mockUpdate).toHaveBeenCalledTimes(2)
+    expect(p.sync.hasUnsavedChanges.value).toBe(false)
+  })
+})
+
+describe('an edit made while the save that met a conflict was under way', () => {
+  async function withEditTypedDuringTheSave() {
+    vi.useFakeTimers()
+    const fixtures = await watchedPersistence()
+    let rejectSave!: (error: unknown) => void
+    mockUpdate.mockImplementationOnce(() => new Promise((_, reject) => { rejectSave = reject }))
+    mockUpdate.mockResolvedValue({ currentVersion: 6 })
+    fixtures.answerStore.answers[FormType.DPIA]['1.1'] = { value: 'mijn', lastEditedAt: 't' }
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(500)
+    fixtures.answerStore.answers[FormType.DPIA]['0.1'] = { value: 'tijdens het opslaan', lastEditedAt: 't' }
+    await nextTick()
+    return { ...fixtures, rejectSave }
+  }
+
+  it('survives an automatic merge and is sent with it', async () => {
+    const { p, answerStore, rejectSave } = await withEditTypedDuringTheSave()
+    mockGet.mockResolvedValueOnce(getResponse({
+      currentVersion: 5,
+      state: serverState({ '2.1': [{ _index: 0, '2.1.1': { value: 'van een collega' } }] }),
+    }))
+    rejectSave(new MockApiError('Conflict', 409))
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    expect(answerStore.answers[FormType.DPIA]['0.1']).toEqual({ value: 'tijdens het opslaan', lastEditedAt: 't' })
+    const sent = mockUpdate.mock.calls.at(-1)![1].answers
+    expect(sent['0.1'].value).toBe('tijdens het opslaan')
+    expect(sent['1.1'].value).toBe('mijn')
+    expect(sent['2.1'][0]['2.1.1'].value).toBe('van een collega')
+    expect(p.sync.hasUnsavedChanges.value).toBe(false)
+  })
+
+  it('survives the choice in the conflict dialog and is sent with it', async () => {
+    const { p, answerStore, rejectSave } = await withEditTypedDuringTheSave()
+    mockGet.mockResolvedValueOnce(getResponse({
+      currentVersion: 5,
+      state: serverState({ '1.1': { value: 'van een collega' } }),
+    }))
+    rejectSave(new MockApiError('Conflict', 409))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(p.conflictState.fields.map(field => field.fieldId)).toEqual(['1.1'])
+
+    p.conflictState.resolve(new Map([['1.1', 'theirs']]))
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    expect(answerStore.answers[FormType.DPIA]['0.1']).toEqual({ value: 'tijdens het opslaan', lastEditedAt: 't' })
+    const sent = mockUpdate.mock.calls.at(-1)![1].answers
+    expect(sent['0.1'].value).toBe('tijdens het opslaan')
+    expect(sent['1.1'].value).toBe('van een collega')
+    expect(p.sync.hasUnsavedChanges.value).toBe(false)
+  })
+})
+
+describe('the question of [Bijwerken] while a save of this user is slow', () => {
+  it('keeps the value the user chose, when that save was answered while the question was open', async () => {
+    vi.useFakeTimers()
+    const { p, answerStore } = await watchedPersistence()
+    let answerSave!: (value: unknown) => void
+    mockUpdate.mockImplementationOnce(() => new Promise((resolve) => { answerSave = resolve }))
+    answerStore.answers[FormType.DPIA]['1.1'] = { value: 'mijn', lastEditedAt: 't' }
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(500)
+    mockGet.mockResolvedValueOnce(getResponse({ currentVersion: 3, state: serverState({ '1.1': { value: 'van een collega' } }) }))
+    // A poll waits two seconds for a save that is out, and then goes on without it.
+    const poll = p.sync.handleRemoteChange('1')
+    await vi.advanceTimersByTimeAsync(2000)
+    await poll
+    expect(await p.sync.applyDeferredChanges()).toBe('conflict')
+    expect(p.conflictState.fields[0].myFormatted).toBe('mijn')
+    answerSave({ currentVersion: 2 })
+    await vi.advanceTimersByTimeAsync(0)
+    // The server holds the value of the colleague by now, not that of the user.
+    expect(p.sync.hasUnsavedChanges.value).toBe(true)
+    mockUpdate.mockResolvedValue({ currentVersion: 4 })
+
+    p.conflictState.resolve(new Map([['1.1', 'mine']]))
+    await vi.advanceTimersByTimeAsync(500)
+
+    expect(answerStore.answers[FormType.DPIA]['1.1']).toEqual({ value: 'mijn', lastEditedAt: 't' })
+    expect(mockUpdate).toHaveBeenCalledTimes(2)
+    expect(mockUpdate.mock.calls[1][1].answers['1.1'].value).toBe('mijn')
+    expect(mockUpdate.mock.calls[1][2]).toEqual({ expectedVersion: 3 })
+    expect(p.sync.hasUnsavedChanges.value).toBe(false)
+  })
+
+  it('takes the value of the colleague when the user chose that one', async () => {
+    vi.useFakeTimers()
+    const { p, answerStore } = await watchedPersistence()
+    let answerSave!: (value: unknown) => void
+    mockUpdate.mockImplementationOnce(() => new Promise((resolve) => { answerSave = resolve }))
+    answerStore.answers[FormType.DPIA]['1.1'] = { value: 'mijn', lastEditedAt: 't' }
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(500)
+    mockGet.mockResolvedValueOnce(getResponse({ currentVersion: 3, state: serverState({ '1.1': { value: 'van een collega' } }) }))
+    const poll = p.sync.handleRemoteChange('1')
+    await vi.advanceTimersByTimeAsync(2000)
+    await poll
+    expect(await p.sync.applyDeferredChanges()).toBe('conflict')
+    answerSave({ currentVersion: 2 })
+    await vi.advanceTimersByTimeAsync(0)
+
+    p.conflictState.resolve(new Map([['1.1', 'theirs']]))
+    await vi.advanceTimersByTimeAsync(500)
+
+    expect(answerStore.answers[FormType.DPIA]['1.1']).toEqual({ value: 'van een collega' })
+    expect(mockUpdate).toHaveBeenCalledTimes(1)
+    expect(p.sync.knownVersion.value).toBe(3)
+    expect(p.sync.hasUnsavedChanges.value).toBe(false)
+  })
+
+  describe('answered only after the user chose', () => {
+    // The save of 'mijn' is out. A colleague saved version 3 over it, a poll held
+    // that back, and [Bijwerken] asks which value stays.
+    async function withTheChoiceMadeBeforeTheAnswer(choice: 'mine' | 'theirs') {
+      vi.useFakeTimers()
+      const fixtures = await watchedPersistence()
+      let answerSave!: (value: unknown) => void
+      mockUpdate.mockImplementationOnce(() => new Promise((resolve) => { answerSave = resolve }))
+      mockUpdate.mockResolvedValue({ currentVersion: 4 })
+      fixtures.answerStore.answers[FormType.DPIA]['1.1'] = { value: 'mijn', lastEditedAt: 't' }
+      await nextTick()
+      await vi.advanceTimersByTimeAsync(500)
+      mockGet.mockResolvedValueOnce(getResponse({ currentVersion: 3, state: serverState({ '1.1': { value: 'van een collega' } }) }))
+      const poll = fixtures.p.sync.handleRemoteChange('1')
+      await vi.advanceTimersByTimeAsync(2000)
+      await poll
+      expect(await fixtures.p.sync.applyDeferredChanges()).toBe('conflict')
+      fixtures.p.conflictState.resolve(new Map([['1.1', choice]]))
+      await vi.advanceTimersByTimeAsync(500)
+      expect(mockUpdate).toHaveBeenCalledTimes(1)
+      return { ...fixtures, answerSave }
+    }
+
+    it('sends the value the user chose, and does not call it saved before that', async () => {
+      const { p, answerStore, answerSave } = await withTheChoiceMadeBeforeTheAnswer('mine')
+
+      answerSave({ currentVersion: 2 })
+      await vi.advanceTimersByTimeAsync(0)
+      expect(p.sync.hasUnsavedChanges.value).toBe(true)
+      expect(p.sync.knownVersion.value).toBe(3)
+
+      await vi.advanceTimersByTimeAsync(500)
+      expect(mockUpdate).toHaveBeenCalledTimes(2)
+      expect(mockUpdate.mock.calls[1][1].answers['1.1'].value).toBe('mijn')
+      expect(mockUpdate.mock.calls[1][2]).toEqual({ expectedVersion: 3 })
+      expect(answerStore.answers[FormType.DPIA]['1.1']).toEqual({ value: 'mijn', lastEditedAt: 't' })
+      expect(p.sync.knownVersion.value).toBe(4)
+      expect(p.sync.hasUnsavedChanges.value).toBe(false)
+    })
+
+    it('sends that value also when the late answer names no version', async () => {
+      const { p, answerSave } = await withTheChoiceMadeBeforeTheAnswer('mine')
+
+      answerSave({})
+      await vi.advanceTimersByTimeAsync(500)
+
+      expect(mockUpdate).toHaveBeenCalledTimes(2)
+      expect(mockUpdate.mock.calls[1][1].answers['1.1'].value).toBe('mijn')
+      expect(mockUpdate.mock.calls[1][2]).toEqual({ expectedVersion: 3 })
+      expect(p.sync.hasUnsavedChanges.value).toBe(false)
+    })
+
+    it('sends nothing more when the user chose the value of the colleague, which the server holds', async () => {
+      const { p, answerStore, answerSave } = await withTheChoiceMadeBeforeTheAnswer('theirs')
+
+      answerSave({ currentVersion: 2 })
+      await vi.advanceTimersByTimeAsync(10_000)
+
+      expect(mockUpdate).toHaveBeenCalledTimes(1)
+      expect(answerStore.answers[FormType.DPIA]['1.1']).toEqual({ value: 'van een collega' })
+      expect(p.sync.knownVersion.value).toBe(3)
+      expect(p.sync.hasUnsavedChanges.value).toBe(false)
+    })
+  })
+})
+
+describe('a slow save that a colleague undid before its answer came', () => {
+  // The user ticked a section as complete and a colleague unticked it. The poll
+  // finds the state it knew, so it has nothing to take in or to offer.
+  it('is not sent again over what the colleague did, and the next save goes with the version of the answer', async () => {
+    vi.useFakeTimers()
+    const { p, taskStore, answerStore } = await watchedPersistence()
+    let answerSave!: (value: unknown) => void
+    mockUpdate.mockImplementationOnce(() => new Promise((resolve) => { answerSave = resolve }))
+    mockUpdate.mockResolvedValue({ currentVersion: 4 })
+    taskStore.toggleCompleteForTaskId('1')
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(500)
+    expect(mockUpdate.mock.calls[0][1].metadata.completedTasks).toEqual(['1'])
+    mockGet.mockResolvedValueOnce(getResponse({ currentVersion: 3 }))
+    const poll = p.sync.handleRemoteChange('1')
+    await vi.advanceTimersByTimeAsync(2000)
+    await poll
+    expect(p.sync.knownVersion.value).toBe(3)
+
+    answerSave({ currentVersion: 2 })
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    expect(mockUpdate).toHaveBeenCalledTimes(1)
+    expect(p.sync.hasUnsavedChanges.value).toBe(false)
+    // The server is at version 3 and refuses this one, and the merge that
+    // follows a refusal takes in what the colleague did.
+    answerStore.answers[FormType.DPIA]['0.1'] = { value: 'een ander veld', lastEditedAt: 't' }
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(500)
+    expect(mockUpdate.mock.calls[1][2]).toEqual({ expectedVersion: 2 })
+  })
+})
+
+
+describe('a slow save of which a colleague put the answer back, while something else changed with it', () => {
+  // The server took 'mijn' as version 2. Then an owner restored an earlier
+  // version: the answer is empty again as it was, and the title is another. A
+  // poll compares with the state from before the save, and sees the title only.
+  const restored = { '0.1': { value: 'hersteld' } }
+
+  async function withASlowSaveOfAnAnswer() {
+    vi.useFakeTimers()
+    const fixtures = await watchedPersistence()
+    let answerSave!: (value: unknown) => void
+    let failSave!: (error: unknown) => void
+    mockUpdate.mockImplementationOnce(() => new Promise((resolve, reject) => {
+      answerSave = resolve
+      failSave = reject
+    }))
+    mockUpdate.mockResolvedValue({ currentVersion: 5 })
+    fixtures.answerStore.answers[FormType.DPIA]['1.1'] = { value: 'mijn', lastEditedAt: 't' }
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(500)
+    expect(mockUpdate).toHaveBeenCalledTimes(1)
+    return { ...fixtures, answerSave, failSave }
+  }
+
+  // A poll waits two seconds for a save that is out, and then goes on without it.
+  async function pollFinds(p: Awaited<ReturnType<typeof watchedPersistence>>['p'], currentVersion: number, answers: Record<string, unknown>, openSection = '1') {
+    mockGet.mockResolvedValueOnce(getResponse({ currentVersion, state: serverState(answers) }))
+    const poll = p.sync.handleRemoteChange(openSection)
+    await vi.advanceTimersByTimeAsync(2000)
+    await poll
+  }
+
+  async function withTheAnswerPutBackBehindTheSave(openSection = '1') {
+    const fixtures = await withASlowSaveOfAnAnswer()
+    await pollFinds(fixtures.p, 3, restored, openSection)
+    return fixtures
+  }
+
+  async function typeOn(answerStore: Awaited<ReturnType<typeof watchedPersistence>>['answerStore']) {
+    answerStore.answers[FormType.DPIA]['1.1'] = { value: 'mijn en meer', lastEditedAt: 't2' }
+    await nextTick()
+  }
+
+  it('takes the answer out of the form again, and does not send it over what the colleague did', async () => {
+    const { p, answerStore, answerSave } = await withTheAnswerPutBackBehindTheSave()
+
+    answerSave({ currentVersion: 2 })
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    expect(answerStore.answers[FormType.DPIA]).toEqual(restored)
+    expect(mockUpdate).toHaveBeenCalledTimes(1)
+    expect(p.sync.knownVersion.value).toBe(3)
+    expect(p.sync.hasUnsavedChanges.value).toBe(false)
+  })
+
+  it('does so also when the other change is in the open section and was held back', async () => {
+    const { p, answerStore, answerSave } = await withTheAnswerPutBackBehindTheSave('0')
+    expect(p.sync.hasDeferredChanges()).toBe(true)
+
+    answerSave({ currentVersion: 2 })
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    expect(answerStore.answers[FormType.DPIA]).toEqual(restored)
+    expect(mockUpdate).toHaveBeenCalledTimes(1)
+    expect(p.sync.heldBackDropped.value).toBe(0)
+    expect(p.sync.hasUnsavedChanges.value).toBe(false)
+  })
+
+  it('does so also after the user went on to another section', async () => {
+    const { p, answerStore, answerSave } = await withTheAnswerPutBackBehindTheSave('0')
+    p.sync.applyDeferredOnNavigate()
+
+    answerSave({ currentVersion: 2 })
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    expect(answerStore.answers[FormType.DPIA]).toEqual(restored)
+    expect(mockUpdate).toHaveBeenCalledTimes(1)
+    expect(p.sync.hasUnsavedChanges.value).toBe(false)
+  })
+
+  it('takes the answer out of a row again that this save added and the colleague removed', async () => {
+    vi.useFakeTimers()
+    const { p, answerStore, taskStore } = await watchedPersistence()
+    let answerSave!: (value: unknown) => void
+    mockUpdate.mockImplementationOnce(() => new Promise((resolve) => { answerSave = resolve }))
+    taskStore.addRepeatableTaskInstance('2.1')
+    answerStore.answers[FormType.DPIA]['2.1.1[1]'] = { value: 'in een nieuwe rij', lastEditedAt: 't' }
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(500)
+    expect(mockUpdate.mock.calls[0][1].answers['2.1']).toContainEqual({ _index: 1, '2.1.1': { value: 'in een nieuwe rij', lastEditedAt: 't' } })
+    await pollFinds(p, 3, restored)
+
+    answerSave({ currentVersion: 2 })
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    expect(answerStore.answers[FormType.DPIA]).toEqual(restored)
+    expect(mockUpdate).toHaveBeenCalledTimes(1)
+    expect(p.sync.hasUnsavedChanges.value).toBe(false)
+  })
+
+  it('puts the answer of a row back that this save removed and the colleague restored', async () => {
+    vi.useFakeTimers()
+    const { answerStore } = initStores()
+    const row = { '2.1': [{ _index: 0, '2.1.1': { value: 'stond in een rij' } }] }
+    mockGet.mockResolvedValueOnce(getResponse({ currentVersion: 1, state: serverState(row) }))
+    const { createApiPersistence } = await loadModule()
+    const p = createApiPersistence('a1')
+    p.applyAppState((await p.loadAppState(FormType.DPIA))!)
+    p.snapshotBaseline()
+    p.setupWatchers()
+    let answerSave!: (value: unknown) => void
+    mockUpdate.mockImplementationOnce(() => new Promise((resolve) => { answerSave = resolve }))
+    answerStore.answers[FormType.DPIA] = {}
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(500)
+    expect(mockUpdate.mock.calls[0][1].answers['2.1']).toBeUndefined()
+    await pollFinds(p, 3, { ...row, ...restored })
+
+    answerSave({ currentVersion: 2 })
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    expect(answerStore.answers[FormType.DPIA]).toEqual({ '2.1.1[0]': { value: 'stond in een rij' }, ...restored })
+    expect(mockUpdate).toHaveBeenCalledTimes(1)
+    expect(p.sync.hasUnsavedChanges.value).toBe(false)
+  })
+
+  it('does the same for a choice in the question of [Bijwerken] that was put back behind its save', async () => {
+    vi.useFakeTimers()
+    const { p, answerStore } = await watchedPersistence()
+    mockGet.mockResolvedValueOnce(getResponse({ currentVersion: 2, state: serverState({ '1.1': { value: 'van een collega' } }) }))
+    await p.sync.handleRemoteChange('1')
+    answerStore.answers[FormType.DPIA]['1.1'] = { value: 'mijn', lastEditedAt: 't' }
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(500)
+    expect(p.conflictState.active).toBe(true)
+    let answerChoice!: (value: unknown) => void
+    mockUpdate.mockImplementationOnce(() => new Promise((resolve) => { answerChoice = resolve }))
+    p.conflictState.resolve(new Map([['1.1', 'mine']]))
+    await vi.advanceTimersByTimeAsync(500)
+    expect(mockUpdate.mock.calls[0][1].answers['1.1'].value).toBe('mijn')
+    await pollFinds(p, 4, { '1.1': { value: 'van een collega' }, ...restored })
+
+    answerChoice({ currentVersion: 3 })
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    expect(answerStore.answers[FormType.DPIA]).toEqual({ '1.1': { value: 'van een collega' }, ...restored })
+    expect(mockUpdate).toHaveBeenCalledTimes(1)
+    expect(p.sync.hasUnsavedChanges.value).toBe(false)
+  })
+
+  describe('when the user typed on in that answer', () => {
+    it('asks which value stays, as after a refused save', async () => {
+      const { p, answerStore, answerSave } = await withTheAnswerPutBackBehindTheSave()
+      await typeOn(answerStore)
+      mockUpdate.mockRejectedValueOnce(new MockApiError('Conflict', 409))
+      mockGet.mockResolvedValueOnce(getResponse({ currentVersion: 3, state: serverState(restored) }))
+
+      answerSave({ currentVersion: 2 })
+      await vi.advanceTimersByTimeAsync(1000)
+
+      expect(mockUpdate).toHaveBeenCalledTimes(2)
+      expect(mockUpdate.mock.calls[1][2]).toEqual({ expectedVersion: 2 })
+      expect(p.conflictState.active).toBe(true)
+      expect(p.conflictState.fields.map(field => [field.myFormatted, field.theirFormatted])).toEqual([
+        ['mijn en meer', 'Leeg'],
+      ])
+    })
+
+    it('leaves what a poll held back to that refused save, which brings the whole state', async () => {
+      const { p, answerStore, answerSave } = await withTheAnswerPutBackBehindTheSave('0')
+      await typeOn(answerStore)
+
+      answerSave({ currentVersion: 2 })
+      await vi.advanceTimersByTimeAsync(1000)
+
+      expect(p.sync.heldBackDropped.value).toBe(1)
+      expect(mockUpdate).toHaveBeenCalledTimes(2)
+      expect(mockUpdate.mock.calls[1][1].answers['1.1'].value).toBe('mijn en meer')
+      expect(mockUpdate.mock.calls[1][1].answers['0.1']).toBeUndefined()
+      expect(mockUpdate.mock.calls[1][2]).toEqual({ expectedVersion: 2 })
+    })
+
+    it('keeps to the state of the poll when the late answer names no version to go back to', async () => {
+      const { p, answerStore, answerSave } = await withTheAnswerPutBackBehindTheSave('0')
+      await typeOn(answerStore)
+
+      answerSave({})
+      await vi.advanceTimersByTimeAsync(2000)
+
+      expect(p.sync.heldBackDropped.value).toBe(0)
+      expect(mockUpdate).toHaveBeenCalledTimes(2)
+      expect(mockUpdate.mock.calls[1][1].answers).toMatchObject({ '1.1': { value: 'mijn en meer' }, ...restored })
+      expect(mockUpdate.mock.calls[1][2]).toEqual({ expectedVersion: 3 })
+    })
+  })
+
+  describe('with a second poll before the answer', () => {
+    it('sends nothing when that poll had brought the restored value into the form itself', async () => {
+      const { p, answerStore, answerSave } = await withASlowSaveOfAnAnswer()
+      await pollFinds(p, 3, { '1.1': { value: 'van een collega' } }, '0')
+      expect(answerStore.answers[FormType.DPIA]['1.1']).toEqual({ value: 'van een collega' })
+      await pollFinds(p, 4, {}, '0')
+
+      answerSave({ currentVersion: 2 })
+      await vi.advanceTimersByTimeAsync(10_000)
+
+      expect(answerStore.answers[FormType.DPIA]).toEqual({})
+      expect(mockUpdate).toHaveBeenCalledTimes(1)
+      expect(p.sync.knownVersion.value).toBe(4)
+      expect(p.sync.hasUnsavedChanges.value).toBe(false)
+    })
+
+    it.each([
+      ['and nothing else', {}],
+      ['and another section with it', restored],
+    ])('takes the answer out also when the first poll had held a value back for it, %s', async (_, answers) => {
+      const { p, answerStore, answerSave } = await withASlowSaveOfAnAnswer()
+      await pollFinds(p, 3, { '1.1': { value: 'van een collega' } })
+      expect(p.sync.hasDeferredChanges()).toBe(true)
+      await pollFinds(p, 4, answers)
+      expect(p.sync.hasDeferredChanges()).toBe(false)
+      expect(p.sync.heldBackDropped.value).toBe(1)
+
+      answerSave({ currentVersion: 2 })
+      await vi.advanceTimersByTimeAsync(10_000)
+
+      expect(answerStore.answers[FormType.DPIA]).toEqual(answers)
+      expect(p.conflictState.active).toBe(false)
+      expect(mockUpdate).toHaveBeenCalledTimes(1)
+      expect(p.sync.hasUnsavedChanges.value).toBe(false)
+    })
+  })
+
+  describe('with a late answer that fails', () => {
+    it('sends the edit again with the version of the poll, without a question about a value that is gone', async () => {
+      const { p, failSave } = await withASlowSaveOfAnAnswer()
+      await pollFinds(p, 3, { '1.1': { value: 'van een collega' } })
+      await pollFinds(p, 4, {})
+
+      failSave(new MockApiError('Server error', 500))
+      await vi.advanceTimersByTimeAsync(60_000)
+
+      expect(p.conflictState.active).toBe(false)
+      expect(mockUpdate).toHaveBeenCalledTimes(2)
+      expect(mockUpdate.mock.calls[1][1].answers['1.1'].value).toBe('mijn')
+      expect(mockUpdate.mock.calls[1][2]).toEqual({ expectedVersion: 4 })
+      expect(p.sync.hasUnsavedChanges.value).toBe(false)
+    })
+
+    it('leaves the edit in the form, to send again, when a colleague put it back behind a save that failed', async () => {
+      const { p, answerStore, failSave } = await withTheAnswerPutBackBehindTheSave()
+
+      failSave(new MockApiError('Server error', 500))
+      await vi.advanceTimersByTimeAsync(0)
+
+      expect(answerStore.answers[FormType.DPIA]).toEqual({ '1.1': { value: 'mijn', lastEditedAt: 't' }, ...restored })
+      expect(p.sync.hasUnsavedChanges.value).toBe(true)
+    })
+  })
+
+  describe('with a poll that finds it put back only after the answer, where an earlier poll held a value back', () => {
+    // By then nothing tells that the server had taken the edit. What was held
+    // back stays, so the user is asked before the edit goes out again.
+    it.each([
+      ['and nothing else', {}],
+      ['and another section with it', restored],
+    ])('asks before the edit goes over what the colleague did, %s', async (_, answers) => {
+      const { p, answerSave } = await withASlowSaveOfAnAnswer()
+      await pollFinds(p, 3, { '1.1': { value: 'van een collega' } })
+      answerSave({ currentVersion: 2 })
+      await vi.advanceTimersByTimeAsync(0)
+
+      await pollFinds(p, 4, answers)
+      await vi.advanceTimersByTimeAsync(10_000)
+
+      expect(mockUpdate).toHaveBeenCalledTimes(1)
+      expect(p.conflictState.active).toBe(true)
+      expect(p.sync.hasUnsavedChanges.value).toBe(true)
+    })
+  })
+})
+
+describe('a save whose answer no later version has passed', () => {
+  it('counts as saved when the answer names no version', async () => {
+    vi.useFakeTimers()
+    const { p, answerStore } = await watchedPersistence()
+    mockUpdate.mockResolvedValueOnce({})
+    answerStore.answers[FormType.DPIA]['1.1'] = { value: 'mijn', lastEditedAt: 't' }
+    await nextTick()
+
+    await vi.advanceTimersByTimeAsync(500)
+
+    expect(p.sync.hasUnsavedChanges.value).toBe(false)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(mockUpdate).toHaveBeenCalledTimes(1)
+  })
+
+  it('counts as saved once it is answered, when a poll saw exactly what it wrote', async () => {
+    vi.useFakeTimers()
+    const { p, answerStore } = await watchedPersistence()
+    let answerSave!: (value: unknown) => void
+    mockUpdate.mockImplementationOnce(() => new Promise((resolve) => { answerSave = resolve }))
+    answerStore.answers[FormType.DPIA]['1.1'] = { value: 'mijn', lastEditedAt: 't' }
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(500)
+    mockGet.mockResolvedValueOnce(getResponse({ currentVersion: 2, state: serverState({ '1.1': { value: 'mijn', lastEditedAt: 't' } }) }))
+    const poll = p.sync.handleRemoteChange('1')
+    await vi.advanceTimersByTimeAsync(2000)
+    await poll
+
+    answerSave({ currentVersion: 2 })
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(p.sync.hasUnsavedChanges.value).toBe(false)
+    expect(p.sync.knownVersion.value).toBe(2)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(mockUpdate).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('the save of a choice in the conflict dialog takes its turn', () => {
+  async function withTheQuestionOpen() {
+    vi.useFakeTimers()
+    const fixtures = await watchedPersistence()
+    fixtures.answerStore.answers[FormType.DPIA]['1.1'] = { value: 'mijn', lastEditedAt: 't' }
+    await nextTick()
+    mockUpdate.mockRejectedValueOnce(new MockApiError('Conflict', 409))
+    mockGet.mockResolvedValueOnce(getResponse({ currentVersion: 5, state: serverState({ '1.1': { value: 'van een collega' } }) }))
+    await vi.advanceTimersByTimeAsync(500)
+    expect(fixtures.p.conflictState.active).toBe(true)
+    return fixtures
+  }
+
+  it('holds back an edit made while it is out, and that edit is sent once the choice is answered', async () => {
+    const { p, answerStore } = await withTheQuestionOpen()
+    let answerChoice!: (value: unknown) => void
+    mockUpdate.mockImplementationOnce(() => new Promise((resolve) => { answerChoice = resolve }))
+    mockUpdate.mockResolvedValue({ currentVersion: 7 })
+    p.conflictState.resolve(new Map([['1.1', 'mine']]))
+    await nextTick()
+    answerStore.answers[FormType.DPIA]['0.1'] = { value: 'na de keuze getypt', lastEditedAt: 't2' }
+    await nextTick()
+
+    // Sent now it would carry the version of the choice, and lose to it.
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(mockUpdate).toHaveBeenCalledTimes(2)
+    expect(p.sync.hasUnsavedChanges.value).toBe(true)
+
+    answerChoice({ currentVersion: 6 })
+    await vi.advanceTimersByTimeAsync(500)
+
+    expect(mockUpdate).toHaveBeenCalledTimes(3)
+    expect(mockUpdate.mock.calls[2][1].answers['0.1'].value).toBe('na de keuze getypt')
+    expect(mockUpdate.mock.calls[2][2]).toEqual({ expectedVersion: 6 })
+    expect(p.sync.knownVersion.value).toBe(7)
+    expect(p.sync.hasUnsavedChanges.value).toBe(false)
+  })
+
+  it('sends an edit that waited behind it also when the choice itself failed, and the choice goes along', async () => {
+    const { p, answerStore } = await withTheQuestionOpen()
+    let failChoice!: (error: unknown) => void
+    mockUpdate.mockImplementationOnce(() => new Promise((_, reject) => { failChoice = reject }))
+    mockUpdate.mockResolvedValue({ currentVersion: 6 })
+    p.conflictState.resolve(new Map([['1.1', 'mine']]))
+    await nextTick()
+    answerStore.answers[FormType.DPIA]['0.1'] = { value: 'na de keuze getypt', lastEditedAt: 't2' }
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(500)
+    expect(mockUpdate).toHaveBeenCalledTimes(2)
+
+    failChoice(new MockApiError('Serverfout', 500))
+    await vi.advanceTimersByTimeAsync(500)
+
+    expect(mockUpdate).toHaveBeenCalledTimes(3)
+    expect(mockUpdate.mock.calls[2][1].answers).toMatchObject({ '1.1': { value: 'mijn' }, '0.1': { value: 'na de keuze getypt' } })
+    expect(mockUpdate.mock.calls[2][2]).toEqual({ expectedVersion: 5 })
+    expect(p.sync.hasUnsavedChanges.value).toBe(false)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(mockUpdate).toHaveBeenCalledTimes(3)
+  })
+
+  it('is waited for by a poll, as any save is', async () => {
+    const { p } = await withTheQuestionOpen()
+    let answerChoice!: (value: unknown) => void
+    mockUpdate.mockImplementationOnce(() => new Promise((resolve) => { answerChoice = resolve }))
+    p.conflictState.resolve(new Map([['1.1', 'mine']]))
+    await nextTick()
+    mockGet.mockResolvedValueOnce(getResponse({
+      currentVersion: 6,
+      state: serverState({ '1.1': { value: 'mijn', lastEditedAt: 't' } }),
+    }))
+
+    const poll = p.sync.handleRemoteChange('0')
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(mockGet).toHaveBeenCalledTimes(2)
+    answerChoice({ currentVersion: 6 })
+    await poll
+
+    expect(mockGet).toHaveBeenCalledTimes(3)
+    expect(mockUpdate).toHaveBeenCalledTimes(2)
+    expect(p.sync.hasUnsavedChanges.value).toBe(false)
+  })
+
+  describe('with an answer so slow that a poll passes it', () => {
+    // The choice for 'mijn' is out, and a poll gives up waiting for it.
+    async function withAPollPastTheChoice(polled: { currentVersion: number; value: string; title?: string }) {
+      const fixtures = await withTheQuestionOpen()
+      let answerChoice!: (value: unknown) => void
+      mockUpdate.mockImplementationOnce(() => new Promise((resolve) => { answerChoice = resolve }))
+      mockUpdate.mockResolvedValue({ currentVersion: 8 })
+      fixtures.p.conflictState.resolve(new Map([['1.1', 'mine']]))
+      await nextTick()
+      mockGet.mockResolvedValueOnce(getResponse({
+        currentVersion: polled.currentVersion,
+        state: serverState({
+          '1.1': { value: polled.value, lastEditedAt: 't' },
+          ...(polled.title && { '0.1': { value: polled.title } }),
+        }),
+      }))
+      const poll = fixtures.p.sync.handleRemoteChange('1')
+      await vi.advanceTimersByTimeAsync(2000)
+      await poll
+      expect(fixtures.p.sync.hasDeferredChanges()).toBe(true)
+      return { ...fixtures, answerChoice }
+    }
+
+    async function withAPollPastTheChoiceAndTypedOn(polled: { currentVersion: number; value: string; title?: string }) {
+      const fixtures = await withAPollPastTheChoice(polled)
+      fixtures.answerStore.answers[FormType.DPIA]['1.1'] = { value: 'mijn en meer', lastEditedAt: 't2' }
+      await nextTick()
+      await vi.advanceTimersByTimeAsync(500)
+      expect(mockUpdate).toHaveBeenCalledTimes(2)
+      return fixtures
+    }
+
+    it('saves what the user typed on, without a question about the value the user chose', async () => {
+      const { p, answerChoice } = await withAPollPastTheChoiceAndTypedOn({ currentVersion: 6, value: 'mijn' })
+
+      answerChoice({ currentVersion: 6 })
+      await vi.advanceTimersByTimeAsync(500)
+
+      expect(p.conflictState.active).toBe(false)
+      expect(mockUpdate).toHaveBeenCalledTimes(3)
+      expect(mockUpdate.mock.calls[2][1].answers['1.1'].value).toBe('mijn en meer')
+      expect(mockUpdate.mock.calls[2][2]).toEqual({ expectedVersion: 6 })
+      expect(p.sync.hasDeferredChanges()).toBe(false)
+      expect(p.sync.heldBackDropped.value).toBe(1)
+      expect(p.sync.hasUnsavedChanges.value).toBe(false)
+    })
+
+    it('saves it without that question also when a colleague saved in another section meanwhile', async () => {
+      const { p, answerChoice } = await withAPollPastTheChoiceAndTypedOn({ currentVersion: 7, value: 'mijn', title: 'van een collega' })
+
+      answerChoice({ currentVersion: 6 })
+      await vi.advanceTimersByTimeAsync(500)
+
+      expect(p.conflictState.active).toBe(false)
+      expect(mockUpdate).toHaveBeenCalledTimes(3)
+      expect(mockUpdate.mock.calls[2][1].answers).toMatchObject({ '1.1': { value: 'mijn en meer' }, '0.1': { value: 'van een collega' } })
+      expect(mockUpdate.mock.calls[2][2]).toEqual({ expectedVersion: 7 })
+      expect(p.sync.heldBackDropped.value).toBe(1)
+      expect(p.sync.hasUnsavedChanges.value).toBe(false)
+    })
+
+    it('counts the choice as saved once its answer is in, also when a colleague saved in another section meanwhile', async () => {
+      const { p, answerChoice } = await withAPollPastTheChoice({ currentVersion: 7, value: 'mijn', title: 'van een collega' })
+      expect(p.sync.hasUnsavedChanges.value).toBe(true)
+
+      answerChoice({ currentVersion: 6 })
+      await vi.advanceTimersByTimeAsync(0)
+
+      expect(p.sync.hasUnsavedChanges.value).toBe(false)
+      expect(p.sync.hasDeferredChanges()).toBe(false)
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(mockUpdate).toHaveBeenCalledTimes(2)
+    })
+
+    it('still asks about a value that a colleague saved over the choice meanwhile', async () => {
+      const { p, answerChoice } = await withAPollPastTheChoiceAndTypedOn({ currentVersion: 7, value: 'van een collega, later' })
+
+      answerChoice({ currentVersion: 6 })
+      await vi.advanceTimersByTimeAsync(500)
+
+      expect(p.sync.heldBackDropped.value).toBe(0)
+      expect(mockUpdate).toHaveBeenCalledTimes(2)
+      expect(p.conflictState.active).toBe(true)
+      expect(p.conflictState.fields.map(field => [field.myFormatted, field.theirFormatted])).toEqual([
+        ['mijn en meer', 'van een collega, later'],
+      ])
+      expect(p.sync.hasUnsavedChanges.value).toBe(true)
+    })
+
+    it('offers such a value again at the next poll, while it is still held back', async () => {
+      const { p, answerChoice } = await withAPollPastTheChoice({ currentVersion: 7, value: 'van een collega, later' })
+      answerChoice({ currentVersion: 6 })
+      await vi.advanceTimersByTimeAsync(0)
+      mockGet.mockResolvedValueOnce(getResponse({
+        currentVersion: 7,
+        state: serverState({ '1.1': { value: 'van een collega, later', lastEditedAt: 't' } }),
+      }))
+
+      const offered = await p.sync.handleRemoteChange('1')
+
+      expect(offered.activeSectionChanges.map(change => change.fieldId)).toEqual(['1.1'])
+    })
+
+
+    it.each([
+      ['and nothing else', {}],
+      ['and another section with it', { '0.1': { value: 'titel van een collega' } }],
+    ])('takes the value back that a colleague restored after that poll, %s', async (_, others) => {
+      const { p, answerStore, answerChoice } = await withAPollPastTheChoice({ currentVersion: 6, value: 'mijn' })
+      mockGet.mockResolvedValueOnce(getResponse({
+        currentVersion: 7,
+        state: serverState({ '1.1': { value: 'van een collega' }, ...others }),
+      }))
+      const secondPoll = p.sync.handleRemoteChange('1')
+      await vi.advanceTimersByTimeAsync(2000)
+      await secondPoll
+      expect(p.sync.hasDeferredChanges()).toBe(false)
+      expect(p.sync.heldBackDropped.value).toBe(1)
+
+      answerChoice({ currentVersion: 6 })
+      await vi.advanceTimersByTimeAsync(60_000)
+
+      expect(answerStore.answers[FormType.DPIA]).toEqual({ '1.1': { value: 'van een collega' }, ...others })
+      expect(p.sync.knownVersion.value).toBe(7)
+      expect(mockUpdate).toHaveBeenCalledTimes(2)
+      expect(p.sync.hasUnsavedChanges.value).toBe(false)
+    })
+
+    it('takes the value back also where the colleague had restored it before that poll, with another section changed', async () => {
+      const { p, answerStore } = await withTheQuestionOpen()
+      const restored = { '1.1': { value: 'van een collega' }, '0.1': { value: 'titel van een collega' } }
+      let answerChoice!: (value: unknown) => void
+      mockUpdate.mockImplementationOnce(() => new Promise((resolve) => { answerChoice = resolve }))
+      p.conflictState.resolve(new Map([['1.1', 'mine']]))
+      await nextTick()
+      mockGet.mockResolvedValueOnce(getResponse({ currentVersion: 7, state: serverState(restored) }))
+      const poll = p.sync.handleRemoteChange('1')
+      await vi.advanceTimersByTimeAsync(2000)
+      await poll
+      expect(p.sync.hasDeferredChanges()).toBe(false)
+
+      answerChoice({ currentVersion: 6 })
+      await vi.advanceTimersByTimeAsync(60_000)
+
+      expect(answerStore.answers[FormType.DPIA]).toEqual(restored)
+      expect(mockUpdate).toHaveBeenCalledTimes(2)
+      expect(p.sync.hasUnsavedChanges.value).toBe(false)
+    })
+  })
+
+  describe('made while a save is out, which left with the version from before the dialog', () => {
+    async function withASaveOutAndTheChoiceMade() {
+      const fixtures = await withTheQuestionOpen()
+      let failSave!: (error: unknown) => void
+      mockUpdate.mockImplementationOnce(() => new Promise((_, reject) => { failSave = reject }))
+      mockUpdate.mockResolvedValue({ currentVersion: 6 })
+      // As a date field does that commits its value when the dialog takes the focus.
+      fixtures.answerStore.answers[FormType.DPIA]['0.1'] = { value: 'mijn titel', lastEditedAt: 't' }
+      await nextTick()
+      await vi.advanceTimersByTimeAsync(500)
+      expect(mockUpdate).toHaveBeenCalledTimes(2)
+
+      fixtures.p.conflictState.resolve(new Map([['1.1', 'mine']]))
+      await vi.advanceTimersByTimeAsync(4000)
+      expect(mockUpdate).toHaveBeenCalledTimes(2)
+      return { ...fixtures, failSave }
+    }
+    const lastSent = () => ({ answers: mockUpdate.mock.calls.at(-1)![1].answers, options: mockUpdate.mock.calls.at(-1)![2] })
+
+    it('is sent by the merge that follows when that save is refused', async () => {
+      const { p, failSave } = await withASaveOutAndTheChoiceMade()
+      mockGet.mockResolvedValueOnce(getResponse({ currentVersion: 5, state: serverState({ '1.1': { value: 'van een collega' } }) }))
+
+      failSave(new MockApiError('Conflict', 409))
+      await vi.advanceTimersByTimeAsync(60_000)
+
+      expect(mockUpdate).toHaveBeenCalledTimes(3)
+      expect(lastSent().answers).toMatchObject({ '1.1': { value: 'mijn' }, '0.1': { value: 'mijn titel' } })
+      expect(lastSent().options).toEqual({ expectedVersion: 5 })
+      expect(p.conflictState.active).toBe(false)
+      expect(p.sync.hasUnsavedChanges.value).toBe(false)
+    })
+
+    it('gets a save of its own when that save failed, ahead of the retry that waits', async () => {
+      const { p, failSave } = await withASaveOutAndTheChoiceMade()
+
+      failSave(new MockApiError('Serverfout', 500))
+      await vi.advanceTimersByTimeAsync(500)
+
+      expect(mockUpdate).toHaveBeenCalledTimes(3)
+      expect(lastSent().answers).toMatchObject({ '1.1': { value: 'mijn' }, '0.1': { value: 'mijn titel' } })
+      expect(lastSent().options).toEqual({ expectedVersion: 5 })
+      expect(p.sync.hasUnsavedChanges.value).toBe(false)
+    })
+
+    it('asks for that save itself, where no watcher of the stores does', async () => {
+      vi.useFakeTimers()
+      const { answerStore } = initStores()
+      mockGet.mockResolvedValueOnce(getResponse({ currentVersion: 1 }))
+      const { createApiPersistence } = await loadModule()
+      const p = createApiPersistence('a1')
+      await p.loadAppState(FormType.DPIA)
+      p.snapshotBaseline()
+      answerStore.answers[FormType.DPIA]['1.1'] = { value: 'mijn', lastEditedAt: 't' }
+      mockUpdate.mockRejectedValueOnce(new MockApiError('Conflict', 409))
+      mockGet.mockResolvedValueOnce(getResponse({ currentVersion: 5, state: serverState({ '1.1': { value: 'van een collega' } }) }))
+      await p.saveAppState()
+      await nextTick()
+      let failSave!: (error: unknown) => void
+      mockUpdate.mockImplementationOnce(() => new Promise((_, reject) => { failSave = reject }))
+      mockUpdate.mockResolvedValue({ currentVersion: 6 })
+      answerStore.answers[FormType.DPIA]['0.1'] = { value: 'mijn titel', lastEditedAt: 't' }
+      const saveOut = p.saveAppState()
+      p.conflictState.resolve(new Map([['1.1', 'mine']]))
+      await nextTick()
+
+      failSave(new MockApiError('Serverfout', 500))
+      await saveOut
+      await vi.advanceTimersByTimeAsync(500)
+
+      expect(mockUpdate).toHaveBeenCalledTimes(3)
+      expect(lastSent().answers).toMatchObject({ '1.1': { value: 'mijn' }, '0.1': { value: 'mijn titel' } })
+      expect(lastSent().options).toEqual({ expectedVersion: 5 })
+      expect(p.sync.hasUnsavedChanges.value).toBe(false)
+    })
+
+    describe('when the editor is left while it waits', () => {
+      it('counts as unsent until then, so that leaving the page asks first', async () => {
+        const { p } = await withASaveOutAndTheChoiceMade()
+
+        expect(p.sync.hasUnsavedChanges.value).toBe(true)
+      })
+
+      it('is sent at once, beside the save that will be refused', async () => {
+        const { p, teardown, failSave } = await withASaveOutAndTheChoiceMade()
+
+        p.flushSave()
+        teardown()
+
+        expect(mockUpdate).toHaveBeenCalledTimes(3)
+        expect(lastSent().answers).toMatchObject({ '1.1': { value: 'mijn' }, '0.1': { value: 'mijn titel' } })
+        expect(lastSent().options).toEqual({ expectedVersion: 5 })
+        failSave(new MockApiError('Conflict', 409))
+        await vi.advanceTimersByTimeAsync(60_000)
+        expect(mockUpdate).toHaveBeenCalledTimes(3)
+      })
+
+      it('is not sent a second time when a save has carried it since', async () => {
+        const { teardown, failSave } = await withASaveOutAndTheChoiceMade()
+        failSave(new MockApiError('Serverfout', 500))
+        await vi.advanceTimersByTimeAsync(500)
+        expect(mockUpdate).toHaveBeenCalledTimes(3)
+
+        teardown()
+
+        expect(mockUpdate).toHaveBeenCalledTimes(3)
+      })
+
+      it('is kept for after the login when the session turns out to be over', async () => {
+        const { teardown } = await withASaveOutAndTheChoiceMade()
+        mockUpdate.mockRejectedValueOnce(new MockSessionExpiredError())
+
+        teardown()
+        await vi.advanceTimersByTimeAsync(0)
+
+        expect(JSON.parse(sessionStorage.getItem('pending:a1')!)).toEqual([
+          ['1.1', { key: '1.1', value: { value: 'mijn', lastEditedAt: 't' } }],
+          ['0.1', { key: '0.1', value: { value: 'mijn titel', lastEditedAt: 't' } }],
+        ])
+      })
+
+      it('is kept then with what the user typed after it', async () => {
+        const { teardown, answerStore } = await withASaveOutAndTheChoiceMade()
+        answerStore.answers[FormType.DPIA]['1.2'] = { value: 'nog iets', lastEditedAt: 't' }
+        await nextTick()
+        mockUpdate.mockRejectedValueOnce(new MockSessionExpiredError())
+
+        teardown()
+        await vi.advanceTimersByTimeAsync(0)
+
+        expect(Object.fromEntries(JSON.parse(sessionStorage.getItem('pending:a1')!))).toEqual({
+          '1.1': { key: '1.1', value: { value: 'mijn', lastEditedAt: 't' } },
+          '0.1': { key: '0.1', value: { value: 'mijn titel', lastEditedAt: 't' } },
+          '1.2': { key: '1.2', value: { value: 'nog iets', lastEditedAt: 't' } },
+        })
+      })
+
+      it('is not tried again when that request fails, with the editor gone', async () => {
+        const { teardown } = await withASaveOutAndTheChoiceMade()
+        mockUpdate.mockRejectedValueOnce(new MockApiError('Serverfout', 500))
+
+        teardown()
+        await vi.advanceTimersByTimeAsync(60_000)
+
+        expect(mockUpdate).toHaveBeenCalledTimes(3)
+        expect(console.error).toHaveBeenCalledWith('Failed to save the choice on leaving the editor:', expect.any(MockApiError))
+        expect(sessionStorage.getItem('pending:a1')).toBeNull()
+      })
+
+      it('leaves a later change of a colleague that a poll has held back since in place, and saves the rest', async () => {
+        const { p, teardown } = await withASaveOutAndTheChoiceMade()
+        mockGet.mockResolvedValueOnce(getResponse({ currentVersion: 7, state: serverState({ '1.1': { value: 'van een collega, later' } }) }))
+        const poll = p.sync.handleRemoteChange('1')
+        await vi.advanceTimersByTimeAsync(2000)
+        await poll
+        expect(p.sync.hasDeferredChanges()).toBe(true)
+
+        teardown()
+
+        expect(mockUpdate).toHaveBeenCalledTimes(3)
+        expect(lastSent().answers).toMatchObject({ '1.1': { value: 'van een collega, later' }, '0.1': { value: 'mijn titel' } })
+        expect(lastSent().options).toEqual({ expectedVersion: 7 })
+      })
+
+      it('keeps only the rest for after the login then, when the session turns out to be over', async () => {
+        const { p, teardown } = await withASaveOutAndTheChoiceMade()
+        mockGet.mockResolvedValueOnce(getResponse({ currentVersion: 7, state: serverState({ '1.1': { value: 'van een collega, later' } }) }))
+        const poll = p.sync.handleRemoteChange('1')
+        await vi.advanceTimersByTimeAsync(2000)
+        await poll
+        mockUpdate.mockRejectedValueOnce(new MockSessionExpiredError())
+
+        teardown()
+        await vi.advanceTimersByTimeAsync(0)
+
+        expect(JSON.parse(sessionStorage.getItem('pending:a1')!)).toEqual([
+          ['0.1', { key: '0.1', value: { value: 'mijn titel', lastEditedAt: 't' } }],
+        ])
+      })
+
+      it('is not sent from stores that the next assessment has taken', async () => {
+        const { teardown } = await withASaveOutAndTheChoiceMade()
+        const { createApiPersistence } = await loadModule()
+        mockGet.mockResolvedValueOnce(getResponse({ id: 'second', currentVersion: 4 }))
+        await createApiPersistence('second').loadAppState(FormType.DPIA)
+
+        teardown()
+
+        expect(mockUpdate).toHaveBeenCalledTimes(2)
+      })
+    })
+  })
+})
+
+describe('a change of a colleague that a poll held back, when a refused save brings the state of the server', () => {
+  // A save of this user is out. A colleague saved version 2 meanwhile, and a poll
+  // holds the change to field 1.1 of the open section back for [Bijwerken].
+  async function withASlowSaveAndAChangeHeldBack(field: '0.1' | '1.1') {
+    vi.useFakeTimers()
+    const fixtures = await watchedPersistence()
+    let refuseSave!: (error: unknown) => void
+    mockUpdate.mockImplementationOnce(() => new Promise((_, reject) => { refuseSave = reject }))
+    fixtures.answerStore.answers[FormType.DPIA][field] = { value: 'mijn', lastEditedAt: 't' }
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(500)
+    mockGet.mockResolvedValueOnce(getResponse({ currentVersion: 2, state: serverState({ '1.1': { value: 'van een collega' } }) }))
+    const poll = fixtures.p.sync.handleRemoteChange('1')
+    await vi.advanceTimersByTimeAsync(2000)
+    await poll
+    expect(fixtures.p.sync.hasDeferredChanges()).toBe(true)
+    return { ...fixtures, refuseSave: () => refuseSave(new MockApiError('Conflict', 409)) }
+  }
+
+  it('leaves the value the user chose in the conflict dialog on the form, and saves it', async () => {
+    const { p, answerStore, refuseSave } = await withASlowSaveAndAChangeHeldBack('1.1')
+    mockGet.mockResolvedValueOnce(getResponse({ currentVersion: 2, state: serverState({ '1.1': { value: 'van een collega' } }) }))
+    refuseSave()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(p.conflictState.active).toBe(true)
+    mockUpdate.mockResolvedValue({ currentVersion: 3 })
+
+    p.conflictState.resolve(new Map([['1.1', 'mine']]))
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    expect(answerStore.answers[FormType.DPIA]['1.1']).toEqual({ value: 'mijn', lastEditedAt: 't' })
+    expect(mockUpdate).toHaveBeenCalledTimes(2)
+    expect(mockUpdate.mock.calls[1][1].answers['1.1'].value).toBe('mijn')
+    expect(mockUpdate.mock.calls[1][2]).toEqual({ expectedVersion: 2 })
+    expect(p.sync.knownVersion.value).toBe(3)
+    expect(p.sync.hasDeferredChanges()).toBe(false)
+    expect(p.sync.hasUnsavedChanges.value).toBe(false)
+  })
+
+  it('shows what the server holds after a merge without a question, not the older value that was held back', async () => {
+    const { p, answerStore, refuseSave } = await withASlowSaveAndAChangeHeldBack('0.1')
+    mockGet.mockResolvedValueOnce(getResponse({ currentVersion: 3, state: serverState({ '1.1': { value: 'van een collega, later' } }) }))
+    mockUpdate.mockResolvedValue({ currentVersion: 4 })
+    expect(p.sync.heldBackDropped.value).toBe(0)
+
+    refuseSave()
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    expect(p.conflictState.active).toBe(false)
+    expect(answerStore.answers[FormType.DPIA]['1.1']).toEqual({ value: 'van een collega, later' })
+    expect(mockUpdate).toHaveBeenCalledTimes(2)
+    expect(mockUpdate.mock.calls[1][1].answers).toMatchObject({ '0.1': { value: 'mijn' }, '1.1': { value: 'van een collega, later' } })
+    expect(p.sync.knownVersion.value).toBe(4)
+    expect(p.sync.hasDeferredChanges()).toBe(false)
+    // For the editor, whose offer to update has nothing left to offer.
+    expect(p.sync.heldBackDropped.value).toBe(1)
+    expect(p.sync.hasUnsavedChanges.value).toBe(false)
+  })
+
+  describe('behind the question of [Bijwerken], which the colleague then took the ground from', () => {
+    // The colleague put field 1.1 back as it was. The refused save then merges
+    // without a question, and saves the value of this user as version 4.
+    async function withTheQuestionOpenAndTheMergeBehindIt() {
+      const fixtures = await withASlowSaveAndAChangeHeldBack('1.1')
+      expect(await fixtures.p.sync.applyDeferredChanges()).toBe('conflict')
+      mockGet.mockResolvedValueOnce(getResponse({ currentVersion: 3 }))
+      mockUpdate.mockResolvedValueOnce({ currentVersion: 4 })
+      fixtures.refuseSave()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(mockUpdate).toHaveBeenCalledTimes(2)
+      expect(mockUpdate.mock.calls[1][1].answers['1.1'].value).toBe('mijn')
+      expect(fixtures.p.conflictState.active).toBe(true)
+      return fixtures
+    }
+
+    it('keeps the version of that merge when the user chooses the own value', async () => {
+      const { p, answerStore } = await withTheQuestionOpenAndTheMergeBehindIt()
+
+      p.conflictState.resolve(new Map([['1.1', 'mine']]))
+      await vi.advanceTimersByTimeAsync(10_000)
+
+      expect(p.conflictState.active).toBe(false)
+      expect(answerStore.answers[FormType.DPIA]['1.1']).toEqual({ value: 'mijn', lastEditedAt: 't' })
+      expect(p.sync.knownVersion.value).toBe(4)
+      expect(mockUpdate).toHaveBeenCalledTimes(2)
+      expect(p.sync.hasUnsavedChanges.value).toBe(false)
+    })
+
+    it('saves the value of the colleague that the question showed when the user chooses that one', async () => {
+      const { p, answerStore } = await withTheQuestionOpenAndTheMergeBehindIt()
+      mockUpdate.mockResolvedValueOnce({ currentVersion: 5 })
+
+      p.conflictState.resolve(new Map([['1.1', 'theirs']]))
+      await vi.advanceTimersByTimeAsync(10_000)
+
+      expect(answerStore.answers[FormType.DPIA]['1.1']).toEqual({ value: 'van een collega' })
+      expect(mockUpdate).toHaveBeenCalledTimes(3)
+      expect(mockUpdate.mock.calls[2][1].answers['1.1'].value).toBe('van een collega')
+      expect(mockUpdate.mock.calls[2][2]).toEqual({ expectedVersion: 4 })
+      expect(p.sync.knownVersion.value).toBe(5)
+      expect(p.sync.hasUnsavedChanges.value).toBe(false)
+    })
+  })
+})
+
+describe('a second conflict on the way out of the first', () => {
+  it('does not ask about a field the colleague changed twice and this user never touched', async () => {
+    vi.useFakeTimers()
+    const { p, answerStore } = await watchedPersistence()
+    answerStore.answers[FormType.DPIA]['1.1'] = { value: 'mijn', lastEditedAt: 't' }
+    await nextTick()
+    mockUpdate.mockRejectedValueOnce(new MockApiError('Conflict', 409))
+    mockGet.mockResolvedValueOnce(getResponse({ currentVersion: 5, state: serverState({ '0.1': { value: 'collega, eerste keer' } }) }))
+    mockUpdate.mockRejectedValueOnce(new MockApiError('Conflict', 409))
+    mockGet.mockResolvedValueOnce(getResponse({ currentVersion: 6, state: serverState({ '0.1': { value: 'collega, tweede keer' } }) }))
+    mockUpdate.mockResolvedValue({ currentVersion: 7 })
+
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    expect(p.conflictState.active).toBe(false)
+    expect(mockUpdate).toHaveBeenCalledTimes(3)
+    const sent = mockUpdate.mock.calls[2][1].answers
+    expect(sent['0.1'].value).toBe('collega, tweede keer')
+    expect(sent['1.1'].value).toBe('mijn')
+    expect(p.sync.hasUnsavedChanges.value).toBe(false)
+  })
+
+  it('does not bring back the value this user gave up in the dialog', async () => {
+    vi.useFakeTimers()
+    const { p, answerStore } = await watchedPersistence()
+    answerStore.answers[FormType.DPIA]['1.1'] = { value: 'mijn', lastEditedAt: 't' }
+    await nextTick()
+    mockUpdate.mockRejectedValueOnce(new MockApiError('Conflict', 409))
+    mockGet.mockResolvedValueOnce(getResponse({ currentVersion: 5, state: serverState({ '1.1': { value: 'van een collega' } }) }))
+    await vi.advanceTimersByTimeAsync(500)
+    expect(p.conflictState.active).toBe(true)
+    mockUpdate.mockRejectedValueOnce(new MockApiError('Conflict', 409))
+    mockGet.mockResolvedValueOnce(getResponse({
+      currentVersion: 6,
+      state: serverState({ '1.1': { value: 'van een collega' }, '0.1': { value: 'ook van een collega' } }),
+    }))
+    mockUpdate.mockResolvedValue({ currentVersion: 7 })
+
+    p.conflictState.resolve(new Map([['1.1', 'theirs']]))
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    expect(p.conflictState.active).toBe(false)
+    expect(answerStore.answers[FormType.DPIA]['1.1']).toEqual({ value: 'van een collega' })
+    expect(p.sync.hasUnsavedChanges.value).toBe(false)
   })
 })
 
