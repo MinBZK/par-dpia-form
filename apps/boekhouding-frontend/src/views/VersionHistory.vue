@@ -153,6 +153,20 @@ function mergeRepeatedRows(answers: Record<string, unknown>) {
   }
 }
 
+// A restored version can leave an answer of a row somewhere the editor does
+// not write it: under a loose key, or in the row of the group around its own.
+// The answer goes from every place, so the restored one is the only one left.
+function dropAnswer(answers: Record<string, unknown>, key: string, taskId: string, index: number | undefined) {
+  delete answers[key]
+  if (index === undefined) return
+  for (const rows of Object.values(answers)) {
+    if (!Array.isArray(rows)) continue
+    for (const row of rows) {
+      if (row._index === index) delete row[taskId]
+    }
+  }
+}
+
 async function handleFieldRestore() {
   const field = fieldRestoreTarget.value
   const version = expandedVersion.value
@@ -195,6 +209,10 @@ async function handleFieldRestore() {
               delete currentState.answers[parentKey]
             }
           }
+          const flatTasks = taskStore.getTasksFromNamespace(formTypeForNamespace(parsed.namespace))
+          for (const { id, parentId } of Object.values(flatTasks)) {
+            if (parentId === parentKey) dropAnswer(currentState.answers, `${id}[${index}]`, id, index)
+          }
         } else {
           // Undo remove = add the instance back with its old values
           if (!Array.isArray(currentState.answers[parentKey])) {
@@ -217,6 +235,7 @@ async function handleFieldRestore() {
       const newAnswer = rawVal && typeof rawVal === 'object' && 'value' in rawVal
         ? { value: rawVal.value, lastEditedAt: new Date().toISOString() }
         : null
+      dropAnswer(currentState.answers, key, taskId, index)
 
       if (index !== undefined) {
         // Repeatable field: find parent group and update element in grouped array

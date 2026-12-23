@@ -1986,6 +1986,111 @@ describe('VersionHistory — field-level restore', () => {
     expect(el['2.1.1']).toBeUndefined()
   })
 
+  // A restored version can leave an answer of a first row under a loose key,
+  // and an early answer of an inner group in the row of the group around it.
+  // The editor writes the answer in its own row, so the other place has to go:
+  // the server would read one of the two, and not always the restored one.
+  describe('an answer the state holds in another place than its row', () => {
+    const tasks = {
+      [FormType.DPIA]: {
+        '2.1.1': { id: '2.1.1', task: 'Veld', parentId: '2.1' },
+        '2.1': { id: '2.1', task: 'Groep', repeatable: true },
+        '6.1.1.3': { id: '6.1.1.3', task: 'Veld', parentId: '6.1.1' },
+        '6.1.1': { id: '6.1.1', task: 'Binnenste groep', repeatable: true, parentId: '6.1' },
+        '6.1': { id: '6.1', task: 'Buitenste groep', repeatable: true },
+      },
+      [FormType.PRE_SCAN]: {},
+    }
+    const edit = (taskId: string, oldValue: unknown) => ({
+      id: 'e1',
+      fieldId: `urn:nl:dpia:3.0?=task_id=${taskId}&task_index=0`,
+      editType: 'answer_change',
+      oldValue,
+      newValue: { value: 'nieuw' },
+      editedBy: 'sam@example.com',
+      editedAt: 't',
+      version: 2,
+    })
+
+    async function restoreIn(taskId: string, oldValue: unknown, answers: Record<string, unknown>) {
+      const wrapper = await setupFieldDiff(edit(taskId, oldValue), tasks, { answers, metadata: {} })
+      await openFieldRestore(wrapper)
+      await confirmFieldRestore(wrapper)
+      return (apiUpdate.mock.calls[0][1] as any).answers
+    }
+
+    it('moves from its loose key into its row when it is restored', async () => {
+      const answers = await restoreIn('2.1.1', { value: 'oud' }, { '2.1.1[0]': { value: 'huidig' } })
+
+      expect(answers['2.1'][0]['2.1.1'].value).toBe('oud')
+      expect(answers).not.toHaveProperty(['2.1.1[0]'])
+    })
+
+    it('is gone when it is restored to no answer', async () => {
+      const answers = await restoreIn('2.1.1', null, { '2.1.1[0]': { value: 'huidig' } })
+
+      expect(answers).not.toHaveProperty(['2.1.1[0]'])
+      expect(answers['2.1']).toEqual([{ _index: 0 }])
+    })
+
+    it('leaves the row of the group around its own group', async () => {
+      const answers = await restoreIn('6.1.1.3', { value: 'oud' }, {
+        '6.1': [{ _index: 0, '6.1.1.3': { value: 'eerder' } }, { _index: 1, '6.1.1.3': { value: 'van een andere rij' } }],
+        '6.1.1': [{ _index: 0, '6.1.1.3': { value: 'huidig' } }],
+      })
+
+      expect(answers['6.1']).toEqual([{ _index: 0 }, { _index: 1, '6.1.1.3': { value: 'van een andere rij' } }])
+      expect(answers['6.1.1'][0]['6.1.1.3'].value).toBe('oud')
+    })
+
+    it('leaves every row with that number, whatever group comes first', async () => {
+      const answers = await restoreIn('6.1.1.3', null, {
+        '2.1': [{ _index: 0, '2.1.1': { value: 'andere groep' } }],
+        '6.1': [{ _index: 0, '6.1.1.3': { value: 'eerder' } }],
+        '6.1.1': [{ _index: 0, '6.1.1.3': { value: 'huidig' } }],
+      })
+
+      expect(answers).toEqual({
+        '2.1': [{ _index: 0, '2.1.1': { value: 'andere groep' } }],
+        '6.1': [{ _index: 0 }],
+        '6.1.1': [{ _index: 0 }],
+      })
+    })
+
+    it('goes with its row when the adding of the row is undone', async () => {
+      const added = { ...edit('6.1.1', null), editType: 'instance_added', newValue: { '6.1.1.3': { value: 'huidig' } } }
+      const wrapper = await setupFieldDiff(added, tasks, {
+        answers: {
+          '2.1.1[0]': { value: 'andere groep' },
+          '6.1': [{ _index: 0, '6.1.1.3': { value: 'eerder' } }],
+          '6.1.1': [{ _index: 0, '6.1.1.3': { value: 'huidig' } }, { _index: 1, '6.1.1.3': { value: 'andere rij' } }],
+          '6.1.1.3[0]': { value: 'los' },
+          '6.1.1.3[1]': { value: 'los bij een andere rij' },
+        },
+        metadata: {},
+      })
+      await openFieldRestore(wrapper)
+      await confirmFieldRestore(wrapper)
+
+      expect((apiUpdate.mock.calls[0][1] as any).answers).toEqual({
+        '2.1.1[0]': { value: 'andere groep' },
+        '6.1': [{ _index: 0 }],
+        '6.1.1': [{ _index: 1, '6.1.1.3': { value: 'andere rij' } }],
+        '6.1.1.3[1]': { value: 'los bij een andere rij' },
+      })
+    })
+
+    it('leaves an answer outside the groups as it is', async () => {
+      const answers = await restoreIn('2.1.1', { value: 'oud' }, {
+        '1.1': { value: 'los antwoord' },
+        '2.1.1[0]': { value: 'huidig' },
+      })
+
+      expect(answers['1.1']).toEqual({ value: 'los antwoord' })
+      expect(answers['2.1'][0]['2.1.1'].value).toBe('oud')
+    })
+  })
+
   it('restores an indexed field with no repeatable parent → writes as flat key', async () => {
     const wrapper = await setupFieldDiff({
       id: 'e1',
