@@ -29,7 +29,7 @@ class OptimisticLockError extends Error {
 export async function assessmentRoutes(app: FastifyInstance) {
   app.setSchemaErrorFormatter(dutchSchemaErrorFormatter)
 
-  app.addHook('preHandler', requireAuth)
+  app.addHook('preParsing', requireAuth)
 
   // Get an assessment instance
   app.get<{
