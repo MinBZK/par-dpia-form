@@ -5,6 +5,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { useTaskStore } from '../../src/stores/tasks'
 import { useAnswerStore } from '../../src/stores/answers'
 import { useConditionalHideReconcile } from '../../src/composables/useConditionalHideReconcile'
+import { shouldShowTask } from '../../src/utils/dependency'
 import { FormType, type Task } from '../../src/models/dpia'
 
 // Gotcha: to drive a "hide", flip the parent to '' — getAnswer coalesces '' to
@@ -220,7 +221,7 @@ describe('useConditionalHideReconcile', () => {
       wrapper.unmount()
     })
 
-    it('keeps the cached answer hidden while the task stays not-visible (shouldShowTask false → continue)', async () => {
+    it('keeps the cached answer hidden while the task stays not-visible (storedConditionsHold false → continue)', async () => {
       answerStore.answers[FormType.DPIA]['1.1'] = answer('true')
       answerStore.answers[FormType.DPIA]['1.2'] = answer('Blijft verborgen')
 
@@ -239,6 +240,57 @@ describe('useConditionalHideReconcile', () => {
       expect(answerStore.answers[FormType.DPIA]['1.2']).toBeUndefined()
       expect(api.cache.keys()).toContain('1.2')
 
+      wrapper.unmount()
+    })
+
+    it('restores a cached answer whose own condition holds, also inside a hidden group', async () => {
+      taskStore.init([
+        {
+          id: '1',
+          task: 'Sectie 1',
+          type: ['task_group'],
+          tasks: [
+            { id: '1.1', task: 'Schakelaar groep', type: ['radio_option'] },
+            {
+              id: '1.2',
+              task: 'Groep',
+              type: ['task_group'],
+              dependencies: [
+                { type: 'conditional', action: 'show', condition: { id: '1.1', operator: 'equals', value: true } },
+              ],
+              tasks: [
+                { id: '1.2.1', task: 'Schakelaar', type: ['radio_option'] },
+                {
+                  id: '1.2.2',
+                  task: 'Toelichting',
+                  type: ['text_input'],
+                  dependencies: [
+                    { type: 'conditional', action: 'show', condition: { id: '1.2.1', operator: 'equals', value: true } },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ] as Task[], true)
+      answerStore.answers[FormType.DPIA] = {
+        '1.1': answer('true'),
+        '1.2.1': answer('true'),
+        '1.2.2': answer('Niet kwijtraken'),
+      }
+      const { wrapper, api } = mountReconcile()
+      api.seedFromStore()
+
+      answerStore.answers[FormType.DPIA]['1.2.1'] = answer('')
+      await nextTick()
+      expect(api.cache.keys()).toContain('1.2.2')
+
+      answerStore.answers[FormType.DPIA]['1.1'] = answer('false')
+      answerStore.answers[FormType.DPIA]['1.2.1'] = answer('true')
+      await nextTick()
+
+      expect(shouldShowTask('1.2.2', '1.2.2', taskStore, answerStore)).toBe(false)
+      expect(answerStore.answers[FormType.DPIA]['1.2.2']).toEqual(answer('Niet kwijtraken'))
       wrapper.unmount()
     })
 

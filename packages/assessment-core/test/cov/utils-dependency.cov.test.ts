@@ -6,6 +6,7 @@ import {
   normalizeValue,
   hasInstanceMapping,
   shouldShowTask,
+  storedConditionsHold,
 } from '../../src/utils/dependency'
 import type { FlatTask } from '../../src/stores/tasks'
 import type { Task, Dependency } from '../../src/models/dpia'
@@ -202,5 +203,86 @@ describe('shouldShowTask', () => {
     initWith([{ type: 'conditional', action: 'show', condition: { id: '1.2', operator: 'equals', value: 'yes' } }])
     answerStore.setAnswer('1.2', 'yes')
     expect(shouldShowTask('1.1', '1.1', taskStore, answerStore)).toBe(true)
+  })
+})
+
+describe('shouldShowTask and the questions around it', () => {
+  let taskStore: ReturnType<typeof useTaskStore>
+  let answerStore: ReturnType<typeof useAnswerStore>
+
+  const showsOn = (...ids: string[]): Dependency[] =>
+    ids.map((id) => ({ type: 'conditional', action: 'show', condition: { id, operator: 'equals', value: true } }))
+
+  function initWith(tasks: Partial<Task>[]): void {
+    taskStore.init([{ task: 'Groep', id: '1', type: ['task_group'], tasks }] as unknown as Task[])
+  }
+
+  const isShown = (id: string) => shouldShowTask(id, id, taskStore, answerStore)
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    taskStore = useTaskStore()
+    answerStore = useAnswerStore()
+  })
+
+  it('hides everything inside a hidden group, however deep', () => {
+    initWith([
+      { id: '1.1' },
+      { id: '1.2', dependencies: showsOn('1.1'), tasks: [{ id: '1.2.1', tasks: [{ id: '1.2.1.1' }] }] } as Partial<Task>,
+    ])
+    expect(isShown('1.2.1.1')).toBe(false)
+
+    answerStore.setAnswer('1.1', 'true')
+    expect(isShown('1.2.1.1')).toBe(true)
+  })
+
+  it('shows a question whose parent has no instance', () => {
+    initWith([{ id: '1.1' }, { id: '1.2', dependencies: showsOn('1.1'), tasks: [{ id: '1.2.1' }] } as Partial<Task>])
+    taskStore.getInstanceById('1.2.1')!.parentInstanceId = 'weg'
+    expect(isShown('1.2.1')).toBe(true)
+  })
+
+  it('takes no answer from a hidden question, whichever way it is reached', () => {
+    initWith([
+      { id: '1.1' },
+      { id: '1.2', dependencies: showsOn('1.1') },
+      { id: '1.3', dependencies: showsOn('1.2') },
+      { id: '1.4', dependencies: showsOn('1.2', '1.3') },
+    ])
+    for (const id of ['1.1', '1.2', '1.3']) answerStore.setAnswer(id, 'true')
+    expect(['1.2', '1.3', '1.4'].filter(isShown)).toEqual(['1.2', '1.3', '1.4'])
+
+    answerStore.setAnswer('1.1', 'false')
+    expect(['1.2', '1.3', '1.4'].filter(isShown)).toEqual([])
+  })
+
+  it('ends when conditions refer to each other, or to a question in their own group', () => {
+    initWith([
+      { id: '1.1', dependencies: showsOn('1.2') },
+      { id: '1.2', dependencies: showsOn('1.1') },
+      { id: '1.3', dependencies: showsOn('1.3.1'), tasks: [{ id: '1.3.1' }] } as Partial<Task>,
+    ])
+    expect(['1.1', '1.2', '1.3', '1.3.1'].filter(isShown)).toEqual([])
+
+    for (const id of ['1.1', '1.2', '1.3.1']) answerStore.setAnswer(id, 'true')
+    expect(['1.1', '1.2', '1.3', '1.3.1'].filter(isShown)).toEqual(['1.1', '1.2', '1.3', '1.3.1'])
+  })
+
+  it('storedConditionsHold reads the stored answers, shown or not', () => {
+    initWith([
+      { id: '1.1' },
+      { id: '1.2', dependencies: showsOn('1.1') },
+      { id: '1.3', dependencies: showsOn('1.2') },
+    ])
+    const holds = () => storedConditionsHold('1.3', '1.3', taskStore, answerStore)
+    expect(holds()).toBe(false)
+
+    answerStore.setAnswer('1.2', 'true')
+    expect(isShown('1.3')).toBe(false)
+    expect(holds()).toBe(true)
+
+    delete taskStore.taskInstances[taskStore.activeNamespace]['1.2']
+    answerStore.removeAnswer('1.2')
+    expect(holds()).toBe(true)
   })
 })
