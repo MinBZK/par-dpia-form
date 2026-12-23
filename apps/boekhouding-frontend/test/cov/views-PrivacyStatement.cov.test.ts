@@ -47,5 +47,22 @@ describe('PrivacyStatement', () => {
         .find((a) => a.attributes('href') === 'mailto:digigilde@rijksoverheid.nl')
       expect(mailto).toBeTruthy()
     })
+
+    it('names presence among the data, only for when live samenwerken is on', () => {
+      const wrapper = mount(PrivacyStatement)
+
+      const entry = wrapper.findAll('li').find((li) => li.text().startsWith('Aanwezigheid in een assessment'))
+      expect(entry?.text()).toContain('alleen als live samenwerken aan staat')
+      // The same three things docs/gegevensverwerking.md lists.
+      expect(entry?.text()).toContain('je weergavenaam, je interne gebruikers-id en waar je in het assessment bent')
+    })
+
+    it('says who sees your presence and that it is not kept', () => {
+      const text = mount(PrivacyStatement).text().replace(/\s+/g, ' ')
+
+      expect(text).toContain('Staat live samenwerken aan, dan zien de leden van het project die hetzelfde assessment op dat moment open hebben je naam en waar je in het assessment bent')
+      expect(text.match(/niet opgeslagen/g)).toHaveLength(1)
+      expect(text).toContain('Deze aanwezigheid wordt niet opgeslagen en niet gelogd.')
+    })
   })
 })
