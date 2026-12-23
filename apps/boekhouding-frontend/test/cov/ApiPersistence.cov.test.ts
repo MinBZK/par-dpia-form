@@ -1895,6 +1895,37 @@ describe('waitForSaveComplete (via handleRemoteChange during in-flight save)', (
     const result = await remotePromise
     expect(result).toBeDefined()
   })
+
+  it('tells the editor when a save that is out has come back, with the revision it brought', async () => {
+    const { answerStore } = initStores()
+    mockGet.mockResolvedValueOnce(getResponse({ currentVersion: 1 }))
+    const { createApiPersistence } = await loadModule()
+    const p = createApiPersistence('a1')
+    await p.loadAppState(FormType.DPIA)
+    p.snapshotBaseline()
+    // Nothing is out: no waiting.
+    await p.sync.waitForSaveComplete()
+
+    answerStore.answers[FormType.DPIA]['1.1'] = { value: 'mijn', lastEditedAt: 't' }
+    let release!: () => void
+    const gate = new Promise<void>(r => { release = r })
+    mockUpdate.mockImplementationOnce(async () => {
+      await gate
+      return getResponse({ currentVersion: 2 })
+    })
+    const savePromise = p.saveAppState()
+    await Promise.resolve()
+
+    let heldAfterwards: number | undefined
+    const waited = p.sync.waitForSaveComplete().then(() => { heldAfterwards = p.sync.knownVersion.value })
+    await Promise.resolve()
+    expect(heldAfterwards).toBeUndefined()
+
+    release()
+    await savePromise
+    await waited
+    expect(heldAfterwards).toBe(2)
+  })
 })
 
 describe('formatConflictValue (via conflict dialog field formatting)', () => {

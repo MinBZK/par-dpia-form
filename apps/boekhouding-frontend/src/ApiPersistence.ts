@@ -970,6 +970,7 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     saveFailing,
     hasUnsavedChanges,
     retrySaveNow,
+    waitForSaveComplete,
   }
 
   return { ...persistence, conflictState, sync }

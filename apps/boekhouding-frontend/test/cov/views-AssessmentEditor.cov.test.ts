@@ -87,6 +87,7 @@ const {
     saveFailing: ref(false),
     hasUnsavedChanges: ref(false),
     retrySaveNow: vi.fn().mockResolvedValue(undefined),
+    waitForSaveComplete: vi.fn().mockResolvedValue(undefined),
   }
   const persistenceResolve = vi.fn()
   conflictState.resolve = persistenceResolve
@@ -113,6 +114,8 @@ const {
     threadsByField: new Map<string, unknown[]>(),
     load: vi.fn().mockResolvedValue(undefined),
     startPolling: vi.fn(),
+    pollSoon: vi.fn(),
+    setLiveConnected: vi.fn(),
     reset: vi.fn(),
     retryCommentAction: vi.fn().mockResolvedValue(undefined),
   })
@@ -365,6 +368,8 @@ beforeEach(async () => {
   sync.hasUnsavedChanges.value = false
   sync.retrySaveNow.mockReset()
   sync.retrySaveNow.mockResolvedValue(undefined)
+  sync.waitForSaveComplete.mockReset()
+  sync.waitForSaveComplete.mockResolvedValue(undefined)
   collaborationStore.syncFailing = false
   collaborationStore.commentActionError = null
   collaborationStore.retryCommentAction.mockClear()
@@ -375,6 +380,7 @@ beforeEach(async () => {
   collaborationStore.threadsByField = new Map()
   collaborationStore.load.mockResolvedValue(undefined)
   livePresence.enabled = false
+  livePresence.state.value = 'off'
   livePresence.people.value = []
   livePresence.presentInRootTasks.value = {}
   livePresence.announcement.value = ''
@@ -2055,6 +2061,69 @@ describe('AssessmentEditor - colleagues in the assessment', () => {
     // Without it the form reserves no place in the rows of the step list.
     expect(wrapper.findComponent({ name: 'Form' }).props('presentInRootTasks')).toBeUndefined()
   })
+})
+
+describe('AssessmentEditor - changes announced over the live connection', () => {
+  let wrapper: Awaited<ReturnType<typeof mountEditor>>
+
+  beforeEach(async () => {
+    wrapper = await mountEditor()
+  })
+
+  afterEach(() => {
+    wrapper.unmount()
+  })
+
+  async function announce(signal: Record<string, unknown>): Promise<void> {
+    const [type, listener] = livePresence.onSignal.mock.calls[0]
+    expect(type).toBe('changed')
+    listener({ type: 'changed', ...signal })
+    await flushPromises()
+  }
+
+  it('fetches soon when a colleague placed a comment', async () => {
+    await announce({})
+    expect(collaborationStore.pollSoon).toHaveBeenCalledTimes(1)
+  })
+
+  it('fetches soon when a colleague saved a newer revision', async () => {
+    sync.knownVersion.value = 7
+    await announce({ revision: 8 })
+    expect(collaborationStore.pollSoon).toHaveBeenCalledTimes(1)
+  })
+
+  it('fetches nothing for a save of this tab itself', async () => {
+    sync.knownVersion.value = 7
+    await announce({ revision: 7 })
+    expect(collaborationStore.pollSoon).not.toHaveBeenCalled()
+  })
+
+  it('lets a save of its own that is still out finish before it decides', async () => {
+    let finishSave!: () => void
+    sync.waitForSaveComplete.mockReturnValueOnce(new Promise<void>((resolve) => { finishSave = resolve }))
+    sync.knownVersion.value = 7
+
+    await announce({ revision: 8 })
+    expect(collaborationStore.pollSoon).not.toHaveBeenCalled()
+
+    sync.knownVersion.value = 8
+    finishSave()
+    await flushPromises()
+    expect(collaborationStore.pollSoon).not.toHaveBeenCalled()
+  })
+
+  it.each(['off', 'connecting', 'disconnected', 'refused'] as const)(
+    'tells the poll the live connection is not up while it is %s',
+    async (state) => {
+      livePresence.state.value = 'connected'
+      await nextTick()
+      expect(collaborationStore.setLiveConnected).toHaveBeenLastCalledWith(true)
+
+      livePresence.state.value = state
+      await nextTick()
+      expect(collaborationStore.setLiveConnected).toHaveBeenLastCalledWith(false)
+    },
+  )
 })
 
 describe('AssessmentEditor — remote change watcher', () => {
