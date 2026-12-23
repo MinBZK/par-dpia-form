@@ -6,6 +6,7 @@ import { requireAuth } from '../middleware/auth.js'
 import { requireAssessmentAccess } from '../middleware/assessmentAccess.js'
 import { diffStates } from '../utils/diffStates.js'
 import { rebuildState } from '../utils/rebuildState.js'
+import { versionHash } from '../utils/versionHash.js'
 import { hasOnlyAllowedImages } from '../utils/imageValidator.js'
 import { validateState } from '../utils/validateState.js'
 import { stripUnknownStateKeys } from '../utils/sanitizeState.js'
@@ -386,17 +387,22 @@ export async function assessmentRoutes(app: FastifyInstance) {
   // Get specific version
   app.get<{
     Params: { assessmentId: string; version: number }
-    Querystring: { includeState?: string }
+    Querystring: { includeState?: string; checkState?: string }
   }>('/:assessmentId/versions/:version', {
-    schema: { tags: ['assessments'], params: assessmentVersionParams },
+    schema: {
+      tags: ['assessments'],
+      description: `Eén versie. Met \`includeState=true\` komt de inhoud van de versie mee, herbouwd uit de vastgelegde wijzigingen, en \`stateMatchesHash\`: of de hash van die herbouwde inhoud gelijk is aan \`contentHash\`. Die is null bij een versie zonder hash. Is hij false, dan wijkt de herbouwde inhoud af van wat de versie bij het afsluiten bevatte. Met \`checkState=true\` komt alleen \`stateMatchesHash\` mee, zonder de inhoud. ${VERSION_CLOSING_DOC}`,
+      params: assessmentVersionParams,
+    },
   }, async (request, reply) => {
     const { assessmentId, version: versionNum } = request.params
     const includeState = request.query.includeState === 'true'
+    const checkState = request.query.checkState === 'true'
 
     const result = await requireAssessmentAccess(assessmentId, request.user!.id, 'viewer', request.url, reply)
     if (!result) return
 
-    const [versionData] = await db
+    const [found] = await db
       .select({
         id: assessmentVersions.id,
         version: assessmentVersions.version,
@@ -406,6 +412,7 @@ export async function assessmentRoutes(app: FastifyInstance) {
         changeDescription: assessmentVersions.changeDescription,
         closedAt: assessmentVersions.closedAt,
         contentHash: assessmentVersions.contentHash,
+        contentUrn: assessmentVersions.contentUrn,
       })
       .from(assessmentVersions)
       .where(
@@ -416,7 +423,7 @@ export async function assessmentRoutes(app: FastifyInstance) {
       )
       .limit(1)
 
-    if (!versionData) {
+    if (!found) {
       return reply.status(404).type('application/problem+json').send({
         type: 'https://httpproblems.com/http-status/404',
         title: 'Niet gevonden',
@@ -426,17 +433,28 @@ export async function assessmentRoutes(app: FastifyInstance) {
       })
     }
 
-    if (includeState) {
-      // Saves are consolidated into the latest version only, so a version
-      // below it is frozen and its rebuild cacheable. The revision counter
-      // says nothing here: it runs ahead of the version numbers.
-      const { latestVersion } = result.assessment
-      const immutable = latestVersion !== null && versionNum < latestVersion
-      const state = await rebuildState(assessmentId, versionNum, { immutable })
-      return { ...versionData, state }
-    }
+    const { contentUrn, ...versionData } = found
+    if (!includeState && !checkState) return versionData
+    if (!includeState && !versionData.contentHash) return { ...versionData, stateMatchesHash: null }
 
-    return versionData
+    // Saves are consolidated into the latest version only, so a version
+    // below it is frozen and its rebuild cacheable. The revision counter
+    // says nothing here: it runs ahead of the version numbers.
+    const { latestVersion } = result.assessment
+    const immutable = latestVersion !== null && versionNum < latestVersion
+    const state = await rebuildState(assessmentId, versionNum, { immutable })
+
+    // Null when the version has no hash to compare with. The hash was taken
+    // under the URN the stored state named then, which the edits do not carry.
+    // A difference is told to the caller and logged without content. The
+    // stored hash stays.
+    const stateMatchesHash = versionData.contentHash
+      ? versionHash(state, contentUrn) === versionData.contentHash
+      : null
+    if (stateMatchesHash === false) {
+      request.log.info({ assessmentId, version: versionNum }, 'Rebuilt version does not match its content hash')
+    }
+    return includeState ? { ...versionData, state, stateMatchesHash } : { ...versionData, stateMatchesHash }
   })
 
   // Get edits for a specific version
