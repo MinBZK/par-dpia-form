@@ -359,6 +359,21 @@ De grenzen staan in `src/routes/assessments.ts` (`REPLAY_CHECK_MAX_BYTES` en
 `REPLAY_CHECK_MAX_STEPS`). Binnen die grenzen kost de controle hooguit enkele tientallen
 milliseconden.
 
+**Hoe diep en hoe lang een id mag zijn.** Een sleutel in `answers`, ook die van een
+antwoord in een rij, heeft hooguit 32 delen (gescheiden door punten) en 256 tekens. Voor
+een id in `metadata.completedTasks` geldt hetzelfde, en `metadata.urn` heeft hooguit 256
+tekens. Een opslag met een langer id krijgt een 400. De vragenlijsten komen niet verder
+dan 5 delen en 30 tekens, en hun urn's blijven onder de 20 tekens. De grenzen staan in
+`schemas/assessment-output.v2.schema.json`, en de editor houdt dezelfde aan
+(`isValidAnswerKey` en `isValidTaskId` in assessment-core). De urn komt bij elke
+wijzigingsregel van een opslag terug in `field_id`, vandaar de grens op haar lengte.
+
+Het rijnummer tussen de haken van een sleutel heeft één schrijfwijze: zonder
+voorloopnullen en met hooguit 9 cijfers, dus `2.1.1[1]` en niet `2.1.1[01]`. De `_index`
+van een rij is hooguit 999999999. In `field_id` is het rijnummer een getal
+(`task_index=1`). Twee schrijfwijzen van één nummer zouden daar hetzelfde veld zijn, en
+dan is uit de wijzigingsregels niet meer op te maken welk antwoord is gewijzigd.
+
 **Een herbouwde versie controleren.** `GET /versions/:version?includeState=true` bouwt
 de inhoud van een versie op uit de wijzigingsregels. Het antwoord bevat
 `stateMatchesHash`: of de hash van die herbouwde inhoud gelijk is aan `contentHash`.
@@ -382,6 +397,62 @@ dat zo'n versie controleert. Hij betekent dat de wijzigingsregels van die versie
 inhoud opbouwen waarover de hash is berekend. Met de opgeslagen antwoorden is dan niets
 mis. Het gevolg is dat een herstel van die versie op een enkel antwoord kan afwijken van
 wat er toen stond.
+
+**Een geschiedenis die te groot is om op te bouwen.** Het herbouwen van een versie leest
+de wijzigingsregels in volgorde door een cursor, in porties, en houdt geen regel vast. Een
+portie eindigt bij 500 regels of 16 MiB. Regels van één opslag die de volgorde van het
+naspelen vrijlaat, blijven wel bij elkaar, dus een portie kan zo groot zijn als één
+opslag. In het geheugen staan zo de inhoud van de versie en één portie. Van een
+wijzigingsregel wordt de oude waarde alleen gelezen als er een rij mee is weggehaald. Het
+naspelen leest haar verder nergens.
+
+Het herbouwen heeft vier grenzen, in `rebuildLimits` in `src/utils/rebuildState.ts`. De
+tijden hieronder zijn gemeten op één ontwikkelmachine. Een andere database doet er korter
+of langer over.
+
+- `edits`: 400.000 wijzigingsregels.
+- `bytes`: 2.000 MiB aan veld-id's en waarden in die regels, veertig keer de grens van één
+  opslag (`STATE_BODY_LIMIT`). Geteld wordt de tekst zoals de pod die binnenkrijgt, niet
+  de ruimte die ze op schijf inneemt. De grens volgt uit tijd en niet uit geheugen: een
+  herbouw op deze grens duurde 11 seconden, en 15 seconden terwijl de machine ook ander
+  werk deed.
+- `steps`: 2.000.000 stappen bij het naspelen. Een wijziging van een antwoord kost
+  ongeveer vijf stappen. Zoveel stappen naspelen duurde anderhalve seconde.
+- `ms`: 45 seconden voor de hele herbouw. Met de regels, de bytes en de stappen alle drie
+  op hun grens duurde een herbouw 14 seconden, en 26 seconden terwijl de machine ook
+  ander werk deed. De grens laat dus anderhalf tot drie keer die tijd.
+
+De eerste twee toetst de database vóórdat er een waarde naar de pod gaat: eerst een
+telling van de regels, dan één meting die de porties indeelt. Die meting kostte op de
+grens 4 seconden voor een geschiedenis van grote waarden en 7 tot 9 seconden voor een van
+kleine. De stappen worden geteld tijdens het naspelen. De tijd wordt getoetst vóór de
+telling, vóór de meting en vóór elke portie. Gaat een herbouw over de stappen of de tijd,
+dan leest hij de rest van de geschiedenis niet meer.
+
+Een query krijgt van de pool de tijd van `DB_STATEMENT_TIMEOUT` (15 seconden). Is er van
+de 45 seconden minder over, dan zet de herbouw die resterende tijd voor zijn eigen
+transactie, zodat geen query over de grens heen loopt. Breekt de database een query af
+omdat haar tijd om is, dan telt dat als de tijdsgrens. Op een tragere database is dat de
+grens die het eerst meegeeft: de meting van een geschiedenis rond de grens van de bytes
+duurt daar langer dan 15 seconden, en de versie krijgt de 422 dan met `limit: time` in
+plaats van `bytes`.
+
+Antwoordt de connectie helemaal niet meer, dan breekt ook de database niets af. De beurt
+van de herbouw komt dan 5 seconden na de tijdsgrens terug (`graceMs`) en de aanroeper
+krijgt de 422. De transactie die achterblijft, leest niet verder: ze stopt bij haar
+eerstvolgende blik op de klok, of met haar connectie.
+
+Gaat een versie over een grens, dan antwoordt `GET /versions/:version` met
+`includeState=true` of `checkState=true` met een 422 (`application/problem+json`) en komt
+er een logregel `Version has too long a history to rebuild` (`warn`, met `assessmentId`,
+`version` en `limit`: `edits`, `bytes`, `steps` of `time`). Het `detail` zegt bij `time`
+dat het opbouwen te lang duurde en dat een latere poging kan slagen, en bij de andere
+grenzen dat de geschiedenis te groot is. Er komt dus nooit een halve inhoud terug. De
+versie zonder inhoud en de versielijst blijven werken, en een eerdere versie met een
+kleinere geschiedenis ook.
+
+Hoeveel versies een pod tegelijk opbouwt, staat bij
+[Schalen en de connectie-limiet](#schalen-en-de-connectie-limiet).
 
 **Tijdens een uitrol.** Een pod van de vorige release kent `closed_at` niet. Zolang zo'n
 pod naast de nieuwe draait, kan dit gebeuren:
@@ -426,6 +497,50 @@ Operations Manager, buiten deze repo - deze rekensom is dus handwerk bij elke
 schaalwijziging. Wil je echt naar veel gelijktijdige gebruikers schalen, dan is een
 **connection pooler (PgBouncer)** de juiste route (al voorzien als rig-cluster-*future*)
 i.p.v. een grotere pool per pod.
+
+**Een versie opbouwen houdt een connectie vast.** Het herbouwen van een versie
+(`GET /versions/:version` met `includeState=true` of `checkState=true`) leest de
+geschiedenis in één transactie en houdt die connectie vast tot het klaar is, hooguit
+45 seconden. Een pod bouwt daarom hooguit een kwart van zijn pool tegelijk op, en altijd
+minstens één versie: 2 bij `DB_POOL_MAX=9`. Draaien er twee pods van deze release naast
+elkaar, dan zijn dat samen hooguit 4 van de 18 connecties, zodat opslaan en lezen de rest
+houden. De beurten gelden per pod van deze release: een pod van de vorige release telt er
+niet in mee. Het getal staat in `rebuildTurns` in `src/utils/rebuildTurns.ts` en volgt
+`DB_POOL_MAX`.
+
+Een herbouw boven dat aantal wacht op zijn beurt. Komt de beurt niet binnen 10 seconden,
+dan krijgt de aanroeper een 503 (`application/problem+json`) met `Retry-After: 10`. Dat
+is bewust geen 422: de versie is wel op te bouwen, alleen nu niet. Een versie die de pod
+al in zijn cache heeft, neemt geen beurt. De versielijst en een versie zonder inhoud ook
+niet.
+
+De beurten worden per gebruiker verdeeld, zodat één gebruiker met een grote geschiedenis
+een ander niet buiten houdt:
+
+- Eén gebruiker heeft hooguit één beurt tegelijk, ook als er een beurt vrij is.
+- De beurt die terugkomt, gaat naar de wachtende gebruiker die het langst zonder beurt is,
+  en van die gebruiker naar het verzoek dat het langst wacht. Geteld wordt vanaf het
+  moment dat zijn laatste beurt terugkwam terwijl hij wachtte, en anders vanaf het moment
+  dat hij ging wachten. Van een gebruiker zonder wachtend verzoek onthoudt de pod niets:
+  komt hij later terug, dan sluit hij achteraan.
+- Eén gebruiker kan hooguit 4 verzoeken laten wachten. Het volgende wacht niet op een
+  beurt: het krijgt een 429 (`application/problem+json`) met `Retry-After: 10`, na de
+  toegangscontrole en het lezen van de versie.
+
+Wat overblijft: twee accounts samen kunnen bij `DB_POOL_MAX=9` beide beurten bezet
+houden. Een derde gebruiker wacht dan tot een van die twee klaar is, en krijgt na
+10 seconden de 503.
+
+Verbreekt een client de verbinding, dan geeft zijn wachtende verzoek zijn plek meteen op.
+Een herbouw die al loopt, maakt eerst de query af waar de database mee bezig is, en stopt
+dan vóór hij verder leest. Pas daarna is de beurt terug: dat duurt hooguit zo lang als één
+query mag duren. Is de client al weg voordat zijn verzoek om een beurt vraagt, dan krijgt
+het er geen.
+
+Een connectie die niets meer antwoordt, blijft bezet tot de driver of het
+besturingssysteem haar opgeeft, ook nadat de beurt is teruggekomen. Dat geldt voor elke
+query van de pod. Het herbouwen kan zo per 50 seconden niet meer connecties kwijtraken
+dan er beurten zijn.
 
 De in-memory rate-limit is per pod: bij meerdere replica's is de effectieve limiet een
 veelvoud van `RATE_LIMIT_MAX` respectievelijk `RATE_LIMIT_USER_MAX`.
@@ -476,6 +591,9 @@ vorm als bij de algemene limiet.
 
 - `POST /versions/_close`: 20 per minuut. Zie "De sluit-aanroep" bij
   [Afsluiten en de hash van een versie](#afsluiten-en-de-hash-van-een-versie).
+- `GET /versions/:version`: 60 per minuut, voor elk verzoek aan die route, ook zonder
+  `includeState` of `checkState`. Dat is ruim boven wat de versiegeschiedenis vraagt: één
+  verzoek per herstel.
 
 ## Graceful shutdown in Kubernetes
 
