@@ -15,6 +15,17 @@ build) staan kort onder "Onder de motorkap".
 
 ## [Unreleased]
 
+### Opgelost
+
+* Antwoorden op vragen die niet getoond worden, staan ook niet meer in de
+  JSON-export en in de gegevens die met de PDF meegaan. Koos je bij vraag 12
+  van de DPIA alsnog "Nee", dan ging wat je daar eerder had ingevuld nog mee.
+  In je vragenlijst zelf blijft het bewaard: kies je daar weer "Ja", dan staat
+  het er nog. Na het importeren van een export is het er niet meer.
+* Een antwoord op een vraag die niet getoond wordt, laat geen andere vraag
+  meer verschijnen. Zo bleef in de IAMA de vraag naar de wettelijke grondslag
+  (1.3.4) staan als je bij 1.3.1 alsnog "Ja" koos.
+
 ### Onder de motorkap
 
 * De tests en builds in CI draaien nu op dezelfde Node-versie (26) als
