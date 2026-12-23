@@ -1050,6 +1050,16 @@ describe('AssessmentEditor — comment card at a question', () => {
       wrapper.unmount()
     })
 
+    it('keeps the questions out of a button group, which hides every button after the third', async () => {
+      setThreads('2.1', '2.2', '2.3', '2.4', '2.5')
+      shouldShowTask.mockReturnValue(false)
+      const { wrapper } = await mountWithCard()
+
+      expect(banner(wrapper).findAll('nldd-button')).toHaveLength(5)
+      expect(banner(wrapper).find('nldd-button-group').exists()).toBe(false)
+      wrapper.unmount()
+    })
+
     it('falls back to the field id for a question the schema no longer has', async () => {
       setThreads('7.7')
       taskStore.getInstanceById.mockReturnValue(null)

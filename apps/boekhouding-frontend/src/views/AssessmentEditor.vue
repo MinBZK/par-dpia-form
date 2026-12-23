@@ -34,6 +34,7 @@ import '@nldd/design-system/toolbar'
 import '@nldd/design-system/title'
 import '@nldd/design-system/form-field'
 import '@nldd/design-system/button-group'
+import '@nldd/design-system/container'
 import '@nldd/design-system/popover'
 import ConflictResolutionDialog from '../components/ConflictResolutionDialog.vue'
 import CommentCard from '../components/CommentCard.vue'
@@ -657,7 +658,8 @@ const confirmDelete = async () => {
               text="Opmerkingen bij vragen die nu niet getoond worden"
               supporting-text="Een ander antwoord verbergt deze vragen, of ze hoorden bij een onderdeel dat is verwijderd."
             >
-              <nldd-button-group slot="actions">
+              <!-- Not a button group: that shows three buttons at most. -->
+              <nldd-container layout="wrap" gap="8" list>
                 <nldd-button
                   v-for="field in hiddenCommentFields"
                   :key="field.fieldId"
@@ -668,7 +670,7 @@ const confirmDelete = async () => {
                   :accessible-label="`Opmerkingen bij: ${field.question}`"
                   @click="openCommentCard(field.fieldId, $event.currentTarget, field.question)"
                 ></nldd-button>
-              </nldd-button-group>
+              </nldd-container>
             </nldd-banner>
             <nldd-spacer size="16"></nldd-spacer>
           </template>
