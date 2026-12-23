@@ -77,6 +77,33 @@ describe('applyStateToStores', () => {
 
       expect(taskStore.completedRootTaskIds.dpia).toEqual(new Set(['0', '1']))
     })
+
+    // The server refuses a save that names such a section, so a state that
+    // took one over from a file could never be saved again.
+    it('leaves out a completed section whose id the output schema refuses', () => {
+      taskStore.setActiveNamespace(FormType.IAMA)
+      const deep = `2.${Array.from({ length: 32 }, () => 'a').join('.')}`
+
+      const state = {
+        metadata: { createdAt: '2024-01-01', completedTasks: ['1.0', 'abc', '__proto__', deep, `2.${'a'.repeat(255)}`, 3, null, '2'] },
+        answers: {},
+      } as unknown as AssessmentState
+
+      applyStateToStores(state, taskStore, answerStore)
+
+      expect(taskStore.completedRootTaskIds.iama).toEqual(new Set(['1.0', '2']))
+    })
+
+    it('keeps what was completed when no completed section of the state is valid, or the list is not a list', () => {
+      taskStore.setActiveNamespace(FormType.DPIA)
+      taskStore.completedRootTaskIds.dpia = new Set(['0'])
+
+      for (const completedTasks of [['abc'], 'abc', { length: 1 }]) {
+        applyStateToStores({ metadata: { createdAt: '2024-01-01', completedTasks }, answers: {} } as unknown as AssessmentState, taskStore, answerStore)
+      }
+
+      expect(taskStore.completedRootTaskIds.dpia).toEqual(new Set(['0']))
+    })
   })
 
   describe('full import pipeline: AssessmentOutput → normalize → apply', () => {
