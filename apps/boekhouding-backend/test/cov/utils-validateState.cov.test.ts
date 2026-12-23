@@ -159,6 +159,15 @@ describe('validateState', () => {
     expect(result.valid).toBe(false)
   })
 
+  it('rejects a group with two rows of the same _index, and names the group', () => {
+    const result = validateState(validState({
+      '0.1': answer('x'),
+      '2.1': [{ _index: 0 }, { _index: 2, '2.1.1': answer('x') }],
+      '2.2': [{ _index: 1, '2.2.1': answer('x') }, { _index: 0 }, { _index: 1, '2.2.1': answer('y') }],
+    }))
+    expect(result).toEqual({ valid: false, errors: 'data/answers/2.2 must NOT have rows with the same _index' })
+  })
+
   it('rejects a grouped element with a __proto__ child key', () => {
     // JSON.parse makes __proto__ a real own property (unlike an object literal,
     // where __proto__: sets the prototype). This is how it arrives over HTTP.

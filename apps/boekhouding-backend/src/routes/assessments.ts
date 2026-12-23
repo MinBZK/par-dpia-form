@@ -6,7 +6,8 @@ import { requireAuth } from '../middleware/auth.js'
 import { requireAssessmentAccess } from '../middleware/assessmentAccess.js'
 import { diffStates } from '../utils/diffStates.js'
 import { rebuildState } from '../utils/rebuildState.js'
-import { versionHash } from '../utils/versionHash.js'
+import { stateUrn, versionContent, versionHash } from '../utils/versionHash.js'
+import { canonicalJson } from '../utils/canonicalJson.js'
 import { hasOnlyAllowedImages } from '../utils/imageValidator.js'
 import { validateState } from '../utils/validateState.js'
 import { stripUnknownStateKeys } from '../utils/sanitizeState.js'
@@ -143,6 +144,22 @@ export async function assessmentRoutes(app: FastifyInstance) {
       })
     }
 
+    // The URN names the questionnaire the answers are of. A save does not
+    // bring in the URN of another type of assessment. A stored state that
+    // names one already keeps it until a save names its own: a restore sends
+    // the stored URN back.
+    const urn = stateUrn(strippedState)
+    if (urn !== stateUrn(assessment.cachedState) && !urn?.startsWith(`urn:nl:${assessment.assessmentType}:`)) {
+      request.log.warn({ assessmentId, urn, assessmentType: assessment.assessmentType }, 'Assessment state rejected: URN of another type of assessment')
+      return reply.status(400).type('application/problem+json').send({
+        type: 'https://httpproblems.com/http-status/400',
+        title: 'Ongeldig verzoek',
+        status: 400,
+        detail: 'Deze gegevens horen bij een ander soort assessment.',
+        instance: request.url,
+      })
+    }
+
     const { state: cleanState, dropped: repeated } = dropRepeatedAnswers(strippedState)
     if (repeated.length > 0) {
       request.log.warn(
@@ -182,6 +199,39 @@ export async function assessmentRoutes(app: FastifyInstance) {
       ? diffStates(previousState, cleanState, userId)
       : []
 
+    // Without an edit the content is the same only when the hash says so too.
+    // The list of edits does not compare the URN, and the hash is what goes
+    // out with the revision: content that changes has to raise it. Such a save
+    // takes the path of a save with edits and leaves a line in the log.
+    // A stored state that names no URN gets its first one here: that is no
+    // change of content, and no version comes of it.
+    const sameContent = Boolean(previousState) && edits.length === 0
+      && versionHash(previousState, stateUrn(previousState) ?? stateUrn(cleanState)) === versionHash(cleanState)
+    if (previousState && edits.length === 0 && !sameContent) {
+      // The URN and which rows count as empty can change without an edit. An
+      // answer or a completed section cannot: the edits are how a change gets
+      // into the history, so one they do not hold would be stored without a
+      // trace. That save is refused.
+      const recorded = (state: unknown) => {
+        const { answers, completedTasks } = versionContent(state)
+        return canonicalJson({ answers, completedTasks })
+      }
+      if (recorded(previousState) !== recorded(cleanState)) {
+        request.log.error({ assessmentId }, 'Save changes an answer without an edit to record: nothing is stored')
+        return reply.status(500).type('application/problem+json').send({
+          type: 'https://httpproblems.com/http-status/500',
+          title: 'Interne serverfout',
+          status: 500,
+          detail: 'De wijziging kon niet in de versiegeschiedenis worden vastgelegd en is daarom niet opgeslagen.',
+          instance: request.url,
+        })
+      }
+      request.log.warn(
+        { assessmentId, urnChanged: stateUrn(previousState) !== stateUrn(cleanState) },
+        'Save changes the content without an edit to record',
+      )
+    }
+
     try {
       // No content changes: update cachedState only (saves UI-state like
       // navigation position without creating a new version). No version bump.
@@ -192,7 +242,7 @@ export async function assessmentRoutes(app: FastifyInstance) {
       // alone must NOT mint an empty version row. That is unbounded, so an
       // explicit empty checkpoint must go through forceNewVersion, which is
       // owner-gated above.
-      if (previousState && edits.length === 0 && !forceNewVersion) {
+      if (sameContent && !forceNewVersion) {
         const unchanged = await db
           .update(assessmentInstances)
           .set({ cachedState: cleanState, updatedAt: new Date() })
