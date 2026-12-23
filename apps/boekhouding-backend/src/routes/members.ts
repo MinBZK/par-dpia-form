@@ -14,7 +14,7 @@ const ROLES: ProjectRole[] = ['owner', 'editor', 'commenter', 'viewer']
 export async function memberRoutes(app: FastifyInstance) {
   app.setSchemaErrorFormatter(dutchSchemaErrorFormatter)
 
-  app.addHook('preHandler', requireAuth)
+  app.addHook('preParsing', requireAuth)
 
   // List members of a project
   app.get<{

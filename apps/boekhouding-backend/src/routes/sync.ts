@@ -19,7 +19,7 @@ import { assessmentParams, dutchSchemaErrorFormatter } from '../utils/routeSchem
 export async function syncRoutes(app: FastifyInstance) {
   app.setSchemaErrorFormatter(dutchSchemaErrorFormatter)
 
-  app.addHook('preHandler', requireAuth)
+  app.addHook('preParsing', requireAuth)
 
   // GET /assessments/:assessmentId/sync — lightweight sync signal for polling
   app.get<{
