@@ -35,6 +35,11 @@ Tests draaien tegen een echte Postgres. Zet `TEST_DATABASE_URL`, of laat de defa
 | `RATE_LIMIT_MAX` | `100` | Verzoeken per minuut per IP, per pod - alleen voor verkeer zonder geldig token |
 | `RATE_LIMIT_USER_MAX` | `1000` | Verzoeken per minuut per ingelogde gebruiker, per pod |
 | `SHUTDOWN_DELAY` | `5` | Seconden wachten na SIGTERM voordat de server sluit (zie onder) |
+| `LIVE_ENABLED` | `false` | Zet de websocket-proef op `/api/v1/live` aan. Alleen de letterlijke waarde `true` telt (zie onder) |
+| `LIVE_AUTH_TIMEOUT` | `10` | Seconden waarbinnen een nieuwe live-verbinding moet inloggen. Geclampt op `[1, 60]` |
+| `LIVE_HEARTBEAT_INTERVAL` | `25` | Seconden tussen twee hartslagen als de client er zelf geen kiest. Geclampt op `[1, 300]`. Ongeveer het tempo waarin de echte module straks zelf een bericht stuurt. Wat de ingress tussen twee berichten verdraagt, is wat de proef meet |
+| `LIVE_MAX_MESSAGE_BYTES` | `16384` | Grootste bericht dat een client mag sturen. Geclampt op `[1, 1048576]` |
+| `LIVE_MAX_CONNECTIONS` | `100` | Open live-verbindingen **per pod**, ingelogd of niet. Geclampt op `[1, 10000]` |
 
 Ongeldige/ontbrekende waarden vallen veilig terug op de default.
 
@@ -67,6 +72,111 @@ i.p.v. een grotere pool per pod.
 
 De in-memory rate-limit is per pod: bij meerdere replica's is de effectieve limiet een
 veelvoud van `RATE_LIMIT_MAX` respectievelijk `RATE_LIMIT_USER_MAX`.
+
+## Live-verbinding (proef)
+
+Met `LIVE_ENABLED=true` luistert de backend op `/api/v1/live` naar websockets. Het is
+een proef voor het live samenwerken: alleen inloggen en een hartslag, er gaat geen
+inhoud over de lijn. Staat de vlag uit, dan hangt er niets aan de server en is het pad
+een gewone 404. De module staat in `src/live/liveServer.ts`.
+
+Alleen een verzoek met `Upgrade: websocket` komt bij de module. Elk ander
+upgrade-verzoek, zoals HTTP/2 zonder TLS (`h2c`), blijft een gewoon verzoek voor
+Fastify, net als met de vlag uit.
+
+**Voor de upgrade** controleert de server in deze volgorde het pad (exact
+`/api/v1/live`, anders 404), de `Origin`-header tegen dezelfde lijst als CORS (ontbreekt
+hij of is hij vreemd, dan 403), of de server aan het afsluiten is (503) en of de pod nog
+plek heeft (`LIVE_MAX_CONNECTIONS`, anders 503). Een weigering is een gewoon
+HTTP-antwoord met `application/problem+json`, in dezelfde vorm als de REST-fouten.
+
+Daarna kijkt de websocket-bibliotheek (`ws`) naar de handshake zelf. Een andere methode
+dan GET geeft 405, een ontbrekende of ongeldige `Sec-WebSocket-Key` of
+`Sec-WebSocket-Version` geeft 400. Die antwoorden komen van de bibliotheek: Engels,
+`text/html` en zonder `API-Version`-header.
+
+Let op: een upgrade-verzoek komt niet langs de hooks van Fastify. Helmet, CORS en de
+rate limit zien het dus niet, en daarom doet de module deze controles zelf. Per IP is
+er geen limiet, alleen het maximum per pod.
+
+**Inloggen** gaat via het eerste bericht, nooit via de URL, zodat het token niet in
+toegangslogs belandt. De client stuurt binnen `LIVE_AUTH_TIMEOUT` seconden één
+tekstbericht:
+
+```json
+{ "type": "auth", "token": "<access token>", "heartbeat": 25 }
+```
+
+`heartbeat` is optioneel en mag `0`, `15`, `20`, `25`, `30` of `60` zijn (seconden). Zonder keuze
+geldt `LIVE_HEARTBEAT_INTERVAL`. Het token gaat door dezelfde controle als bij de
+REST-API: handtekening (RS256), issuer, `typ`, `azp` en `exp`. Klopt het, dan
+antwoordt de server met `{ "type": "ready", "heartbeat": 25 }`.
+
+Daar blijft het bij: de proef zoekt geen account op, maakt er geen aan en doet geen
+enkele databasequery. Verbinden kan dus iedereen met een geldig token voor deze realm
+en client, ook wie nog nooit in de app heeft ingelogd en ook wie de REST-API met 403
+of 409 weigert. Dat kan omdat er over de lijn niets gaat. De echte module zoekt het
+account en de rol wel op.
+
+Kan de server de sleutels van Keycloak (de JWKS) niet ophalen, dan valt er geen token
+te controleren en sluit hij met `4401` en "Ongeldig token". De REST-API geeft in dat
+geval een 401 met dezelfde tekst.
+
+**Hartslag.** Daarna stuurt de server elke `heartbeat` seconden een websocket-ping. Een
+client die de vorige ping niet heeft beantwoord, wordt bij de volgende verbroken. Met
+`0` stuurt de server niets: zo meet je hoe lang een stille verbinding open blijft.
+
+**Sluitcodes** die de server zelf geeft:
+
+| Code | Wanneer |
+|---|---|
+| `4401` | Het inlogbericht klopt niet van vorm of het token is geweigerd. De reden is dezelfde tekst als de REST-fout, nooit iets uit het token |
+| `4408` | Er kwam binnen `LIVE_AUTH_TIMEOUT` geen inlogbericht |
+| `1008` | Een tweede bericht, na het inloggen of terwijl het token nog wordt gecontroleerd. De proef verwacht er maar één |
+| `1009` | Een bericht groter dan `LIVE_MAX_MESSAGE_BYTES` |
+| `1002`, `1007` | Van de websocket-bibliotheek zelf: een frame dat niet aan het protocol voldoet, of tekst die geen geldige UTF-8 is |
+| `1012` | De server sluit af (rollout of herstart) |
+| `1000` | De verbinding bestaat twee uur, met de reden `Maximale duur bereikt`. De proef controleert het token na het inloggen niet opnieuw, dus dit is de bovengrens. De statuspagina herkent deze sluiting aan de reden |
+
+Een geweigerde `Origin`, een geweigerde login en een volle pod geven elk één regel op
+`warn`, zonder token en zonder inhoud van berichten. Bij een geweigerde `Origin` is dat
+`Live: upgrade refused, origin not allowed`, met in `origin` wat de browser stuurde en in
+`allowed` de lijst die de server hanteert. De statuspagina noemt die regel letterlijk.
+
+Bij `1002`, `1007` en `1009` staat er een regel op `warn` met de fout van de
+bibliotheek: `Live: websocket error`.
+
+Elke verbinding die eindigt geeft één regel op `info`, `Live: connection closed`:
+
+| Veld | Betekenis |
+|---|---|
+| `code` | De sluitcode zoals de server die ontving. `1006` betekent dat er geen sluitbericht binnenkwam |
+| `closedBy` | `server`: de server begon de sluiting of kapte de verbinding af. `client`: het sluitbericht kwam van de client. `dropped`: de verbinding viel weg zonder sluitbericht, dus de client verdween of iets ertussen (het netwerk, de ingress) verbrak hem |
+| `durationMs` | Hoe lang de verbinding open was, vanaf de upgrade |
+| `heartbeat` | De hartslag in seconden waarmee is ingelogd. Ontbreekt als er niet is ingelogd |
+
+Er staat niets in dat zegt wiens verbinding het was. `server` met code `1006` betekent
+dat de server zelf afkapte: een ping of een sluitbericht bleef onbeantwoord, of er ging
+een `Live: websocket error` aan vooraf. Leg deze regel naast het logboek van de
+statuspagina. Samen laten ze zien aan welke kant een verbinding wegviel.
+
+De toegestane origins zijn `CORS_ORIGIN`, als die leeg is `PUBLIC_HOST`, en anders
+`http://localhost:5174`. Wie de app via een ander adres opent dan daar staat, merkt dat
+alleen aan de live-verbinding: de REST-routes vraagt de pagina op via haar eigen host
+(de ingress, of lokaal de proxy van Vite), en zo'n verzoek van dezelfde herkomst heeft
+CORS niet nodig. Zie `docs/deployment.md`, "De herkomst van de pagina".
+
+**Afsluiten.** Vanaf `beginShutdown()` (SIGTERM) weigert de server nieuwe upgrades met
+503. Bij `app.close()` krijgt elke open verbinding sluitcode `1012`. Een client die dat
+binnen twee seconden niet beantwoordt, wordt verbroken, zodat het afsluiten nooit op een
+stille client blijft wachten.
+
+**Wat de proef nog niet begrenst.** Er is geen maximum per persoon en geen kleiner
+maximum voor verbindingen die nog niet zijn ingelogd. Eén account kan dus alle plekken
+van een pod (`LIVE_MAX_CONNECTIONS`) twee uur bezet houden, en wie niet inlogt houdt ze
+vol met ongeveer negen nieuwe verbindingen per seconde. Een client die na een geweigerde
+login blijft sturen, wordt pas na de twee seconden bedenktijd afgekapt. Beide horen bij
+de volgende stap. Tot die tijd hoort de vlag alleen op een preview aan te staan.
 
 ## Rate limit: per gebruiker, anders per IP
 
