@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, afterEach, beforeEach, vi } from 'vitest'
 import type { FastifyInstance } from 'fastify'
 import { buildApp } from '../../src/app.js'
 import { getJwks } from '../helpers/testContext.js'
@@ -41,6 +41,10 @@ beforeEach(async () => {
   await truncateAll(process.env.DATABASE_SERVER_FULL!)
 })
 
+afterEach(() => {
+  vi.restoreAllMocks()
+})
+
 describe('requireAuth — Authorization header guard', () => {
   it('returns 401 problem+json when the Authorization header is absent', async () => {
     const res = await getProjects()
@@ -79,6 +83,25 @@ describe('requireAuth — token verification', () => {
     const res = await getProjects(authHeader(t))
     expect(res.statusCode).toBe(401)
     expect(res.json()).toMatchObject({ detail: 'Token is niet bedoeld voor deze applicatie' })
+  })
+
+  it('returns 401 for a token without an exp claim, however valid its signature', async () => {
+    const res = await getProjects(authHeader(await token({ sub: randomUUID(), expiresIn: null })))
+    expect(res.statusCode).toBe(401)
+    expect(res.json()).toMatchObject({ detail: 'Ongeldig token' })
+  })
+
+  it('returns 401 for a token signed with another algorithm, even with a key the realm publishes', async () => {
+    const res = await getProjects(authHeader(await token({ sub: randomUUID(), alg: 'PS256' })))
+    expect(res.statusCode).toBe(401)
+    expect(res.json()).toMatchObject({ detail: 'Ongeldig token' })
+  })
+
+  it('checks the signature once per request, although the rate limiter and requireAuth both ask', async () => {
+    const verify = vi.spyOn(crypto.subtle, 'verify')
+    const res = await getProjects(authHeader(await token({ sub: randomUUID() })))
+    expect(res.statusCode).toBe(200)
+    expect(verify).toHaveBeenCalledTimes(1)
   })
 
   it('accepts any azp when no audience is configured (audience falsy branch)', async () => {
