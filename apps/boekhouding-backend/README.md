@@ -262,7 +262,9 @@ dezelfde inhoud uit komt:
 Bij een versie zonder hash is de uitkomst `null`. Een verschil komt voor bij geschiedenis van
 vóór deze release, waarin een wijzigingsregel kan ontbreken. Met de opgeslagen antwoorden is
 dan niets mis, maar het herstellen van die versie kan op een antwoord afwijken. In het log
-staat dan `Rebuilt version does not match its content hash`, op niveau `info`.
+staat dan `Rebuilt version does not match its content hash`, op niveau `info`. De
+versiegeschiedenis doet deze controle als iemand de details van een versie opent, en meldt een
+verschil daar.
 
 ### Tijdens een uitrol
 
@@ -327,8 +329,8 @@ Deze kopie telt:
    lengte is dat de laatste op alfabet.
 
 Bij opslaan en aanmaken bewaart de server alleen die kopie. Hij weigert de opslag niet, want
-de versiegeschiedenis kan zelf zo'n dubbel antwoord sturen: als iemand eerst een hele versie
-herstelt en daarna één antwoord. In het log komt een regel met `held an answer more than
+een tabblad van vóór deze release kan zelf zo'n dubbel antwoord sturen: als iemand eerst een
+hele versie herstelt en daarna één antwoord. In het log komt een regel met `held an answer more than
 once`, met het aantal weggelaten kopieën en de plek van de eerste twintig. Het antwoord zelf
 staat er niet in.
 
@@ -349,6 +351,7 @@ assessment-core. `test/answersByIdConformance.test.ts` bewaakt dat ze hetzelfde 
   volgorde wel.
 - **Rijen met hetzelfde nummer** gelden als één rij, waarin een later antwoord een eerder
   vervangt. Ze kunnen nog in oudere gegevens staan. Een nieuwe opslag ermee krijgt een 400.
+  Daarom voegt de versiegeschiedenis ze samen voordat ze iets herstelt.
 
 ### Een versie herbouwen
 
@@ -418,7 +421,8 @@ intussen gewoon kunnen lezen en opslaan. Daarom heeft een herbouw grenzen. Ze st
 Gaat een versie over een grens, dan geeft `GET /versions/:version` met `includeState=true` of
 `checkState=true` een 422, en nooit een halve inhoud. Bij `time` zegt de melding dat een latere
 poging kan slagen. In het log staat `Version has too long a history to rebuild` (`warn`). De
-versielijst en de versie zonder inhoud blijven werken.
+versielijst en de versie zonder inhoud blijven werken. De versiegeschiedenis toont de melding
+van de server en zegt dat je nog wel een los antwoord kunt herstellen.
 
 De regels komen in porties binnen. Een portie eindigt bij 500 regels of 16 MiB. Regels van
 één opslag waarvan de volgorde niet uitmaakt, blijven bij elkaar.
@@ -629,7 +633,8 @@ vorm als bij de algemene limiet.
 
 - `POST /versions/_close`: 20 per minuut, zie [De sluit-aanroep](#de-sluit-aanroep).
 - `GET /versions/:version`: 60 per minuut, ook zonder `includeState` of `checkState`. De
-  versiegeschiedenis doet één verzoek per herstel.
+  versiegeschiedenis doet één verzoek per versie waarvan iemand de details opent, en één per
+  herstel.
 
 ## Graceful shutdown in Kubernetes
 
