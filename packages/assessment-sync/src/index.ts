@@ -1,0 +1,36 @@
+export {
+  ANSWER_KEY_PATTERN,
+  MAX_INDEX_DIGITS,
+  MAX_KEY_LENGTH,
+  TASK_ID_PATTERN,
+  answerAddress,
+  editFieldKey,
+  instanceAddress,
+  parseAnswerAddress,
+  parseInstanceAddress,
+  taskIdOf,
+} from './address.js'
+export type { ParsedAnswerAddress, Row } from './address.js'
+export { changesOf } from './changes.js'
+export { checkDoc, orphansOf } from './check.js'
+export { InvalidAddressError, InvalidStateError, MalformedDocError } from './errors.js'
+export { LAYOUT_VERSION, answerText, readAnswer } from './layout.js'
+export { diffText } from './text.js'
+export { OUTPUT_SCHEMA_URL, applyStateToDoc, docFromState, stateFromDoc } from './translate.js'
+export type { ReadOptions, TranslateOptions } from './translate.js'
+export type {
+  Answer,
+  AnswerRead,
+  AnswerValue,
+  AssessmentState,
+  DocChanges,
+  DocProblem,
+  DocProblemKind,
+  GroupedAnswers,
+  ImageValue,
+  IndexedGroupElement,
+  IsText,
+  Json,
+  TextChange,
+} from './types.js'
+export { addInstance, removeAnswer, removeInstance, setCompleted, setText, setValue } from './write.js'

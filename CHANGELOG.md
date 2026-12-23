@@ -25,6 +25,10 @@ build) staan kort onder "Onder de motorkap".
   Playwright 1.66, marked 18.4.2, pyyaml 6.0.5, zad-actions 4.5.1).
 * De markdown-renderer van de verdwenen leesweergave is opgeruimd. De
   PDF-export verandert niet.
+* Voorbereiding op tegelijk werken in één invulhulp: een nieuw intern pakket
+  (`packages/assessment-sync`) vertaalt een assessment naar een document
+  waarin wijzigingen van meerdere mensen per veld samenkomen, en weer terug.
+  Het pakket wordt nog nergens gebruikt, dus er verandert nu niets.
 
 ## [2026.12.18]
 
