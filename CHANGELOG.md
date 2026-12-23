@@ -15,6 +15,23 @@ build) staan kort onder "Onder de motorkap".
 
 ## [Unreleased]
 
+### Toegevoegd
+
+* Je ziet tijdens het invullen of je antwoorden zijn opgeslagen. Boven de
+  vragen staat een regel met de opslagstatus. In de samenwerkomgeving staat
+  er "Opgeslagen", met het tijdstip erbij zodra er sinds het openen iets is
+  opgeslagen ("Opgeslagen om 14:32"). Duurt opslaan langer dan een seconde,
+  dan staat er "Wordt opgeslagen...". "Nog niet opgeslagen" staat er als
+  opslaan blijft mislukken, als je moet kiezen tussen jouw waarde en die van
+  een collega, als je bent uitgelogd terwijl er nog een wijziging wacht en
+  als het formulier niet kon worden geladen. Wie alleen mag meelezen of
+  opmerkingen plaatsen, ziet "Alleen lezen". In het standalone formulier
+  (zonder account) staat er "Opgeslagen in deze browser".
+* Lukt opslaan in het standalone formulier niet, bijvoorbeeld omdat de opslag
+  van je browser vol is, dan staat er "Nog niet opgeslagen" en krijg je een
+  melding met het advies om je antwoorden als PDF of JSON te exporteren.
+  Eerder ging dat ongemerkt mis.
+
 ### Opgelost
 
 * De waarschuwing voor niet-opgeslagen wijzigingen bij het sluiten van een
