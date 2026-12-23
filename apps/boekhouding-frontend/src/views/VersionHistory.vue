@@ -7,6 +7,7 @@ import '@nldd/design-system/banner'
 import '@nldd/design-system/box'
 import '@nldd/design-system/simple-section'
 import '@nldd/design-system/tag'
+import '@nldd/design-system/text'
 import '@nldd/design-system/button'
 import '@nldd/design-system/container'
 import '@nldd/design-system/form-field'
@@ -63,7 +64,7 @@ const canRestore = computed(() => role.value === 'owner')
 // Expandable diff state
 const expandedVersion = ref<number | null>(null)
 const diffLoading = ref(false)
-type DiffField = { fieldId: string; label: string; groupLabel?: string; editType?: string; oldValue: string; newValue: string; rawOldValue?: unknown; oldTimestamp?: string; originVersion?: number; canRestore: boolean }
+type DiffField = { fieldId: string; label: string; groupLabel?: string; editType?: string; oldValue: string; newValue: string; rawOldValue?: unknown; oldTimestamp?: string; originVersion?: number; authors: string[]; canRestore: boolean }
 type RestoreTarget = Pick<DiffField, 'fieldId' | 'label' | 'editType' | 'rawOldValue' | 'originVersion'>
 
 const diffFields = ref<DiffField[]>([])
@@ -340,6 +341,8 @@ async function announceLoaded() {
     loadStatusRef.value!.focus()
   }
 }
+
+const nameList = new Intl.ListFormat('nl', { type: 'conjunction' })
 
 const formatDate = (dateStr: string) =>
   new Date(dateStr).toLocaleString('nl-NL', {
@@ -663,26 +666,31 @@ function mapEditsToDiffFields(
     edit.editType !== 'task_instance_remove',
   )
 
-  const collapsed = new Map<string, { editType: string; fieldId: string; oldValue: unknown; newValue: unknown }>()
+  const collapsed = new Map<string, { editType: string; fieldId: string; oldValue: unknown; newValue: unknown; authors: Map<string, string> }>()
   for (const edit of relevant) {
     const dotId = toDotFieldId(edit.fieldId)
-    const existing = collapsed.get(dotId)
-    if (existing) {
+    let field = collapsed.get(dotId)
+    if (field) {
       // Keep original oldValue, update newValue to latest
-      existing.newValue = edit.newValue
+      field.newValue = edit.newValue
     } else {
-      collapsed.set(dotId, {
+      field = {
         editType: edit.editType,
         fieldId: edit.fieldId,
         oldValue: edit.oldValue,
         newValue: edit.newValue,
-      })
+        authors: new Map(),
+      }
+      collapsed.set(dotId, field)
     }
+    // Keyed by user, so that two people with the same name both count.
+    if (edit.editedByName) field.authors.set(edit.editedBy, edit.editedByName)
   }
 
   const result: DiffField[] = []
 
   for (const [dotId, edit] of collapsed) {
+    const authors = [...edit.authors.values()]
     // Instance added/removed: both values are null, so handle before the no-change check
     if (edit.editType === 'instance_added' || edit.editType === 'instance_removed') {
       const parsed = parseFieldUrn(edit.fieldId)
@@ -703,6 +711,7 @@ function mapEditsToDiffFields(
         newValue: added ? (formattedFields || '<em>Toegevoegd</em>') : '<em>Verwijderd</em>',
         rawOldValue: added ? null : edit.oldValue,
         originVersion,
+        authors,
         canRestore: true,
       })
       continue
@@ -726,6 +735,7 @@ function mapEditsToDiffFields(
         newValue: edit.newValue === true ? 'Voltooid' : 'Niet voltooid',
         rawOldValue: edit.oldValue,
         originVersion,
+        authors,
         canRestore: true,
       })
       continue
@@ -741,6 +751,7 @@ function mapEditsToDiffFields(
       newValue: formatValue(edit.newValue, options),
       rawOldValue: edit.oldValue,
       originVersion,
+      authors,
       canRestore: true,
     })
   }
@@ -794,7 +805,7 @@ function mapEditsToDiffFields(
               </span>
               <span role="cell" class="version-col--nr">{{ version.version }}</span>
               <span role="cell" class="version-col--date">{{ formatDate(version.updatedAt) }}</span>
-              <span role="cell" class="version-col--who">{{ version.createdByName }}</span>
+              <span role="cell" class="version-col--who">{{ nameList.format(version.authorNames?.length ? version.authorNames : [version.createdByName]) }}</span>
               <span role="cell" class="version-col--desc">
                 <button
                   v-if="canEdit && version.changeDescription"
@@ -862,6 +873,7 @@ function mapEditsToDiffFields(
                         <nldd-container padding="8" gap="4" class="diff-value">
                           <nldd-tag class="diff-value__label" size="sm" color="success" text="Wordt"></nldd-tag>
                           <span v-html="field.newValue.replace(/\n/g, '<br>')"></span>
+                          <nldd-text v-if="field.authors.length" size="xs" :text="`Gewijzigd door ${nameList.format(field.authors)}`"></nldd-text>
                         </nldd-container>
                       </nldd-box>
                     </nldd-container>

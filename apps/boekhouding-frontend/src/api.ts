@@ -158,6 +158,9 @@ export interface AssessmentVersion {
   previousVersion?: number | null
   createdBy: string
   createdByName: string
+  // Everyone who wrote into the version, the one who opened it first. Only the
+  // version list has it, and a server of the previous release does not send it.
+  authorNames?: string[]
   createdAt: string
   updatedAt: string
   changeDescription: string | null
@@ -171,6 +174,8 @@ export interface VersionEdit {
   oldValue: unknown
   newValue: unknown
   editedBy: string
+  // Absent from a server of the previous release.
+  editedByName?: string
   editedAt: string
   version: number
 }
