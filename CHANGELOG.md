@@ -105,6 +105,8 @@ build) staan kort onder "Onder de motorkap".
 
 ### Onder de motorkap
 
+* CI opent de invulhulp zonder account nu na elke build in een browser en
+  controleert of het formulier start.
 * Staat een antwoord uit een rij twee keer in wat wordt opgeslagen, in de rij
   en nog eens los ernaast, dan bewaart de server alleen het antwoord uit de
   rij. De versiegeschiedenis en het scherm lezen zo'n antwoord op dezelfde
