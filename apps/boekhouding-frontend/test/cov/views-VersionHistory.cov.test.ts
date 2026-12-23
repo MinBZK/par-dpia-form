@@ -348,6 +348,31 @@ describe('VersionHistory — version list rendering', () => {
     expect(wrapper.text()).toMatch(/maart/)
   })
 
+  it('names everyone who worked on a version, the one who opened it first', async () => {
+    apiVersions.mockResolvedValue([
+      { id: 'v3', version: 3, createdByName: 'Noor Bakker', authorNames: ['Noor Bakker', 'Sam de Vries', 'Ömer Çelik'], updatedAt: '2026-03-21T12:00:00Z', changeDescription: null },
+      { id: 'v2', version: 2, createdByName: 'Sam de Vries', authorNames: ['Sam de Vries', 'Noor Bakker'], updatedAt: '2026-03-20T12:00:00Z', changeDescription: null },
+      { id: 'v1', version: 1, createdByName: 'Sam de Vries', authorNames: ['Sam de Vries'], updatedAt: '2026-03-19T12:00:00Z', changeDescription: null },
+    ])
+    const wrapper = mountView()
+    await flushPromises()
+
+    const who = wrapper.findAll('[role="cell"].version-col--who').map((cell) => cell.text())
+    expect(who).toEqual(['Noor Bakker, Sam de Vries en Ömer Çelik', 'Sam de Vries en Noor Bakker', 'Sam de Vries'])
+  })
+
+  it('names the one who opened the version when the server sends no list of authors', async () => {
+    apiVersions.mockResolvedValue([
+      { id: 'v2', version: 2, createdByName: 'Noor Bakker', updatedAt: '2026-03-20T12:00:00Z', changeDescription: null },
+      { id: 'v1', version: 1, createdByName: 'Sam de Vries', authorNames: [], updatedAt: '2026-03-19T12:00:00Z', changeDescription: null },
+    ])
+    const wrapper = mountView()
+    await flushPromises()
+
+    const who = wrapper.findAll('[role="cell"].version-col--who').map((cell) => cell.text())
+    expect(who).toEqual(['Noor Bakker', 'Sam de Vries'])
+  })
+
   it('shows toggle button only for versions above 1', async () => {
     apiVersions.mockResolvedValue([
       { id: 'v2', version: 2, createdByName: 'A', updatedAt: '2026-01-02T10:00:00Z', changeDescription: null },
@@ -1115,6 +1140,59 @@ describe('VersionHistory — mapEditsToDiffFields branches', () => {
       { id: 'e2', fieldId: 'dpia.2.1', editType: 'task_instance_remove', oldValue: { x: 1 }, newValue: null, editedBy: 'sam@example.com', editedAt: 't', version: 2 },
     ])
     expect(wrapper.text()).toContain('Geen inhoudelijke wijzigingen gevonden.')
+  })
+
+  // Per changed field the line under "Wordt" that names who changed it.
+  function changedBy(wrapper: ReturnType<typeof mountView>) {
+    return wrapper.findAll('.diff-row').map((row) => row.find('.diff-new nldd-text').attributes('text'))
+  }
+
+  it('names per field who changed it', async () => {
+    const wrapper = await expandWithEdits([
+      { id: 'e1', fieldId: 'dpia.1.1', editType: 'answer_change', oldValue: { value: 'A' }, newValue: { value: 'B' }, editedBy: 'u-sam', editedByName: 'Sam de Vries', editedAt: 't1', version: 2 },
+      { id: 'e2', fieldId: 'dpia.1.2', editType: 'answer_change', oldValue: { value: 'C' }, newValue: { value: 'D' }, editedBy: 'u-noor', editedByName: 'Noor Bakker', editedAt: 't2', version: 2 },
+    ])
+    expect(changedBy(wrapper)).toEqual(['Gewijzigd door Sam de Vries', 'Gewijzigd door Noor Bakker'])
+  })
+
+  it('names everyone who changed the same field, each once, in the order they first did', async () => {
+    const wrapper = await expandWithEdits([
+      { id: 'e1', fieldId: 'dpia.1.1', editType: 'answer_change', oldValue: { value: 'A' }, newValue: { value: 'B' }, editedBy: 'u-noor', editedByName: 'Noor Bakker', editedAt: 't1', version: 2 },
+      { id: 'e2', fieldId: 'dpia.1.1', editType: 'answer_change', oldValue: { value: 'B' }, newValue: { value: 'C' }, editedBy: 'u-sam', editedByName: 'Sam de Vries', editedAt: 't2', version: 2 },
+      { id: 'e3', fieldId: 'dpia.1.1', editType: 'answer_change', oldValue: { value: 'C' }, newValue: { value: 'D' }, editedBy: 'u-noor', editedByName: 'Noor Bakker', editedAt: 't3', version: 2 },
+      { id: 'e4', fieldId: 'dpia.1.1', editType: 'answer_change', oldValue: { value: 'D' }, newValue: { value: 'E' }, editedBy: 'u-omer', editedByName: 'Ömer Çelik', editedAt: 't4', version: 2 },
+    ])
+    expect(wrapper.findAll('.diff-row').length).toBe(1)
+    expect(changedBy(wrapper)).toEqual(['Gewijzigd door Noor Bakker, Sam de Vries en Ömer Çelik'])
+  })
+
+  it('keeps two people with the same name apart', async () => {
+    const wrapper = await expandWithEdits([
+      { id: 'e1', fieldId: 'dpia.1.1', editType: 'answer_change', oldValue: { value: 'A' }, newValue: { value: 'B' }, editedBy: 'u-1', editedByName: 'Sam de Vries', editedAt: 't1', version: 2 },
+      { id: 'e2', fieldId: 'dpia.1.1', editType: 'answer_change', oldValue: { value: 'B' }, newValue: { value: 'C' }, editedBy: 'u-2', editedByName: 'Sam de Vries', editedAt: 't2', version: 2 },
+    ])
+    expect(changedBy(wrapper)).toEqual(['Gewijzigd door Sam de Vries en Sam de Vries'])
+  })
+
+  it('names who completed a section and who added or removed a row', async () => {
+    const wrapper = await expandWithEdits([
+      { id: 'e1', fieldId: 'urn:nl:dpia:3.0?=task_id=completed.3', editType: 'section_complete', oldValue: false, newValue: true, editedBy: 'u-sam', editedByName: 'Sam de Vries', editedAt: 't1', version: 2 },
+      { id: 'e2', fieldId: 'urn:nl:dpia:3.0?=task_id=2.1&task_index=1', editType: 'instance_added', oldValue: null, newValue: {}, editedBy: 'u-noor', editedByName: 'Noor Bakker', editedAt: 't2', version: 2 },
+      { id: 'e3', fieldId: 'urn:nl:dpia:3.0?=task_id=2.1&task_index=0', editType: 'instance_removed', oldValue: {}, newValue: null, editedBy: 'u-omer', editedByName: 'Ömer Çelik', editedAt: 't3', version: 2 },
+    ])
+    expect(changedBy(wrapper)).toEqual([
+      'Gewijzigd door Sam de Vries',
+      'Gewijzigd door Noor Bakker',
+      'Gewijzigd door Ömer Çelik',
+    ])
+  })
+
+  it('names nobody when the server sends no names with the changes', async () => {
+    const wrapper = await expandWithEdits([
+      { id: 'e1', fieldId: 'dpia.1.1', editType: 'answer_change', oldValue: { value: 'A' }, newValue: { value: 'B' }, editedBy: 'u-sam', editedAt: 't1', version: 2 },
+    ])
+    expect(wrapper.findAll('.diff-row').length).toBe(1)
+    expect(wrapper.find('.diff-new nldd-text').exists()).toBe(false)
   })
 })
 
@@ -2296,6 +2374,7 @@ describe('VersionHistory — remaining branch coverage', () => {
         newValue: 'nieuw',
         oldTimestamp: '20 maart 2026',
         originVersion: 1,
+        authors: [],
         canRestore: true,
       },
     ]
