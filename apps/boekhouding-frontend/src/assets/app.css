@@ -219,6 +219,12 @@ nldd-card p {
   padding: 0.25rem 0.5rem 0.5rem;
 }
 
+/* A hash is 64 characters without a space, so on a narrow screen it has no
+   place to break by itself. */
+.version-hash {
+  overflow-wrap: anywhere;
+}
+
 .diff-description {
   margin: 0 0 0.75rem;
   font-size: var(--primitives-font-size-80, 0.875rem);
