@@ -15,12 +15,23 @@ build) staan kort onder "Onder de motorkap".
 
 ## [Unreleased]
 
+### Gewijzigd
+
+* De formulieren "Nieuw project" en "Lid toevoegen" gebruiken de meldingen
+  van het design system: een leeg veld meldt "Dit veld is verplicht.". Een
+  projectnaam langer dan 200 tekens wordt nu al bij het veld tegengehouden,
+  in plaats van met een foutmelding na het versturen.
+
 ### Onder de motorkap
 
 * De tests en builds in CI draaien nu op dezelfde Node-versie (26) als
   productie. Een controle voorkomt dat die twee weer uit elkaar lopen.
 * pnpm wordt nu geïnstalleerd vanuit een lockfile met een gecontroleerde
   hash, in CI en in de containers. Dependabot houdt de versie bij.
+* De browsertests (`tests/e2e`) draaien bij elke pull request in CI tegen
+  een volledige stack, met een nieuwe test voor de twee formulieren.
+* De Keycloak-realm voor ontwikkeling zet `email_verified` weer in het token,
+  zodat inloggen op een vers opgezette stack werkt.
 * Diverse dependency-updates (o.a. Vite 8.4.4, vue-router 5.7, Fastify 5.12.10,
   Playwright 1.66, marked 18.4.2, pyyaml 6.0.5, zad-actions 4.5.1).
 * De markdown-renderer van de verdwenen leesweergave is opgeruimd. De
