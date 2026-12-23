@@ -711,14 +711,6 @@ const confirmDelete = async () => {
     text="Weet je zeker dat je deze assessment wilt verwijderen?"
     @close="deleteModalOpen = false; deleteConfirmInput = ''"
   >
-    <p>De assessment <strong>{{ displayName }}</strong> wordt permanent verwijderd. Alle ingevulde antwoorden en versiegeschiedenis gaan verloren. Deze actie kan niet ongedaan worden gemaakt.</p>
-    <p>Typ <strong>VERWIJDEREN</strong> om te bevestigen</p>
-    <nldd-text-field
-      accessible-label="Typ VERWIJDEREN om te bevestigen"
-      :value="deleteConfirmInput"
-      @input="onDeleteConfirmInput"
-    ></nldd-text-field>
-
     <!-- The safe way out is the primary action; the destructive action is the
          secondary one (NLDD design guideline). -->
     <nldd-button slot="actions" appearance="primary" text="Annuleer"
@@ -726,6 +718,13 @@ const confirmDelete = async () => {
     <nldd-button slot="actions" appearance="destructive" text="Assessment verwijderen"
       :disabled="deleteConfirmInput !== 'VERWIJDEREN' || undefined"
       @click="confirmDelete"></nldd-button>
+    <p>De assessment <strong>{{ displayName }}</strong> wordt permanent verwijderd. Alle ingevulde antwoorden en versiegeschiedenis gaan verloren. Deze actie kan niet ongedaan worden gemaakt.</p>
+    <p>Typ <strong>VERWIJDEREN</strong> om te bevestigen</p>
+    <nldd-text-field
+      accessible-label="Typ VERWIJDEREN om te bevestigen"
+      :value="deleteConfirmInput"
+      @input="onDeleteConfirmInput"
+    ></nldd-text-field>
   </nldd-modal-dialog>
   </div>
 </template>
