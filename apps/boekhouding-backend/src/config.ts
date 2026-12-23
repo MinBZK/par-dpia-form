@@ -90,22 +90,36 @@ export const config = {
   // under terminationGracePeriodSeconds (30s by default).
   shutdownDelay: parseNonNegativeInt(process.env.SHUTDOWN_DELAY, 5, 60),
   // Websocket endpoint /api/v1/live, off unless LIVE_ENABLED is exactly 'true'.
-  // For now it is a probe: login and a heartbeat, no content. authTimeout and
-  // heartbeatInterval are in SECONDS. The heartbeat is a websocket ping, and a
-  // client that leaves one unanswered is cut off at the next. A client may ask
-  // for another interval at login, this is the one it gets when it does not:
-  // about the pace at which the real module will send an application message.
-  // What the ingress tolerates between two frames is what the probe measures.
-  // maxMessageBytes only has to fit the login message with its access token.
-  // maxConnections is per pod and counts every open socket, logged in or not:
-  // an upgrade request never passes the rate limiter, so this is what bounds
-  // them.
+  // An upgrade request never passes the rate limiter above, so the limits
+  // here are the only ones a connection meets. All of them are per pod.
+  // authTimeout, pingInterval and heartbeatInterval are in SECONDS.
+  // - pingInterval: websocket pings. A client that leaves one unanswered is
+  //   cut off at the next, and Hocuspocus drops a connection it has not heard
+  //   from for 60 seconds, so two pings have to fit in that.
+  // - heartbeatInterval: the `heartbeat` signal to every open document. The
+  //   Hocuspocus provider reconnects by itself after 30 seconds without a
+  //   message, and a websocket ping does not count as one in a browser.
+  // - maxMessageBytes: no assessment content travels yet. The largest message
+  //   is the login with its access token.
+  // - maxConnections counts every open socket, logged in or not.
+  // - maxConnectsPerIp is per minute and counts upgrades. People of one
+  //   organisation share an address, so it has to fit a whole office that
+  //   reconnects after a rollout.
+  // - maxLoginsPerUser is per minute. A login costs two queries on the pool
+  //   REST uses too, and this is what bounds them.
   live: {
     enabled: process.env.LIVE_ENABLED === 'true',
     authTimeout: parsePositiveInt(process.env.LIVE_AUTH_TIMEOUT, 10, 60),
-    heartbeatInterval: parsePositiveInt(process.env.LIVE_HEARTBEAT_INTERVAL, 25, 300),
-    maxMessageBytes: parsePositiveInt(process.env.LIVE_MAX_MESSAGE_BYTES, 16 * 1024, 1024 * 1024),
-    maxConnections: parsePositiveInt(process.env.LIVE_MAX_CONNECTIONS, 100, 10000),
+    pingInterval: parsePositiveInt(process.env.LIVE_PING_INTERVAL, 25, 30),
+    heartbeatInterval: parsePositiveInt(process.env.LIVE_HEARTBEAT_INTERVAL, 20, 25),
+    maxMessageBytes: parsePositiveInt(process.env.LIVE_MAX_MESSAGE_BYTES, 64 * 1024, 1024 * 1024),
+    maxMessagesPerMinute: parsePositiveInt(process.env.LIVE_MAX_MESSAGES_PER_MINUTE, 600, 100000),
+    maxConnections: parsePositiveInt(process.env.LIVE_MAX_CONNECTIONS, 500, 10000),
+    maxConnectionsPerUser: parsePositiveInt(process.env.LIVE_MAX_CONNECTIONS_PER_USER, 10, 1000),
+    maxConnectionsPerDocument: parsePositiveInt(process.env.LIVE_MAX_CONNECTIONS_PER_DOCUMENT, 50, 10000),
+    maxUnauthenticatedPerIp: parsePositiveInt(process.env.LIVE_MAX_UNAUTHENTICATED_PER_IP, 50, 10000),
+    maxConnectsPerIp: parsePositiveInt(process.env.LIVE_MAX_CONNECTS_PER_IP, 600, 100000),
+    maxLoginsPerUser: parsePositiveInt(process.env.LIVE_MAX_LOGINS_PER_USER, 60, 10000),
   },
   cors: {
     origin: corsOrigin,

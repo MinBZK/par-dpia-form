@@ -1,64 +1,233 @@
 import { STATUS_CODES, type IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
 import type { FastifyInstance } from 'fastify'
-import { WebSocket, WebSocketServer, type RawData, type ServerOptions } from 'ws'
+import proxyAddr from '@fastify/proxy-addr'
+import {
+  Hocuspocus,
+  IncomingMessage as HocuspocusFrame,
+  MessageType,
+  OutgoingMessage,
+  type Connection,
+} from '@hocuspocus/server'
+import { eq } from 'drizzle-orm'
+import { WebSocket, WebSocketServer, type ServerOptions } from 'ws'
+import { db } from '../db/connection.js'
+import { users } from '../db/schema.js'
+import { findAssessmentAccess } from '../middleware/assessmentAccess.js'
 import { verifyAccessToken } from '../middleware/auth.js'
+import type { ProjectRole } from '../middleware/projectAccess.js'
+import { createRateCounter } from './limits.js'
+import {
+  createPresenceRegistry,
+  filterPresence,
+  type PresenceConnection,
+  type PresenceLimits,
+  type PresenceRegistry,
+  type PresenceUser,
+} from './presence.js'
 
 export const LIVE_PATH = '/api/v1/live'
 
-// Well inside what is left of the Kubernetes grace period after SHUTDOWN_DELAY.
-export const LIVE_CLOSE_GRACE_MS = 2000
+// What follows from the protocol and the shutdown sequence, not from the load.
+// Options rather than settings, so tests can shorten them.
+export const LIVE_TIMINGS = {
+  // How long a client gets to answer a close frame before it is cut off. With
+  // destroyTimeoutMs it has to fit in what is left of the Kubernetes grace
+  // period after SHUTDOWN_DELAY.
+  closeGraceMs: 2000,
+  // hocuspocus.destroy() has no deadline of its own.
+  destroyTimeoutMs: 2000,
+  // Hocuspocus closes a logged-in connection it has not heard from for this
+  // long. A pong counts as a sign of life.
+  idleTimeoutMs: 60_000,
+  // The frontend only fetches a new token when its own has under 30 seconds
+  // left (useAuth.getToken). Asked earlier, it answers with the same token.
+  tokenRefreshLeadMs: 20_000,
+  tokenRetryMinMs: 2000,
+  accessCheckIntervalMs: 5 * 60_000,
+  // A browser sends its position at most once per 300 ms, and again every 15
+  // seconds: 34 awareness updates in ten seconds at the very most.
+  presenceWindowMs: 10_000,
+  maxPresenceUpdates: 50,
+}
 
-// Nothing lingers forever. The probe does not look at the token again after
-// login, because this endpoint carries no data. The real module will.
-export const LIVE_MAX_LIFETIME_MS = 2 * 60 * 60 * 1000
+// Hocuspocus queues what a socket sends before its login is through. One tab
+// sends a sync step and its presence.
+export const LIVE_UNAUTHENTICATED_QUEUE = { messages: 16, bytes: 16 * 1024 }
 
-// Seconds between two pings that a client may ask for. 0 means no pings at
-// all: that measures how long the platform leaves a silent connection alone.
-const HEARTBEAT_CHOICES: unknown[] = [0, 15, 20, 25, 30, 60]
+const MAX_REFUSALS = 3
+// What may wait in this process for one client to read it. Above it the client
+// is cut. In this phase a connection is sent presence and signals, a few
+// hundred bytes each.
+const MAX_SEND_BUFFER_BYTES = 256 * 1024
+const RATE_WINDOW_MS = 60_000
+const MAX_TIMER_MS = 2 ** 31 - 1
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+const HEARTBEAT = JSON.stringify({ type: 'heartbeat' })
+// AuthMessageType.Token of @hocuspocus/common: the one kind of auth frame a
+// client sends.
+const AUTH_TOKEN = 0
 
 // 1xxx are from the IANA registry, 4xxx are ours and mirror the HTTP status.
 const CLOSE_NORMAL = 1000
+const CLOSE_ABNORMAL = 1006
 const CLOSE_POLICY_VIOLATION = 1008
+const CLOSE_INTERNAL_ERROR = 1011
 const CLOSE_SERVICE_RESTART = 1012
 const CLOSE_UNAUTHORIZED = 4401
+const CLOSE_FORBIDDEN = 4403
 const CLOSE_LOGIN_TIMEOUT = 4408
 
 export interface LiveServerOptions {
   /** The CORS origin(s): a browser on any other origin is refused. */
   allowedOrigins: string | string[]
+  /** As Fastify's trustProxy, so an upgrade has the address request.ip would give. */
+  trustProxy: string | boolean
   authTimeoutMs: number
-  /** Used when the login does not ask for a heartbeat of its own. */
+  /** Websocket pings. A client that leaves one unanswered is cut off at the next. */
+  pingIntervalMs: number
+  /** The `heartbeat` signal: the provider reconnects after 30 seconds without a message. */
   heartbeatIntervalMs: number
   maxMessageBytes: number
+  maxMessagesPerMinute: number
+  /** Open connections on this pod, logged in or not. */
   maxConnections: number
-  maxLifetimeMs: number
-  /** How long a client gets to answer a close frame before it is cut off. */
+  maxConnectionsPerUser: number
+  maxConnectionsPerDocument: number
+  /** Not yet logged-in connections from one address at the same time. */
+  maxUnauthenticatedPerAddress: number
+  maxConnectsPerAddressPerMinute: number
+  /** Logins and token refreshes of one account: what bounds the database work. */
+  maxLoginsPerUserPerMinute: number
   closeGraceMs: number
+  destroyTimeoutMs: number
+  idleTimeoutMs: number
+  tokenRefreshLeadMs: number
+  tokenRetryMinMs: number
+  accessCheckIntervalMs: number
+  presenceWindowMs: number
+  /** Awareness updates of one connection per window. What comes on top is dropped. */
+  maxPresenceUpdates: number
   apiVersion: string
   isShuttingDown: () => boolean
 }
 
-interface Login {
-  token: string
-  heartbeatMs: number
+/** What the REST routes tell the live module, each time after their own commit. */
+export interface LiveNotifier {
+  /** A member was added or removed, or got another role. */
+  memberChanged(projectId: string, userId: string): void
+  assessmentDeleted(assessmentId: string): void
+  projectDeleted(projectId: string): void
 }
 
-function parseLogin(data: RawData, isBinary: boolean, defaultHeartbeatMs: number): Login | undefined {
-  if (isBinary) return undefined
-  let message: unknown
+/** With the flag off the routes talk to this. */
+export const liveDisabled: LiveNotifier = {
+  memberChanged() {},
+  assessmentDeleted() {},
+  projectDeleted() {},
+}
+
+type RefusalReason = 'unauthenticated' | 'forbidden' | 'too-many-connections'
+
+// Not an Error on purpose. Hocuspocus sends the `reason` of whatever a login
+// hook throws to the client, and prints anything that has a `message` on the
+// console.
+class Refusal {
+  reason: RefusalReason
+
+  constructor(reason: RefusalReason) {
+    this.reason = reason
+  }
+}
+
+interface Session {
+  sub: string
+  user: PresenceUser
+  role: ProjectRole
+  assessmentId: string
+  projectId: string
+  /** `exp` of the newest token, in seconds. */
+  tokenExp: number
+  presence: PresenceConnection
+  connection?: Connection
+  tokenTimer?: NodeJS.Timeout
+  expiryTimer?: NodeJS.Timeout
+  accessTimer?: NodeJS.Timeout
+}
+
+interface LiveSocket {
+  socket: WebSocket
+  /** The connection under the websocket. */
+  tcp: Duplex
+  client: ReturnType<Hocuspocus['handleConnection']>
+  address: string
+  openedAt: number
+  /** The one document this socket may address: the first valid name it used. */
+  documentName?: string
+  session?: Session
+  /** While it runs the socket is not logged in yet, and counts for its address. */
+  loginTimer?: NodeJS.Timeout
+  loggedIn: boolean
+  refusals: number
+  answeredPing: boolean
+  windowStart: number
+  frames: number
+  /** Set once this side ends the connection, for the log. */
+  closedByServer: boolean
+  closeCode?: number
+}
+
+interface LiveContext {
+  live: LiveSocket
+  /** What the login hook returned. */
+  session: Session
+}
+
+// Hocuspocus hands this to every hook. It carries nothing of the upgrade
+// request, so no hook can come to trust a header.
+const HOCUSPOCUS_REQUEST = new Request(`http://localhost${LIVE_PATH}`)
+
+// The error itself never goes to the log: a failed query (DrizzleQueryError)
+// repeats its parameters, here the token subject, in its message, its stack
+// and its own fields, and the database error under it can quote a value too.
+// Class names and a code say what kind of failure it was.
+function failureKind(err: unknown) {
+  if (!(err instanceof Error)) return { error: typeof err }
+  const cause = err.cause instanceof Error ? err.cause : undefined
+  const { code } = (cause ?? err) as { code?: unknown }
+  return {
+    error: err.constructor.name,
+    cause: cause?.constructor.name,
+    code: typeof code === 'string' ? code : undefined,
+  }
+}
+
+// Every Hocuspocus frame starts with the document it is for and its type.
+function readHeader(frame: Uint8Array): { name: string; type: number; rest: HocuspocusFrame } | undefined {
   try {
-    message = JSON.parse(data.toString())
+    const message = new HocuspocusFrame(frame)
+    return { name: message.readVarString(), type: message.readVarUint(), rest: message }
   } catch {
     return undefined
   }
-  if (typeof message !== 'object' || message === null) return undefined
+}
 
-  const { type, token, heartbeat } = message as Record<string, unknown>
-  if (type !== 'auth' || typeof token !== 'string' || token === '') return undefined
-  if (heartbeat === undefined) return { token, heartbeatMs: defaultHeartbeatMs }
-  if (!HEARTBEAT_CHOICES.includes(heartbeat)) return undefined
-  return { token, heartbeatMs: (heartbeat as number) * 1000 }
+// False for what Hocuspocus has no handler for: a type it does not know, and an
+// auth frame that carries no token. It prints a line on the console for each
+// and leaves the connection open, and before the login it would take such an
+// auth frame for a login.
+function hasHandler(type: number, rest: HocuspocusFrame): boolean {
+  if (type > MessageType.CLOSE) return false
+  if (type !== MessageType.Auth) return true
+  try {
+    return rest.readVarUint() === AUTH_TOKEN
+  } catch {
+    return false
+  }
+}
+
+function timerDelay(ms: number): number {
+  return Math.min(Math.max(ms, 0), MAX_TIMER_MS)
 }
 
 /**
@@ -74,119 +243,421 @@ export function isWebsocketUpgrade(request: IncomingMessage): boolean {
 }
 
 /**
- * Serve the live websocket on the HTTP server Fastify already owns. Node hands
- * an upgrade request to the 'upgrade' listener instead of the request handler,
- * so none of Fastify's hooks (helmet, CORS, the rate limiter) see it: every
- * check an upgrade needs happens here.
+ * Serve the live websocket on the HTTP server Fastify already owns: Hocuspocus
+ * behind our own `ws` server. Node hands an upgrade request to the 'upgrade'
+ * listener instead of the request handler, so none of Fastify's hooks (helmet,
+ * CORS, the rate limiter) see it: every check and every limit a connection
+ * needs is here.
  *
- * The protocol is a probe: one JSON text message to log in, one in return, and
- * pings after that. Logging in only checks the token. Nothing travels over the
- * connection, so there is no account to look up and no query to run.
+ * In this phase a connection carries presence and signals. Every connection
+ * is read-only for the document, whatever the role.
  */
-export function attachLiveServer(app: FastifyInstance, options: LiveServerOptions): void {
+export function attachLiveServer(app: FastifyInstance, options: LiveServerOptions): LiveNotifier {
   // PUBLIC_HOST may carry a trailing slash, an Origin header never does.
   const allowedOrigins = new Set([options.allowedOrigins].flat().map(origin => origin.replace(/\/+$/, '')))
+  const { trustProxy } = options
+  const trustsProxy = typeof trustProxy === 'boolean'
+    ? () => trustProxy
+    : proxyAddr.compile(trustProxy.split(',').map(range => range.trim()))
+  const presenceLimits: PresenceLimits = {
+    // A tab that is loaded again comes back with a new client id.
+    maxClientsPerUser: 2 * options.maxConnectionsPerUser,
+    maxUpdates: options.maxPresenceUpdates,
+    windowMs: options.presenceWindowMs,
+  }
+
+  // Open sockets that this side has not decided to close. One that is closing
+  // holds no slot: it lingers for closeGraceMs at most, and only when its
+  // client does not answer. How many can linger is bounded by the connects
+  // per address.
+  const sockets = new Set<LiveSocket>()
+  const unauthenticatedPerAddress = new Map<string, number>()
+  const connectsPerAddress = createRateCounter(RATE_WINDOW_MS)
+  const loginsPerUser = createRateCounter(RATE_WINDOW_MS)
+  const presence = new Map<string, PresenceRegistry>()
+  // Counts the access changes the routes reported. A query that was under way
+  // when one came in may have read the old state, and is asked again.
+  let accessChanges = 0
   let closing = false
 
-  // @types/ws does not know closeTimeout yet. It is what cuts off a client
-  // that never answers a close frame, at shutdown and after a refused login.
+  // @types/ws does not know closeTimeout yet. It ends a connection this side
+  // closed and whose client does not answer, see closeSocket.
   const serverOptions: ServerOptions & { closeTimeout: number } = {
     noServer: true,
     maxPayload: options.maxMessageBytes,
-    closeTimeout: options.closeGraceMs,
-    // What ws does by default, pinned: with compression a few bytes from a
-    // client can cost the server far more to inflate.
     perMessageDeflate: false,
+    closeTimeout: options.closeGraceMs,
   }
   const server = new WebSocketServer(serverOptions)
 
-  // Every connection the server ends itself goes in here first, so the line
-  // logged at the end of a connection can say which side ended it.
-  const endedByServer = new WeakSet<WebSocket>()
-
-  function close(socket: WebSocket, code: number, reason: string) {
-    endedByServer.add(socket)
-    socket.close(code, reason)
+  function countSessions(matches: (session: Session) => boolean): number {
+    let count = 0
+    for (const { session } of sockets) {
+      if (session && matches(session)) count += 1
+    }
+    return count
   }
 
-  // The reason goes to the client and into the log, so it never holds token contents.
-  function refuseLogin(socket: WebSocket, reason: string) {
-    app.log.warn({ reason }, 'Live: login refused')
-    close(socket, CLOSE_UNAUTHORIZED, reason)
+  function endLoginPhase(live: LiveSocket) {
+    if (!live.loginTimer) return
+    clearTimeout(live.loginTimer)
+    live.loginTimer = undefined
+    const others = unauthenticatedPerAddress.get(live.address) as number - 1
+    if (others > 0) unauthenticatedPerAddress.set(live.address, others)
+    else unauthenticatedPerAddress.delete(live.address)
   }
 
-  function startHeartbeat(socket: WebSocket, intervalMs: number): NodeJS.Timeout {
-    let answered = true
-    socket.on('pong', () => {
-      answered = true
-    })
-    return setInterval(() => {
-      if (!answered) {
-        endedByServer.add(socket)
-        return socket.terminate()
+  // After this the socket holds no slot, no session and no timer.
+  function release(live: LiveSocket) {
+    sockets.delete(live)
+    endLoginPhase(live)
+    const { session } = live
+    if (!session) return
+    live.session = undefined
+    clearTimeout(session.tokenTimer)
+    clearTimeout(session.expiryTimer)
+    clearTimeout(session.accessTimer)
+  }
+
+  // Without a close frame: for a client that would not read or answer one.
+  function cutSocket(live: LiveSocket) {
+    live.closedByServer = true
+    live.closeCode = CLOSE_ABNORMAL
+    release(live)
+    live.socket.terminate()
+  }
+
+  // ws keeps parsing whatever a client sends until that client answers the
+  // close frame. An honest client has that answer under way behind a message
+  // at most: that much is still read, so its connection ends at once. Whoever
+  // sends more is not read any further, and closeTimeout ends the connection.
+  function closeSocket(live: LiveSocket, code: number, reason: string) {
+    if (!live.closedByServer) {
+      live.closedByServer = true
+      live.closeCode = code
+      let unread = options.maxMessageBytes
+      live.tcp.on('data', (chunk: Buffer) => {
+        unread -= chunk.length
+        if (unread < 0) live.socket.pause()
+      })
+    }
+    release(live)
+    live.socket.close(code, reason)
+    // After the close, so Hocuspocus finds no socket to send its own goodbye on.
+    live.client.handleClose({ code, reason })
+  }
+
+  // Every frame counts, pings and pongs too. False: do not handle this frame.
+  function countFrame(live: LiveSocket): boolean {
+    // Still in the pipe when this side closed.
+    if (live.socket.readyState !== WebSocket.OPEN) return false
+
+    const now = Date.now()
+    if (now - live.windowStart >= RATE_WINDOW_MS) {
+      live.windowStart = now
+      live.frames = 0
+    }
+    live.frames += 1
+    if (live.frames <= options.maxMessagesPerMinute) return true
+
+    app.log.warn('Live: connection closed, more messages than typing and moving can explain')
+    closeSocket(live, CLOSE_POLICY_VIOLATION, 'Te veel berichten')
+    return false
+  }
+
+  // Logs the refusal and returns what the login hook has to throw.
+  function refuse(live: LiveSocket, reason: RefusalReason, cause: string): Refusal {
+    app.log.info({ reason, cause }, 'Live: login refused')
+    live.refusals += 1
+    // Not right away: the refusal itself has to leave first.
+    if (live.refusals >= MAX_REFUSALS) setImmediate(closeSocket, live, CLOSE_POLICY_VIOLATION, 'Te vaak geweigerd')
+    return new Refusal(reason)
+  }
+
+  async function currentAccess(assessmentId: string, userId: string) {
+    for (;;) {
+      const before = accessChanges
+      const access = await findAssessmentAccess(assessmentId, userId)
+      if (before === accessChanges) return access
+    }
+  }
+
+  async function logIn(live: LiveSocket, assessmentId: string, token: string): Promise<Session> {
+    const verified = await verifyAccessToken(token)
+    if (!verified.ok) throw refuse(live, 'unauthenticated', 'token')
+    const { sub, exp } = verified.payload
+
+    // Everything below costs database work, so this comes first. The window
+    // is fixed: asking again meanwhile does not make the wait longer.
+    if (loginsPerUser.hit(sub) > options.maxLoginsPerUserPerMinute) {
+      throw refuse(live, 'too-many-connections', 'login-rate')
+    }
+
+    // A lookup and nothing else: an account is made, and an invitation
+    // claimed, by the first REST request, which every tab has sent by now.
+    const [user] = await db
+      .select({ id: users.id, name: users.displayName })
+      .from(users)
+      .where(eq(users.oidcSub, sub))
+      .limit(1)
+    const access = user && await currentAccess(assessmentId, user.id)
+    if (!access?.role) throw refuse(live, 'forbidden', user ? 'no-access' : 'no-account')
+
+    // From here to the end nothing waits, so two logins cannot both take the
+    // last place.
+    if (countSessions(session => session.sub === sub) >= options.maxConnectionsPerUser) {
+      throw refuse(live, 'too-many-connections', 'per-user')
+    }
+    if (countSessions(session => session.assessmentId === assessmentId) >= options.maxConnectionsPerDocument) {
+      throw refuse(live, 'too-many-connections', 'per-document')
+    }
+    // Closed while the database answered: nobody is waiting for the outcome.
+    if (closing || live.socket.readyState !== WebSocket.OPEN) throw new Refusal('forbidden')
+
+    endLoginPhase(live)
+    live.loggedIn = true
+    const session: Session = {
+      sub,
+      user,
+      role: access.role,
+      assessmentId,
+      projectId: access.assessment.projectId,
+      tokenExp: exp,
+      presence: { windowStart: 0, updates: 0 },
+    }
+    live.session = session
+    scheduleToken(live, session)
+    session.accessTimer = setTimeout(checkAccess, options.accessCheckIntervalMs, live, session)
+    return session
+  }
+
+  function sendSession(session: Session) {
+    session.connection?.sendStateless(JSON.stringify({ type: 'session', userId: session.user.id, role: session.role }))
+  }
+
+  function askForToken(session: Session, delayMs: number) {
+    clearTimeout(session.tokenTimer)
+    session.tokenTimer = setTimeout(() => {
+      session.connection?.requestToken()
+      // The answer can be the token this connection already has. So ask
+      // again, each time closer to the expiry.
+      const msLeft = session.tokenExp * 1000 - Date.now()
+      askForToken(session, Math.max(msLeft / 2, options.tokenRetryMinMs))
+    }, timerDelay(delayMs))
+  }
+
+  function scheduleToken(live: LiveSocket, session: Session) {
+    const msLeft = session.tokenExp * 1000 - Date.now()
+    clearTimeout(session.expiryTimer)
+    session.expiryTimer = setTimeout(closeSocket, timerDelay(msLeft), live, CLOSE_UNAUTHORIZED, 'Token verlopen')
+    askForToken(session, msLeft - options.tokenRefreshLeadMs)
+  }
+
+  // Never rejects. When the database cannot say, the connection goes.
+  async function checkAccess(live: LiveSocket, session: Session): Promise<void> {
+    try {
+      const access = await currentAccess(session.assessmentId, session.user.id)
+      if (live.session !== session) return
+      if (!access?.role) return closeSocket(live, CLOSE_FORBIDDEN, 'Toegang ingetrokken')
+
+      if (access.role !== session.role) {
+        session.role = access.role
+        sendSession(session)
       }
-      answered = false
-      socket.ping()
-    }, intervalMs)
+      clearTimeout(session.accessTimer)
+      session.accessTimer = setTimeout(checkAccess, options.accessCheckIntervalMs, live, session)
+    } catch (err) {
+      app.log.error(failureKind(err), 'Live: access check failed')
+      closeSocket(live, CLOSE_INTERNAL_ERROR, 'Interne fout')
+    }
   }
 
-  function serve(socket: WebSocket) {
-    const opened = performance.now()
-    let loginSeen = false
-    let heartbeatSeconds: number | undefined
-    let heartbeat: NodeJS.Timeout | undefined
-    const loginTimer = setTimeout(() => close(socket, CLOSE_LOGIN_TIMEOUT, 'Niet op tijd ingelogd'), options.authTimeoutMs)
-    // The status page tells this close from any other 1000 by its reason.
-    const lifetimeTimer = setTimeout(() => close(socket, CLOSE_NORMAL, 'Maximale duur bereikt'), options.maxLifetimeMs)
+  const hocuspocus = new Hocuspocus<LiveContext>({
+    timeout: options.idleTimeoutMs,
+    maxPendingDocuments: 1,
+    maxUnauthenticatedQueueMessages: LIVE_UNAUTHENTICATED_QUEUE.messages,
+    maxUnauthenticatedQueueSize: LIVE_UNAUTHENTICATED_QUEUE.bytes,
 
-    // Without a listener an 'error' event (a frame over the size limit, for
-    // one) would take the process down. ws ends the connection itself.
+    async onAuthenticate({ token, documentName, context: { live }, connectionConfig }) {
+      connectionConfig.readOnly = true
+      try {
+        // Hocuspocus adds what this returns to the context of the later hooks.
+        return { session: await logIn(live, documentName, token) }
+      } catch (err) {
+        if (err instanceof Refusal) throw err
+        app.log.error(failureKind(err), 'Live: login failed')
+        closeSocket(live, CLOSE_INTERNAL_ERROR, 'Interne fout')
+        throw new Refusal('forbidden')
+      }
+    },
+
+    async connected({ context: { session }, connection }) {
+      session.connection = connection
+      sendSession(session)
+    },
+
+    // The answer to askForToken. Hocuspocus does not wait for this hook, and
+    // prints what it throws on the console. Nothing in here throws:
+    // verifyAccessToken and checkAccess deal with their own failures. What the
+    // hook returns is ignored too, so the session is updated here.
+    async onTokenSync({ token, context: { live } }) {
+      const verified = await verifyAccessToken(token)
+      // Read after the wait: the connection may have ended meanwhile.
+      const { session } = live
+      if (!session) return
+      // Not a reason to close: the connection ends when its own token does.
+      if (!verified.ok) return app.log.info({ reason: 'unauthenticated', cause: 'token' }, 'Live: token refused')
+
+      const { sub, exp } = verified.payload
+      if (sub !== session.sub) {
+        app.log.warn('Live: connection closed, token of another account')
+        return closeSocket(live, CLOSE_UNAUTHORIZED, 'Token van een ander account')
+      }
+      if (exp <= session.tokenExp) return
+      // The connection keeps the token it has, and is asked again.
+      if (loginsPerUser.hit(sub) > options.maxLoginsPerUserPerMinute) {
+        return app.log.warn('Live: token not taken, too many logins for one account')
+      }
+
+      session.tokenExp = exp
+      scheduleToken(live, session)
+      await checkAccess(live, session)
+    },
+
+    // Hocuspocus let go of the document while the socket is open: the client
+    // said goodbye, or sent something that could not be read. Without a
+    // document the socket is of no use, and it would keep its place.
+    async onDisconnect({ context: { live } }) {
+      if (!closing && live.socket.readyState === WebSocket.OPEN) {
+        closeSocket(live, CLOSE_NORMAL, 'Verbinding beëindigd')
+      }
+    },
+
+    // Hocuspocus applies what is left in `states` and `removedClients`. This
+    // hook must not throw: that would close the connection.
+    async beforeHandleAwareness({ context, documentName, states, removedClients }) {
+      const session = context?.live.session
+      if (!session) {
+        states.clear()
+        removedClients.clear()
+        return
+      }
+      let registry = presence.get(documentName)
+      if (!registry) {
+        registry = createPresenceRegistry()
+        presence.set(documentName, registry)
+      }
+      filterPresence(registry, session.user, session.presence, presenceLimits, states, removedClients)
+    },
+
+    async afterUnloadDocument({ documentName }) {
+      presence.delete(documentName)
+    },
+  })
+
+  function receive(live: LiveSocket, frame: Buffer) {
+    const header = readHeader(frame)
+    if (!header) return closeSocket(live, CLOSE_POLICY_VIOLATION, 'Ongeldig bericht')
+
+    if (live.documentName === undefined && UUID_PATTERN.test(header.name)) live.documentName = header.name
+    if (header.name !== live.documentName) {
+      // Answered here. Hocuspocus never sees a name that is not an assessment
+      // id, or a second document on one socket: it prints names on the console.
+      if (header.type === MessageType.Auth) {
+        live.socket.send(new OutgoingMessage(header.name).writePermissionDenied('forbidden').toUint8Array())
+        refuse(live, 'forbidden', 'document-name')
+      }
+      return
+    }
+
+    if (hasHandler(header.type, header.rest)) live.client.handleMessage(frame)
+  }
+
+  function serve(socket: WebSocket, tcp: Duplex, address: string) {
+    // Hocuspocus copies this for the hooks at the first message, not before.
+    const context = {} as LiveContext
+    const now = Date.now()
+    const live: LiveSocket = {
+      socket,
+      tcp,
+      client: hocuspocus.handleConnection(
+        {
+          send: (data) => {
+            // A client that does not read can still answer pings, or send
+            // pongs nobody asked for: the ping does not find it.
+            if (socket.bufferedAmount > MAX_SEND_BUFFER_BYTES) {
+              app.log.warn('Live: connection cut, the client does not read what it is sent')
+              return cutSocket(live)
+            }
+            socket.send(data)
+          },
+          // Hocuspocus closes a socket too (too much before the login, nothing
+          // heard for too long). Those go the same way as ours.
+          close: (code, reason) => closeSocket(live, code as number, reason as string),
+          get readyState() {
+            return socket.readyState
+          },
+        },
+        HOCUSPOCUS_REQUEST,
+        context,
+      ),
+      address,
+      openedAt: now,
+      loggedIn: false,
+      refusals: 0,
+      answeredPing: true,
+      windowStart: now,
+      frames: 0,
+      closedByServer: false,
+    }
+    context.live = live
+    sockets.add(live)
+    unauthenticatedPerAddress.set(address, (unauthenticatedPerAddress.get(address) ?? 0) + 1)
+    live.loginTimer = setTimeout(closeSocket, options.authTimeoutMs, live, CLOSE_LOGIN_TIMEOUT, 'Niet op tijd ingelogd')
+
+    // Without a listener an 'error' event would take the process down. ws
+    // has one for what it cannot accept (a frame over the size limit, for
+    // one), and has sent the close frame itself by then.
     socket.on('error', (err) => {
-      endedByServer.add(socket)
-      app.log.warn({ err }, 'Live: websocket error')
+      live.closedByServer = true
+      release(live)
+      app.log.warn(failureKind(err), 'Live: websocket error')
     })
 
-    socket.on('close', (code) => {
-      clearTimeout(loginTimer)
-      clearTimeout(lifetimeTimer)
-      clearInterval(heartbeat)
-      // The server's half of a measurement, without anything that says whose
-      // connection it was. 1006 means that no close frame came in.
+    socket.on('ping', () => {
+      countFrame(live)
+    })
+
+    socket.on('pong', () => {
+      if (!countFrame(live)) return
+      live.answeredPing = true
+      live.client.touch()
+    })
+
+    // Hocuspocus speaks binary. Text is not for us, and no reason to close.
+    socket.on('message', (data, isBinary) => {
+      if (countFrame(live) && isBinary) receive(live, data as Buffer)
+    })
+
+    socket.on('close', (code, reason) => {
+      release(live)
+      live.client.handleClose({ code, reason: reason.toString() })
+      // Nothing in here says whose connection it was. 1006 means that no
+      // close frame came in.
+      const sentCode = live.closeCode ?? code
       app.log.info(
         {
-          code,
-          closedBy: endedByServer.has(socket) ? 'server' : code === 1006 ? 'dropped' : 'client',
-          durationMs: Math.round(performance.now() - opened),
-          heartbeat: heartbeatSeconds,
+          code: sentCode,
+          closedBy: live.closedByServer ? 'server' : sentCode === CLOSE_ABNORMAL ? 'dropped' : 'client',
+          loggedIn: live.loggedIn,
+          durationMs: Date.now() - live.openedAt,
         },
         'Live: connection closed',
       )
     })
-
-    socket.on('message', (data, isBinary) => {
-      // Only the first message is ever read.
-      if (loginSeen) return close(socket, CLOSE_POLICY_VIOLATION, 'Onverwacht bericht')
-      loginSeen = true
-
-      const login = parseLogin(data, isBinary, options.heartbeatIntervalMs)
-      if (!login) return refuseLogin(socket, 'Ongeldig inlogbericht')
-
-      // No catch: verifyAccessToken answers a token it cannot check, it does
-      // not reject.
-      void verifyAccessToken(login.token).then((verified) => {
-        if (!verified.ok) return refuseLogin(socket, verified.detail)
-        // Gone, or past the login deadline, while the token was checked.
-        if (socket.readyState !== WebSocket.OPEN) return
-
-        clearTimeout(loginTimer)
-        heartbeatSeconds = login.heartbeatMs / 1000
-        socket.send(JSON.stringify({ type: 'ready', heartbeat: heartbeatSeconds }))
-        if (login.heartbeatMs > 0) heartbeat = startHeartbeat(socket, login.heartbeatMs)
-      })
-    })
   }
 
-  function refuse(request: IncomingMessage, socket: Duplex, status: number, title: string, detail: string) {
+  function refuseUpgrade(request: IncomingMessage, socket: Duplex, status: number, title: string, detail: string) {
     const body = JSON.stringify({
       type: `https://httpproblems.com/http-status/${status}`,
       title,
@@ -214,42 +685,117 @@ export function attachLiveServer(app: FastifyInstance, options: LiveServerOption
     // Exact match: a query string is refused too, so a token can never travel
     // in the URL (and from there into an access log).
     if (request.url !== LIVE_PATH) {
-      return refuse(request, socket, 404, 'Niet gevonden', 'Deze route bestaat niet.')
+      return refuseUpgrade(request, socket, 404, 'Niet gevonden', 'Deze route bestaat niet.')
     }
 
     // A websocket is not bound by CORS, so this check is what stops another
     // site from opening a connection with the visitor's browser.
     const origin = request.headers.origin
     if (!origin || !allowedOrigins.has(origin)) {
-      // The browser only sees a websocket that failed to open. The status page
-      // quotes this message as the line to look for, so keep the two in step.
       app.log.warn(
         { origin: origin?.slice(0, 200), allowed: [...allowedOrigins] },
         'Live: upgrade refused, origin not allowed',
       )
-      return refuse(request, socket, 403, 'Geen toegang', 'Vanaf deze herkomst is geen live-verbinding toegestaan.')
+      return refuseUpgrade(request, socket, 403, 'Geen toegang', 'Vanaf deze herkomst is geen live-verbinding toegestaan.')
     }
 
     if (closing || options.isShuttingDown()) {
-      return refuse(request, socket, 503, 'Tijdelijk niet beschikbaar', 'De server wordt herstart. Probeer het zo opnieuw.')
+      return refuseUpgrade(request, socket, 503, 'Tijdelijk niet beschikbaar', 'De server wordt herstart. Probeer het zo opnieuw.')
     }
 
-    if (server.clients.size >= options.maxConnections) {
-      app.log.warn({ open: server.clients.size }, 'Live: upgrade refused, connection limit reached')
-      return refuse(request, socket, 503, 'Tijdelijk niet beschikbaar', 'Er zijn te veel live-verbindingen open. Probeer het later opnieuw.')
+    const address = proxyAddr(request, trustsProxy)
+    if (connectsPerAddress.hit(address) > options.maxConnectsPerAddressPerMinute) {
+      app.log.warn({ address }, 'Live: upgrade refused, too many connects from one address')
+      return refuseUpgrade(request, socket, 429, 'Te veel verzoeken', 'Vanaf dit adres zijn te veel live-verbindingen geopend. Probeer het later opnieuw.')
     }
 
-    server.handleUpgrade(request, socket, head, serve)
+    if (sockets.size >= options.maxConnections) {
+      app.log.warn({ open: sockets.size }, 'Live: upgrade refused, connection limit reached')
+      return refuseUpgrade(request, socket, 503, 'Tijdelijk niet beschikbaar', 'Er zijn te veel live-verbindingen open. Probeer het later opnieuw.')
+    }
+
+    if ((unauthenticatedPerAddress.get(address) ?? 0) >= options.maxUnauthenticatedPerAddress) {
+      app.log.warn({ address }, 'Live: upgrade refused, too many connections from one address that are not logged in')
+      return refuseUpgrade(request, socket, 429, 'Te veel verzoeken', 'Vanaf dit adres staan te veel live-verbindingen open die nog niet zijn ingelogd. Probeer het zo opnieuw.')
+    }
+
+    server.handleUpgrade(request, socket, head, ws => serve(ws, socket, address))
   })
+
+  const pingTimer = setInterval(() => {
+    for (const live of sockets) {
+      if (live.answeredPing) {
+        live.answeredPing = false
+        live.socket.ping()
+        continue
+      }
+      cutSocket(live)
+    }
+  }, options.pingIntervalMs)
+
+  // A websocket ping never reaches the page, and without a message the
+  // provider reconnects after 30 seconds. Never the one-byte Ping of the
+  // Hocuspocus protocol: this server cannot read the answer and would close.
+  const heartbeatTimer = setInterval(() => {
+    for (const document of hocuspocus.documents.values()) document.broadcastStateless(HEARTBEAT)
+  }, options.heartbeatIntervalMs)
 
   // preClose, not onClose: server.close() only finishes once every socket is
   // gone, the upgraded ones included.
   app.addHook('preClose', async () => {
     closing = true
+    clearInterval(pingTimer)
+    clearInterval(heartbeatTimer)
     const drained = new Promise<void>((resolve) => {
       server.close(() => resolve())
     })
-    for (const socket of server.clients) close(socket, CLOSE_SERVICE_RESTART, 'De server wordt herstart')
+
+    // Whatever Hocuspocus does, the sockets below still get their close frame.
+    let deadline: NodeJS.Timeout | undefined
+    await Promise.race([
+      hocuspocus.destroy().catch((err: unknown) => {
+        app.log.error(failureKind(err), 'Live: closing Hocuspocus failed')
+      }),
+      new Promise<void>((resolve) => {
+        deadline = setTimeout(() => {
+          app.log.warn('Live: Hocuspocus did not close in time')
+          resolve()
+        }, options.destroyTimeoutMs)
+      }),
+    ])
+    clearTimeout(deadline)
+
+    for (const live of sockets) closeSocket(live, CLOSE_SERVICE_RESTART, 'De server wordt herstart')
     await drained
   })
+
+  function closeSessions(matches: (session: Session) => boolean) {
+    for (const live of sockets) {
+      if (live.session && matches(live.session)) closeSocket(live, CLOSE_FORBIDDEN, 'Toegang ingetrokken')
+    }
+  }
+
+  // An id from a REST path can be in upper case: the database takes it. A
+  // session holds its ids as the database gives them, in lower case.
+  return {
+    memberChanged(projectId, userId) {
+      accessChanges += 1
+      const project = projectId.toLowerCase()
+      const user = userId.toLowerCase()
+      for (const live of sockets) {
+        const { session } = live
+        if (session?.projectId === project && session.user.id === user) void checkAccess(live, session)
+      }
+    },
+    assessmentDeleted(assessmentId) {
+      accessChanges += 1
+      const assessment = assessmentId.toLowerCase()
+      closeSessions(session => session.assessmentId === assessment)
+    },
+    projectDeleted(projectId) {
+      accessChanges += 1
+      const project = projectId.toLowerCase()
+      closeSessions(session => session.projectId === project)
+    },
+  }
 }

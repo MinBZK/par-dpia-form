@@ -56,7 +56,7 @@ services:
       OIDC_PUBLIC_CLIENT_ID: boekhouding-frontend
       NODE_ENV: development
       EXPOSE_API_DOCS: "true"
-      # Websocket probe on /api/v1/live. Switch on together with
+      # Live websocket on /api/v1/live. Switch on together with
       # VITE_LIVE_ENABLED on the frontend.
       LIVE_ENABLED: "false"
     depends_on:

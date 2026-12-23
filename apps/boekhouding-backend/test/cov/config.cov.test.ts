@@ -26,9 +26,16 @@ const ENV_KEYS = [
   'OIDC_ALLOW_INSECURE_JWKS',
   'LIVE_ENABLED',
   'LIVE_AUTH_TIMEOUT',
+  'LIVE_PING_INTERVAL',
   'LIVE_HEARTBEAT_INTERVAL',
   'LIVE_MAX_MESSAGE_BYTES',
+  'LIVE_MAX_MESSAGES_PER_MINUTE',
   'LIVE_MAX_CONNECTIONS',
+  'LIVE_MAX_CONNECTIONS_PER_USER',
+  'LIVE_MAX_CONNECTIONS_PER_DOCUMENT',
+  'LIVE_MAX_UNAUTHENTICATED_PER_IP',
+  'LIVE_MAX_CONNECTS_PER_IP',
+  'LIVE_MAX_LOGINS_PER_USER',
 ] as const
 
 const originalEnv: Record<string, string | undefined> = {}
@@ -316,15 +323,38 @@ describe('config - shutdownDelay (parseNonNegativeInt)', () => {
 })
 
 describe('config - live', () => {
-  it('is off by default: 10 s to log in, a 25 s heartbeat, 16 KiB messages, 100 connections', async () => {
-    const config = await loadConfig()
-    expect(config.live).toEqual({
-      enabled: false,
-      authTimeout: 10,
-      heartbeatInterval: 25,
-      maxMessageBytes: 16384,
-      maxConnections: 100,
-    })
+  const DEFAULTS = {
+    enabled: false,
+    authTimeout: 10,
+    pingInterval: 25,
+    heartbeatInterval: 20,
+    maxMessageBytes: 65536,
+    maxMessagesPerMinute: 600,
+    maxConnections: 500,
+    maxConnectionsPerUser: 10,
+    maxConnectionsPerDocument: 50,
+    maxUnauthenticatedPerIp: 50,
+    maxConnectsPerIp: 600,
+    maxLoginsPerUser: 60,
+  }
+
+  // Every setting with its variable and the most it may be.
+  const SETTINGS = [
+    ['authTimeout', 'LIVE_AUTH_TIMEOUT', 60],
+    ['pingInterval', 'LIVE_PING_INTERVAL', 30],
+    ['heartbeatInterval', 'LIVE_HEARTBEAT_INTERVAL', 25],
+    ['maxMessageBytes', 'LIVE_MAX_MESSAGE_BYTES', 1024 * 1024],
+    ['maxMessagesPerMinute', 'LIVE_MAX_MESSAGES_PER_MINUTE', 100000],
+    ['maxConnections', 'LIVE_MAX_CONNECTIONS', 10000],
+    ['maxConnectionsPerUser', 'LIVE_MAX_CONNECTIONS_PER_USER', 1000],
+    ['maxConnectionsPerDocument', 'LIVE_MAX_CONNECTIONS_PER_DOCUMENT', 10000],
+    ['maxUnauthenticatedPerIp', 'LIVE_MAX_UNAUTHENTICATED_PER_IP', 10000],
+    ['maxConnectsPerIp', 'LIVE_MAX_CONNECTS_PER_IP', 100000],
+    ['maxLoginsPerUser', 'LIVE_MAX_LOGINS_PER_USER', 10000],
+  ] as const
+
+  it('is off by default, with these timings and limits', async () => {
+    expect((await loadConfig()).live).toEqual(DEFAULTS)
   })
 
   it('turns on only for the literal value true', async () => {
@@ -337,40 +367,35 @@ describe('config - live', () => {
     }
   })
 
-  it('reads the timings and the limits from the environment', async () => {
-    process.env.LIVE_AUTH_TIMEOUT = '5'
-    process.env.LIVE_HEARTBEAT_INTERVAL = '45'
-    process.env.LIVE_MAX_MESSAGE_BYTES = '4096'
-    process.env.LIVE_MAX_CONNECTIONS = '25'
-    const config = await loadConfig()
-    expect(config.live.authTimeout).toBe(5)
-    expect(config.live.heartbeatInterval).toBe(45)
-    expect(config.live.maxMessageBytes).toBe(4096)
-    expect(config.live.maxConnections).toBe(25)
+  it.each(SETTINGS)('reads %s from %s', async (setting, variable) => {
+    process.env[variable] = '7'
+    expect((await loadConfig()).live).toEqual({ ...DEFAULTS, [setting]: 7 })
   })
 
-  it('falls back to the defaults for zero, negative and non-numeric values', async () => {
-    process.env.LIVE_AUTH_TIMEOUT = '0'
-    process.env.LIVE_HEARTBEAT_INTERVAL = '-30'
-    process.env.LIVE_MAX_MESSAGE_BYTES = 'groot'
-    process.env.LIVE_MAX_CONNECTIONS = '0'
-    const config = await loadConfig()
-    expect(config.live.authTimeout).toBe(10)
-    expect(config.live.heartbeatInterval).toBe(25)
-    expect(config.live.maxMessageBytes).toBe(16384)
-    expect(config.live.maxConnections).toBe(100)
+  it.each(SETTINGS)('falls back to the default of %s for zero, negative and non-numeric values', async (setting, variable) => {
+    for (const value of ['0', '-30', 'groot', '']) {
+      process.env[variable] = value
+      expect((await loadConfig()).live[setting]).toBe(DEFAULTS[setting])
+    }
   })
 
-  it('clamps excessive values', async () => {
-    process.env.LIVE_AUTH_TIMEOUT = '3600'
+  it.each(SETTINGS)('keeps %s at or under its maximum', async (setting, variable, maximum) => {
+    process.env[variable] = String(maximum)
+    expect((await loadConfig()).live[setting]).toBe(maximum)
+    process.env[variable] = String(maximum + 1)
+    expect((await loadConfig()).live[setting]).toBe(maximum)
+    process.env[variable] = '999999999'
+    expect((await loadConfig()).live[setting]).toBe(maximum)
+  })
+
+  it('keeps the heartbeat under the 30 seconds after which the provider reconnects', async () => {
     process.env.LIVE_HEARTBEAT_INTERVAL = '999999'
-    process.env.LIVE_MAX_MESSAGE_BYTES = '999999999'
-    process.env.LIVE_MAX_CONNECTIONS = '999999999'
-    const config = await loadConfig()
-    expect(config.live.authTimeout).toBe(60)
-    expect(config.live.heartbeatInterval).toBe(300)
-    expect(config.live.maxMessageBytes).toBe(1024 * 1024)
-    expect(config.live.maxConnections).toBe(10000)
+    expect((await loadConfig()).live.heartbeatInterval).toBeLessThan(30)
+  })
+
+  it('lets two pings fit in the 60 seconds after which Hocuspocus drops a silent connection', async () => {
+    process.env.LIVE_PING_INTERVAL = '999999'
+    expect((await loadConfig()).live.pingInterval * 2).toBeLessThanOrEqual(60)
   })
 })
 
