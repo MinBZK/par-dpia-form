@@ -358,7 +358,9 @@ veroorzaakt hooguit 120 queries per minuut, wat het ook vraagt en op hoeveel soc
 ook. Een geweigerde login kost dus evenveel als een geslaagde, en die grens is wat het
 werk begrenst. De frontend klopt na `too-many-connections` en `unauthenticated` pas na
 een minuut opnieuw aan, en het venster van een minuut is vast: tussendoor aankloppen
-maakt het wachten niet langer.
+maakt het wachten niet langer. Na `forbidden` klopt een tabblad pas weer aan als een
+poll voor dat assessment een antwoord kreeg, en hooguit één keer per poll: zes keer per
+minuut.
 
 ### Sluitcodes
 
