@@ -7,6 +7,12 @@ import type { Content } from 'pdfmake/interfaces'
 
 type PdfText = string | { text: string | PdfText[]; bold?: boolean; italics?: boolean; link?: string; color?: string; decoration?: string; background?: string }
 
+// pdfmake 0.3 flattens a node whose `text` is an array and drops that node's
+// styling (bpampuch/pdfmake#1174), so a mark goes onto every leaf instead.
+function applyMark(parts: PdfText[], mark: { bold?: true; italics?: true }): PdfText[] {
+  return parts.map(part => (typeof part === 'string' ? { text: part, ...mark } : { ...part, ...mark }))
+}
+
 function flattenToString(tokens: Token[]): string {
   return tokens.map(token => {
     const t = token as MarkedToken
@@ -22,10 +28,10 @@ function processInlineTokens(tokens: Token[]): PdfText[] {
     const t = token as MarkedToken
     switch (t.type) {
       case 'strong':
-        parts.push({ text: processInlineTokens(t.tokens), bold: true })
+        parts.push(...applyMark(processInlineTokens(t.tokens), { bold: true }))
         break
       case 'em':
-        parts.push({ text: processInlineTokens(t.tokens), italics: true })
+        parts.push(...applyMark(processInlineTokens(t.tokens), { italics: true }))
         break
       case 'del':
         // Strikethrough has no pdfmake equivalent — render as plain text

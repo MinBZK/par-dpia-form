@@ -41,6 +41,28 @@ describe('markdownToPdfContent — inline token handling (processInlineTokens)',
     expect(italic).toBeDefined()
   })
 
+  // pdfmake 0.3 flattens a node whose `text` is an array and drops that node's
+  // styling (bpampuch/pdfmake#1174), so marks must sit on string-text leaves.
+  it('puts bold and italics on string-text leaves, not on an array wrapper', () => {
+    const parts = textArray(markdownToPdfContent('a **vet** *cursief* ***beide***'))
+    expect(parts).toEqual([
+      'a ',
+      { text: 'vet', bold: true },
+      ' ',
+      { text: 'cursief', italics: true },
+      ' ',
+      { text: 'beide', bold: true, italics: true },
+    ])
+  })
+
+  it('keeps a link inside bold clickable and bold', () => {
+    const parts = textArray(markdownToPdfContent('**zie [site](https://example.org)**'))
+    expect(parts).toEqual([
+      { text: 'zie ', bold: true },
+      { text: 'site', link: 'https://example.org', color: '#154273', decoration: 'underline', bold: true },
+    ])
+  })
+
   it('handles del (strikethrough) as plain styled text', () => {
     const content = markdownToPdfContent('~~struck~~') as any
     const delItem = textArray(content).find(
