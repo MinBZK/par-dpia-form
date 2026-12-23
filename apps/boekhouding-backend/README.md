@@ -296,7 +296,9 @@ opnieuw.
 
 Een groep met twee rijen met hetzelfde `_index` wordt geweigerd met een 400. Zulke rijen
 kunnen alleen uit een geïmporteerd of met de hand gemaakt bestand komen. De editor leest
-ze als één rij, waarin een later antwoord een eerder vervangt, en slaat ze zo ook op.
+ze als één rij, waarin een later antwoord een eerder vervangt, en slaat ze zo ook op. De
+versiegeschiedenis voegt ze bij het herstellen van een versie of een antwoord op dezelfde
+manier samen, zodat een herstel op oude gegevens niet op die 400 stukloopt.
 
 **Een antwoord dat twee keer in de gegevens staat.** Een antwoord uit een rij kan op meer
 dan één plek staan: in zijn rij en onder een losse sleutel (`2.1.1[0]`), of in de rijen
@@ -306,9 +308,9 @@ en aanmaken bewaart hij alleen die ene kopie en schrijft hij een logregel
 `Assessment state held an answer more than once` (bij aanmaken
 `Initial assessment state held an answer more than once`), met het aantal weggelaten
 kopieën (`repeated`) en de plek van de eerste twintig (`places`), zonder het antwoord. Er
-komt geen 400, want de versiegeschiedenis stuurt zo'n dubbel antwoord als iemand één
-antwoord herstelt nadat een hele versie is hersteld. De wijzigingsregels en de hash lezen
-de gegevens via dezelfde functie, `answersById` in `src/utils/answersById.ts`.
+komt geen 400, want een tabblad van vóór deze release stuurt zo'n dubbel antwoord als
+iemand één antwoord herstelt nadat een hele versie is hersteld. De wijzigingsregels en de
+hash lezen de gegevens via dezelfde functie, `answersById` in `src/utils/answersById.ts`.
 De editor leest op dezelfde manier (`flattenGroupedAnswers` in assessment-core).
 `test/answersByIdConformance.test.ts` bewaakt dat die twee gelijk blijven.
 
@@ -381,7 +383,8 @@ Met `checkState=true` komt alleen die uitkomst mee, zonder de inhoud. De waarde 
 `null` bij een versie zonder hash. De opgeslagen hash blijft staan, ook bij een verschil.
 Een verschil komt voor bij geschiedenis van vóór deze release: een eerste antwoord in een
 nieuwe rij van een groep kwam toen niet in de wijzigingsregels, en een tabblad met een
-verouderde stand kon zonder wijzigingsregel opslaan.
+verouderde stand kon zonder wijzigingsregel opslaan. De versiegeschiedenis meldt het in
+de details van die versie.
 
 De wijzigingsregels bewaren de URN van de inhoud niet. De versie bewaart haar daarom zelf,
 naast de hash: `content_urn` is de URN waaronder de hash is berekend, en is leeg als de
@@ -392,11 +395,11 @@ niet.
 
 Een verschil geeft ook een logregel `Rebuilt version does not match its content hash`,
 met `assessmentId` en `version` en zonder inhoud. De regel staat op niveau `info`: bij
-bestaande assessments is een verschil voorlopig gewoon, en de regel komt bij elk verzoek
-dat zo'n versie controleert. Hij betekent dat de wijzigingsregels van die versie niet de
-inhoud opbouwen waarover de hash is berekend. Met de opgeslagen antwoorden is dan niets
-mis. Het gevolg is dat een herstel van die versie op een enkel antwoord kan afwijken van
-wat er toen stond.
+bestaande assessments is een verschil voorlopig gewoon, en de regel komt elke keer dat
+iemand de details van zo'n versie opent. Hij betekent dat de wijzigingsregels van die
+versie niet de inhoud opbouwen waarover de hash is berekend. Met de opgeslagen antwoorden
+is dan niets mis. Het gevolg is dat een herstel van die versie op een enkel antwoord kan
+afwijken van wat er toen stond.
 
 **Een geschiedenis die te groot is om op te bouwen.** Het herbouwen van een versie leest
 de wijzigingsregels in volgorde door een cursor, in porties, en houdt geen regel vast. Een
@@ -449,7 +452,9 @@ er een logregel `Version has too long a history to rebuild` (`warn`, met `assess
 dat het opbouwen te lang duurde en dat een latere poging kan slagen, en bij de andere
 grenzen dat de geschiedenis te groot is. Er komt dus nooit een halve inhoud terug. De
 versie zonder inhoud en de versielijst blijven werken, en een eerdere versie met een
-kleinere geschiedenis ook.
+kleinere geschiedenis ook. De versiegeschiedenis toont bij het herstellen van een versie
+het `detail` van de server: bij deze 422, en bij de 429 en de 503 van de beurten. Bij de
+422 wijst ze erbij op het herstellen van een los antwoord.
 
 Hoeveel versies een pod tegelijk opbouwt, staat bij
 [Schalen en de connectie-limiet](#schalen-en-de-connectie-limiet).
@@ -593,7 +598,7 @@ vorm als bij de algemene limiet.
   [Afsluiten en de hash van een versie](#afsluiten-en-de-hash-van-een-versie).
 - `GET /versions/:version`: 60 per minuut, voor elk verzoek aan die route, ook zonder
   `includeState` of `checkState`. Dat is ruim boven wat de versiegeschiedenis vraagt: één
-  verzoek per herstel.
+  verzoek per versie waarvan iemand de details opent en één per herstel.
 
 ## Graceful shutdown in Kubernetes
 

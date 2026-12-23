@@ -15,11 +15,35 @@ build) staan kort onder "Onder de motorkap".
 
 ## [Unreleased]
 
+### Toegevoegd
+
+* De versiegeschiedenis toont in de details van een versie het nummer met de
+  hash, en je kunt de volledige hash kopiëren. De hash is een kenmerk dat uit
+  de inhoud is berekend: twee versies met precies dezelfde antwoorden hebben
+  dezelfde hash. De versie die nog loopt, heeft het label "Lopend" en nog geen
+  hash. Die volgt zodra de versie is afgesloten. Herstel je een oude versie,
+  dan krijgt de nieuwe versie een nieuw nummer. De hash is die van de oude
+  versie, zolang de vragenlijst intussen niet is vernieuwd en de geschiedenis
+  van die versie compleet is. Versies die vóór deze release al een opvolger
+  hadden, hebben geen hash. In hun details staat waarom. Je kunt voortaan elke
+  versie uitklappen, ook de eerste.
+* Bij een assessment met oudere geschiedenis kan in de details van een versie
+  staan dat de geschiedenis van die versie niet helemaal compleet is. Je
+  antwoorden zijn dan niet veranderd. Het zegt alleen dat je na het herstellen
+  van die versie moet controleren of alle antwoorden kloppen. Je leest het ook
+  in het venster waarin je het herstel bevestigt.
+
 ### Gewijzigd
 
 * Een afgesloten versie blijft afgesloten. Geef je de nieuwste versie een
   beschrijving en haal je die later weer weg, dan komen nieuwe wijzigingen toch
   in een volgende versie. Eerder ging de versie dan weer open.
+* Een versie waarvan de geschiedenis te groot is om op te bouwen, kun je niet
+  herstellen. De versiegeschiedenis zegt dat dan. Ze zegt het ook als het
+  opbouwen te lang duurde of als de server op dat moment te veel versies
+  opbouwt, en dan lees je erbij dat je het later opnieuw kunt proberen. Een los
+  antwoord uit een versie die te groot is of te lang duurde, kun je nog wel
+  terugzetten.
 * Een versie in de versiegeschiedenis is voortaan een werksessie, ook als je
   met collega's tegelijk werkt. Alles wat jullie opslaan komt in dezelfde
   versie, tot er een kwartier niets is opgeslagen. Werk je langer dan een uur
@@ -59,6 +83,9 @@ build) staan kort onder "Onder de motorkap".
   daar het versienummer min één, en dat was bij een gat in de nummering een
   versie die niet bestaat. Omschrijvingen die al waren opgeslagen, houden hun
   tekst.
+* Herstelde je één antwoord uit een rij nadat je een hele versie had hersteld,
+  dan bleef soms het oude antwoord staan. Het herstelde antwoord komt nu in de
+  rij en het oude verdwijnt.
 
 ### Onder de motorkap
 
@@ -105,6 +132,9 @@ build) staan kort onder "Onder de motorkap".
   zoveel versies tegelijk op als hij mag, dan wacht een verzoek hooguit
   10 seconden en krijgt het daarna een 503 met `Retry-After`. Voor het lezen van
   één versie geldt een eigen limiet van 60 verzoeken per minuut per gebruiker.
+* Herstel je een versie of een antwoord uit oudere gegevens met twee rijen met
+  hetzelfde nummer, dan voegt de versiegeschiedenis die rijen eerst samen,
+  zoals de editor ze al las. Zo wordt het herstel niet geweigerd.
 * Hoe lang een versie open blijft, is instelbaar met `VERSION_IDLE_MINUTES`
   (standaard 15) en `VERSION_MAX_MINUTES` (standaard 60). De database meet die
   tijd zelf, zodat een afwijkende klok op de server geen invloed heeft.
