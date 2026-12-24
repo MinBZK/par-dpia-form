@@ -222,6 +222,7 @@ Eén unified format voor DB (`cachedState`), file export én API communicatie. G
 - Repeatable groepen als arrays met `_index` per element (gaps mogelijk bij verwijdering)
 - Een rij van een herhaalbare groep binnen een herhaalbare groep noemt onder het id van de bovenliggende groep de `_index` van de rij waar hij bij hoort: `"6.1.1": [{ "_index": 1, "6.1": 0, ... }]`. Weggelaten als beide indexen gelijk zijn. Oudere states missen dit gegeven, zie `rebuildNestedInstances` in `applyState.ts`
 - `completedTasks` in `metadata`, geen apart `taskState` object
+- `metadata.version` en `metadata.versionHash` staan alleen in een export uit `boekhouding-frontend`: het nummer en de hash van de versie waaruit de export komt. De backend en de import nemen ze niet over
 - `taskInstances` worden NIET opgeslagen — herbouwd bij laden uit task definities + answers
 - `currentRootTaskId` en `activeNamespace` zijn UI-state → `localStorage` (per assessmentId)
 
