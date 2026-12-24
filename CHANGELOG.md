@@ -17,6 +17,16 @@ build) staan kort onder "Onder de motorkap".
 
 ### Toegevoegd
 
+* Een export (PDF, Markdown of JSON) van een assessment waar je met een account
+  aan werkt, noemt voortaan de versie waaruit hij komt: het versienummer en een
+  hash, bijvoorbeeld "versie 12 · a3f9c2e1". Exporteren sluit daarvoor de
+  lopende versie af. Je volgende wijziging begint dus een nieuwe versie. Heeft
+  een collega intussen iets gewijzigd, dan haalt de export dat eerst op. Is er
+  geen versie te noemen, bijvoorbeeld omdat de verbinding weg is, dan krijg je
+  de export toch. Er staat dan geen versienummer in, en een melding zegt waarom.
+  Een versie bewaart ook antwoorden op vragen die niet meer getoond worden. Die
+  staan niet in het bestand, en ook dat zegt een melding. Het formulier zonder
+  account kent geen versies en exporteert zoals altijd.
 * De versiegeschiedenis toont in de details van een versie het nummer met de
   hash, en je kunt de volledige hash kopiëren. De hash is een kenmerk dat uit
   de inhoud is berekend: twee versies met precies dezelfde antwoorden hebben
@@ -163,6 +173,9 @@ build) staan kort onder "Onder de motorkap".
   die pre-scan nu als gewone tekst. Eerst stond er HTML-code omheen.
 * De DPIA neemt uit de pre-scan alleen nog antwoorden over op vragen die daar
   getoond worden, en wat al in je DPIA staat, blijft staan.
+* Lukt het maken van een PDF niet, bijvoorbeeld door een beschadigde
+  afbeelding, dan krijg je daar nu een melding van. Eerder kwam er via
+  "Download als PDF" geen bestand en ook geen melding.
 
 ### Beveiliging
 
@@ -221,6 +234,8 @@ build) staan kort onder "Onder de motorkap".
 * Herstel je een versie of een antwoord uit oudere gegevens met twee rijen met
   hetzelfde nummer, dan voegt de versiegeschiedenis die rijen eerst samen,
   zoals de editor ze al las. Zo wordt het herstel niet geweigerd.
+* De JSON-export kent twee nieuwe, optionele velden in `metadata`: `version` en
+  `versionHash`. Een import neemt die niet over.
 * Hoe lang een versie open blijft, is instelbaar met `VERSION_IDLE_MINUTES`
   (standaard 15) en `VERSION_MAX_MINUTES` (standaard 60). De database meet die
   tijd zelf, zodat een afwijkende klok op de server geen invloed heeft.
