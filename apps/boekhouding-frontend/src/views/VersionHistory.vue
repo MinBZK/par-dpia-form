@@ -738,21 +738,22 @@ async function toggleDiff(version: number) {
   const opened = versions.value.find((v) => v.version === version)
   if (opened?.contentHash) void checkHash(version)
 
+  diffLoading.value = version > 1
   if (version <= 1) {
     return
   }
 
-  diffLoading.value = true
+  let fields: DiffField[] = []
   try {
     const edits = await assessmentsApi.versionEdits(props.assessmentId, version)
     // Version numbers can have gaps, so the old values come from the previous
     // existing version, which the list names. It is not version - 1.
-    diffFields.value = mapEditsToDiffFields(edits, opened?.previousVersion ?? undefined)
-  } catch {
-    diffFields.value = []
-  } finally {
-    diffLoading.value = false
-  }
+    fields = mapEditsToDiffFields(edits, opened?.previousVersion ?? undefined)
+  } catch { /* the details then say that nothing was found */ }
+  // Another version can be open by the time the answer is here.
+  if (expandedVersion.value !== version) return
+  diffFields.value = fields
+  diffLoading.value = false
 }
 
 function mapEditsToDiffFields(

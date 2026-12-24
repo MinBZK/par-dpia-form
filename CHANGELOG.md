@@ -86,6 +86,9 @@ build) staan kort onder "Onder de motorkap".
 * Herstelde je één antwoord uit een rij nadat je een hele versie had hersteld,
   dan bleef soms het oude antwoord staan. Het herstelde antwoord komt nu in de
   rij en het oude verdwijnt.
+* Klapte je in de versiegeschiedenis snel na elkaar twee versies uit, dan kon je
+  bij de tweede de wijzigingen van de eerste zien. Je ziet nu altijd de
+  wijzigingen van de versie die open is.
 
 ### Onder de motorkap
 
