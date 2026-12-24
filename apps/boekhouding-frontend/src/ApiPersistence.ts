@@ -16,6 +16,7 @@ import {
   type GroupedAnswerValue,
 } from '@overheid-assessment/core'
 import { assessments, ApiError, SessionExpiredError } from './api'
+import { useAuth } from './composables/useAuth'
 import { computeFieldDiff } from './utils/fieldDiff'
 import { escapeHtml, stripHtml } from './utils/html'
 import { PENDING_STORAGE_PREFIX, UI_STORAGE_PREFIX } from './storageKeys'
@@ -23,6 +24,32 @@ import type { ConflictField } from './components/ConflictResolutionDialog.vue'
 
 const DEBOUNCE_MS = 500
 const RETRY_DELAYS_MS = [5_000, 15_000, 45_000]
+// Only an uploaded picture gets this long, and the storage of a tab has no room for two.
+const LARGE_ANSWER_CHARS = 100_000
+
+// base is what the server held for the field, as far as this tab knew.
+interface PendingChange {
+  key: string
+  value: unknown
+  base: unknown
+}
+// As the session keeps it: a large answer may have been kept without its base.
+type KeptEdit = Omit<PendingChange, 'base'> & { base?: unknown }
+
+// The edits that the session kept, or null when they are not this person's or not
+// readable to the last one. Kept edits are sent as this user's own, and a list
+// that is put back in part leaves edits in the form that nothing sends.
+function readKeptEdits(raw: string, userId: string | undefined): [string, KeptEdit][] | null {
+  try {
+    const stored = JSON.parse(raw)
+    if (!userId || stored.userId !== userId) return null
+    const readable = stored.entries.every((entry: unknown) =>
+      Array.isArray(entry) && typeof entry[0] === 'string' && entry[1]?.key === entry[0] && 'value' in entry[1])
+    return readable ? stored.entries : null
+  } catch {
+    return null
+  }
+}
 
 export interface ConflictState {
   active: boolean
@@ -38,10 +65,18 @@ const storeOwners = new WeakMap<object, string>()
 export function createApiPersistence(assessmentId: string, namespace?: FormType) {
   const answerStore = useAnswerStore()
   const taskStore = useTaskStore()
+  const { user, sessionExpired } = useAuth()
+  const keptEditsKey = PENDING_STORAGE_PREFIX + assessmentId
   const claimStores = () => storeOwners.set(answerStore, assessmentId)
   const ownsStores = () => (storeOwners.get(answerStore) ?? assessmentId) === assessmentId
 
   let debounceTimer: ReturnType<typeof setTimeout> | null = null
+  // Whether the debounce still has to run. debounceTimer cannot tell: it keeps
+  // its handle afterwards, and flushSave leans on that.
+  let debounceWaits = false
+  // A poll cancelled a debounce that still had to run, and no resume has given
+  // that save back yet.
+  let pollHoldsSave = false
   let retryTimer: ReturnType<typeof setTimeout> | null = null
   let failedSaves = 0
   // Surfaced to the editor: saveFailing only after a retry has also failed, so a
@@ -58,11 +93,20 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
   // Concurrency guards for collaboration sync
   let saveInProgress = false
   let saveQueued = false
+  // A resume with no save to give back found a request under way.
+  let resumeQueued = false
+  // A choice in the conflict dialog waits behind a request, and nothing has
+  // left since.
+  let choiceWaits = false
   let applyingDeferred = false
   let saveComplete: Promise<void> = Promise.resolve()
 
   let lastSavedState: AssessmentState | null = null
-  const pendingChanges = new Map<string, { key: string; value: unknown }>()
+  const pendingChanges = new Map<string, PendingChange>()
+  // The session holds edits that are not settled here: unread because the answers
+  // did not load, or with a question open because a colleague changed their field.
+  // Until that ends the list is not replaced or removed.
+  let keptEditsWait: 'unread' | 'question' | null = null
   let instancesDirty = false
   let pinnedNamespace: FormType | null = namespace ?? null
 
@@ -168,12 +212,14 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     const diff = computeFieldDiff(lastSavedState, buildState())
     pendingChanges.clear()
     for (const [key, change] of diff) {
-      pendingChanges.set(key, { key, value: change.newValue })
+      pendingChanges.set(key, { key, value: change.newValue, base: change.oldValue })
     }
   }
 
   async function saveAppState(): Promise<void> {
-    if (disposed || !ownsStores()) return
+    // The question about kept edits sends them itself, with what the user chose.
+    // A save before that could meet a conflict, whose dialog would replace it.
+    if (disposed || !ownsStores() || keptEditsWait === 'question') return
 
     // One PUT at a time. Two saves in flight carry the same expectedVersion, so
     // the second always loses the optimistic lock: a 409 against the user's own
@@ -184,9 +230,7 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
       return
     }
 
-    let resolveSave: () => void
-    saveComplete = new Promise<void>(resolve => { resolveSave = resolve })
-    saveInProgress = true
+    const endSave = beginSave()
     try {
       // Guard: don't save if the active namespace has changed (e.g., prescan
       // references temporarily switch namespace). Prevents overwriting data
@@ -211,28 +255,18 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
       updatePendingChanges()
 
       if (pendingChanges.size === 0 && !instancesDirty) {
+        // The watchers ask for a save on any write to the stores, also one that
+        // changed nothing in the end: a merged change of a colleague, or a section
+        // ticked as complete and unticked again. Nothing waits for a save then,
+        // and nothing is failing.
+        clearSaveFailure()
         return
       }
       if (knownVersion.value === undefined) {
         return
       }
 
-      const apiState = buildApiState()
-      // Snapshot what actually goes out, before the await. Taking it afterwards
-      // would count anything typed during the request as saved, and the queued
-      // save would find nothing left to send.
-      const sentState = JSON.parse(JSON.stringify(buildState()))
-      const updated = await assessments.update(assessmentId, apiState, {
-        expectedVersion: knownVersion.value,
-      })
-      if (updated?.currentVersion) {
-        knownVersion.value = updated.currentVersion
-        knownUpdatedAt.value = new Date().toISOString()
-      }
-      lastSavedState = sentState
-      pendingChanges.clear()
-      instancesDirty = false
-      clearSaveFailure()
+      await sendState()
     } catch (error) {
       if (error instanceof SessionExpiredError) {
         persistPendingToSession()
@@ -245,19 +279,91 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
       console.error('Failed to save form state to API:', error)
       registerSaveFailure(error)
     } finally {
+      endSave()
+    }
+  }
+
+  // Starts the turn of the one request that may be out. What it returns ends
+  // the turn, and gives a save that had to wait behind the request its own.
+  function beginSave(): () => void {
+    let resolveSave: () => void
+    saveComplete = new Promise<void>(resolve => { resolveSave = resolve })
+    saveInProgress = true
+    return () => {
       saveInProgress = false
       resolveSave!()
-      if (saveQueued) {
+      if (saveQueued || resumeQueued) {
+        const asked = saveQueued
         saveQueued = false
-        debouncedSave()
+        resumeQueued = false
+        resumeSaving(asked)
       }
     }
+  }
+
+  // Sends what the stores hold. What goes out is noted before the request, not
+  // after it: anything that changes while it is under way would otherwise count
+  // as saved, and the next save would find nothing left to send.
+  async function sendState(): Promise<AssessmentState> {
+    const apiState = buildApiState()
+    const sentState: AssessmentState = JSON.parse(JSON.stringify(buildState()))
+    const sentInstances = instancesDirty
+    instancesDirty = false
+    choiceWaits = false
+    const baselineAtSend = lastSavedState
+    let overtaken = false
+    try {
+      const updated = await assessments.update(assessmentId, apiState, {
+        expectedVersion: knownVersion.value,
+      })
+      // A poll can pass a slow answer and take a later version in. The baseline
+      // is then a new object, also when all the poll found is held back. With
+      // what is held back it mirrors that later state, and going back to this
+      // answer would count what it holds as saved. A poll that found the state
+      // it knew took nothing in, and the answer stands: a colleague may have put
+      // this very edit back, and with the version of the answer the server
+      // refuses the next save.
+      overtaken = lastSavedState !== baselineAtSend && (updated?.currentVersion ?? 0) < knownVersion.value!
+      if (overtaken && !disposed && ownsStores()) {
+        // The poll compared with the baseline, which is the state from before
+        // this request. An edit of this request that a colleague put back to
+        // exactly that, as restoring a version does, was no difference to it.
+        // The form takes such a value, as after a refused save. Where the user
+        // typed on in one, the answer stands after all, and the refused save
+        // that follows asks.
+        const form = buildState()
+        const tookIn = computeFieldDiff(baselineAtSend, lastSavedState)
+        const typedOn = computeFieldDiff(sentState, form)
+        const unsent = computeFieldDiff(lastSavedState, form)
+        for (const [key, { newValue }] of computeFieldDiff(sentState, lastSavedState)) {
+          if (tookIn.has(key) || deferredChanges.some(held => held.fieldId === key)) continue
+          if (!typedOn.has(key)) applyFieldChange(key, newValue)
+          else if (unsent.has(key) && updated?.currentVersion) overtaken = false
+        }
+        if (!overtaken) dropHeldBack()
+      }
+      if (updated?.currentVersion && !overtaken) {
+        knownVersion.value = updated.currentVersion
+        knownUpdatedAt.value = new Date().toISOString()
+      }
+    } catch (error) {
+      if (sentInstances) instancesDirty = true
+      throw error
+    }
+    if (!overtaken) lastSavedState = sentState
+    clearSaveFailure()
+    return sentState
   }
 
   function clearSaveFailure() {
     failedSaves = 0
     saveFailing.value = false
-    hasUnsavedChanges.value = false
+    // An edit made while the request was under way still waits for its own save.
+    updatePendingChanges()
+    hasUnsavedChanges.value = pendingChanges.size > 0 || instancesDirty
+    // With the session over, an edit can be taken back after it was kept, and a
+    // request that was already out can still deliver it.
+    if (pendingChanges.size === 0) forgetKeptEdits()
     if (retryTimer) {
       clearTimeout(retryTimer)
       retryTimer = null
@@ -309,13 +415,38 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     try {
       fresh = await assessments.get(assessmentId)
     } catch (error) {
-      if (error instanceof SessionExpiredError) return
-      throw error
+      if (error instanceof SessionExpiredError) {
+        persistPendingToSession()
+        return
+      }
+      console.error('Failed to fetch the state for a conflict merge:', error)
+      registerSaveFailure(error)
+      return
     }
-    if (disposed || !ownsStores() || !fresh.state) return
+    if (disposed || !ownsStores()) return
+    if (!fresh.state) {
+      // Nothing to merge with, so the retry only needs the version of the server.
+      knownVersion.value = fresh.currentVersion
+      registerSaveFailure(undefined)
+      return
+    }
+
+    // The save and this fetch took time. What was typed meanwhile has to count
+    // as pending too, or applying the server state below wipes it.
+    updatePendingChanges()
 
     // Normalize server state (keeps grouped format for instance rebuild)
     const serverState = normalizeServerResponse(fresh.state)
+    // From here the baseline is what the server returned. Pending is then only
+    // what this user changed, also when the save below fails or conflicts again.
+    const adoptServerState = () => {
+      applyAppState(serverState)
+      lastSavedState = JSON.parse(JSON.stringify(flattenForDiff(serverState)))
+      knownVersion.value = fresh.currentVersion
+      // What a poll held back is in this state, or was replaced before it. Left
+      // in place, the next save would put the older value over the form.
+      dropHeldBack()
+    }
 
     // Flatten for field-level diff comparison (lastSavedState uses flat keys)
     const serverDiff = computeFieldDiff(lastSavedState, flattenForDiff(serverState))
@@ -333,23 +464,16 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
 
     if (conflictKeys.size === 0) {
       console.info('Auto-merging: no field overlap with server changes')
-      applyAppState(serverState)
+      adoptServerState()
       replayPendingChanges()
-      knownVersion.value = fresh.currentVersion
 
       try {
-        const mergedState = buildApiState()
-        const updated = await assessments.update(assessmentId, mergedState, {
-          expectedVersion: knownVersion.value,
-        })
-        if (updated?.currentVersion) {
-          knownVersion.value = updated.currentVersion
-        }
-        lastSavedState = JSON.parse(JSON.stringify(buildState()))
-        pendingChanges.clear()
-        clearSaveFailure()
+        await sendState()
       } catch (retryError) {
-        if (retryError instanceof SessionExpiredError) return
+        if (retryError instanceof SessionExpiredError) {
+          persistPendingToSession()
+          return
+        }
         if (retryError instanceof ApiError && retryError.status === 409) {
           await handleConflict()
         } else {
@@ -375,38 +499,52 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     }
 
     resolveCallback = async (resolutions: Map<string, 'mine' | 'theirs'>) => {
-      applyAppState(serverState)
+      adoptServerState()
       replayPendingChanges(conflictKeys)
 
-      for (const [fieldId, choice] of resolutions) {
-        if (choice === 'mine') {
-          const pending = pendingChanges.get(fieldId)
-          if (pending) applyFieldChange(pending.key, pending.value)
-        }
+      for (const field of fields) {
+        if (resolutions.get(field.fieldId) === 'mine') applyFieldChange(field.fieldId, field.myValue)
       }
 
-      knownVersion.value = fresh.currentVersion
       conflictState.active = false
+      // The list still names what this user gave up in the dialog.
+      updatePendingChanges()
 
+      // The choice waits its turn like any save. A request that is out left with
+      // the version from before the dialog, and what follows it sends the choice.
+      if (saveInProgress) {
+        saveQueued = true
+        choiceWaits = true
+        return
+      }
+      const endSave = beginSave()
       try {
-        const resolvedState = buildApiState()
-        const updated = await assessments.update(assessmentId, resolvedState, {
-          expectedVersion: knownVersion.value,
-        })
-        if (updated?.currentVersion) {
-          knownVersion.value = updated.currentVersion
+        const sent = await sendState()
+        // A poll that passed this answer found the chosen value on the server, and
+        // holds it back as if a colleague had saved it. It is what the server
+        // holds, and nothing to ask the user about.
+        if (deferredChanges.length > 0) {
+          const theirs = computeFieldDiff(sent, flattenForDiff(deferredServerState!))
+          applyToBaseline(deferredChanges.filter(change => !theirs.has(change.fieldId)))
+          deferredChanges = deferredChanges.filter(change => theirs.has(change.fieldId))
+          if (deferredChanges.length === 0) {
+            deferredServerState = null
+            heldBackDropped.value++
+          }
         }
-        lastSavedState = JSON.parse(JSON.stringify(buildState()))
-        pendingChanges.clear()
-        clearSaveFailure()
       } catch (retryError) {
-        if (retryError instanceof SessionExpiredError) return
+        if (retryError instanceof SessionExpiredError) {
+          persistPendingToSession()
+          return
+        }
         if (retryError instanceof ApiError && retryError.status === 409) {
           await handleConflict()
         } else {
           console.error('Failed to save resolved state:', retryError)
           registerSaveFailure(retryError)
         }
+      } finally {
+        endSave()
       }
     }
 
@@ -571,6 +709,15 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
   // changeId identifies a specific batch of deferred changes so stale toast-action callbacks (from a previous poll)
   // cannot apply to newer data.
   let deferredChangeId = 0
+  // Goes up when what was held back is dropped without the user asking for it.
+  // The editor's offer to update has nothing left to offer then.
+  const heldBackDropped = ref(0)
+
+  function dropHeldBack() {
+    if (deferredChanges.length > 0) heldBackDropped.value++
+    deferredChanges = []
+    deferredServerState = null
+  }
 
   function getRootTaskForField(fieldId: string): string | null {
     const ns = (pinnedNamespace || taskStore.activeNamespace) as FormType
@@ -605,13 +752,15 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
   async function handleRemoteChange(activeSectionId: string): Promise<RemoteChangeResult & { changeId: number }> {
     // Skip while conflict dialog is open — the user is still resolving the previous batch of deferred changes.
     // Overwriting deferredChanges now would invalidate the dialog's state and show a stale [Overnemen] toast
-    // alongside the open dialog. New remote changes are picked up at the next poll after resolution.
+    // alongside the open dialog. The editor does not ask again until the version changes once more, so until
+    // then a change that was skipped here is only met by a save of this user, as a conflict.
     if (conflictState.active) {
       return { backgroundMerged: 0, activeSectionChanges: [], backgroundSectionLabels: [], activeSectionFieldLabels: [], changeId: deferredChangeId }
     }
 
     // Pause debounce to prevent new save from starting
     if (debounceTimer) {
+      if (debounceWaits) pollHoldsSave = true
       clearTimeout(debounceTimer)
       debounceTimer = null
     }
@@ -624,18 +773,35 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     try {
       fresh = await assessments.get(assessmentId)
     } catch (error) {
+      resumeSaving(false)
       if (error instanceof SessionExpiredError) return { backgroundMerged: 0, activeSectionChanges: [], backgroundSectionLabels: [], activeSectionFieldLabels: [], changeId: deferredChangeId }
       throw error
     }
-    if (disposed || !fresh.state) return { backgroundMerged: 0, activeSectionChanges: [], backgroundSectionLabels: [], activeSectionFieldLabels: [], changeId: deferredChangeId }
+    // A dialog that opened during the fetch shows values of the state before it.
+    // The choice has to go out against that version, or it overwrites unasked.
+    if (disposed || conflictState.active || !fresh.state) {
+      resumeSaving(false)
+      return { backgroundMerged: 0, activeSectionChanges: [], backgroundSectionLabels: [], activeSectionFieldLabels: [], changeId: deferredChangeId }
+    }
 
     const serverState = normalizeServerResponse(fresh.state)
     const serverDiff = computeFieldDiff(lastSavedState, flattenForDiff(serverState))
+    // On a page that did not load the form holds the kept edits, as the user left
+    // them there. Read before anything of the server is written into the stores.
+    const shown: AssessmentState | undefined = keptEditsWait === 'unread'
+      ? JSON.parse(JSON.stringify(buildState()))
+      : undefined
 
     if (serverDiff.size === 0) {
       // No actual content changes, just sync versions
+      // What an earlier poll held back was put back since. The answer of a
+      // request that is out is settled against the baseline, and there such a
+      // value would count as what the server holds.
+      if (saveInProgress) dropHeldBack()
       knownVersion.value = fresh.currentVersion
       knownUpdatedAt.value = fresh.updatedAt
+      if (shown) restorePendingFromSession(shown)
+      resumeSaving(false)
       return { backgroundMerged: 0, activeSectionChanges: [], backgroundSectionLabels: [], activeSectionFieldLabels: [], changeId: deferredChangeId }
     }
 
@@ -672,11 +838,15 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
       deferredVersion = fresh.currentVersion
       deferredUpdatedAt = fresh.updatedAt
       deferredChangeId++
+    } else if (saveInProgress) {
+      dropHeldBack()
     }
 
-    // The debounce was cancelled above, so an edit made just before this poll needs a new save.
-    updatePendingChanges()
-    if (pendingChanges.size > 0 || instancesDirty) debouncedSave()
+    // The answers that did not load at first are here now.
+    if (shown) restorePendingFromSession(shown)
+    // After a change of a colleague an unsent edit gets its save whatever else
+    // waits: the editor may be left before a retry, and the retry goes with it.
+    resumeSaving(true)
 
     return {
       backgroundMerged: backgroundFields.length,
@@ -687,6 +857,31 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     }
   }
 
+  // For every place that held a save back: a request that was still under way,
+  // and handleRemoteChange, which cancels the debounce before it looks at the
+  // server. An edit that waited gets a new save, and the state settles when
+  // nothing waited.
+  function resumeSaving(asked: boolean) {
+    // The save that a poll took away is given back by the first resume after
+    // it, which need not be that poll's own.
+    const due = asked || pollHoldsSave
+    pollHoldsSave = false
+    // The conflict dialog sends the edits itself once the user has chosen.
+    if (disposed || conflictState.active) return
+    // The baseline only moves when the request is done, so what it leaves behind
+    // cannot be told yet. The resume comes back then as what it is now.
+    if (saveInProgress) {
+      if (due) saveQueued = true
+      else resumeQueued = true
+      return
+    }
+    updatePendingChanges()
+    if (pendingChanges.size === 0 && !instancesDirty) clearSaveFailure()
+    // A save that is due goes out after the debounce. Any other resume leaves
+    // it to a retry that is waiting, which sends everything.
+    else if (due || !retryTimer) debouncedSave()
+  }
+
   async function applyDeferredChanges(expectedChangeId?: number): Promise<'merged' | 'conflict' | 'stale'> {
     // Ignore stale callbacks — a newer set of deferred changes has arrived
     if (expectedChangeId !== undefined && expectedChangeId !== deferredChangeId) {
@@ -695,6 +890,8 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
 
     // Guard against concurrent invocations (e.g., rapid double-click on [Overnemen])
     if (applyingDeferred) return 'stale'
+    // A conflict here would open over the question about kept edits, which then never ends.
+    if (keptEditsWait === 'question') return 'stale'
     applyingDeferred = true
 
     try {
@@ -756,15 +953,18 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
       }
       replayPendingChanges(conflictKeys)
 
-      for (const [fieldId, choice] of resolutions) {
-        if (choice === 'mine') {
-          const pending = pendingChanges.get(fieldId)
-          if (pending) applyFieldChange(pending.key, pending.value)
-        }
+      // The values the dialog showed. A save that is answered behind the dialog
+      // can have emptied both lists above.
+      for (const field of fields) {
+        applyFieldChange(field.fieldId, resolutions.get(field.fieldId) === 'mine' ? field.myValue : field.theirValue)
       }
 
-      knownVersion.value = deferredVersion
-      knownUpdatedAt.value = deferredUpdatedAt
+      // A refused save can take the state of the server in behind the dialog.
+      // The version is then past the one that was held back.
+      if (deferredChanges.length > 0) {
+        knownVersion.value = deferredVersion
+        knownUpdatedAt.value = deferredUpdatedAt
+      }
       conflictState.active = false
       applyToBaseline(deferredChanges)
       deferredChanges = []
@@ -803,7 +1003,11 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     // closes is unsaved too, not just one whose save failed.
     hasUnsavedChanges.value = true
     if (debounceTimer) clearTimeout(debounceTimer)
-    debounceTimer = setTimeout(() => saveAppState(), DEBOUNCE_MS)
+    debounceWaits = true
+    debounceTimer = setTimeout(() => {
+      debounceWaits = false
+      saveAppState()
+    }, DEBOUNCE_MS)
   }
 
   function flushSave() {
@@ -899,6 +1103,10 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
       { deep: true },
     )
 
+    // A save that finds the session over keeps the edits itself. The token refresh
+    // can find it first, with an edit that still waits for its turn or for a retry.
+    watch(sessionExpired, () => persistPendingToSession())
+
     const onVisibilityChange = () => {
       if (document.visibilityState === 'hidden' && debounceTimer) {
         clearTimeout(debounceTimer)
@@ -909,6 +1117,22 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     document.addEventListener('visibilitychange', onVisibilityChange)
 
     return () => {
+      // The request a choice waits behind left with the version from before the
+      // dialog and is refused. What follows it finds the editor gone, so the
+      // choice goes out beside it.
+      if (choiceWaits && ownsStores()) {
+        // With the version of the poll that held a change back, the server would
+        // take this request and that change would be gone. So it is taken in
+        // first, as on leaving a section.
+        applyDeferredOnNavigate()
+        // Once the editor is gone the list of pending changes is no longer
+        // read from the stores, and it is what a session that is over keeps.
+        updatePendingChanges()
+        sendState().catch((error) => {
+          if (error instanceof SessionExpiredError) persistPendingToSession()
+          else console.error('Failed to save the choice on leaving the editor:', error)
+        })
+      }
       disposed = true
       document.removeEventListener('visibilitychange', onVisibilityChange)
       if (debounceTimer) {
@@ -923,24 +1147,124 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
   }
 
   function persistPendingToSession() {
+    if (keptEditsWait) return
     try {
-      updatePendingChanges()
+      // This runs after a request. The editor may have closed meanwhile, and the
+      // stores may be empty or hold another assessment: the list from before the
+      // request is then the last that is known of this one.
+      if (!disposed && ownsStores()) updatePendingChanges()
+      // A list that is there by then is of a later visit, with newer edits.
+      else if (sessionStorage.getItem(keptEditsKey) !== null) return
+      // Out first: where the new list does not fit, an older one must not pass for it.
+      sessionStorage.removeItem(keptEditsKey)
       if (pendingChanges.size === 0) return
+      const keep = (entries: [string, KeptEdit][]) =>
+        sessionStorage.setItem(keptEditsKey, JSON.stringify({ userId: user.value?.id, entries }))
       const entries = Array.from(pendingChanges.entries())
-      sessionStorage.setItem(PENDING_STORAGE_PREFIX + assessmentId, JSON.stringify(entries))
+      try {
+        keep(entries)
+      } catch {
+        // No room. Without the value it was typed over, a large answer is asked
+        // about after the login, which beats keeping nothing at all.
+        keep(entries.map(([fieldId, { key, value, base }]) =>
+          [fieldId, JSON.stringify(base).length > LARGE_ANSWER_CHARS ? { key, value } : { key, value, base }]))
+      }
     } catch { /* sessionStorage may be unavailable */ }
   }
 
-  function restorePendingFromSession() {
+  function forgetKeptEdits() {
+    if (keptEditsWait) return
     try {
-      const raw = sessionStorage.getItem(PENDING_STORAGE_PREFIX + assessmentId)
+      sessionStorage.removeItem(keptEditsKey)
+    } catch { /* sessionStorage may be unavailable */ }
+  }
+
+  // The list lives from the moment the session is found over until its edits are
+  // back in a form that has its answers, which is here or at the user's choice.
+  // From then on they are unsent edits like any other.
+  function restorePendingFromSession(shown?: AssessmentState) {
+    try {
+      keptEditsWait = null
+      const raw = sessionStorage.getItem(keptEditsKey)
       if (!raw) return
-      sessionStorage.removeItem(PENDING_STORAGE_PREFIX + assessmentId)
-      const entries: [string, { key: string; value: unknown }][] = JSON.parse(raw)
-      for (const [, change] of entries) {
-        applyFieldChange(change.key, change.value)
+      const entries = readKeptEdits(raw, user.value?.id)
+      // Without a version nothing can be saved, and the stores do not hold what the
+      // server has. The edits show in the form, and the list waits for a state that
+      // does load: only then can they be held against what a colleague did.
+      if (knownVersion.value === undefined) {
+        keptEditsWait = 'unread'
+        for (const [fieldId, change] of entries ?? []) applyFieldChange(fieldId, change.value)
+        return
       }
-    } catch { /* ignore parse errors */ }
+      if (!entries) {
+        forgetKeptEdits()
+        return
+      }
+
+      const valueIn = (state: AssessmentState, fieldId: string) => fieldId.startsWith('completed.')
+        ? (state.metadata.completedTasks ?? []).includes(fieldId.substring('completed.'.length))
+        : (state.answers as Record<string, unknown>)[fieldId] ?? null
+      // The baseline is what the server holds now. Where that is no longer what an
+      // edit was typed over, a colleague changed the field while this user was
+      // signed out, and sending the edit would overwrite that unseen.
+      const baseline = lastSavedState!
+      // After a load that failed, a poll can hold the server's value of a field back
+      // for [Bijwerken], outside the baseline. An edit to such a field stays in the
+      // form as it is: taking that value in asks about it before anything is sent.
+      const heldBack = (fieldId: string) => deferredChanges.some(change => change.fieldId === fieldId)
+      const fields: ConflictField[] = []
+      let restored = false
+      for (const [fieldId, change] of entries) {
+        // Shown on a page that did not load, the edit is what the form held when the
+        // answers came: the user may have typed over it there, or emptied the field.
+        const myValue = shown ? valueIn(shown, fieldId) : change.value
+        const theirValue = valueIn(baseline, fieldId)
+        if (heldBack(fieldId) || valuesEqual(theirValue, change.base)) {
+          applyFieldChange(fieldId, myValue)
+          // A tick taken back or an answer removed can be what the baseline holds
+          // already, and then there is nothing to send.
+          if (!valuesEqual(myValue, theirValue)) restored = true
+        } else if (!valuesEqual(theirValue, myValue)) {
+          // Behind the question the form holds the server's value, as on a page that loaded.
+          if (shown) applyFieldChange(fieldId, theirValue)
+          fields.push({
+            fieldId,
+            label: getFieldLabel(fieldId),
+            myValue,
+            theirValue,
+            myFormatted: formatConflictValue(myValue),
+            theirFormatted: formatConflictValue(theirValue),
+          })
+        }
+      }
+
+      if (fields.length > 0) {
+        // The list stays until the choice, so a page that goes away with the
+        // question open asks again. Nothing is sent before it, also not the edits
+        // put back above.
+        keptEditsWait = 'question'
+        resolveCallback = (resolutions) => {
+          for (const field of fields) {
+            if (resolutions.get(field.fieldId) === 'mine') applyFieldChange(field.fieldId, field.myValue)
+          }
+          conflictState.active = false
+          keptEditsWait = null
+          forgetKeptEdits()
+          saveAppState()
+        }
+        hasUnsavedChanges.value = true
+        conflictState.fields = fields
+        conflictState.active = true
+        return
+      }
+      forgetKeptEdits()
+      if (restored) {
+        hasUnsavedChanges.value = true
+        // At once, not after the debounce: nobody is typing, and the watchers that
+        // would ask for this save may not be set up yet.
+        saveAppState()
+      }
+    } catch { /* sessionStorage may be unavailable */ }
   }
 
   const persistence: PersistenceProvider = {
@@ -967,6 +1291,7 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     applyDeferredChanges,
     applyDeferredOnNavigate,
     hasDeferredChanges,
+    heldBackDropped,
     saveFailing,
     hasUnsavedChanges,
     retrySaveNow,
