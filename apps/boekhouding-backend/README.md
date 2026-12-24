@@ -15,6 +15,14 @@ npx tsc --noEmit                                 # type-check (vanuit deze map)
 Tests draaien tegen een echte Postgres. Zet `TEST_DATABASE_URL`, of laat de default
 (`postgresql://parassessment:parassessment@localhost:5432/parassessment_test`) staan.
 
+Er zijn twee projecten in `vitest.config.ts`. `backend` draait alle tests. `documents`
+draait de tests over opslaan nog eens met `DOCUMENTS_ENABLED=true`, en controleert na elke
+test dat elk document gelijk is aan wat er voor zijn assessment is opgeslagen. Een nieuw
+testbestand over opslaan zet je daar in de lijst. Een test die met opzet een document laat
+achterlopen, staat bij naam in `test/documentsSetup.ts`. Eén project draaien:
+`vitest run --project backend`. De hele suite met documenten aan draait met
+`DOCUMENTS_ENABLED=true pnpm test`.
+
 ## Omgevingsvariabelen
 
 | Variabele | Default | Beschrijving |
