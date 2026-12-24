@@ -54,6 +54,9 @@ build) staan kort onder "Onder de motorkap".
   dezelfde versie aan hetzelfde antwoord, dan zie je in de geschiedenis het
   antwoord van vóór die versie en het laatste antwoord. Wat er tussendoor
   stond, zie je niet.
+* In de versiegeschiedenis staat het pijltje om een versie uit te klappen nu in
+  dezelfde kolom als het nummer. Alle tekst heeft de gewone grootte en het
+  gewone lettertype.
 
 ### Opgelost
 
