@@ -17,6 +17,7 @@
                 "urn": {
                     "type": "string",
                     "pattern": "^urn:nl:[a-z]+:[0-9]+\\.[0-9]+$",
+                    "maxLength": 256,
                     "description": "URN identifier of the assessment definition including version (e.g. 'urn:nl:dpia:3.0'). Composed from the definition's urn + version fields.",
                     "examples": ["urn:nl:dpia:3.0", "urn:nl:prescan:2.0"]
                 },
@@ -46,7 +47,8 @@
                     "description": "IDs of root tasks marked as completed by the user (e.g. ['0', '1', '3']). A root task ID is not always a bare number. Only present when at least one task is completed.",
                     "items": {
                         "type": "string",
-                        "pattern": "^[0-9]+(\\.[A-Za-z0-9-]+)*$"
+                        "pattern": "^[0-9]+(\\.[A-Za-z0-9-]+){0,31}$",
+                        "maxLength": 256
                     }
                 }
             },
@@ -90,8 +92,9 @@
     "$defs": {
         "answerKey": {
             "type": "string",
-            "pattern": "^[0-9]+(\\.[A-Za-z0-9-]+)*(\\[[0-9]+\\])?$",
-            "description": "Answer key: a task ID for non-repeatable answers (e.g. '0.1', '2.1.3') or a parent task ID for grouped repeatable answers (e.g. '2.1'). Only the first segment is numeric; later segments may also carry letters and hyphens. That numeric first segment is what keeps '__proto__', 'constructor' and 'prototype' out.",
+            "pattern": "^[0-9]+(\\.[A-Za-z0-9-]+){0,31}(\\[(0|[1-9][0-9]{0,8})\\])?$",
+            "maxLength": 256,
+            "description": "Answer key: a task ID for non-repeatable answers (e.g. '0.1', '2.1.3') or a parent task ID for grouped repeatable answers (e.g. '2.1'). Only the first segment is numeric; later segments may also carry letters and hyphens. That numeric first segment is what keeps '__proto__', 'constructor' and 'prototype' out. At most 32 segments and 256 characters: the task IDs of the assessments have at most 5 segments and 30 characters. An index between brackets has one spelling: no leading zeros and at most 9 digits, so two keys never name the same repetition.",
             "examples": ["0.1", "2.1.3", "2.1", "0", "1.2", "2.2A.1", "5.A.grp-gediend"]
         },
         "answer": {
@@ -151,13 +154,15 @@
                 "_index": {
                     "type": "integer",
                     "minimum": 0,
-                    "description": "Zero-based index of this repetition"
+                    "maximum": 999999999,
+                    "description": "Zero-based index of this repetition, at most the largest index an answer key can name"
                 }
             },
             "required": ["_index"],
             "propertyNames": {
-                "pattern": "^(_index|[0-9]+(\\.[A-Za-z0-9-]+)*(\\[[0-9]+\\])?)$",
-                "description": "Child keys are either '_index' or a task ID (e.g. '2.1.1'). Restricting the key names rejects '__proto__'/'constructor'/'prototype', mirroring the top-level answers propertyNames guard."
+                "pattern": "^(_index|[0-9]+(\\.[A-Za-z0-9-]+){0,31}(\\[(0|[1-9][0-9]{0,8})\\])?)$",
+                "maxLength": 256,
+                "description": "Child keys are either '_index' or a task ID (e.g. '2.1.1'). Restricting the key names rejects '__proto__'/'constructor'/'prototype', mirroring the top-level answers propertyNames guard, with the same limits on segments and length."
             },
             "additionalProperties": {
                 "oneOf": [

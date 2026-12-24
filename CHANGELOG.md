@@ -90,6 +90,21 @@ build) staan kort onder "Onder de motorkap".
   inhoud opbouwen als wat hij opslaat, en meldt een verschil in het log. Een
   opslag die een antwoord zou wijzigen zonder vastgelegde wijziging, weigert
   hij met een 500. Er is geen invoer bekend waarbij dat gebeurt.
+* Een antwoordsleutel en het id van een afgeronde sectie mogen hooguit 32 delen
+  en 256 tekens hebben, en de urn van de vragenlijst hooguit 256 tekens, ruim
+  boven wat de vragenlijsten gebruiken. Het rijnummer in een antwoordsleutel
+  heeft één schrijfwijze, zonder voorloopnullen en met hooguit 9 cijfers.
+* De server bouwt de inhoud van een versie op in porties van hooguit 500
+  wijzigingen of 16 MiB. Een versie met meer dan 400.000 wijzigingen of meer dan
+  2.000 MiB aan veld-id's en waarden bouwt hij niet op:
+  `GET .../versions/{versie}?includeState=true` geeft dan een 422. Duurt het
+  opbouwen langer dan 45 seconden, dan geeft hij ook een 422, met de melding dat
+  het te lang duurde en dat een latere poging kan slagen. Per gebruiker bouwt de
+  server één versie tegelijk op en wachten er hooguit vier. Een verzoek
+  daarboven wacht niet en krijgt een 429 met `Retry-After`. Bouwt de server al
+  zoveel versies tegelijk op als hij mag, dan wacht een verzoek hooguit
+  10 seconden en krijgt het daarna een 503 met `Retry-After`. Voor het lezen van
+  één versie geldt een eigen limiet van 60 verzoeken per minuut per gebruiker.
 * Hoe lang een versie open blijft, is instelbaar met `VERSION_IDLE_MINUTES`
   (standaard 15) en `VERSION_MAX_MINUTES` (standaard 60). De database meet die
   tijd zelf, zodat een afwijkende klok op de server geen invloed heeft.
