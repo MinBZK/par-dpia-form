@@ -193,7 +193,7 @@ afterEach(() => {
 })
 
 // The per-version disclosure; the kebab triggers are nldd-icon-buttons too.
-const DIFF_TOGGLE = '.version-col--toggle nldd-icon-button'
+const DIFF_TOGGLE = '.version-col--nr nldd-icon-button'
 
 describe('VersionHistory — mount & onMounted', () => {
   it('initializes schema + task stores when uninitialized and shows empty state', async () => {
@@ -298,15 +298,15 @@ describe('VersionHistory — version list rendering', () => {
     expect(table.attributes('aria-label')).toBe('Versies')
     const [header, row] = table.findAll(':scope > [role="row"]')
     expect(header.findAll('[role="columnheader"]').map((h) => h.text()))
-      .toEqual(['Details', 'Versie', 'Opgeslagen op', 'Door', 'Beschrijving', 'Acties'])
-    expect(row.findAll('[role="cell"]')).toHaveLength(6)
+      .toEqual(['Versie', 'Opgeslagen op', 'Door', 'Beschrijving', 'Acties'])
+    expect(row.findAll('[role="cell"]')).toHaveLength(5)
     // Loading more and its status are outside the table.
     expect(table.find('.version-list__more').exists()).toBe(false)
 
     await wrapper.get(DIFF_TOGGLE).trigger('click')
     const panel = table.get('.diff-panel')
     expect(panel.attributes('role')).toBe('row')
-    expect(panel.get('[role="cell"]').attributes('aria-colspan')).toBe('6')
+    expect(panel.get('[role="cell"]').attributes('aria-colspan')).toBe('5')
     expect(panel.get('.diff-loading').attributes('role')).toBe('status')
     resolveEdits([])
     await flushPromises()
@@ -344,10 +344,10 @@ describe('VersionHistory — version list rendering', () => {
     ])
     const wrapper = mountView()
     await flushPromises()
-    expect(wrapper.findAll('[role="columnheader"]')).toHaveLength(5)
+    expect(wrapper.findAll('[role="columnheader"]')).toHaveLength(4)
     await wrapper.get(DIFF_TOGGLE).trigger('click')
     await flushPromises()
-    expect(wrapper.get('.diff-panel [role="cell"]').attributes('aria-colspan')).toBe('5')
+    expect(wrapper.get('.diff-panel [role="cell"]').attributes('aria-colspan')).toBe('4')
   })
 
 
@@ -2880,7 +2880,8 @@ describe('VersionHistory - number and hash of a version', () => {
     const wrapper = await openDetails([open(12, true), closed(11)])
 
     expect(badges(wrapper)).toEqual(['Lopend', null])
-    const badge = wrapper.get('.version-col--desc nldd-badge')
+    const badge = wrapper.get('.version-col--nr nldd-badge')
+    expect(badge.element.parentElement?.previousElementSibling?.querySelector('.version-nr')?.textContent).toBe('12')
     expect(badge.attributes('color')).toBe('accent')
     expect(badge.attributes('size')).toBe('sm')
     const identity = wrapper.get('[data-test="version-identity"]')

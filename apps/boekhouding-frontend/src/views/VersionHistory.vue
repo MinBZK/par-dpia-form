@@ -883,7 +883,6 @@ function mapEditsToDiffFields(
              panel across every column, which nldd-table rows cannot span. -->
         <div role="table" aria-label="Versies">
           <div role="row" class="version-row version-row--header">
-            <span role="columnheader" class="version-col--toggle"><nldd-visually-hidden>Details</nldd-visually-hidden></span>
             <span role="columnheader" class="version-col--nr">Versie</span>
             <span role="columnheader" class="version-col--date">Opgeslagen op</span>
             <span role="columnheader" class="version-col--who">Door</span>
@@ -893,33 +892,37 @@ function mapEditsToDiffFields(
 
           <template v-for="version in versions" :key="version.id">
             <div role="row" class="version-row" :class="{ 'version-row--expanded': expandedVersion === version.version }">
-              <span role="cell" class="version-col--toggle">
-                <nldd-icon-button
-                  size="xs"
-                  appearance="neutral-transparent"
-                  :icon="expandedVersion === version.version ? 'chevron-down' : 'chevron-right'"
-                  :expanded="expandedVersion === version.version || undefined"
-                  :text="expandedVersion === version.version ? `Details van versie ${version.version} verbergen` : `Details van versie ${version.version} tonen`"
-                  @click="toggleDiff(version.version)"
-                ></nldd-icon-button>
+              <span role="cell" class="version-col--nr">
+                <nldd-container width="fit-content">
+                  <nldd-container layout="row" width="fit-content" gap="4" vertical-alignment="center">
+                    <nldd-icon-button
+                      size="xs"
+                      appearance="neutral-transparent"
+                      :icon="expandedVersion === version.version ? 'chevron-down' : 'chevron-right'"
+                      :expanded="expandedVersion === version.version || undefined"
+                      :text="expandedVersion === version.version ? `Details van versie ${version.version} verbergen` : `Details van versie ${version.version} tonen`"
+                      @click="toggleDiff(version.version)"
+                    ></nldd-icon-button>
+                    <span class="version-nr">{{ version.version }}</span>
+                  </nldd-container>
+                  <nldd-container v-if="version.version === openVersion && version.running" horizontal-alignment="center">
+                    <nldd-badge size="sm" color="accent" text="Lopend"></nldd-badge>
+                  </nldd-container>
+                </nldd-container>
               </span>
-              <span role="cell" class="version-col--nr">{{ version.version }}</span>
               <span role="cell" class="version-col--date">{{ formatDate(version.updatedAt) }}</span>
               <span role="cell" class="version-col--who">{{ nameList.format(version.authorNames?.length ? version.authorNames : [version.createdByName]) }}</span>
               <span role="cell" class="version-col--desc">
-                <nldd-container layout="row" gap="8" vertical-alignment="center">
-                  <nldd-badge v-if="version.version === openVersion && version.running" size="sm" color="accent" text="Lopend"></nldd-badge>
-                  <button
-                    v-if="canEdit && version.changeDescription"
-                    class="desc-edit-btn"
-                    @click="openDescModal(version.version, version.changeDescription)"
-                  >
-                    {{ version.changeDescription.split('\n')[0] }}<span v-if="version.changeDescription.includes('\n')">...</span>
-                    <span class="sr-only">- beschrijving bewerken</span>
-                  </button>
-                  <span v-else-if="version.changeDescription">{{ version.changeDescription.split('\n')[0] }}<span v-if="version.changeDescription.includes('\n')">...</span></span>
-                  <span v-else></span>
-                </nldd-container>
+                <button
+                  v-if="canEdit && version.changeDescription"
+                  class="desc-edit-btn"
+                  @click="openDescModal(version.version, version.changeDescription)"
+                >
+                  {{ version.changeDescription.split('\n')[0] }}<span v-if="version.changeDescription.includes('\n')">...</span>
+                  <span class="sr-only">- beschrijving bewerken</span>
+                </button>
+                <span v-else-if="version.changeDescription">{{ version.changeDescription.split('\n')[0] }}<span v-if="version.changeDescription.includes('\n')">...</span></span>
+                <span v-else></span>
               </span>
               <span v-if="canEdit" role="cell" class="version-col--action">
                 <KebabMenu :label="`Acties voor versie ${version.version}`">
@@ -941,7 +944,7 @@ function mapEditsToDiffFields(
 
             <!-- Diff panel -->
             <div v-if="expandedVersion === version.version" role="row" class="diff-panel">
-              <div role="cell" :aria-colspan="canEdit ? 6 : 5">
+              <div role="cell" :aria-colspan="canEdit ? 5 : 4">
                 <nldd-container gap="8" padding-bottom="12" horizontal-alignment="left" data-test="version-identity">
                   <nldd-container layout="wrap" vertical-alignment="center">
                     <nldd-container layout="row" width="fit-content" vertical-alignment="center">
@@ -1021,7 +1024,7 @@ function mapEditsToDiffFields(
                         <nldd-container padding="8" gap="4" class="diff-value">
                           <nldd-tag class="diff-value__label" size="sm" color="success" text="Wordt"></nldd-tag>
                           <span v-html="field.newValue.replace(/\n/g, '<br>')"></span>
-                          <nldd-text v-if="field.authors.length" size="xs" :text="`Gewijzigd door ${nameList.format(field.authors)}`"></nldd-text>
+                          <nldd-text v-if="field.authors.length" :text="`Gewijzigd door ${nameList.format(field.authors)}`"></nldd-text>
                         </nldd-container>
                       </nldd-box>
                     </nldd-container>

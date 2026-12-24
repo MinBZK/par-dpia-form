@@ -147,13 +147,8 @@ nldd-card p {
   border-bottom: none;
 }
 
-.version-col--toggle {
-  width: 1.5rem;
-  text-align: center;
-}
-
 .version-col--nr {
-  width: 4rem;
+  width: 5rem;
 }
 
 .version-col--date {
@@ -191,7 +186,7 @@ nldd-card p {
   cursor: pointer;
   color: inherit;
   padding: 0;
-  font-size: inherit;
+  font: inherit;
   text-align: left;
 }
 
@@ -221,7 +216,6 @@ nldd-card p {
 
 .diff-description {
   margin: 0 0 0.75rem;
-  font-size: var(--primitives-font-size-80, 0.875rem);
 }
 
 .diff-description p {
@@ -242,7 +236,6 @@ nldd-card p {
   display: flex;
   flex-direction: column;
   gap: var(--primitives-space-16, 1rem);
-  font-size: var(--primitives-font-size-80, 0.875rem);
 }
 
 .diff-field {
@@ -253,7 +246,6 @@ nldd-card p {
 .diff-field__group {
   display: block;
   font-weight: 400;
-  font-size: var(--primitives-font-size-70, 0.8rem);
   color: var(--semantics-content-secondary-color);
 }
 
@@ -278,7 +270,6 @@ nldd-card p {
 
 .diff-timestamp {
   color: var(--semantics-content-secondary-color);
-  font-size: var(--primitives-font-size-70, 0.8rem);
 }
 
 .diff-kebab {
@@ -388,7 +379,7 @@ nldd-card p {
     font-weight: 700;
   }
 
-  .version-col--nr::before {
+  .version-nr::before {
     content: "Versie ";
     font-weight: 400;
   }
@@ -396,12 +387,7 @@ nldd-card p {
   .version-col--date,
   .version-col--who {
     width: auto;
-    font-size: var(--primitives-font-size-80, 0.875rem);
     color: var(--semantics-content-secondary-color);
-  }
-
-  .version-col--who::before {
-    content: "· ";
   }
 
   .version-col--action {
