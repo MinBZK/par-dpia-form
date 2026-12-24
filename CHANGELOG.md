@@ -153,6 +153,9 @@ build) staan kort onder "Onder de motorkap".
 * Wat je typt terwijl de wijzigingen van een collega binnenkomen, wordt nu
   direct daarna opgeslagen. Eerder kon het blijven wachten tot je weer iets
   typte, of verloren gaan.
+* Typ je terwijl de wijzigingen van een collega door een trage verbinding nog
+  binnenkomen, dan draait een verouderde stand jouw tekst of die van je collega
+  niet meer terug.
 * Kies je bij een bewerkingsconflict voor "Jouw waarde", dan blijft jouw waarde
   staan, ook op een trage verbinding. Eerder kon de waarde van je collega toch
   terugkomen, zonder melding.
