@@ -179,6 +179,17 @@ export interface AssessmentVersion {
   state?: unknown
 }
 
+// The version that holds the content the server has now, or none.
+export type ClosedVersion = {
+  currentVersion: number
+  // Whether the state that went with the call has the content the server
+  // holds. Null when none went with it.
+  stateMatches: boolean | null
+} & (
+  | { version: number; contentHash: string; closedAt: string; urn: string | null }
+  | { version: null; contentHash: null; closedAt: null; urn: string | null }
+)
+
 export interface VersionEdit {
   id: string
   fieldId: string
@@ -228,6 +239,11 @@ export const assessments = {
     }
     return items
   },
+  closeVersion: (assessmentId: string, state?: unknown) =>
+    request<ClosedVersion>(`/api/v1/assessments/${assessmentId}/versions/_close`, {
+      method: 'POST',
+      ...(state !== undefined && { body: JSON.stringify({ state }) }),
+    }),
   updateVersionDescription: (assessmentId: string, version: number, changeDescription: string) =>
     request<AssessmentVersion>(`/api/v1/assessments/${assessmentId}/versions/${version}`, {
       method: 'PATCH',
