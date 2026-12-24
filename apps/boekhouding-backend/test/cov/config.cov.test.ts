@@ -26,6 +26,7 @@ const ENV_KEYS = [
   'VERSION_IDLE_MINUTES',
   'VERSION_MAX_MINUTES',
   'OIDC_ALLOW_INSECURE_JWKS',
+  'DOCUMENTS_ENABLED',
 ] as const
 
 const originalEnv: Record<string, string | undefined> = {}
@@ -118,6 +119,18 @@ describe('config — OIDC URL derivation', () => {
     expect(config.keycloak.jwksUri).toBe(
       'http://keycloak.internal:8080/realms/realm-x/protocol/openid-connect/certs',
     )
+  })
+})
+
+describe('config - DOCUMENTS_ENABLED', () => {
+  it('is off by default and on for the literal value true only', async () => {
+    expect((await loadConfig()).documentsEnabled).toBe(false)
+    for (const value of ['1', 'TRUE', 'yes', 'false', '', ' true']) {
+      process.env.DOCUMENTS_ENABLED = value
+      expect((await loadConfig()).documentsEnabled, value).toBe(false)
+    }
+    process.env.DOCUMENTS_ENABLED = 'true'
+    expect((await loadConfig()).documentsEnabled).toBe(true)
   })
 })
 

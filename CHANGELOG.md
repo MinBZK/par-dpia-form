@@ -229,8 +229,9 @@ build) staan kort onder "Onder de motorkap".
 * Voorbereiding op tegelijk werken in één invulhulp: een nieuw intern pakket
   (`packages/assessment-sync`) vertaalt een assessment naar een document
   waarin wijzigingen van meerdere mensen per veld samenkomen, en weer terug.
-  De backend heeft het pakket nu aan boord en gebruikt er alleen nog de
-  grenzen voor sleutels en rijnummers van.
+  De backend heeft het pakket nu aan boord, gebruikt er de grenzen voor sleutels
+  en rijnummers van en kan zo'n document per assessment bijhouden. Dat laatste
+  staat standaard uit (`DOCUMENTS_ENABLED`) en verandert niets aan het invullen.
 
 ## [2026.12.18]
 

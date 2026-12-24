@@ -15,6 +15,14 @@ npx tsc --noEmit                                 # type-check (vanuit deze map)
 Tests draaien tegen een echte Postgres. Zet `TEST_DATABASE_URL`, of laat de default
 (`postgresql://parassessment:parassessment@localhost:5432/parassessment_test`) staan.
 
+Er zijn twee projecten in `vitest.config.ts`. `backend` draait alle tests. `documents`
+draait de tests over opslaan nog eens met `DOCUMENTS_ENABLED=true`, en controleert na elke
+test dat elk document gelijk is aan wat er voor zijn assessment is opgeslagen. Een nieuw
+testbestand over opslaan zet je daar in de lijst. Een test die met opzet een document laat
+achterlopen, staat bij naam in `test/documentsSetup.ts`. Eén project draaien:
+`vitest run --project backend`. De hele suite met documenten aan draait met
+`DOCUMENTS_ENABLED=true pnpm test`.
+
 ## Omgevingsvariabelen
 
 | Variabele | Default | Beschrijving |
@@ -37,6 +45,7 @@ Tests draaien tegen een echte Postgres. Zet `TEST_DATABASE_URL`, of laat de defa
 | `SHUTDOWN_DELAY` | `5` | Seconden wachten na SIGTERM voordat de server sluit (zie onder) |
 | `VERSION_IDLE_MINUTES` | `15` | Minuten zonder opslag waarna een versie sluit. Geclampt op `[1, 1440]` (zie onder) |
 | `VERSION_MAX_MINUTES` | `60` | Minuten na het openen waarna een versie sluit, ook als er nog gewerkt wordt. Nooit lager dan `VERSION_IDLE_MINUTES`, hoogstens `1440` |
+| `DOCUMENTS_ENABLED` | `false` | Schrijf bij elke opslag ook het document van het assessment (zie [Het document van een assessment](#het-document-van-een-assessment)). Alleen `true` zet het aan |
 
 Ongeldige/ontbrekende waarden vallen veilig terug op de default.
 
@@ -483,7 +492,31 @@ Voor tegelijk werken in één invulhulp krijgt een assessment naast zijn JSON
 afgeleide van: dezelfde antwoorden, rijen en voltooide secties, in de indeling van
 [`packages/assessment-sync`](../../packages/assessment-sync/README.md). Namen en
 tijdstempels staan er niet in, behalve wat een meegenomen pre-scan-antwoord zelf draagt.
-De tabel en de code bestaan, maar nog geen route schrijft of leest een document.
+Nog niets leest een document.
+
+**Aan- en uitzetten.** Met `DOCUMENTS_ENABLED=true` schrijft elke opslag van antwoorden ook
+het document, in dezelfde transactie. Ook een opslag die geen antwoord wijzigt: het
+document draagt ook de meegenomen pre-scan-antwoorden. Een opslag kost dan hooguit twee
+queries meer en geeft hetzelfde antwoord. Hernoemen, een versie sluiten of beschrijven en
+het aanmaken van een assessment raken het document niet.
+
+Uitzetten kan op elk moment. De documenten blijven dan staan zoals ze waren. Zet je het
+weer aan, dan haalt elk document bij de eerstvolgende opslag van zijn assessment in wat er
+veranderde. Hetzelfde geldt als een pod mét en een pod zonder documenten naast elkaar
+draaien.
+
+Blijft het uit, maak de documenten dan leeg. Er staat nog in wat iemand na het uitzetten
+weghaalde, uit een antwoord of uit een meegenomen pre-scan-antwoord. Verwijder daarvoor
+geen rijen, maar gebruik deze query:
+
+```sql
+UPDATE assessment_documents
+SET state = '\x0000', generation = generation + 1, revision = 0, updated_at = now()
+WHERE state <> '\x0000';
+```
+
+`\x0000` is een document zonder inhoud. De eerstvolgende opslag met documenten aan vult het
+weer, onder de nieuwe generatie.
 
 Er is één rij per assessment, in `assessment_documents`. Ze verdwijnt met het assessment.
 
@@ -491,7 +524,7 @@ Er is één rij per assessment, in `assessment_documents`. Ze verdwijnt met het 
 |---|---|
 | `state` | Het hele document (`Y.encodeStateAsUpdate`). Elke schrijfactie vervangt het |
 | `revision` | De revisieteller waar deze inhoud bij hoort. Wijkt ze af van `current_version`, dan loopt het document achter. Is ze gelijk, dan bewijst dat niet dat het bij is: niet elke opslag verhoogt `current_version` |
-| `generation` | Begint op 1. Gaat één omhoog bij elke herbouw, en als het document leeg wordt gemaakt omdat geen document de state aankan. Gaat nooit omlaag |
+| `generation` | Begint op 1. Gaat één omhoog bij elke herbouw, en als het document leeg wordt gemaakt: met de query hierboven, of omdat geen document de state aankan. Gaat nooit omlaag |
 | `layout` | De versie van de indeling (`LAYOUT_VERSION`) waarmee het document gemaakt is |
 
 **Schrijven.** `writeDocument` (`src/documents/documentService.ts`) is de enige code die
@@ -529,6 +562,44 @@ Een teruggezette back-up van de database doet hetzelfde. Elk document staat dan 
 eerder punt van zijn generatie, en een document dat er toen nog niet was begint opnieuw.
 Zolang geen browser een kopie heeft, kan dat geen kwaad. Code die documenten gaat uitdelen
 moet kopieën van vóór het terugzetten weigeren.
+
+**Een opslag mislukt nooit op het document.** Kan ook een nieuw document de state niet
+aan, dan slaat de server de state op zonder document. Dat gebeurt ook bij meer dan 2000
+open antwoorden. Een document dat er al was maakt hij leeg, zodat er niet in blijft staan
+wat de opslag weghaalde. De eerstvolgende state die past, komt er weer in. Alleen een fout
+van de database houdt de opslag tegen, zoals bij elke andere query van de transactie.
+
+**Kijken of het klopt.** Deze query telt de documenten van een andere revisie dan hun
+assessment:
+
+```sql
+SELECT count(*)
+FROM assessment_documents d
+JOIN assessment_instances i ON i.id = d.assessment_instance_id
+WHERE d.revision <> i.current_version;
+```
+
+Staat `DOCUMENTS_ENABLED` op alle pods aan, dan kan een document alleen achterlopen bij een
+assessment dat sindsdien niet is opgeslagen, of waarvan de log zegt dat het niet geschreven
+is.
+
+Nul betekent niet dat elk document gelijk is aan zijn `cached_state`. Een pod zonder
+documenten kan iets opslaan dat de revisie niet verhoogt: een ander pre-scan-antwoord, een
+leeg antwoord of een lege eerste rij. Dat ziet deze query niet, en het komt ook niet in de
+log. De eerstvolgende opslag met documenten aan haalt het in.
+
+**Regel voor code die een document gaat lezen.** Wie een document opent, schrijft er eerst
+`cached_state` in, met `writeDocument` onder de rij-lock op het assessment. Ook bij een
+gelijke `revision`, want die bewijst niet dat het document bij is.
+
+In de log staan deze regels, altijd met `assessmentId` en nooit met inhoud:
+
+| Regel | Niveau | Betekenis |
+|---|---|---|
+| `Document: was behind the stored state` | `info` | Het document liep `behind` revisies achter: er is opgeslagen zonder document, of het was leeggemaakt. Nu is het weer bij, tenzij er `Document: not written` op volgt |
+| `Document: rebuilt` | `warn` | Herbouwd, met `reason` en de nieuwe `generation`. Bij `urn` hoort dat zo: de invulhulp ging naar een andere versie van de vragenlijst. Bij `layout` ook, na een release met een nieuwe indeling. `outgrown` kan voorkomen als er heel veel rijen zijn bijgekomen en weer weggehaald. `undecodable`, `pending` en `malformed` horen niet voor te komen |
+| `Document: not written` | `warn` | Opgeslagen zonder document, met de naam van de fout in `error`. Een document dat er al was, is nu leeg. Hoort niet voor te komen |
+| `Document: edits outside the reported changes` | `warn` | De versiegeschiedenis kreeg `count` wijzigingen in velden die in het document niet veranderden. Hoort niet voor te komen: straks bepaalt het document welke velden de server vergelijkt |
 
 **Welke antwoorden open tekst zijn**, staat in `src/documents/textTasks.ts`, want de
 backend leest de vragenlijsten niet. Een test houdt de lijst gelijk aan `sources/`. Voeg

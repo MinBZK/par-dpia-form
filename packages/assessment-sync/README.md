@@ -739,6 +739,9 @@ bewaakt deze getallen:
 - dat de backend het pakket vindt in de type-check en in zijn tests, met één
   exemplaar van `yjs` (`test/syncPackage.test.ts` in de backend)
 - dat het backend-image het pakket kan laden (`_build-images.yaml`)
+- dat de backend een document per assessment bijhoudt met `applyStateToDoc`,
+  onder de vergrendeling en met een generatie naast het document, ook met twee
+  servers tegelijk (`test/documents/` in de backend)
 
 **Eén keer gemeten, niet bewaakt:**
 
@@ -752,10 +755,9 @@ bewaakt deze getallen:
 
 **Vastgelegd, door nog geen afnemer uitgeprobeerd:**
 
-- alles onder [Wat de server moet regelen](#wat-de-server-moet-regelen): de
-  generatie-id en het weigeren van een oude replica, `applyStateToDoc` onder
-  de vergrendeling, de geschiedenis uit de vergelijking van states, wezen
-  opruimen, stempelen met `stamp`
+- de rest van [Wat de server moet regelen](#wat-de-server-moet-regelen): het
+  weigeren van een oude replica, de geschiedenis uit de vergelijking van
+  states, wezen opruimen, stempelen met `stamp`
 - de regels onder [Updates van een browser](#updates-van-een-browser). De
   tests laten zien wat er misgaat zonder die regels. Een keuring die ze
   uitvoert bestaat nog niet
