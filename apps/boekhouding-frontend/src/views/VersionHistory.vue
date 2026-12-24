@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { assessments as assessmentsApi, type AssessmentVersion, type VersionEdit } from '../api'
+import { ApiError, assessments as assessmentsApi, type AssessmentVersion, type VersionEdit } from '../api'
 import { useTaskStore, useAnswerStore, useSchemaStore, FormType, getPlainTextWithoutDefinitions, OUTPUT_SCHEMA_URL, isImageValue, parseFieldUrn, parseInstanceId } from '@overheid-assessment/core'
+import '@nldd/design-system/badge'
 import '@nldd/design-system/banner'
 import '@nldd/design-system/box'
 import '@nldd/design-system/simple-section'
@@ -38,6 +39,7 @@ useBackLink().set({ text: 'Assessment', to: `/assessment/${props.assessmentId}` 
 onUnmounted(() => {
   taskStore.reset()
   answerStore.reset()
+  clearTimeout(copyRevertTimer)
 })
 
 const VERSIONS_PAGE_SIZE = 100
@@ -58,6 +60,12 @@ const role = ref<string | null>(null)
 const projectId = ref<string | null>(null)
 const loading = ref(true)
 const pageLoadFailed = ref(false)
+// The newest version, while its closing is not recorded. Whether a save would
+// still go into it is the server's to say, in `running` of the list: a
+// restored version, one past its time limit and a first version take none.
+// An older version without a recorded closing dates from before closings were
+// kept.
+const openVersion = computed(() => versions.value[0]?.closedAt === null ? versions.value[0].version : null)
 const canEdit = computed(() => role.value === 'owner' || role.value === 'editor')
 const canRestore = computed(() => role.value === 'owner')
 
@@ -68,6 +76,47 @@ type DiffField = { fieldId: string; label: string; groupLabel?: string; editType
 type RestoreTarget = Pick<DiffField, 'fieldId' | 'label' | 'editType' | 'rawOldValue' | 'originVersion'>
 
 const diffFields = ref<DiffField[]>([])
+
+// Whether the history rebuilds the content that the hash of a version was
+// taken over, per version number. Asked when the details of a version open.
+const hashChecks = ref<Record<number, boolean | null>>({})
+
+const INCOMPLETE_HISTORY = 'De geschiedenis van deze versie is niet helemaal compleet. Herstel je deze versie, controleer dan of alle antwoorden kloppen.'
+
+async function checkHash(version: number) {
+  if (version in hashChecks.value) return
+  try {
+    const checked = await assessmentsApi.version(props.assessmentId, version, { checkState: true })
+    hashChecks.value[version] = checked.stateMatchesHash ?? null
+  } catch {
+    // Not kept, so the next time the details open the question goes out again.
+  }
+}
+
+const COPY_STATES = {
+  idle: { label: 'Kopieer hash', icon: 'copy', feedback: '' },
+  done: { label: 'Gekopieerd', icon: 'check-mark', feedback: 'Hash gekopieerd naar het klembord.' },
+  error: {
+    label: 'Kopiëren mislukt',
+    icon: 'exclamation-triangle',
+    feedback: 'Kopiëren naar het klembord lukte niet. Selecteer de hash hierboven.',
+  },
+}
+const copyState = ref<keyof typeof COPY_STATES>('idle')
+let copyRevertTimer: ReturnType<typeof setTimeout> | undefined
+
+async function copyHash(hash: string) {
+  clearTimeout(copyRevertTimer)
+  try {
+    await navigator.clipboard.writeText(hash)
+    copyState.value = 'done'
+  } catch {
+    copyState.value = 'error'
+  }
+  copyRevertTimer = setTimeout(() => {
+    copyState.value = 'idle'
+  }, 2500)
+}
 
 // show/hide are optional: they only exist once the custom element is upgraded
 // (not in jsdom unit tests).
@@ -93,6 +142,31 @@ function openFieldRestoreModal(field: RestoreTarget) {
   fieldRestoreModalOpen.value = true
 }
 
+// Rows of a group that carry the same _index are one row to the editor, where
+// a later answer replaces an earlier one. The server refuses them as two.
+function mergeRepeatedRows(answers: Record<string, unknown>) {
+  for (const [group, rows] of Object.entries(answers)) {
+    if (!Array.isArray(rows)) continue
+    const byIndex = new Map<number, Record<string, unknown>>()
+    for (const row of rows) byIndex.set(row._index, { ...byIndex.get(row._index), ...row })
+    answers[group] = [...byIndex.values()]
+  }
+}
+
+// A restored version can leave an answer of a row somewhere the editor does
+// not write it: under a loose key, or in the row of the group around its own.
+// The answer goes from every place, so the restored one is the only one left.
+function dropAnswer(answers: Record<string, unknown>, key: string, taskId: string, index: number | undefined) {
+  delete answers[key]
+  if (index === undefined) return
+  for (const rows of Object.values(answers)) {
+    if (!Array.isArray(rows)) continue
+    for (const row of rows) {
+      if (row._index === index) delete row[taskId]
+    }
+  }
+}
+
 async function handleFieldRestore() {
   const field = fieldRestoreTarget.value
   const version = expandedVersion.value
@@ -109,6 +183,7 @@ async function handleFieldRestore() {
     const assessment = await assessmentsApi.get(props.assessmentId)
     const currentState = JSON.parse(JSON.stringify(assessment.state || {}))
     if (!currentState.answers) currentState.answers = {}
+    mergeRepeatedRows(currentState.answers)
 
     if (key.startsWith('completed.')) {
       const taskId = key.substring('completed.'.length)
@@ -134,6 +209,10 @@ async function handleFieldRestore() {
               delete currentState.answers[parentKey]
             }
           }
+          const flatTasks = taskStore.getTasksFromNamespace(formTypeForNamespace(parsed.namespace))
+          for (const { id, parentId } of Object.values(flatTasks)) {
+            if (parentId === parentKey) dropAnswer(currentState.answers, `${id}[${index}]`, id, index)
+          }
         } else {
           // Undo remove = add the instance back with its old values
           if (!Array.isArray(currentState.answers[parentKey])) {
@@ -156,6 +235,7 @@ async function handleFieldRestore() {
       const newAnswer = rawVal && typeof rawVal === 'object' && 'value' in rawVal
         ? { value: rawVal.value, lastEditedAt: new Date().toISOString() }
         : null
+      dropAnswer(currentState.answers, key, taskId, index)
 
       if (index !== undefined) {
         // Repeatable field: find parent group and update element in grouped array
@@ -217,6 +297,10 @@ async function handleFieldRestore() {
     totalVersions.value = refreshed.total
     versionsPage.value = 1
     reachedEnd.value = false
+    // The restore opened a new version, which closes the one before it: the
+    // details that are open can have a hash now that they had not when opened.
+    const expanded = refreshed.items.find((v) => v.version === expandedVersion.value)
+    if (expanded?.contentHash) void checkHash(expanded.version)
 
     fieldRestoreModalOpen.value = false
     fieldRestoreTarget.value = null
@@ -362,9 +446,15 @@ function openDescModal(version: number, current: string | null) {
 
 async function saveDescription() {
   if (descModalVersion.value === null) return
-  await assessmentsApi.updateVersionDescription(props.assessmentId, descModalVersion.value, descModalText.value)
+  const saved = await assessmentsApi.updateVersionDescription(props.assessmentId, descModalVersion.value, descModalText.value)
   const v = versions.value.find((v) => v.version === descModalVersion.value)
-  if (v) v.changeDescription = descModalText.value || null
+  if (v) {
+    v.changeDescription = descModalText.value || null
+    // A first description closes the version it is given to.
+    v.closedAt = saved.closedAt
+    v.contentHash = saved.contentHash
+    if (v.contentHash && expandedVersion.value === v.version) void checkHash(v.version)
+  }
   descModalOpen.value = false
 }
 
@@ -373,6 +463,7 @@ function openRestoreModal(version: number) {
   restoreModalVersion.value = version
   restoreConfirmText.value = ''
   restoreModalOpen.value = true
+  if (versions.value.find((v) => v.version === version)?.contentHash) void checkHash(version)
 }
 
 const restoreConfirmed = computed(() =>
@@ -405,6 +496,7 @@ async function handleRestore() {
     if (!restoredState.answers) {
       restoredState.answers = {}
     }
+    mergeRepeatedRows(restoredState.answers as Record<string, unknown>)
 
     await assessmentsApi.update(
       props.assessmentId,
@@ -413,8 +505,14 @@ async function handleRestore() {
     )
     restoreModalOpen.value = false
     router.push(`/assessment/${props.assessmentId}`)
-  } catch {
-    alert('Herstel mislukt. Probeer het opnieuw.')
+  } catch (error) {
+    // The server says why it does not rebuild a version, now or at all. With
+    // a 422 the version itself is the reason, and one answer needs no rebuild.
+    const told = error instanceof ApiError && [422, 429, 503].includes(error.status) ? error : null
+    const oneAnswer = told?.status === 422
+      ? ' Een los antwoord kun je wel terugzetten met "Herstel dit antwoord" bij de wijzigingen van een versie.'
+      : ''
+    alert(told ? told.message + oneAnswer : 'Herstel mislukt. Probeer het opnieuw.')
     return
   }
 }
@@ -634,23 +732,28 @@ async function toggleDiff(version: number) {
 
   expandedVersion.value = version
   diffFields.value = []
+  clearTimeout(copyRevertTimer)
+  copyState.value = 'idle'
 
+  const opened = versions.value.find((v) => v.version === version)
+  if (opened?.contentHash) void checkHash(version)
+
+  diffLoading.value = version > 1
   if (version <= 1) {
     return
   }
 
-  diffLoading.value = true
+  let fields: DiffField[] = []
   try {
     const edits = await assessmentsApi.versionEdits(props.assessmentId, version)
     // Version numbers can have gaps, so the old values come from the previous
     // existing version, which the list names. It is not version - 1.
-    const previous = versions.value.find((v) => v.version === version)?.previousVersion
-    diffFields.value = mapEditsToDiffFields(edits, previous ?? undefined)
-  } catch {
-    diffFields.value = []
-  } finally {
-    diffLoading.value = false
-  }
+    fields = mapEditsToDiffFields(edits, opened?.previousVersion ?? undefined)
+  } catch { /* the details then say that nothing was found */ }
+  // Another version can be open by the time the answer is here.
+  if (expandedVersion.value !== version) return
+  diffFields.value = fields
+  diffLoading.value = false
 }
 
 function mapEditsToDiffFields(
@@ -782,7 +885,7 @@ function mapEditsToDiffFields(
              panel across every column, which nldd-table rows cannot span. -->
         <div role="table" aria-label="Versies">
           <div role="row" class="version-row version-row--header">
-            <span role="columnheader" class="version-col--toggle"><nldd-visually-hidden>Verschillen</nldd-visually-hidden></span>
+            <span role="columnheader" class="version-col--toggle"><nldd-visually-hidden>Details</nldd-visually-hidden></span>
             <span role="columnheader" class="version-col--nr">Versie</span>
             <span role="columnheader" class="version-col--date">Opgeslagen op</span>
             <span role="columnheader" class="version-col--who">Door</span>
@@ -794,12 +897,11 @@ function mapEditsToDiffFields(
             <div role="row" class="version-row" :class="{ 'version-row--expanded': expandedVersion === version.version }">
               <span role="cell" class="version-col--toggle">
                 <nldd-icon-button
-                  v-if="version.version > 1"
                   size="xs"
                   appearance="neutral-transparent"
                   :icon="expandedVersion === version.version ? 'chevron-down' : 'chevron-right'"
                   :expanded="expandedVersion === version.version || undefined"
-                  :text="expandedVersion === version.version ? `Verschillen van versie ${version.version} inklappen` : `Verschillen van versie ${version.version} tonen`"
+                  :text="expandedVersion === version.version ? `Details van versie ${version.version} verbergen` : `Details van versie ${version.version} tonen`"
                   @click="toggleDiff(version.version)"
                 ></nldd-icon-button>
               </span>
@@ -807,16 +909,19 @@ function mapEditsToDiffFields(
               <span role="cell" class="version-col--date">{{ formatDate(version.updatedAt) }}</span>
               <span role="cell" class="version-col--who">{{ nameList.format(version.authorNames?.length ? version.authorNames : [version.createdByName]) }}</span>
               <span role="cell" class="version-col--desc">
-                <button
-                  v-if="canEdit && version.changeDescription"
-                  class="desc-edit-btn"
-                  @click="openDescModal(version.version, version.changeDescription)"
-                >
-                  {{ version.changeDescription.split('\n')[0] }}<span v-if="version.changeDescription.includes('\n')">...</span>
-                  <span class="sr-only">- beschrijving bewerken</span>
-                </button>
-                <span v-else-if="version.changeDescription">{{ version.changeDescription.split('\n')[0] }}<span v-if="version.changeDescription.includes('\n')">...</span></span>
-                <span v-else></span>
+                <nldd-container layout="row" gap="8" vertical-alignment="center">
+                  <nldd-badge v-if="version.version === openVersion && version.running" size="sm" color="accent" text="Lopend"></nldd-badge>
+                  <button
+                    v-if="canEdit && version.changeDescription"
+                    class="desc-edit-btn"
+                    @click="openDescModal(version.version, version.changeDescription)"
+                  >
+                    {{ version.changeDescription.split('\n')[0] }}<span v-if="version.changeDescription.includes('\n')">...</span>
+                    <span class="sr-only">- beschrijving bewerken</span>
+                  </button>
+                  <span v-else-if="version.changeDescription">{{ version.changeDescription.split('\n')[0] }}<span v-if="version.changeDescription.includes('\n')">...</span></span>
+                  <span v-else></span>
+                </nldd-container>
               </span>
               <span v-if="canEdit" role="cell" class="version-col--action">
                 <KebabMenu :label="`Acties voor versie ${version.version}`">
@@ -839,6 +944,35 @@ function mapEditsToDiffFields(
             <!-- Diff panel -->
             <div v-if="expandedVersion === version.version" role="row" class="diff-panel">
               <div role="cell" :aria-colspan="canEdit ? 6 : 5">
+                <nldd-container gap="8" padding-bottom="12" horizontal-alignment="left" data-test="version-identity">
+                  <nldd-text weight="bold"
+                    :text="version.contentHash ? `Versie ${version.version} · ${version.contentHash.slice(0, 8)}` : `Versie ${version.version}`"></nldd-text>
+                  <template v-if="version.contentHash">
+                    <nldd-text><p>Volledige hash van deze versie: <code class="version-hash">{{ version.contentHash }}</code></p></nldd-text>
+                    <nldd-button
+                      appearance="secondary"
+                      size="sm"
+                      :start-icon="COPY_STATES[copyState].icon"
+                      :text="COPY_STATES[copyState].label"
+                      data-test="copy-hash"
+                      @click="copyHash(version.contentHash)"
+                    ></nldd-button>
+                    <span class="sr-only" role="status" aria-live="polite" data-test="copy-hash-feedback">{{ COPY_STATES[copyState].feedback }}</span>
+                    <!-- The answer comes after the details open. A screen reader
+                         reads it only from a live region that was there before. -->
+                    <div role="status">
+                      <nldd-text v-if="hashChecks[version.version] === false" data-test="hash-differs"><p>{{ INCOMPLETE_HISTORY }}</p></nldd-text>
+                    </div>
+                  </template>
+                  <template v-else-if="version.version === openVersion">
+                    <nldd-text v-if="version.running" data-test="version-running"
+                      text="Deze versie loopt nog en heeft daarom nog geen hash. De hash volgt zodra de versie is afgesloten."></nldd-text>
+                    <nldd-text v-else-if="version.running === false" data-test="version-pending"
+                      text="Deze versie heeft nog geen hash. De hash volgt bij de volgende wijziging."></nldd-text>
+                  </template>
+                  <nldd-text v-else-if="version.contentHash === null" data-test="version-unhashed"
+                    text="Deze versie is afgesloten voordat versies een hash kregen."></nldd-text>
+                </nldd-container>
                 <div v-if="version.changeDescription && version.changeDescription.includes('\n')" class="diff-description">
                   <strong>Volledige beschrijving</strong>
                   <p>{{ version.changeDescription }}</p>
@@ -928,6 +1062,9 @@ function mapEditsToDiffFields(
         Dit overschrijft de huidige versie van het assessment met de gegevens uit
         <strong>versie {{ restoreModalVersion }}</strong>.
       </p>
+      <div role="status" data-test="restore-incomplete">
+        <p v-if="restoreModalVersion !== null && hashChecks[restoreModalVersion] === false">{{ INCOMPLETE_HISTORY }}</p>
+      </div>
       <p>Typ <strong>{{ restoreConfirmWord }}</strong> om te bevestigen</p>
       <nldd-text-field
         :accessible-label="`Typ ${restoreConfirmWord} om te bevestigen`"

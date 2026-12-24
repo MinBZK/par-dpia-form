@@ -22,6 +22,11 @@ const apiUpdate = vi.fn()
 const apiUpdateVersionDescription = vi.fn()
 
 vi.mock('../../src/api', () => ({
+  ApiError: class ApiError extends Error {
+    constructor(message: string, public status: number) {
+      super(message)
+    }
+  },
   assessments: {
     get: (...a: unknown[]) => apiGet(...a),
     versions: async (...a: unknown[]) => {
@@ -293,7 +298,7 @@ describe('VersionHistory — version list rendering', () => {
     expect(table.attributes('aria-label')).toBe('Versies')
     const [header, row] = table.findAll(':scope > [role="row"]')
     expect(header.findAll('[role="columnheader"]').map((h) => h.text()))
-      .toEqual(['Verschillen', 'Versie', 'Opgeslagen op', 'Door', 'Beschrijving', 'Acties'])
+      .toEqual(['Details', 'Versie', 'Opgeslagen op', 'Door', 'Beschrijving', 'Acties'])
     expect(row.findAll('[role="cell"]')).toHaveLength(6)
     // Loading more and its status are outside the table.
     expect(table.find('.version-list__more').exists()).toBe(false)
@@ -305,6 +310,31 @@ describe('VersionHistory — version list rendering', () => {
     expect(panel.get('.diff-loading').attributes('role')).toBe('status')
     resolveEdits([])
     await flushPromises()
+  })
+
+  it('shows only the changes of the version that is open, whichever answer comes last', async () => {
+    apiVersions.mockResolvedValue([3, 2, 1].map((version) => (
+      { id: `v${version}`, version, createdByName: 'Noor', updatedAt: '2026-03-20T12:00:00Z', changeDescription: null })))
+    const answers = new Map<number, (edits: unknown[]) => void>()
+    apiVersionEdits.mockImplementation((_id: string, version: number) => new Promise((resolve) => { answers.set(version, resolve) }))
+    const change = (version: number) => [{ id: `e${version}`, fieldId: 'dpia.1.1', editType: 'answer_change', oldValue: null, newValue: { value: `uit versie ${version}` }, editedBy: 'u1', editedAt: 't', version }]
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.findAll(DIFF_TOGGLE)[0].trigger('click')
+    await wrapper.findAll(DIFF_TOGGLE)[1].trigger('click')
+    answers.get(3)!(change(3))
+    await flushPromises()
+    expect(wrapper.get('.diff-panel').text()).toContain('Verschillen laden...')
+
+    await wrapper.findAll(DIFF_TOGGLE)[2].trigger('click')
+    expect(wrapper.get('.diff-panel').text()).toContain('Eerste versie')
+    await wrapper.findAll(DIFF_TOGGLE)[1].trigger('click')
+
+    answers.get(2)!(change(2))
+    await flushPromises()
+    expect(wrapper.get('.diff-panel').text()).toContain('uit versie 2')
+    expect(wrapper.get('.diff-panel').text()).not.toContain('uit versie 3')
   })
 
   it('spans one column less when there are no actions', async () => {
@@ -373,7 +403,7 @@ describe('VersionHistory — version list rendering', () => {
     expect(who).toEqual(['Noor Bakker', 'Sam de Vries'])
   })
 
-  it('shows toggle button only for versions above 1', async () => {
+  it('gives every version a toggle that names it, the first version too', async () => {
     apiVersions.mockResolvedValue([
       { id: 'v2', version: 2, createdByName: 'A', updatedAt: '2026-01-02T10:00:00Z', changeDescription: null },
       { id: 'v1', version: 1, createdByName: 'B', updatedAt: '2026-01-01T10:00:00Z', changeDescription: null },
@@ -381,19 +411,19 @@ describe('VersionHistory — version list rendering', () => {
     const wrapper = mountView()
     await flushPromises()
     const toggles = wrapper.findAll(DIFF_TOGGLE)
-    expect(toggles.length).toBe(1)
+    expect(toggles.map((toggle) => toggle.attributes('text'))).toEqual(['Details van versie 2 tonen', 'Details van versie 1 tonen'])
     expect(toggles[0].attributes('size')).toBe('xs')
     expect(toggles[0].attributes('appearance')).toBe('neutral-transparent')
     expect(toggles[0].attributes('icon')).toBe('chevron-right')
     // Every row has one, so each names its own version.
-    expect(toggles[0].attributes('text')).toBe('Verschillen van versie 2 tonen')
+    expect(toggles[0].attributes('text')).toBe('Details van versie 2 tonen')
     expect(toggles[0].attributes('expanded')).toBeUndefined()
 
     await toggles[0].trigger('click')
     await flushPromises()
     const open = wrapper.find(DIFF_TOGGLE)
     expect(open.attributes('icon')).toBe('chevron-down')
-    expect(open.attributes('text')).toBe('Verschillen van versie 2 inklappen')
+    expect(open.attributes('text')).toBe('Details van versie 2 verbergen')
     expect(open.attributes('expanded')).toBe('true')
   })
 })
@@ -512,7 +542,9 @@ describe('VersionHistory — canEdit / canRestore (role permissions)', () => {
     const wrapper = mountView()
     await flushPromises()
 
-    expect(wrapper.find('nldd-icon-button').exists()).toBe(false)
+    expect(wrapper.find('.version-col--action').exists()).toBe(false)
+    expect(wrapper.findAll('nldd-icon-button')).toHaveLength(1)
+    expect(wrapper.find(DIFF_TOGGLE).exists()).toBe(true)
     expect(wrapper.find('.desc-edit-btn').exists()).toBe(false)
   })
 
@@ -759,6 +791,39 @@ describe('VersionHistory — restore modal & handleRestore', () => {
     expect(routerPush).toHaveBeenCalledWith(`/assessment/${ASSESSMENT_ID}`)
   })
 
+  it('restores rows of a group that carry the same index as one row, the way the editor reads them', async () => {
+    apiVersion.mockResolvedValue({
+      state: {
+        metadata: { completedTasks: [] },
+        answers: {
+          '1.1': { value: 'los antwoord' },
+          '2.1': [
+            { _index: 0, '2.1.1': { value: 'eerst' }, '2.1.3': { value: 'blijft' } },
+            { _index: 2, '2.1.1': { value: 'derde rij' } },
+            { _index: 0, '2.1.1': { value: 'later' }, '2.1.2': { value: 'erbij' } },
+          ],
+          '3.1': [{ _index: 0, '3.1.1': { value: 'ongemoeid' } }, { _index: 1 }],
+        },
+      },
+    })
+    const wrapper = await openRestoreFor(3)
+
+    setNlddValue(restoreInput(wrapper), 'HERSTELLEN')
+    await flushPromises()
+    await restoreButton(wrapper).trigger('click')
+    await flushPromises()
+
+    const [, restoredState] = apiUpdate.mock.calls[0]
+    expect((restoredState as any).answers).toEqual({
+      '1.1': { value: 'los antwoord' },
+      '2.1': [
+        { _index: 0, '2.1.1': { value: 'later' }, '2.1.2': { value: 'erbij' }, '2.1.3': { value: 'blijft' } },
+        { _index: 2, '2.1.1': { value: 'derde rij' } },
+      ],
+      '3.1': [{ _index: 0, '3.1.1': { value: 'ongemoeid' } }, { _index: 1 }],
+    })
+  })
+
   it('restores with defaulted metadata/answers when version & current state are empty', async () => {
     apiGet.mockResolvedValue({ role: 'owner', projectId: 'p', currentVersion: 7, state: {} })
     apiVersion.mockResolvedValue({})
@@ -796,6 +861,45 @@ describe('VersionHistory — restore modal & handleRestore', () => {
 
     expect(alertSpy).toHaveBeenCalledWith('Herstel mislukt. Probeer het opnieuw.')
     expect(routerPush).not.toHaveBeenCalled()
+  })
+
+  // The server says why it cannot rebuild a version: its history is beyond
+  // what it reads, the rebuild took too long, or too many are asked at once.
+  const ONE_ANSWER = ' Een los antwoord kun je wel terugzetten met "Herstel dit antwoord" bij de wijzigingen van een versie.'
+  it.each([
+    [422, 'De geschiedenis van deze versie is te groot om op te bouwen.', ONE_ANSWER],
+    [422, 'Het opbouwen van deze versie duurde te lang. Probeer het later opnieuw.', ONE_ANSWER],
+    [429, 'Je hebt al te veel versies tegelijk opgevraagd. Wacht tot die zijn opgebouwd.', ''],
+    [503, 'Er worden op dit moment te veel versies tegelijk opgebouwd. Probeer het over tien seconden opnieuw.', ''],
+  ])('says what the server says when it answers a restore with a %i: %s', async (status, detail, oneAnswer) => {
+    const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {})
+    const { ApiError } = await import('../../src/api')
+    apiVersion.mockRejectedValue(new ApiError(detail, status))
+    const wrapper = await openRestoreFor(3)
+
+    setNlddValue(restoreInput(wrapper), 'HERSTELLEN')
+    await flushPromises()
+    await restoreButton(wrapper).trigger('click')
+    await flushPromises()
+
+    expect(alertSpy).toHaveBeenCalledTimes(1)
+    expect(alertSpy).toHaveBeenCalledWith(detail + oneAnswer)
+    expect(apiUpdate).not.toHaveBeenCalled()
+    expect(routerPush).not.toHaveBeenCalled()
+  })
+
+  it('asks to try again for another refusal of the server', async () => {
+    const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {})
+    const { ApiError } = await import('../../src/api')
+    apiVersion.mockRejectedValue(new ApiError('Interne fout', 500))
+    const wrapper = await openRestoreFor(3)
+
+    setNlddValue(restoreInput(wrapper), 'HERSTELLEN')
+    await flushPromises()
+    await restoreButton(wrapper).trigger('click')
+    await flushPromises()
+
+    expect(alertSpy).toHaveBeenCalledWith('Herstel mislukt. Probeer het opnieuw.')
   })
 
   it('Enter key in confirm input triggers restore only when confirmed', async () => {
@@ -1618,6 +1722,59 @@ describe('VersionHistory — field-level restore', () => {
     expect(apiVersions).toHaveBeenCalledTimes(2)
   })
 
+  it('sends rows of a group that carry the same index back as one row', async () => {
+    const wrapper = await setupFieldDiff({
+      id: 'e1', fieldId: 'dpia.1.1', editType: 'answer_change',
+      oldValue: { value: 'oud' }, newValue: { value: 'nieuw' }, editedBy: 'sam@example.com', editedAt: 't', version: 2,
+    }, { [FormType.DPIA]: { '1.1': { id: '1.1', task: 'Naam' } }, [FormType.PRE_SCAN]: {} },
+      {
+        answers: {
+          '1.1': { value: 'nieuw' },
+          '2.1': [
+            { _index: 1, '2.1.1': { value: 'eerst' } },
+            { _index: 1, '2.1.1': { value: 'later' }, '2.1.2': { value: 'erbij' } },
+          ],
+        },
+        metadata: {},
+      })
+    await openFieldRestore(wrapper)
+    await confirmFieldRestore(wrapper)
+
+    const [, state] = apiUpdate.mock.calls[0]
+    expect((state as any).answers['1.1'].value).toBe('oud')
+    expect((state as any).answers['2.1']).toEqual([
+      { _index: 1, '2.1.1': { value: 'later' }, '2.1.2': { value: 'erbij' } },
+    ])
+  })
+
+  it('writes a restored answer into the one row that rows with the same index become', async () => {
+    const wrapper = await setupFieldDiff({
+      id: 'e1', fieldId: 'urn:nl:dpia:3.0?=task_id=2.1.1&task_index=1', editType: 'answer_change',
+      oldValue: { value: 'oud' }, newValue: { value: 'later' }, editedBy: 'sam@example.com', editedAt: 't', version: 2,
+    }, {
+      [FormType.DPIA]: {
+        '2.1': { id: '2.1', task: 'Groep', repeatable: true },
+        '2.1.1': { id: '2.1.1', task: 'Veld', parentId: '2.1' },
+      },
+      [FormType.PRE_SCAN]: {},
+    }, {
+      answers: {
+        '2.1': [
+          { _index: 1, '2.1.1': { value: 'eerst' }, '2.1.3': { value: 'blijft' } },
+          { _index: 1, '2.1.1': { value: 'later' } },
+        ],
+      },
+      metadata: {},
+    })
+    await openFieldRestore(wrapper)
+    await confirmFieldRestore(wrapper)
+
+    const [, state] = apiUpdate.mock.calls[0]
+    expect((state as any).answers['2.1']).toEqual([
+      { _index: 1, '2.1.1': { value: 'oud', lastEditedAt: expect.any(String) }, '2.1.3': { value: 'blijft' } },
+    ])
+  })
+
   it('restores a non-repeatable field whose oldValue has no value → deletes the key', async () => {
     const wrapper = await setupFieldDiff({
       id: 'e1', fieldId: 'dpia.1.1', editType: 'answer_change',
@@ -1896,6 +2053,111 @@ describe('VersionHistory — field-level restore', () => {
     const el = (state as any).answers['2.1'].find((e: any) => e._index === 2)
     expect(el).toBeDefined()
     expect(el['2.1.1']).toBeUndefined()
+  })
+
+  // A restored version can leave an answer of a first row under a loose key,
+  // and an early answer of an inner group in the row of the group around it.
+  // The editor writes the answer in its own row, so the other place has to go:
+  // the server would read one of the two, and not always the restored one.
+  describe('an answer the state holds in another place than its row', () => {
+    const tasks = {
+      [FormType.DPIA]: {
+        '2.1.1': { id: '2.1.1', task: 'Veld', parentId: '2.1' },
+        '2.1': { id: '2.1', task: 'Groep', repeatable: true },
+        '6.1.1.3': { id: '6.1.1.3', task: 'Veld', parentId: '6.1.1' },
+        '6.1.1': { id: '6.1.1', task: 'Binnenste groep', repeatable: true, parentId: '6.1' },
+        '6.1': { id: '6.1', task: 'Buitenste groep', repeatable: true },
+      },
+      [FormType.PRE_SCAN]: {},
+    }
+    const edit = (taskId: string, oldValue: unknown) => ({
+      id: 'e1',
+      fieldId: `urn:nl:dpia:3.0?=task_id=${taskId}&task_index=0`,
+      editType: 'answer_change',
+      oldValue,
+      newValue: { value: 'nieuw' },
+      editedBy: 'sam@example.com',
+      editedAt: 't',
+      version: 2,
+    })
+
+    async function restoreIn(taskId: string, oldValue: unknown, answers: Record<string, unknown>) {
+      const wrapper = await setupFieldDiff(edit(taskId, oldValue), tasks, { answers, metadata: {} })
+      await openFieldRestore(wrapper)
+      await confirmFieldRestore(wrapper)
+      return (apiUpdate.mock.calls[0][1] as any).answers
+    }
+
+    it('moves from its loose key into its row when it is restored', async () => {
+      const answers = await restoreIn('2.1.1', { value: 'oud' }, { '2.1.1[0]': { value: 'huidig' } })
+
+      expect(answers['2.1'][0]['2.1.1'].value).toBe('oud')
+      expect(answers).not.toHaveProperty(['2.1.1[0]'])
+    })
+
+    it('is gone when it is restored to no answer', async () => {
+      const answers = await restoreIn('2.1.1', null, { '2.1.1[0]': { value: 'huidig' } })
+
+      expect(answers).not.toHaveProperty(['2.1.1[0]'])
+      expect(answers['2.1']).toEqual([{ _index: 0 }])
+    })
+
+    it('leaves the row of the group around its own group', async () => {
+      const answers = await restoreIn('6.1.1.3', { value: 'oud' }, {
+        '6.1': [{ _index: 0, '6.1.1.3': { value: 'eerder' } }, { _index: 1, '6.1.1.3': { value: 'van een andere rij' } }],
+        '6.1.1': [{ _index: 0, '6.1.1.3': { value: 'huidig' } }],
+      })
+
+      expect(answers['6.1']).toEqual([{ _index: 0 }, { _index: 1, '6.1.1.3': { value: 'van een andere rij' } }])
+      expect(answers['6.1.1'][0]['6.1.1.3'].value).toBe('oud')
+    })
+
+    it('leaves every row with that number, whatever group comes first', async () => {
+      const answers = await restoreIn('6.1.1.3', null, {
+        '2.1': [{ _index: 0, '2.1.1': { value: 'andere groep' } }],
+        '6.1': [{ _index: 0, '6.1.1.3': { value: 'eerder' } }],
+        '6.1.1': [{ _index: 0, '6.1.1.3': { value: 'huidig' } }],
+      })
+
+      expect(answers).toEqual({
+        '2.1': [{ _index: 0, '2.1.1': { value: 'andere groep' } }],
+        '6.1': [{ _index: 0 }],
+        '6.1.1': [{ _index: 0 }],
+      })
+    })
+
+    it('goes with its row when the adding of the row is undone', async () => {
+      const added = { ...edit('6.1.1', null), editType: 'instance_added', newValue: { '6.1.1.3': { value: 'huidig' } } }
+      const wrapper = await setupFieldDiff(added, tasks, {
+        answers: {
+          '2.1.1[0]': { value: 'andere groep' },
+          '6.1': [{ _index: 0, '6.1.1.3': { value: 'eerder' } }],
+          '6.1.1': [{ _index: 0, '6.1.1.3': { value: 'huidig' } }, { _index: 1, '6.1.1.3': { value: 'andere rij' } }],
+          '6.1.1.3[0]': { value: 'los' },
+          '6.1.1.3[1]': { value: 'los bij een andere rij' },
+        },
+        metadata: {},
+      })
+      await openFieldRestore(wrapper)
+      await confirmFieldRestore(wrapper)
+
+      expect((apiUpdate.mock.calls[0][1] as any).answers).toEqual({
+        '2.1.1[0]': { value: 'andere groep' },
+        '6.1': [{ _index: 0 }],
+        '6.1.1': [{ _index: 1, '6.1.1.3': { value: 'andere rij' } }],
+        '6.1.1.3[1]': { value: 'los bij een andere rij' },
+      })
+    })
+
+    it('leaves an answer outside the groups as it is', async () => {
+      const answers = await restoreIn('2.1.1', { value: 'oud' }, {
+        '1.1': { value: 'los antwoord' },
+        '2.1.1[0]': { value: 'huidig' },
+      })
+
+      expect(answers['1.1']).toEqual({ value: 'los antwoord' })
+      expect(answers['2.1'][0]['2.1.1'].value).toBe('oud')
+    })
   })
 
   it('restores an indexed field with no repeatable parent → writes as flat key', async () => {
@@ -2536,6 +2798,531 @@ describe('VersionHistory — remaining branch coverage', () => {
       await fieldRestoreDialogConfirm(wrapper)
       const [, state] = apiUpdate.mock.calls[0]
       expect((state as any).answers['2.1'][0]['2.1.1'].value).toBe('oud')
+    })
+  })
+})
+
+describe('VersionHistory - number and hash of a version', () => {
+  const HASH = 'a3f9c2e1' + '0123456789abcdef'.repeat(3) + '01234567'
+  const closed = (n: number, hash: string | null = HASH) => ({
+    id: `v${n}`,
+    version: n,
+    createdByName: 'Sam',
+    updatedAt: '2026-01-02T10:00:00Z',
+    changeDescription: null,
+    closedAt: hash ? '2026-01-02T10:15:00Z' : null,
+    contentHash: hash,
+  })
+  // The newest version while its closing is not recorded, with what the list
+  // says of it: whether a save made now would still go into it.
+  const open = (n: number, running: boolean, changeDescription: string | null = null) =>
+    ({ ...closed(n, null), running, changeDescription })
+  const writeText = vi.fn()
+
+  beforeEach(() => {
+    writeText.mockReset().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    apiGet.mockResolvedValue({ role: 'viewer', projectId: 'p', currentVersion: 40, state: {} })
+    apiVersion.mockResolvedValue({ stateMatchesHash: true })
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  async function openDetails(versions: unknown[], row = 0) {
+    apiVersions.mockResolvedValue(versions)
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.findAll(DIFF_TOGGLE)[row].trigger('click')
+    await flushPromises()
+    return wrapper
+  }
+
+  const copyButton = (wrapper: ReturnType<typeof mountView>) => wrapper.get('[data-test="copy-hash"]')
+  const DIFFERS = 'De geschiedenis van deze versie is niet helemaal compleet. Herstel je deze versie, controleer dan of alle antwoorden kloppen.'
+  // Number and hash stand together on the first line of the details.
+  const identityLine = (wrapper: ReturnType<typeof mountView>) =>
+    wrapper.get('[data-test="version-identity"] nldd-text').attributes('text')
+
+  it('shows them together in the details, with the whole hash to read', async () => {
+    expect(HASH).toHaveLength(64)
+    const wrapper = await openDetails([closed(12), closed(11)])
+
+    const identity = wrapper.get('[data-test="version-identity"]')
+    expect(identityLine(wrapper)).toBe('Versie 12 · a3f9c2e1')
+    expect(identity.get('code').text()).toBe(HASH)
+    expect(identity.get('p').text()).toBe(`Volledige hash van deze versie: ${HASH}`)
+  })
+
+  const RUNNING = 'Deze versie loopt nog en heeft daarom nog geen hash. De hash volgt zodra de versie is afgesloten.'
+  const PENDING = 'Deze versie heeft nog geen hash. De hash volgt bij de volgende wijziging.'
+  const UNHASHED = 'Deze versie is afgesloten voordat versies een hash kregen.'
+  const badges = (wrapper: ReturnType<typeof mountView>) =>
+    wrapper.findAll('.version-row:not(.version-row--header)').map((row) => row.find('nldd-badge').exists() ? row.get('nldd-badge').attributes('text') : null)
+  const explanation = (wrapper: ReturnType<typeof mountView>, which: 'running' | 'pending' | 'unhashed') =>
+    wrapper.find(`[data-test="version-${which}"]`)
+
+  it('says of the running version that its hash is still to come, in the list and in its details', async () => {
+    const wrapper = await openDetails([open(12, true), closed(11)])
+
+    expect(badges(wrapper)).toEqual(['Lopend', null])
+    const badge = wrapper.get('.version-col--desc nldd-badge')
+    expect(badge.attributes('color')).toBe('accent')
+    expect(badge.attributes('size')).toBe('sm')
+    const identity = wrapper.get('[data-test="version-identity"]')
+    expect(identityLine(wrapper)).toBe('Versie 12')
+    expect(explanation(wrapper, 'running').attributes('text')).toBe(RUNNING)
+    expect(explanation(wrapper, 'pending').exists()).toBe(false)
+    expect(explanation(wrapper, 'unhashed').exists()).toBe(false)
+    expect(identity.find('code').exists()).toBe(false)
+    expect(wrapper.find('[data-test="copy-hash"]').exists()).toBe(false)
+    expect(apiVersion).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['a restored version, which has a description', [open(13, false, 'Hersteld naar versie 11'), closed(12), closed(11)]],
+    ['a version that is past its time limit', [open(12, false), closed(11)]],
+  ])('%s: not called running, and its details say when the hash comes', async (_which, versions) => {
+    const wrapper = await openDetails(versions)
+
+    expect(badges(wrapper)).toEqual(versions.map(() => null))
+    expect(identityLine(wrapper)).toBe(`Versie ${versions[0].version}`)
+    const pending = explanation(wrapper, 'pending')
+    expect(pending.element.tagName).toBe('NLDD-TEXT')
+    expect(pending.attributes('text')).toBe(PENDING)
+    expect(pending.attributes('size')).toBeUndefined()
+    expect(pending.attributes('color')).toBeUndefined()
+    expect(explanation(wrapper, 'running').exists()).toBe(false)
+    expect(explanation(wrapper, 'unhashed').exists()).toBe(false)
+    expect(wrapper.find('[data-test="copy-hash"]').exists()).toBe(false)
+    expect(apiVersion).not.toHaveBeenCalled()
+  })
+
+  it('says nothing about running when the server does not say whether the newest version runs', async () => {
+    const wrapper = await openDetails([closed(12, null), closed(11)])
+
+    expect(badges(wrapper)).toEqual([null, null])
+    expect(identityLine(wrapper)).toBe('Versie 12')
+    expect(wrapper.findAll('[data-test="version-identity"] nldd-text')).toHaveLength(1)
+    expect(apiVersion).not.toHaveBeenCalled()
+  })
+
+  it('says of an older version without a hash that it was closed before versions got one', async () => {
+    const wrapper = await openDetails([closed(12), closed(11, null), closed(10, null)], 1)
+
+    expect(badges(wrapper)).toEqual([null, null, null])
+    expect(identityLine(wrapper)).toBe('Versie 11')
+    expect(explanation(wrapper, 'unhashed').attributes('text')).toBe(UNHASHED)
+    expect(explanation(wrapper, 'running').exists()).toBe(false)
+    expect(wrapper.find('[data-test="copy-hash"]').exists()).toBe(false)
+    expect(apiVersion).not.toHaveBeenCalled()
+  })
+
+  it('calls no version running when the newest one is closed', async () => {
+    const wrapper = await openDetails([closed(12), closed(11)])
+
+    expect(badges(wrapper)).toEqual([null, null])
+    expect(explanation(wrapper, 'running').exists()).toBe(false)
+    expect(explanation(wrapper, 'unhashed').exists()).toBe(false)
+  })
+
+  it('writes the explanations at the size of the page and in the colour of the text', async () => {
+    const wrapper = await openDetails([open(13, true), closed(12, null), closed(11)])
+
+    // The running version, one without a hash and one with a hash, in turn.
+    for (const row of [0, 1, 2]) {
+      if (row > 0) {
+        await wrapper.findAll(DIFF_TOGGLE)[row].trigger('click')
+        await flushPromises()
+      }
+      const texts = wrapper.findAll('[data-test="version-identity"] nldd-text')
+      expect(texts).toHaveLength(2)
+      for (const line of texts) {
+        expect(line.attributes('size')).toBeUndefined()
+        expect(line.attributes('color')).toBeUndefined()
+      }
+    }
+  })
+
+  it('shows only the number when a server of the previous release sends no hash at all', async () => {
+    const { closedAt: _closedAt, contentHash: _contentHash, ...old } = closed(12)
+    const { closedAt: _closedAtToo, contentHash: _contentHashToo, ...older } = closed(11)
+    const wrapper = await openDetails([old, older])
+
+    expect(identityLine(wrapper)).toBe('Versie 12')
+    expect(wrapper.findAll('[data-test="version-identity"] nldd-text')).toHaveLength(1)
+    expect(wrapper.find('[data-test="version-identity"] code').exists()).toBe(false)
+    expect(badges(wrapper)).toEqual([null, null])
+
+    await wrapper.findAll(DIFF_TOGGLE)[1].trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('[data-test="version-identity"] nldd-text')).toHaveLength(1)
+  })
+
+  it('keeps the hash out of the list', async () => {
+    apiVersions.mockResolvedValue([closed(12), closed(11)])
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.text()).not.toContain('a3f9c2e1')
+    expect(wrapper.find('[data-test="version-identity"]').exists()).toBe(false)
+  })
+
+  it.each([
+    ['with its hash', closed(1), 'Versie 1 · a3f9c2e1', 1],
+    ['without a hash, from before versions got one', closed(1, null), 'Versie 1', 0],
+  ])('unfolds the first version too, %s, and asks for no differences with a version before it', async (_which, first, line, checks) => {
+    const wrapper = await openDetails([closed(2, null), first], 1)
+
+    expect(identityLine(wrapper)).toBe(line)
+    expect(explanation(wrapper, 'unhashed').exists()).toBe(checks === 0)
+    expect(wrapper.get('.diff-empty').text()).toBe('Eerste versie - geen vorige versie om mee te vergelijken.')
+    expect(wrapper.find('.diff-loading').exists()).toBe(false)
+    expect(apiVersionEdits).not.toHaveBeenCalled()
+    expect(apiVersion).toHaveBeenCalledTimes(checks)
+  })
+
+  it('unfolds a first version that is the only one and still open', async () => {
+    const wrapper = await openDetails([open(1, false)])
+
+    expect(badges(wrapper)).toEqual([null])
+    expect(identityLine(wrapper)).toBe('Versie 1')
+    expect(explanation(wrapper, 'pending').attributes('text')).toBe(PENDING)
+    expect(explanation(wrapper, 'running').exists()).toBe(false)
+    expect(explanation(wrapper, 'unhashed').exists()).toBe(false)
+    expect(apiVersionEdits).not.toHaveBeenCalled()
+  })
+
+  describe('copying', () => {
+    it('copies the whole hash and says so on the button and to a screen reader', async () => {
+      const wrapper = await openDetails([closed(12), closed(11)])
+      const button = copyButton(wrapper)
+      expect(button.attributes('text')).toBe('Kopieer hash')
+      expect(button.attributes('start-icon')).toBe('copy')
+      expect(wrapper.get('[data-test="copy-hash-feedback"]').text()).toBe('')
+
+      await button.trigger('click')
+      await flushPromises()
+
+      expect(writeText).toHaveBeenCalledWith(HASH)
+      expect(copyButton(wrapper).attributes('text')).toBe('Gekopieerd')
+      expect(copyButton(wrapper).attributes('start-icon')).toBe('check-mark')
+      const feedback = wrapper.get('[data-test="copy-hash-feedback"]')
+      expect(feedback.attributes('role')).toBe('status')
+      expect(feedback.text()).toBe('Hash gekopieerd naar het klembord.')
+    })
+
+    it('puts the button back after a moment', async () => {
+      vi.useFakeTimers()
+      const wrapper = await openDetails([closed(12), closed(11)])
+      await copyButton(wrapper).trigger('click')
+      await flushPromises()
+
+      await vi.advanceTimersByTimeAsync(2500)
+
+      expect(copyButton(wrapper).attributes('text')).toBe('Kopieer hash')
+      expect(copyButton(wrapper).attributes('start-icon')).toBe('copy')
+    })
+
+    it('says so when the clipboard refuses', async () => {
+      writeText.mockRejectedValue(new Error('clipboard blocked'))
+      const wrapper = await openDetails([closed(12), closed(11)])
+
+      await copyButton(wrapper).trigger('click')
+      await flushPromises()
+
+      expect(copyButton(wrapper).attributes('text')).toBe('Kopiëren mislukt')
+      expect(copyButton(wrapper).attributes('start-icon')).toBe('exclamation-triangle')
+      expect(wrapper.get('[data-test="copy-hash-feedback"]').text())
+        .toBe('Kopiëren naar het klembord lukte niet. Selecteer de hash hierboven.')
+    })
+
+    it('starts fresh in the details of another version', async () => {
+      const wrapper = await openDetails([closed(12), closed(11)])
+      await copyButton(wrapper).trigger('click')
+      await flushPromises()
+      expect(copyButton(wrapper).attributes('text')).toBe('Gekopieerd')
+
+      await wrapper.findAll(DIFF_TOGGLE)[1].trigger('click')
+      await flushPromises()
+
+      expect(identityLine(wrapper)).toBe('Versie 11 · a3f9c2e1')
+      expect(copyButton(wrapper).attributes('text')).toBe('Kopieer hash')
+    })
+
+    it('leaves no timer behind when the page closes', async () => {
+      vi.useFakeTimers()
+      const wrapper = await openDetails([closed(12), closed(11)])
+      await copyButton(wrapper).trigger('click')
+      await flushPromises()
+
+      wrapper.unmount()
+
+      expect(vi.getTimerCount()).toBe(0)
+    })
+  })
+
+  describe('the history against the hash', () => {
+    it('asks for the outcome only, not for the content', async () => {
+      await openDetails([closed(12), closed(11)])
+
+      expect(apiVersion).toHaveBeenCalledTimes(1)
+      expect(apiVersion).toHaveBeenCalledWith(ASSESSMENT_ID, 12, { checkState: true })
+    })
+
+    it('says nothing when the history gives the same content', async () => {
+      const wrapper = await openDetails([closed(12), closed(11)])
+
+      expect(wrapper.find('[data-test="hash-differs"]').exists()).toBe(false)
+    })
+
+    it('says in one line that the history gives other content, without alarm', async () => {
+      apiVersion.mockResolvedValue({ stateMatchesHash: false })
+      const wrapper = await openDetails([closed(12), closed(11)])
+
+      expect(wrapper.get('[data-test="hash-differs"]').text()).toBe(DIFFERS)
+      expect(wrapper.find('nldd-banner').exists()).toBe(false)
+    })
+
+    it('says it in a live region that was there before the answer came', async () => {
+      let answer!: (checked: { stateMatchesHash: boolean }) => void
+      apiVersion.mockReturnValue(new Promise((resolve) => { answer = resolve }))
+      const wrapper = await openDetails([closed(12), closed(11)])
+      const regions = wrapper.findAll('[data-test="version-identity"] [role="status"]').map((region) => region.element)
+
+      answer({ stateMatchesHash: false })
+      await flushPromises()
+
+      const line = wrapper.get('[data-test="hash-differs"]').element
+      expect(regions.some((region) => region.contains(line))).toBe(true)
+    })
+
+    it('says it when a version is restored without opening its details', async () => {
+      apiGet.mockResolvedValue({ role: 'owner', projectId: 'p', currentVersion: 12, state: {} })
+      apiVersions.mockResolvedValue([closed(12), closed(11), { ...closed(10), contentHash: null }])
+      apiVersion.mockImplementation(async (_id: string, version: number) => ({ stateMatchesHash: version !== 11 }))
+      const wrapper = mountView()
+      await flushPromises()
+      const told = () => wrapper.get('[data-test="restore-incomplete"][role="status"]').text()
+      const restore = async (row: number) => {
+        await wrapper.findAll('nldd-menu-item').filter((item) => item.attributes('text') === 'Herstellen naar deze versie')[row].trigger('select')
+        await flushPromises()
+      }
+      expect(told()).toBe('')
+
+      await restore(0)
+      expect(told()).toBe('')
+
+      await restore(1)
+      expect(told()).toBe(DIFFERS)
+
+      // Without a hash there is nothing to hold the history against.
+      await restore(2)
+      expect(told()).toBe('')
+      expect(apiVersion.mock.calls.map(([, version]) => version)).toEqual([12, 11])
+    })
+
+    it('says nothing when the server did not compare', async () => {
+      for (const answer of [{ stateMatchesHash: null }, {}]) {
+        apiVersion.mockResolvedValue(answer)
+        const wrapper = await openDetails([closed(12), closed(11)])
+
+        expect(wrapper.find('[data-test="hash-differs"]').exists()).toBe(false)
+        wrapper.unmount()
+      }
+    })
+
+    it('asks once per version, however often the details open', async () => {
+      apiVersion.mockResolvedValue({ stateMatchesHash: false })
+      const wrapper = await openDetails([closed(12), closed(11)])
+
+      await wrapper.findAll(DIFF_TOGGLE)[0].trigger('click')
+      await flushPromises()
+      await wrapper.findAll(DIFF_TOGGLE)[0].trigger('click')
+      await flushPromises()
+
+      expect(apiVersion).toHaveBeenCalledTimes(1)
+      expect(wrapper.find('[data-test="hash-differs"]').exists()).toBe(true)
+    })
+
+    it('keeps the outcome with its own version', async () => {
+      apiVersion.mockImplementation(async (_id: string, version: number) => ({ stateMatchesHash: version !== 11 }))
+      const wrapper = await openDetails([closed(12), closed(11)])
+      expect(wrapper.find('[data-test="hash-differs"]').exists()).toBe(false)
+
+      await wrapper.findAll(DIFF_TOGGLE)[1].trigger('click')
+      await flushPromises()
+
+      expect(wrapper.find('[data-test="hash-differs"]').exists()).toBe(true)
+    })
+
+    it('asks again the next time when the question failed', async () => {
+      apiVersion.mockRejectedValueOnce(new Error('netwerk')).mockResolvedValue({ stateMatchesHash: false })
+      const wrapper = await openDetails([closed(12), closed(11)])
+      expect(wrapper.find('[data-test="hash-differs"]').exists()).toBe(false)
+      expect(identityLine(wrapper)).toBe('Versie 12 · a3f9c2e1')
+
+      await wrapper.findAll(DIFF_TOGGLE)[0].trigger('click')
+      await flushPromises()
+      await wrapper.findAll(DIFF_TOGGLE)[0].trigger('click')
+      await flushPromises()
+
+      expect(apiVersion).toHaveBeenCalledTimes(2)
+      expect(wrapper.find('[data-test="hash-differs"]').exists()).toBe(true)
+    })
+
+    it('does not hold the differences back while the answer is on its way', async () => {
+      apiVersion.mockReturnValue(new Promise(() => {}))
+      apiVersionEdits.mockResolvedValue([
+        { id: 'e1', fieldId: 'dpia.1.1', editType: 'answer_change', oldValue: { value: 'oud' }, newValue: { value: 'nieuw' }, editedBy: 'u1', editedAt: 't', version: 12 },
+      ])
+      const wrapper = await openDetails([closed(12), closed(11)])
+
+      expect(wrapper.find('.diff-list').exists()).toBe(true)
+      expect(wrapper.text()).toContain('nieuw')
+    })
+  })
+
+  describe('an answer restored from the open details, which opens a new version', () => {
+    const RESTORED = 'Antwoord hersteld'
+
+    beforeEach(() => {
+      apiGet.mockResolvedValue({ role: 'owner', projectId: 'p', currentVersion: 40, state: { answers: {} } })
+      setTasks({ [FormType.DPIA]: { '1.1': { id: '1.1', task: 'Naam' } } })
+      apiVersionEdits.mockResolvedValue([
+        { id: 'e1', fieldId: 'dpia.1.1', editType: 'answer_change', oldValue: { value: 'oud' }, newValue: { value: 'nieuw' }, editedBy: 'u1', editedAt: 't', version: 12 },
+      ])
+      apiVersion.mockResolvedValue({ stateMatchesHash: false })
+    })
+
+    it('asks at once whether the history gives the content of the running version that the restore closed', async () => {
+      const wrapper = await openDetails([open(12, true), closed(11)])
+      expect(apiVersion).not.toHaveBeenCalled()
+      apiVersions.mockResolvedValue([open(13, false, RESTORED), closed(12), closed(11)])
+
+      await fieldRestoreDialogConfirm(wrapper)
+
+      expect(apiUpdate).toHaveBeenCalledTimes(1)
+      expect(badges(wrapper)).toEqual([null, null, null])
+      expect(identityLine(wrapper)).toBe('Versie 12 · a3f9c2e1')
+      expect(apiVersion).toHaveBeenCalledTimes(1)
+      expect(apiVersion).toHaveBeenCalledWith(ASSESSMENT_ID, 12, { checkState: true })
+      expect(wrapper.get('[data-test="hash-differs"]').text()).toBe(DIFFERS)
+    })
+
+    it('does not ask again for a version that was asked when its details opened', async () => {
+      const wrapper = await openDetails([open(13, true), closed(12), closed(11)], 1)
+      expect(apiVersion).toHaveBeenCalledTimes(1)
+      apiVersions.mockResolvedValue([open(14, false, RESTORED), closed(13), closed(12), closed(11)])
+
+      await fieldRestoreDialogConfirm(wrapper)
+
+      expect(apiUpdate).toHaveBeenCalledTimes(1)
+      expect(identityLine(wrapper)).toBe('Versie 12 · a3f9c2e1')
+      expect(apiVersion).toHaveBeenCalledTimes(1)
+    })
+
+    it.each([
+      ['still has no hash', [open(13, false, RESTORED), closed(12, null), closed(11)]],
+      ['is no longer in the list', [open(13, false, RESTORED)]],
+    ])('asks nothing when the version whose details were open %s', async (_which, reloaded) => {
+      const wrapper = await openDetails([open(12, true), closed(11)])
+      apiVersions.mockResolvedValue(reloaded)
+
+      await fieldRestoreDialogConfirm(wrapper)
+
+      expect(apiUpdate).toHaveBeenCalledTimes(1)
+      expect(apiVersions).toHaveBeenCalledTimes(2)
+      expect(apiVersion).not.toHaveBeenCalled()
+      expect(wrapper.find('[data-test="hash-differs"]').exists()).toBe(false)
+    })
+  })
+
+  describe('a first description, which closes the version', () => {
+    async function describeVersion(wrapper: ReturnType<typeof mountView>, version: number, answer: unknown, text = 'Vastgelegd voor het overleg') {
+      apiUpdateVersionDescription.mockResolvedValue(answer)
+      await wrapper.findAll('nldd-menu-item').filter((item) => item.attributes('text') === 'Beschrijving toevoegen')
+        .at(version === 12 ? 0 : 1)!.trigger('select')
+      await flushPromises()
+      const dialog = dialogByTitle(wrapper, `Beschrijving versie ${version} bewerken`)
+      setNlddValue(dialog.find('nldd-multi-line-text-field'), text)
+      await dialogButton(dialog, 'Opslaan').trigger('click')
+      await flushPromises()
+    }
+
+    beforeEach(() => {
+      apiGet.mockResolvedValue({ role: 'editor', projectId: 'p', currentVersion: 40, state: {} })
+    })
+
+    it('shows the hash in the open details at once, and asks whether the history gives that content', async () => {
+      apiVersion.mockResolvedValue({ stateMatchesHash: false })
+      const wrapper = await openDetails([open(12, true), closed(11)])
+      expect(identityLine(wrapper)).toBe('Versie 12')
+      expect(badges(wrapper)).toEqual(['Lopend', null])
+      expect(explanation(wrapper, 'running').exists()).toBe(true)
+      expect(apiVersion).not.toHaveBeenCalled()
+
+      await describeVersion(wrapper, 12, { ...closed(12), changeDescription: 'Vastgelegd voor het overleg' })
+
+      expect(identityLine(wrapper)).toBe('Versie 12 · a3f9c2e1')
+      expect(badges(wrapper)).toEqual([null, null])
+      expect(explanation(wrapper, 'running').exists()).toBe(false)
+      expect(wrapper.get('[data-test="version-identity"] code').text()).toBe(HASH)
+      expect((wrapper.vm as any).versions[0].closedAt).toBe('2026-01-02T10:15:00Z')
+      expect(apiVersion).toHaveBeenCalledTimes(1)
+      expect(apiVersion).toHaveBeenCalledWith(ASSESSMENT_ID, 12, { checkState: true })
+      expect(wrapper.find('[data-test="hash-differs"]').exists()).toBe(true)
+    })
+
+    it('has the hash ready for when the details of that version open later', async () => {
+      const wrapper = await openDetails([closed(12, null), closed(11)], 1)
+      expect(apiVersion).toHaveBeenCalledTimes(1)
+
+      await describeVersion(wrapper, 12, { ...closed(12), changeDescription: 'Vastgelegd voor het overleg' })
+      expect(apiVersion).toHaveBeenCalledTimes(1)
+      expect(identityLine(wrapper)).toBe('Versie 11 · a3f9c2e1')
+
+      await wrapper.findAll(DIFF_TOGGLE)[0].trigger('click')
+      await flushPromises()
+      expect(identityLine(wrapper)).toBe('Versie 12 · a3f9c2e1')
+      expect(apiVersion).toHaveBeenCalledTimes(2)
+    })
+
+    it('leaves an older version without a hash as it is', async () => {
+      const wrapper = await openDetails([closed(12), closed(11, null)], 1)
+      expect(apiVersion).not.toHaveBeenCalled()
+
+      await describeVersion(wrapper, 11, { ...closed(11, null), changeDescription: 'Vastgelegd voor het overleg' })
+
+      expect(wrapper.text()).toContain('Vastgelegd voor het overleg')
+      expect(identityLine(wrapper)).toBe('Versie 11')
+      expect(explanation(wrapper, 'unhashed').exists()).toBe(true)
+      expect(apiVersion).not.toHaveBeenCalled()
+    })
+
+    it('still calls the version running after a description that was left empty, which closes nothing', async () => {
+      const wrapper = await openDetails([open(12, true), closed(11)])
+
+      await describeVersion(wrapper, 12, closed(12, null), '')
+
+      expect(apiUpdateVersionDescription).toHaveBeenCalledWith(ASSESSMENT_ID, 12, '')
+      expect(badges(wrapper)).toEqual(['Lopend', null])
+      expect(explanation(wrapper, 'running').exists()).toBe(true)
+      expect(apiVersion).not.toHaveBeenCalled()
+    })
+
+    it('shows the number only when a server of the previous release answers, which records no closing', async () => {
+      const wrapper = await openDetails([open(12, true), closed(11)])
+      expect(badges(wrapper)).toEqual(['Lopend', null])
+
+      await describeVersion(wrapper, 12, {})
+
+      expect(wrapper.text()).toContain('Vastgelegd voor het overleg')
+      expect(identityLine(wrapper)).toBe('Versie 12')
+      expect(wrapper.findAll('[data-test="version-identity"] nldd-text')).toHaveLength(1)
+      expect(badges(wrapper)).toEqual([null, null])
+      expect(apiVersion).not.toHaveBeenCalled()
     })
   })
 })
