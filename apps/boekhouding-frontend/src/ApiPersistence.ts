@@ -892,9 +892,12 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
       if (error instanceof SessionExpiredError) return { backgroundMerged: 0, activeSectionChanges: [], backgroundSectionLabels: [], activeSectionFieldLabels: [], changeId: deferredChangeId }
       throw error
     }
+    // A save can pass this fetch and take in what the server had by then. This
+    // answer would put older content back over it.
+    const overtaken = knownVersion.value !== undefined && fresh.currentVersion < knownVersion.value
     // A dialog that opened during the fetch shows values of the state before it.
     // The choice has to go out against that version, or it overwrites unasked.
-    if (disposed || conflictState.active || !fresh.state) {
+    if (disposed || conflictState.active || !fresh.state || overtaken) {
       resumeSaving(false)
       return { backgroundMerged: 0, activeSectionChanges: [], backgroundSectionLabels: [], activeSectionFieldLabels: [], changeId: deferredChangeId }
     }

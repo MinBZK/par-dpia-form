@@ -119,6 +119,9 @@ build) staan kort onder "Onder de motorkap".
 * Typte je iets vlak voordat de wijzigingen van collega's werden opgehaald,
   dan bleef die wijziging in een zeldzaam geval wachten tot je volgende
   wijziging voordat ze werd opgeslagen. Ze wordt nu direct daarna opgeslagen.
+* Typte je iets terwijl de wijzigingen van een collega door een trage
+  verbinding nog binnenkwamen, dan kon een verouderde stand jouw tekst of die
+  van je collega terugdraaien. Zo'n verouderde stand wordt nu genegeerd.
 * Had een collega hetzelfde formulier gewijzigd op het moment dat jouw
   wijziging werd opgeslagen, dan kon wat je typte terwijl dat opslaan liep
   verloren gaan of onverstuurd blijven. Dat is verholpen. Na je keuze bij een
