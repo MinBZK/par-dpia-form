@@ -27,6 +27,7 @@ Dit document beschrijft welke persoonsgegevens Invulhulpen verwerkt. Het dient a
 | Bewerkingsgeschiedenis | Automatisch bij opslaan | Audit trail, verantwoording | Zolang assessment bestaat |
 | Reacties (commentaren) | Gebruikersinvoer | Samenwerking: opmerkingen bij vragen, met auteur, inhoud, oplosstatus en tijdstippen (zichtbaar voor projectleden) | Zolang assessment bestaat |
 | Assessment-antwoorden | Gebruikersinvoer | Kernfunctionaliteit DPIA-proces | Zolang assessment bestaat |
+| Document per assessment: een tweede kopie van de antwoorden. Namen en tijdstempels van wie ze invulde staan er niet in, behalve wat een meegenomen pre-scan-antwoord zelf draagt: wanneer het voor het laatst is gewijzigd en, als dat is vastgelegd, door wie. Alleen als dit per omgeving is aangezet | Automatisch bij opslaan | Voorbereiding op tegelijk werken in één invulhulp | Zolang assessment bestaat. Weggehaalde tekst verdwijnt bij de opslag die hem weghaalt, zolang het aan staat |
 | IP-adres en request-metadata | Automatisch (serverlogboeken) | Beveiliging, foutopsporing | Conform logrotatie-instellingen server |
 
 ## Rechtsgrond

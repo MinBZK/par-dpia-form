@@ -5,6 +5,7 @@ import { eq, and, desc, asc, count, sql } from 'drizzle-orm'
 import { requireAuth } from '../middleware/auth.js'
 import { requireAssessmentAccess } from '../middleware/assessmentAccess.js'
 import type { ProjectRole } from '../middleware/projectAccess.js'
+import { writeDocument } from '../documents/documentService.js'
 import { diffStates } from '../utils/diffStates.js'
 import { rebuildState, replaySave, ReplayTooLong } from '../utils/rebuildState.js'
 import { RebuildAbandoned, RebuildQueueFull, RebuildsBusy } from '../utils/rebuildTurns.js'
@@ -53,7 +54,7 @@ class OptimisticLockError extends Error {
 // reader goes out without a version number.
 const MAY_CLOSE_VERSION: ProjectRole = 'viewer'
 
-export async function assessmentRoutes(app: FastifyInstance) {
+export async function assessmentRoutes(app: FastifyInstance, { documentsEnabled }: { documentsEnabled: boolean }) {
   app.setSchemaErrorFormatter(dutchSchemaErrorFormatter)
 
   app.addHook('preHandler', requireAuth)
@@ -296,15 +297,29 @@ export async function assessmentRoutes(app: FastifyInstance) {
       // explicit empty checkpoint must go through forceNewVersion, which is
       // owner-gated above.
       if (sameContent && !forceNewVersion) {
-        const unchanged = await db
-          .update(assessmentInstances)
-          .set({ cachedState: cleanState, updatedAt: new Date() })
-          .where(and(
-            eq(assessmentInstances.id, assessmentId),
-            eq(assessmentInstances.currentVersion, expectedVersion),
-          ))
-          .returning({ id: assessmentInstances.id })
-        if (unchanged.length === 0) throw new OptimisticLockError()
+        const replaceState = async (executor: Pick<typeof db, 'update'>) => {
+          const unchanged = await executor
+            .update(assessmentInstances)
+            .set({ cachedState: cleanState, updatedAt: new Date() })
+            .where(and(
+              eq(assessmentInstances.id, assessmentId),
+              eq(assessmentInstances.currentVersion, expectedVersion),
+            ))
+            .returning({ id: assessmentInstances.id })
+          if (unchanged.length === 0) throw new OptimisticLockError()
+        }
+        if (documentsEnabled) {
+          // The document holds more than the content of a version, such as the
+          // pre-scan answers. The UPDATE takes the row lock it is written under.
+          await db.transaction(async (tx) => {
+            await replaceState(tx)
+            await writeDocument(tx, {
+              assessmentId, state: cleanState, lockedRevision: expectedVersion, revision: expectedVersion, log: request.log,
+            })
+          })
+        } else {
+          await replaceState(db)
+        }
         return assessment
       }
 
@@ -351,6 +366,12 @@ export async function assessmentRoutes(app: FastifyInstance) {
             .from(assessmentInstances)
             .where(eq(assessmentInstances.id, assessmentId))
           await recordClosing(tx, lastVersion.id, cachedState)
+        }
+
+        if (documentsEnabled) {
+          await writeDocument(tx, {
+            assessmentId, state: cleanState, lockedRevision: expectedVersion, revision: expectedVersion + 1, log: request.log,
+          })
         }
 
         const updateData: Record<string, unknown> = {
