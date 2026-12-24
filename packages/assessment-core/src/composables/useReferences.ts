@@ -1,6 +1,7 @@
 import { FormType, type TaskReference } from '../models/dpia'
 import { useAnswerStore, type AnswerValue } from '../stores/answers'
 import { useTaskStore, type FlatTask } from '../stores/tasks'
+import { shouldShowTask } from '../utils/dependency'
 import { getPlainTextWithoutDefinitions } from '../utils/stripHtml'
 
 // A reference declared on a source task points at a task in either the DPIA or
@@ -86,6 +87,7 @@ export function useReferences() {
         if (instanceIds.length === 0) continue
         const answer = answerStore.getAnswerFromNamespace(sourceNamespace, instanceIds[0])
         if (answer === null || answer === undefined) continue
+        if (!shouldShowTask(sourceTask.id, instanceIds[0], taskStore, answerStore, sourceNamespace)) continue
         for (const reference of matching) {
           results.push({ sourceNamespace, sourceTask, reference, scope, answer })
         }

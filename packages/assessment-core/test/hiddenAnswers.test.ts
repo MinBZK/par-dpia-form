@@ -21,6 +21,8 @@ import { useAnswerStore, type AnswerValue } from '../src/stores/answers'
 import { useSchemaStore } from '../src/stores/schemas'
 import { useCalculationStore } from '../src/stores/calculations'
 import { useConditionalHideReconcile } from '../src/composables/useConditionalHideReconcile'
+import { useReferences } from '../src/composables/useReferences'
+import FormField from '../src/components/task/FormField.vue'
 import { shouldShowTask } from '../src/utils/dependency'
 import { buildOutputData } from '../src/utils/jsonExport'
 import { exportToMarkdown } from '../src/utils/markdownExport'
@@ -208,5 +210,95 @@ describe('hiding a question leaves its answer in the store', () => {
     await nextTick()
     expect(storedValues()).toEqual({ [parent]: shows, ...children })
     wrapper.unmount()
+  })
+})
+
+describe('the DPIA takes nothing over from a pre-scan question that is not shown', () => {
+  const OTHER_DATA = 'Categorie gewone persoonsgegevens: Overige'
+  const OTHER_PEOPLE = 'Categorie betrokkenen: Specificatie categorie betrokkenen (bijv. vanuit uitvoeringswetgeving)'
+
+  function fillPreScan(answers: Record<string, AnswerValue>) {
+    answerStore.setActiveNamespace(FormType.PRE_SCAN)
+    fill(answers)
+    answerStore.setActiveNamespace(FormType.DPIA)
+  }
+
+  const preScanValues = () => Object.fromEntries(
+    Object.entries(answerStore.answers[FormType.PRE_SCAN]).map(([id, answer]) => [id, answer.value]))
+
+  function fieldOnScreen(instanceId: string) {
+    const task = taskStore.taskById(taskStore.getInstanceById(instanceId)!.taskId)
+    return mount(FormField, { props: { task, instanceId } })
+  }
+
+  beforeEach(() => {
+    open(FormType.PRE_SCAN)
+    open(FormType.DPIA)
+  })
+
+  it.each([
+    ['0.5.2', 'section 4', { '0.5.1': 'true' }, { '0.5.1': 'false' }],
+    ['0.5.3', 'section 4', { '0.5.1': 'true' }, { '0.5.1': 'false' }],
+    ['0.5.4', 'section 4', { '0.5.1': 'true' }, { '0.5.1': 'false' }],
+    ['1.1.2', 'section 2', { '1.1.1': 'true' }, { '1.1.1': 'false' }],
+    ['1.1.3', 'section 2', { '1.1.1': 'true', '1.1.2': [OTHER_DATA] }, { '1.1.2': [] }],
+    ['1.1.3', 'section 2', { '1.1.1': 'true', '1.1.2': [OTHER_DATA] }, { '1.1.1': 'false' }],
+    ['1.2.2', 'section 2', { '1.2.1': 'true' }, { '1.2.1': 'false' }],
+    ['1.3.2', 'section 2', { '1.3.1': 'true' }, { '1.3.1': 'false' }],
+    ['1.4.2', 'section 2', { '1.4.1': [OTHER_PEOPLE] }, { '1.4.1': [] }],
+    ['1.2.2', 'question 12.1.2.4', { '1.2.1': 'true' }, { '1.2.1': 'false' }],
+    ['2.1.2', 'question 8.1.1.1', { '2.1.1': 'true' }, { '2.1.1': 'false' }],
+    ['2.1.6', 'question 8.1.1.2', { '2.1.1': 'true' }, { '2.1.1': 'false' }],
+  ] as [string, string, Record<string, AnswerValue>, Record<string, AnswerValue>][],
+  )('%s for %s', (source, target, shows, hides) => {
+    const { getPreviewDataForSection, getPrefillValueForTask } = useReferences()
+    const [kind, targetId] = target.split(' ')
+    const takenOver = () => kind === 'section'
+      ? getPreviewDataForSection(targetId).find(({ taskId }) => taskId === source)?.answer ?? null
+      : getPrefillValueForTask(taskStore.taskById(targetId))
+
+    fillPreScan({ ...shows, [source]: 'Antwoord' })
+    expect(takenOver()).toBe('Antwoord')
+
+    fillPreScan(hides)
+    expect(takenOver()).toBeNull()
+    expect(preScanValues()).toEqual({ ...shows, ...hides, [source]: 'Antwoord' })
+
+    fillPreScan(shows)
+    expect(takenOver()).toBe('Antwoord')
+  })
+
+  it('leaves what a field already holds as it is', async () => {
+    fillPreScan({ '2.1.1': 'true', '2.1.2': 'Buiten EER', '2.1.6': 'Adequaatheidsbesluit' })
+    fill({ '8.1.1.2[0]': 'Eigen keuze' })
+    fieldOnScreen('8.1.1.1[0]')
+    fieldOnScreen('8.1.1.2[0]')
+    const filled = { '8.1.1.1[0]': 'Buiten EER', '8.1.1.2[0]': 'Eigen keuze' }
+    expect(storedValues()).toEqual(filled)
+
+    fillPreScan({ '2.1.1': 'false' })
+    await nextTick()
+    fieldOnScreen('8.1.1.1[0]')
+    fieldOnScreen('8.1.1.2[0]')
+    expect(storedValues()).toEqual(filled)
+  })
+
+  it('fills an empty field once the question is shown again', async () => {
+    fillPreScan({ '2.1.1': 'false', '2.1.2': 'Buiten EER' })
+    fieldOnScreen('8.1.1.1[0]')
+    expect(storedValues()).toEqual({})
+
+    fillPreScan({ '2.1.1': 'true' })
+    await nextTick()
+    expect(storedValues()).toEqual({ '8.1.1.1[0]': 'Buiten EER' })
+  })
+
+  it('takes the answer over when the question that decides about it is not loaded', () => {
+    fillPreScan({ '2.1.2': 'Buiten EER' })
+    const { getPrefillValueForTask } = useReferences()
+    expect(getPrefillValueForTask(taskStore.taskById('8.1.1.1'))).toBeNull()
+
+    delete taskStore.taskInstances[FormType.PRE_SCAN]['2.1.1']
+    expect(getPrefillValueForTask(taskStore.taskById('8.1.1.1'))).toBe('Buiten EER')
   })
 })
