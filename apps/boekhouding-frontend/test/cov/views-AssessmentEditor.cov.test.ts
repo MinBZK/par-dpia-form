@@ -52,6 +52,7 @@ const {
     activeNamespace: FormTypeMock.DPIA,
     currentRootTaskId: { dpia: '0', prescan: '0' } as Record<string, string>,
     isInitialized: { dpia: false, prescan: false } as Record<string, boolean>,
+    flatTasks: {},
     reset: vi.fn(),
     setActiveNamespace: vi.fn((ns: string) => { taskStore.activeNamespace = ns }),
     init: vi.fn(),
@@ -212,6 +213,7 @@ vi.mock('@overheid-assessment/core', async () => ({
   exportToPdf,
   PERSISTENCE_KEY: Symbol('persistence'),
   sanitizeAnswers,
+  migrateOptionValueAnswers: (answers: Record<string, unknown>) => answers,
   shouldShowTask,
   parseInstanceId: (id: string) => ({ taskId: id.replace(/\[\d+\]$/, '') }),
   // The real one strips the definition panels a term carries.

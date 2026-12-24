@@ -30,6 +30,8 @@ build) staan kort onder "Onder de motorkap".
 * De uitkomst van de pre-scan kijkt alleen naar antwoorden op vragen die
   getoond worden. Kies je bij vraag 6 dat je toch geen algoritme gebruikt, dan
   vervalt ook het advies voor een IAMA.
+* Een DPIA die je begon met een oudere pre-scan, toont de gekozen opties uit
+  die pre-scan nu als gewone tekst. Eerst stond er HTML-code omheen.
 
 ### Onder de motorkap
 

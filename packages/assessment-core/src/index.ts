@@ -31,7 +31,7 @@ export { PERSISTENCE_KEY } from './persistence'
 export type { PersistenceProvider } from './persistence'
 
 // Utils
-export { migrateStateV1toV2 } from './utils/stateMigration'
+export { migrateOptionValueAnswers, migrateStateV1toV2 } from './utils/stateMigration'
 export { parseAndValidateImport, detectImportType } from './utils/importDetect'
 export { importFromPdf } from './utils/pdfImport'
 export { applyStateToStores, rebuildRepeatableInstances } from './utils/applyState'

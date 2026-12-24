@@ -13,6 +13,7 @@ import {
   exportToPdf,
   PERSISTENCE_KEY,
   sanitizeAnswers,
+  migrateOptionValueAnswers,
   type NavigationFunctions,
   getPlainTextWithoutDefinitions,
   focusWhenReady,
@@ -368,8 +369,11 @@ onMounted(async () => {
           answerStore.setActiveNamespace(FormType.PRE_SCAN)
           taskStore.init(preScanSchema.tasks)
           // These bypass applyStateToStores, so they need the same key and
-          // image check every other loaded answer gets.
-          answerStore.answers[FormType.PRE_SCAN] = sanitizeAnswers(prescanAnswers).answers as any
+          // image check and option values every other loaded answer gets.
+          answerStore.answers[FormType.PRE_SCAN] = migrateOptionValueAnswers(
+            sanitizeAnswers(prescanAnswers).answers as any,
+            taskStore.flatTasks[FormType.PRE_SCAN],
+          )
           taskStore.setActiveNamespace(prevNamespace)
           answerStore.setActiveNamespace(prevNamespace)
         }
