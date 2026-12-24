@@ -22,7 +22,7 @@ import { exportToMarkdown } from '../utils/markdownExport'
 import { exportToPdf } from '../utils/pdfExport'
 import { rebuildRepeatableInstances } from '../utils/applyState'
 import { PERSISTENCE_KEY } from '../persistence'
-import { CONTENT_READONLY_KEY, HEADING_LEVEL_KEY } from '../injectionKeys'
+import { ANSWER_QUESTION_KEY, CONTENT_READONLY_KEY, HEADING_LEVEL_KEY } from '../injectionKeys'
 import * as t from 'io-ts'
 import { computed, effectScope, inject, onMounted, onBeforeUnmount, provide, ref, toRef, watch } from 'vue'
 import '@nldd/design-system/button'
@@ -84,12 +84,10 @@ const calculationStore = useCalculationStore()
 
 const { syncInstances } = useTaskDependencies()
 
-// Keep persisted state clean when conditional fields hide their dependents,
-// with a short in-memory cache so flipping the parent back restores the data.
-const hideReconcile = useConditionalHideReconcile()
-
 // Inject persistence provider
 const persistence = inject(PERSISTENCE_KEY)!
+
+if (persistence.removesHiddenAnswers) provide(ANSWER_QUESTION_KEY, useConditionalHideReconcile().answerQuestion)
 
 // Code after the await in onMounted runs without an active component instance:
 // a lifecycle hook registered there is dropped and a watcher created there is
@@ -139,10 +137,6 @@ onMounted(async () => {
 
     // Step 5: Sync task instances based on their dependencies.
     syncInstances.value()
-
-    // Seed the observed-values map for conditional hide tracking AFTER init
-    // so that initial load is not treated as a change.
-    hideReconcile.seedFromStore()
 
     // Step 6: Snapshot baseline AFTER full initialization so that
     // initialization-related changes (syncInstances, etc.) are not

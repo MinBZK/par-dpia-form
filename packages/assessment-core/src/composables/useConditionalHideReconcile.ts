@@ -1,83 +1,81 @@
-import { onBeforeUnmount, watch } from 'vue'
 import { useAnswerStore, type Answer, type AnswerValue } from '../stores/answers'
-import { parseInstanceId, useTaskStore } from '../stores/tasks'
-import { findImpactedByConditionalChange } from '../utils/impactedAnswers'
-import { createHiddenAnswerCache } from '../utils/hiddenAnswerCache'
-import { storedConditionsHold } from '../utils/dependency'
+import { parseInstanceId, useTaskStore, type FlatTask } from '../stores/tasks'
+import { findConditionInstance, shownWith } from '../utils/dependency'
 
 /**
- * Keeps persisted state in sync with conditional visibility, with a short
- * in-memory "undo" window. When a field change hides dependents, their
- * answers leave the store (so they get saved out) but stay in the cache
- * for ttlMs; flipping the parent back within the window restores them.
+ * Stores an answer that the user gives in this form, and takes the answers that
+ * it hides out of the store, so the save removes them. They stay in memory as
+ * long as the form is open: choosing the old value again puts them back.
+ *
+ * Every other write (a load, a merge with a colleague, a prefill, a restore)
+ * goes to the store directly and so never takes out or puts back anything.
  */
-export function useConditionalHideReconcile(ttlMs?: number) {
+export function useConditionalHideReconcile() {
   const answerStore = useAnswerStore()
   const taskStore = useTaskStore()
-  const cache = createHiddenAnswerCache(ttlMs)
-  const lastObserved = new Map<string, AnswerValue>()
+  // A deleted row leaves its index to the next new row. The group id is its own.
+  const removed = new Map<string, { answer: Answer; groupId: string; by: string }>()
+  // When this user last answered a question that others depend on.
+  const answeredAt = new Map<string, string>()
 
-  // Watcher registers in setup() but must stay inert until seedFromStore()
-  // runs after Form.vue's init. Otherwise applyStateToStores + rebuild +
-  // syncInstances look like per-answer edits to a freshly-loaded form.
-  let armed = false
-
-  function seedFromStore() {
+  function answerQuestion(instanceId: string, value: AnswerValue): void {
     const ns = taskStore.activeNamespace
-    lastObserved.clear()
-    for (const [id, answer] of Object.entries(answerStore.answers[ns] || {})) {
-      lastObserved.set(id, answer.value)
+    const tasks = taskStore.flatTasks[ns]
+    const instances = taskStore.taskInstances[ns]
+    const answers = answerStore.answers[ns]
+    const { taskId } = parseInstanceId(instanceId)
+
+    const hasConditionOnThis = (task: FlatTask) =>
+      task.dependencies?.some(({ type, condition }) => type === 'conditional' && condition?.id === taskId)
+    if (!Object.values(tasks).some(hasConditionOnThis)) {
+      answerStore.setAnswer(instanceId, value)
+      return
     }
-    armed = true
-  }
 
-  function hide(instanceId: string, nextValue: AnswerValue): void {
-    const ns = taskStore.activeNamespace
-    const toHide = findImpactedByConditionalChange(instanceId, nextValue, taskStore, answerStore)
-    if (toHide.length === 0) return
-    const entries = toHide
-      .map((i) => ({ instanceId: i.instanceId, answer: answerStore.answers[ns][i.instanceId] }))
-      .filter((e): e is { instanceId: string; answer: Answer } => !!e.answer)
-    cache.store(entries)
-    answerStore.removeAnswerForInstances(toHide.map((i) => i.instanceId))
-  }
+    // The question itself or a group around it has its condition on this answer.
+    const isBehindThis = (id: string) => {
+      for (let instance = instances[id]; instance; instance = instances[instance.parentInstanceId!]) {
+        if (
+          hasConditionOnThis(tasks[instance.taskId]) &&
+          findConditionInstance(taskId, instance.id, taskStore, ns)?.id === instanceId
+        ) return true
+      }
+      return false
+    }
 
-  function restoreNowVisible(): void {
-    const ns = taskStore.activeNamespace
-    for (const id of cache.keys()) {
-      const { taskId } = parseInstanceId(id)
-      if (!storedConditionsHold(taskId, id, taskStore, answerStore)) continue
-      const [entry] = cache.consume([id])
-      if (!entry) continue
-      answerStore.answers[ns][id] = entry.answer
-      lastObserved.set(id, entry.answer.value)
+    // Somebody else was here since when an answer is back in the store, when its
+    // question is shown without one, or when the answer that hid it is no longer
+    // the one given here. What they left is newer, also where that is nothing.
+    const shownBefore = shownWith({ ...answers }, taskStore)
+    for (const [id, { groupId, by }] of removed) {
+      const cause = answers[by] ?? removed.get(by)?.answer
+      const isOurs = cause?.lastEditedAt === answeredAt.get(by) && instances[id]?.groupId === groupId
+      if (!isOurs || id in answers || shownBefore(id)) removed.delete(id)
+    }
+
+    answerStore.setAnswer(instanceId, value)
+    answeredAt.set(instanceId, answers[instanceId].lastEditedAt)
+
+    // Again until nothing changes: an answer that is back can show the next question.
+    let isShown: (id: string) => boolean
+    let restored: boolean
+    do {
+      restored = false
+      isShown = shownWith({ ...answers }, taskStore)
+      for (const [id, { answer }] of removed) {
+        if (!isShown(id)) continue
+        answers[id] = answer
+        removed.delete(id)
+        restored = true
+      }
+    } while (restored)
+
+    for (const id of Object.keys(answers)) {
+      if (isShown(id) || !(shownBefore(id) || isBehindThis(id))) continue
+      removed.set(id, { answer: answers[id], groupId: instances[id].groupId, by: instanceId })
+      answerStore.removeAnswer(id)
     }
   }
 
-  const stop = watch(
-    () => answerStore.answers[taskStore.activeNamespace],
-    (current) => {
-      if (!armed || !current) return
-      const touched: Array<{ id: string; value: AnswerValue }> = []
-      for (const [id, answer] of Object.entries(current)) {
-        if (lastObserved.get(id) !== answer.value) {
-          touched.push({ id, value: answer.value })
-          lastObserved.set(id, answer.value)
-        }
-      }
-      for (const id of Array.from(lastObserved.keys())) {
-        if (!(id in current)) lastObserved.delete(id)
-      }
-      for (const { id, value } of touched) hide(id, value)
-      if (touched.length > 0) restoreNowVisible()
-    },
-    { deep: true },
-  )
-
-  onBeforeUnmount(() => {
-    stop()
-    cache.clear()
-  })
-
-  return { seedFromStore, cache }
+  return { answerQuestion }
 }

@@ -16,6 +16,9 @@ export interface PersistenceProvider {
    *  Called after full initialization (apply + syncInstances) to avoid
    *  initialization-related diffs being treated as user changes. */
   snapshotBaseline?(): void
+  /** True where a version history keeps what is removed. An answer that hides
+   *  other questions then removes their answers. */
+  removesHiddenAnswers?: boolean
 }
 
 export const PERSISTENCE_KEY = Symbol('persistence') as InjectionKey<PersistenceProvider>

@@ -6,10 +6,9 @@ import {
   normalizeValue,
   hasInstanceMapping,
   shouldShowTask,
-  storedConditionsHold,
 } from '../../src/utils/dependency'
 import type { FlatTask } from '../../src/stores/tasks'
-import type { Task, Dependency } from '../../src/models/dpia'
+import { FormType, type Task, type Dependency } from '../../src/models/dpia'
 
 describe('normalizeValue', () => {
   it('parses "true" (case-insensitive) to boolean true', () => {
@@ -268,21 +267,23 @@ describe('shouldShowTask and the questions around it', () => {
     expect(['1.1', '1.2', '1.3', '1.3.1'].filter(isShown)).toEqual(['1.1', '1.2', '1.3', '1.3.1'])
   })
 
-  it('storedConditionsHold reads the stored answers, shown or not', () => {
-    initWith([
-      { id: '1.1' },
-      { id: '1.2', dependencies: showsOn('1.1') },
-      { id: '1.3', dependencies: showsOn('1.2') },
-    ])
-    const holds = () => storedConditionsHold('1.3', '1.3', taskStore, answerStore)
-    expect(holds()).toBe(false)
+  it('finds the question in the same row when the index differs, also from another form', () => {
+    initWith([{
+      id: '1.1', repeatable: true,
+      tasks: [{ id: '1.1.1' }, { id: '1.1.2', tasks: [{ id: '1.1.2.1', dependencies: showsOn('1.1.1') }] }],
+    } as Partial<Task>])
+    // A row that is loaded with its own index numbers what is deeper in it from the start.
+    taskStore.addRepeatableTaskInstance('1.1', '1', 5)
+    taskStore.addRepeatableTaskInstance('1.1', '1', 1)
+    expect(taskStore.getInstanceById('1.1.2.1[1]')!.parentInstanceId).toBe('1.1.2[5]')
+    answerStore.setAnswer('1.1.1[1]', 'true')
+    const inRowFive = () => shouldShowTask('1.1.2.1', '1.1.2.1[1]', taskStore, answerStore, FormType.DPIA)
+    expect(inRowFive()).toBe(false)
 
-    answerStore.setAnswer('1.2', 'true')
-    expect(isShown('1.3')).toBe(false)
-    expect(holds()).toBe(true)
-
-    delete taskStore.taskInstances[taskStore.activeNamespace]['1.2']
-    answerStore.removeAnswer('1.2')
-    expect(holds()).toBe(true)
+    answerStore.setAnswer('1.1.1[5]', 'false')
+    taskStore.setActiveNamespace(FormType.PRE_SCAN)
+    expect(inRowFive()).toBe(false)
+    answerStore.setAnswer('1.1.1[5]', 'true')
+    expect(inRowFive()).toBe(true)
   })
 })
