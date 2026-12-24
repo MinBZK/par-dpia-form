@@ -1,4 +1,4 @@
-import { type AssessmentState, OUTPUT_SCHEMA_URL } from '../models/assessmentState'
+import { type AssessmentState, type VersionStamp, OUTPUT_SCHEMA_URL } from '../models/assessmentState'
 import type { TaskStoreType } from '../stores/tasks'
 import type { AnswerStoreType } from '../stores/answers'
 import { generateFilename } from './fileName'
@@ -15,6 +15,7 @@ export async function importFromJson(file: File): Promise<AssessmentState> {
 export function buildOutputData(
   taskStore: TaskStoreType,
   answerStore: AnswerStoreType,
+  stamp?: VersionStamp,
 ): AssessmentState {
   const ns = taskStore.activeNamespace
   const schemaStore = useSchemaStore()
@@ -35,6 +36,7 @@ export function buildOutputData(
       urn: schemaStore.getUrn(ns),
       createdAt: new Date().toISOString(),
       ...(completedTasks.length > 0 && { completedTasks }),
+      ...(stamp && { version: stamp.version, versionHash: stamp.versionHash }),
     },
     answers: groupAnswers(visibleAnswers, flatTasks, taskStore.taskInstances[ns]),
   }
@@ -44,8 +46,9 @@ export function exportToJson(
   taskStore: TaskStoreType,
   answerStore: AnswerStoreType,
   filename?: string,
+  stamp?: VersionStamp,
 ): void {
-  const outputData = buildOutputData(taskStore, answerStore)
+  const outputData = buildOutputData(taskStore, answerStore, stamp)
   const actualFilename = filename || generateFilename(taskStore.activeNamespace, 'json')
   downloadJsonFile(outputData, actualFilename)
 }

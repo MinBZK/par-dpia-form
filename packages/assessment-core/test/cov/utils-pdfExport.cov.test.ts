@@ -973,6 +973,15 @@ describe('exportToPdf error handling', () => {
       exportToPdf(taskStore, answerStore, calculationStore),
     ).rejects.toThrow('Failed to export PDF: Error: font boom')
   })
+
+  // pdfmake only looks at an image while it makes the document.
+  it('rejects with a wrapped error when pdfmake cannot make the document', async () => {
+    downloadMock.mockRejectedValueOnce(new Error('Invalid image'))
+
+    await expect(
+      exportToPdf(useTaskStore(), useAnswerStore(), useCalculationStore()),
+    ).rejects.toThrow('Failed to export PDF: Error: Invalid image')
+  })
 })
 
 describe('exportToPdf (IAMA namespace)', () => {
@@ -1105,5 +1114,85 @@ describe('exportToPdf (IAMA namespace)', () => {
     const arg = downloadMock.mock.calls[0][0] as string
     expect(arg.startsWith('iama_')).toBe(true)
     expect(arg.endsWith('.pdf')).toBe(true)
+  })
+})
+
+describe('the version an export names', () => {
+  const HASH = 'a3f9c2e1b07d4c55e1f0a9d8c7b6a5948372615049382716a5b4c3d2e1f00918'
+  let taskStore: ReturnType<typeof useTaskStore>
+  let answerStore: ReturnType<typeof useAnswerStore>
+  let calculationStore: ReturnType<typeof useCalculationStore>
+
+  beforeEach(() => {
+    taskStore = useTaskStore()
+    answerStore = useAnswerStore()
+    calculationStore = useCalculationStore()
+    taskStore.setActiveNamespace(FormType.DPIA)
+    answerStore.setActiveNamespace(FormType.DPIA)
+    taskStore.init(
+      [
+        { task: 'Tekst', id: '9', type: ['text_input'], is_official_id: true, tasks: [] },
+        { task: 'Afbeelding', id: '10', type: ['image'], is_official_id: true, tasks: [] },
+      ] as unknown as Task[],
+      true,
+    )
+    answerStore.answers[FormType.DPIA]['9'] = answerValue('Eerst')
+  })
+
+  const cover = () => lastDocDefinition().content[0].stack
+  const embedded = () => JSON.parse(lastDocDefinition().info.AssessmentData)
+
+  it('is absent from the cover page and the embedded data of a form without versions', async () => {
+    await exportToPdf(taskStore, answerStore, calculationStore)
+
+    expect(cover()).toEqual([
+      { text: 'DPIA', style: 'title' },
+      { text: expect.stringMatching(/^Gegenereerd met de Invulhulpen voor pre-scan, DPIA en IAMA op /), style: 'subsubtitle' },
+    ])
+    expect(Object.keys(embedded().metadata)).toEqual(['urn', 'createdAt'])
+  })
+
+  it('stands under the line that says when the file was made, with the hash as that of the version', async () => {
+    await exportToPdf(taskStore, answerStore, calculationStore, undefined, { version: 12, versionHash: HASH })
+
+    expect(cover().map((line: { text: string }) => line.text)).toEqual([
+      'DPIA',
+      expect.stringMatching(/^Gegenereerd met de Invulhulpen voor pre-scan, DPIA en IAMA op /),
+      'Inhoud van versie 12 · a3f9c2e1',
+      `Volledige hash van die versie: ${HASH}`,
+    ])
+    expect(embedded().metadata).toMatchObject({ version: 12, versionHash: HASH })
+  })
+
+  // The file names a version, so it has to hold what the form held when the
+  // export was asked for. Converting images takes a while.
+  it('holds the answers from before the wait for the images', async () => {
+    const { convertWebpToPng } = await import('../../src/utils/imageResize')
+    answerStore.answers[FormType.DPIA]['10'] = answerValue({ data: 'data:image/webp;base64,WEBPDATA' })
+    vi.mocked(convertWebpToPng).mockImplementationOnce(async (data: string) => {
+      answerStore.answers[FormType.DPIA]['9'] = answerValue('Getypt tijdens het wachten')
+      return `${data}#converted-png`
+    })
+
+    await exportToPdf(taskStore, answerStore, calculationStore, undefined, { version: 12, versionHash: HASH })
+
+    expect(allTexts()).toContain('Eerst')
+    expect(allTexts()).not.toContain('Getypt tijdens het wachten')
+    expect(embedded().answers['9'].value).toBe('Eerst')
+    expect(findNode(lastDocDefinition().content, (n) => typeof n.image === 'string').image)
+      .toBe('data:image/webp;base64,WEBPDATA#converted-png')
+  })
+
+  // The caller finds the version and asks for the file in one turn. Nothing
+  // may be read later than that, also not one wait later.
+  it('holds the answers of the turn it was asked in', async () => {
+    const exporting = exportToPdf(taskStore, answerStore, calculationStore, undefined, { version: 12, versionHash: HASH })
+    answerStore.answers[FormType.DPIA]['9'] = answerValue('Getypt direct na het vragen')
+
+    await exporting
+
+    expect(allTexts()).toContain('Eerst')
+    expect(allTexts()).not.toContain('Getypt direct na het vragen')
+    expect(embedded().answers['9'].value).toBe('Eerst')
   })
 })

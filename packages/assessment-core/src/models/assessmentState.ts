@@ -16,6 +16,16 @@ export type GroupedAnswerValue = Answer | IndexedGroupElement[]
 export type GroupedAnswers = Record<string, GroupedAnswerValue>
 
 /**
+ * The version an export was made from, where the app keeps versions. The hash
+ * is that of the content of the version, which the server computes. It is not
+ * a hash of the exported file.
+ */
+export interface VersionStamp {
+  version: number
+  versionHash: string
+}
+
+/**
  * The one data format for assessment state — used for DB persistence,
  * file export, file import, and API communication.
  * Validated by schemas/assessment-output.v2.schema.json.
@@ -30,6 +40,9 @@ export interface AssessmentState {
     createdAt: string
     completedTasks?: string[]
     createdBy?: { name: string; email?: string }
+    // Only in an exported file. An import does not take them over.
+    version?: number
+    versionHash?: string
   }
   answers: Record<string, GroupedAnswerValue>
 }
