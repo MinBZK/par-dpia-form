@@ -38,6 +38,10 @@ build) staan kort onder "Onder de motorkap".
   verwijderen" en "Versie herstellen" ontbraken ze helemaal, in andere dialogen
   soms de tweede knop, zoals "Annuleer" als je bij het starten van een DPIA voor
   importeren kiest.
+### Beveiliging
+
+* De versiegeschiedenis toont een tekst die op een datum lijkt altijd als
+  gewone tekst, ook als er HTML-code in staat.
 
 ### Beveiliging
 
