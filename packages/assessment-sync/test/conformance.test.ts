@@ -26,9 +26,9 @@ import { schema, schemaErrors } from './helpers/schema.js'
 import { AT, URN, answer, isText, stateOf, valuesOf } from './helpers/states.js'
 
 /**
- * This package and the backend describe the same fields without sharing code:
- * the backend does not depend on the package yet. Until it does, these tests
- * are what keeps the two from drifting apart.
+ * The backend has code of its own for the id of a field and for the difference
+ * between two states. These tests are what keeps that code and this package from
+ * drifting apart.
  */
 
 describe('the patterns are the ones in assessment-output.v2.schema.json', () => {

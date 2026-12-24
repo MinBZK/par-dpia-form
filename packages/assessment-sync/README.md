@@ -5,10 +5,12 @@ Yjs-document. Dit is de datalaag onder live samenwerken: de browser en de
 backend gebruiken dezelfde vertaling, zodat beide kanten hetzelfde document op
 dezelfde manier lezen en schrijven.
 
-De backend is de eerste afnemer en gebruikt nu alleen de grenzen voor sleutels
-en rij-indexen (`stateLimits.ts`). Deze README is het contract waar de
-volgende stappen op bouwen: de server die het document bewaart en bewaakt, en
-de koppeling met het invoerveld in de browser. Onder
+De backend is de eerste afnemer. Hij gebruikt de grenzen voor sleutels en
+rij-indexen (`stateLimits.ts`) en maakt er het document van een assessment mee
+([README van de backend](../../apps/boekhouding-backend/README.md#het-document-van-een-assessment)).
+Deze README is het contract waar de volgende stappen op bouwen: de server die
+wijzigingen van browsers bewaakt en doorgeeft, en de koppeling met het
+invoerveld in de browser. Onder
 [Gemeten en nog niet uitgeprobeerd](#gemeten-en-nog-niet-uitgeprobeerd) staat
 welke uitspraken door een test worden bewaakt en welke nog geen afnemer heeft
 uitgeprobeerd.
