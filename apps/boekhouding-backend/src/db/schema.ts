@@ -37,6 +37,9 @@ export const assessmentInstances = pgTable('assessment_instances', {
   assessmentType: assessmentTypeEnum('assessment_type').notNull(),
   name: text('name').notNull(),
   createdBy: uuid('created_by').notNull().references(() => users.id),
+  // Who made the last content change. Null until the first save after this
+  // column was added: the creator of the newest version stands in until then.
+  lastModifiedBy: uuid('last_modified_by').references(() => users.id),
   currentVersion: integer('current_version').notNull().default(1),
   cachedState: jsonb('cached_state'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),

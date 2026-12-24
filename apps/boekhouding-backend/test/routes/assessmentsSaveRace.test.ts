@@ -112,9 +112,9 @@ describe('PUT /assessments/:id — optimistic locking (issue #50)', () => {
   })
 
   it('simultaneous race: two concurrent saves with same expectedVersion — exactly one wins', async () => {
-    // Use two different users so both saves fall into the new-version branch
-    // (consolidation requires same user), which is the branch where orphan
-    // assessmentVersions rows are most likely.
+    // The assessment has no version rows yet, so both saves fall into the
+    // new-version branch, which is where orphan assessmentVersions rows are
+    // most likely.
     const userA = await createUser()
     const userB = await createUser()
     const project = await createProject(userA.id)

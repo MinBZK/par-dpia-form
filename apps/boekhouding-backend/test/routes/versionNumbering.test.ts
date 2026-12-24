@@ -10,7 +10,9 @@ import { assessmentEdits, assessmentInstances, assessmentVersions } from '../../
 import { clearRebuildCache } from '../../src/utils/rebuildStateCache.js'
 import { getJwks } from '../helpers/testContext.js'
 import { truncateAll } from '../helpers/testDb.js'
-import { createUser, createProject, addMember, createAssessment, type SeededUser } from '../helpers/fixtures.js'
+import {
+  createUser, createProject, addMember, createAssessment, rewindVersion, type SeededUser,
+} from '../helpers/fixtures.js'
 
 let app: FastifyInstance
 const jwks = getJwks()
@@ -130,6 +132,9 @@ async function seedHistory(
 
 const LONG_AGO = new Date('2026-01-01T00:00:00Z')
 
+// Minutes that put a version past the idle limit, so the next save opens a new one.
+const CLOSED = { opened: 16, lastSaved: 16 }
+
 // What a pod of the previous release writes for a save that starts a new
 // version: the row takes the bumped revision counter as its number.
 async function oldPodNewVersion(assessmentId: string, user: SeededUser) {
@@ -156,7 +161,7 @@ async function oldPodConsolidation(assessmentId: string, latestVersion: number) 
     .returning({ currentVersion: assessmentInstances.currentVersion })
   await db
     .update(assessmentVersions)
-    .set({ version: instance.currentVersion })
+    .set({ version: instance.currentVersion, updatedAt: new Date() })
     .where(and(
       eq(assessmentVersions.assessmentInstanceId, assessmentId),
       eq(assessmentVersions.version, latestVersion),
@@ -196,6 +201,7 @@ describe('version numbers', () => {
     expect(revision).toBe(4)
     expect(await versionNumbers(sam, assessment.id)).toEqual([2, 1])
 
+    await rewindVersion(assessment.id, 2, CLOSED)
     const byNoor = await save(noor, assessment.id, revision, { '0.1': answer('drie'), '0.2': answer('Noor') })
     expect(byNoor.statusCode).toBe(200)
     expect(byNoor.json().currentVersion).toBe(5)
@@ -271,6 +277,7 @@ describe('version numbers', () => {
     const more = await save(noor, assessment.id, 68, { '0.1': answer('Noor typt door') })
     expect(more.json()).toMatchObject({ currentVersion: 69, latestVersion: 68 })
 
+    await rewindVersion(assessment.id, 68, CLOSED)
     const bySam = await save(sam, assessment.id, 69, { '0.1': answer('Sam') })
     expect(bySam.json()).toMatchObject({ currentVersion: 70, latestVersion: 69 })
 
@@ -323,9 +330,12 @@ describe('racing saves', () => {
   })
 
   it('hands out consecutive numbers when clients retry under contention', async () => {
+    // Owners who each ask for a new version: within the idle limit their saves
+    // would otherwise all land in the same one.
     const owner = await createUser()
     const racers = await Promise.all(Array.from({ length: 6 }, () => createUser()))
-    const project = await projectWith(owner, ...racers)
+    const project = await projectWith(owner)
+    for (const racer of racers) await addMember(project.id, racer.id, 'owner')
     const assessment = await createAssessment(project.id, owner.id, { cachedState: makeState() })
     await seedHistory(assessment.id, [
       { version: 1, createdBy: owner, createdAt: LONG_AGO },
@@ -336,7 +346,7 @@ describe('racing saves', () => {
     await Promise.all(racers.map(async (racer, i) => {
       for (let attempt = 0; ; attempt++) {
         const { currentVersion } = await getAssessment(racer, assessment.id)
-        const res = await save(racer, assessment.id, currentVersion, { '0.1': answer(`racer ${i}, poging ${attempt}`) })
+        const res = await save(racer, assessment.id, currentVersion, { '0.1': answer(`racer ${i}, poging ${attempt}`) }, { newVersion: true })
         statuses.push(res.statusCode)
         if (res.statusCode === 200) return
       }
@@ -367,25 +377,27 @@ describe('next to a pod of the previous release', () => {
     revision = await oldPodNewVersion(assessment.id, noor)
     expect(revision).toBe(5)
 
-    // New pod: Sam starts the next version, one above the old pod's number.
+    // New pod: Sam's save lands in the version the old pod opened.
     const bySam = await save(sam, assessment.id, revision, { '0.1': answer('vier') })
     expect(bySam.statusCode).toBe(200)
-    expect(bySam.json()).toMatchObject({ currentVersion: 6, latestVersion: 6 })
+    expect(bySam.json()).toMatchObject({ currentVersion: 6, latestVersion: 5 })
 
-    // Old pod: consolidates Sam's next save and moves his version up.
-    revision = await oldPodConsolidation(assessment.id, 6)
+    // Old pod: consolidates Noor's next save and moves her version up.
+    revision = await oldPodConsolidation(assessment.id, 5)
     expect(revision).toBe(7)
 
-    // New pod: consolidates into the moved version and leaves its number alone.
+    // New pod: writes into the moved version and leaves its number alone.
     const again = await save(sam, assessment.id, revision, { '0.1': answer('vijf') })
     expect(again.statusCode).toBe(200)
     expect(again.json()).toMatchObject({ currentVersion: 8, latestVersion: 7 })
 
+    // New pod: the next version is one above the number the old pod handed out.
+    await rewindVersion(assessment.id, 7, CLOSED)
     const byNoor = await save(noor, assessment.id, 8, { '0.1': answer('zes') })
     expect(byNoor.statusCode).toBe(200)
     expect(byNoor.json()).toMatchObject({ currentVersion: 9, latestVersion: 8 })
 
-    expect(await versionNumbers(sam, assessment.id)).toEqual([8, 7, 5, 2, 1])
+    expect(await versionNumbers(sam, assessment.id)).toEqual([8, 7, 2, 1])
   })
 })
 
@@ -415,11 +427,11 @@ describe('latestVersion on the assessment', () => {
       headers: await headersFor(sam),
       payload: { name: 'Nieuwe naam' },
     })
-    expect(renamed.json()).toMatchObject({ name: 'Nieuwe naam', currentVersion: 4, latestVersion: 3 })
+    expect(renamed.json()).toMatchObject({ name: 'Nieuwe naam', currentVersion: 4, latestVersion: 2 })
 
     const unchanged = await save(sam, assessment.id, 4, { '0.1': answer('drie') })
     expect(unchanged.statusCode).toBe(200)
-    expect(unchanged.json()).toMatchObject({ currentVersion: 4, latestVersion: 3 })
+    expect(unchanged.json()).toMatchObject({ currentVersion: 4, latestVersion: 2 })
   })
 
   it('is listed per assessment in a project', async () => {
@@ -443,7 +455,7 @@ describe('latestVersion on the assessment', () => {
       res.json().map((row: { id: string }) => [row.id, row]),
     )
     expect(byId.get(fresh.id)).toMatchObject({ currentVersion: 1, latestVersion: 1 })
-    expect(byId.get(busy.id)).toMatchObject({ currentVersion: 4, latestVersion: 3 })
+    expect(byId.get(busy.id)).toMatchObject({ currentVersion: 4, latestVersion: 2 })
     expect(byId.get(empty.id)).toMatchObject({ currentVersion: 1, latestVersion: null })
   })
 
@@ -468,7 +480,7 @@ describe('sync signal', () => {
     expect(await sync(sam, assessment.id)).toMatchObject({ version: 3, latestVersion: 2 })
   })
 
-  it('still tells who made the latest version once the revision counter is ahead of the version number', async () => {
+  it('still tells who made the last change once the revision counter is ahead of the version number', async () => {
     const sam = await createUser()
     const noor = await createUser()
     const project = await projectWith(sam, noor)
@@ -486,7 +498,7 @@ describe('sync signal', () => {
     expect((await sync(noor, assessment.id)).lastModifiedBySelf).toBe(true)
   })
 
-  it('tells who made the latest version of a history with gaps', async () => {
+  it('tells who opened the latest version of a history with gaps, where no last change is recorded', async () => {
     const sam = await createUser()
     const noor = await createUser()
     const project = await projectWith(sam, noor)
@@ -523,6 +535,7 @@ describe('viewing a version with its state', () => {
     const assessment = await createViaApi(sam, project.id)
     await save(sam, assessment.id, 1, { '0.1': answer('van Sam') })
     await save(sam, assessment.id, 2, { '0.1': answer('van Sam, later') })
+    await rewindVersion(assessment.id, 2, CLOSED)
     await save(noor, assessment.id, 3, { '0.1': answer('van Noor') })
 
     expect((await versionState(sam, assessment.id, 2)).answers['0.1'].value).toBe('van Sam, later')
@@ -543,8 +556,10 @@ describe('viewing a version with its state', () => {
 
     await save(sam, assessment.id, 1, { '0.1': answer('sam 1') })
     await save(sam, assessment.id, 2, { '0.1': answer('sam 2'), '0.2': answer('erbij') })
+    await rewindVersion(assessment.id, 2, CLOSED)
     await save(noor, assessment.id, 3, { '0.1': answer('noor 1'), '0.2': answer('erbij') })
     await save(noor, assessment.id, 4, { '0.1': answer('noor 2') })
+    await rewindVersion(assessment.id, 3, CLOSED)
     await save(sam, assessment.id, 5, { '0.1': answer('sam 3') })
     expect(await versionNumbers(sam, assessment.id)).toEqual([4, 3, 2, 1])
 

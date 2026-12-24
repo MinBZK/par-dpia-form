@@ -12,6 +12,9 @@ import { stripUnknownStateKeys } from '../utils/sanitizeState.js'
 import { dropRepeatedAnswers, REPEATED_PLACES_LOGGED } from '../utils/answersById.js'
 import { parsePagination, pageQuerySchema, type PageQuery } from '../utils/pagination.js'
 import { assessmentParams, assessmentVersionParams, dutchSchemaErrorFormatter, STATE_BODY_LIMIT, VERSION_COUNTERS_DOC } from '../utils/routeSchemas.js'
+import { assessmentColumns } from '../utils/assessmentColumns.js'
+import { joinsRunningVersion } from '../utils/versionSession.js'
+import { versionAuthorNames } from '../utils/versionAuthors.js'
 
 // Generous page-size caps: normal histories fit in one page, but the result set
 // can never grow unbounded. Edits are the largest (one row per changed field).
@@ -94,7 +97,7 @@ export async function assessmentRoutes(app: FastifyInstance) {
         .update(assessmentInstances)
         .set({ name, updatedAt: new Date() })
         .where(eq(assessmentInstances.id, assessmentId))
-        .returning()
+        .returning(assessmentColumns)
       return { ...updated, latestVersion: assessment.latestVersion }
     }
 
@@ -176,8 +179,6 @@ export async function assessmentRoutes(app: FastifyInstance) {
       ? diffStates(previousState, cleanState, userId)
       : []
 
-    const CONSOLIDATION_WINDOW_MS = 15 * 60 * 1000
-
     try {
       // No content changes: update cachedState only (saves UI-state like
       // navigation position without creating a new version). No version bump.
@@ -209,6 +210,7 @@ export async function assessmentRoutes(app: FastifyInstance) {
         const updateData: Record<string, unknown> = {
           currentVersion: assessment.currentVersion + 1,
           cachedState: cleanState,
+          lastModifiedBy: userId,
           updatedAt: new Date(),
         }
         if (name) updateData.name = name
@@ -220,7 +222,7 @@ export async function assessmentRoutes(app: FastifyInstance) {
             eq(assessmentInstances.id, assessmentId),
             eq(assessmentInstances.currentVersion, expectedVersion),
           ))
-          .returning()
+          .returning(assessmentColumns)
 
         if (lockedRows.length === 0) {
           // Signal 409 to outer handler via a sentinel throw that triggers rollback.
@@ -231,32 +233,30 @@ export async function assessmentRoutes(app: FastifyInstance) {
         // first, so no other save can add or renumber a version of this
         // assessment until this transaction ends.
         const [lastVersion] = await tx
-          .select()
+          .select({
+            id: assessmentVersions.id,
+            version: assessmentVersions.version,
+            changeDescription: assessmentVersions.changeDescription,
+            idleSeconds: sql<number>`extract(epoch from now() - ${assessmentVersions.updatedAt})::float8`,
+            ageSeconds: sql<number>`extract(epoch from now() - ${assessmentVersions.createdAt})::float8`,
+          })
           .from(assessmentVersions)
           .where(eq(assessmentVersions.assessmentInstanceId, assessmentId))
           .orderBy(desc(assessmentVersions.version))
           .limit(1)
 
-        // Check if we can consolidate into the latest version (same user, < 15 min, no special flags)
-        const canConsolidate = lastVersion
-          && lastVersion.version !== 1
-          && lastVersion.createdBy === userId
-          && !forceNewVersion
-          && !changeDescription
-          && !lastVersion.changeDescription
-          && (Date.now() - lastVersion.createdAt.getTime()) < CONSOLIDATION_WINDOW_MS
-
-        if (canConsolidate) {
-          // Consolidate: add edits to the existing version, which keeps its number.
+        if (joinsRunningVersion(lastVersion, { forceNewVersion, changeDescription })) {
+          // Add the edits to the running version, which keeps its number.
           if (edits.length > 0) {
             await tx.insert(assessmentEdits).values(
               edits.map(edit => ({ ...edit, assessmentVersionId: lastVersion.id })),
             )
           }
 
+          // Database time, like created_at: the idle limit is measured from it.
           await tx
             .update(assessmentVersions)
-            .set({ updatedAt: new Date() })
+            .set({ updatedAt: sql`now()` })
             .where(eq(assessmentVersions.id, lastVersion.id))
 
           return { ...lockedRows[0], latestVersion: lastVersion.version }
@@ -321,7 +321,7 @@ export async function assessmentRoutes(app: FastifyInstance) {
   }>('/:assessmentId/versions', {
     schema: {
       tags: ['assessments'],
-      description: 'Versiegeschiedenis van een assessment (gepagineerd), nieuwste eerst. Het totale aantal versies staat in de X-Total-Count response-header. Een versienummer ligt vast vanaf het aanmaken van de versie: een nieuwe versie krijgt het hoogste bestaande nummer plus één. Oudere geschiedenis kan gaten in de nummering hebben. `previousVersion` noemt daarom per versie het nummer van de vorige bestaande versie, of null bij de oudste.',
+      description: 'Versiegeschiedenis van een assessment (gepagineerd), nieuwste eerst. Het totale aantal versies staat in de X-Total-Count response-header. Een versienummer ligt vast vanaf het aanmaken van de versie: een nieuwe versie krijgt het hoogste bestaande nummer plus één. Oudere geschiedenis kan gaten in de nummering hebben. `previousVersion` noemt daarom per versie het nummer van de vorige bestaande versie, of null bij de oudste. Meerdere leden kunnen in dezelfde versie schrijven: `authorNames` noemt iedereen die dat deed, te beginnen met wie de versie opende (`createdByName`).',
       params: assessmentParams,
       querystring: pageQuerySchema(VERSIONS_PAGE),
     },
@@ -346,6 +346,7 @@ export async function assessmentRoutes(app: FastifyInstance) {
         previousVersion: sql<number | null>`lag(${assessmentVersions.version}) over (order by ${assessmentVersions.version})`,
         createdBy: assessmentVersions.createdBy,
         createdByName: users.displayName,
+        authorNames: versionAuthorNames,
         createdAt: assessmentVersions.createdAt,
         updatedAt: assessmentVersions.updatedAt,
         changeDescription: assessmentVersions.changeDescription,
@@ -421,7 +422,7 @@ export async function assessmentRoutes(app: FastifyInstance) {
   }>('/:assessmentId/versions/:version/edits', {
     schema: {
       tags: ['assessments'],
-      description: 'Veldwijzigingen van één versie (gepagineerd). Het totale aantal staat in de X-Total-Count response-header.',
+      description: 'Veldwijzigingen van één versie (gepagineerd). Het totale aantal staat in de X-Total-Count response-header. Elke wijziging noemt wie haar deed (`editedByName`).',
       params: assessmentVersionParams,
       querystring: pageQuerySchema(EDITS_PAGE),
     },
@@ -467,9 +468,11 @@ export async function assessmentRoutes(app: FastifyInstance) {
         oldValue: assessmentEdits.oldValue,
         newValue: assessmentEdits.newValue,
         editedBy: assessmentEdits.editedBy,
+        editedByName: users.displayName,
         editedAt: assessmentEdits.editedAt,
       })
       .from(assessmentEdits)
+      .innerJoin(users, eq(assessmentEdits.editedBy, users.id))
       .where(eq(assessmentEdits.assessmentVersionId, versionRow.id))
       .orderBy(asc(assessmentEdits.editedAt), asc(assessmentEdits.id))
       .limit(limit)

@@ -15,6 +15,19 @@ build) staan kort onder "Onder de motorkap".
 
 ## [Unreleased]
 
+### Gewijzigd
+
+* Een versie in de versiegeschiedenis is voortaan een werksessie, ook als je
+  met collega's tegelijk werkt. Alles wat jullie opslaan komt in dezelfde
+  versie, tot er een kwartier niets is opgeslagen. Werk je langer dan een uur
+  door, dan begint daarna een nieuwe versie. Eerder begon er elk kwartier een
+  nieuwe versie, en ook telkens als een collega na jou opsloeg.
+* De versiegeschiedenis noemt bij een versie iedereen die eraan werkte, en bij
+  elk gewijzigd antwoord wie het wijzigde. Werk je met meerdere mensen in
+  dezelfde versie aan hetzelfde antwoord, dan zie je in de geschiedenis het
+  antwoord van vóór die versie en het laatste antwoord. Wat er tussendoor
+  stond, zie je niet.
+
 ### Opgelost
 
 * Het eerste antwoord in de eerste rij van een herhaalbare groep, zoals de
@@ -53,6 +66,9 @@ build) staan kort onder "Onder de motorkap".
   en nog eens los ernaast, dan bewaart de server alleen het antwoord uit de
   rij. De versiegeschiedenis en het scherm lezen zo'n antwoord op dezelfde
   manier.
+* Hoe lang een versie open blijft, is instelbaar met `VERSION_IDLE_MINUTES`
+  (standaard 15) en `VERSION_MAX_MINUTES` (standaard 60). De database meet die
+  tijd zelf, zodat een afwijkende klok op de server geen invloed heeft.
 * De tests en builds in CI draaien nu op dezelfde Node-versie (26) als
   productie. Een controle voorkomt dat die twee weer uit elkaar lopen.
 * pnpm wordt nu geïnstalleerd vanuit een lockfile met een gecontroleerde
