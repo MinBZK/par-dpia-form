@@ -38,6 +38,10 @@ build) staan kort onder "Onder de motorkap".
   verwijderen" en "Versie herstellen" ontbraken ze helemaal, in andere dialogen
   soms de tweede knop, zoals "Annuleer" als je bij het starten van een DPIA voor
   importeren kiest.
+* De PDF- en Markdown-export van de DPIA bevatten nu ook de tekst bij vraag 0,
+  "Inleiding". De Markdown-export bevat ook "Vaststelling en ondertekening".
+  Die antwoorden ontbraken in het bestand. Ze waren wel opgeslagen en stonden
+  in de JSON-export.
 
 ### Beveiliging
 
