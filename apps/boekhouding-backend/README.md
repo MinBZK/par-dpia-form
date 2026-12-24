@@ -476,6 +476,86 @@ pod naast de nieuwe draait, kan dit gebeuren:
 Er gaat geen opslag verloren en nummers blijven uniek. Het venster is de duur van de
 uitrol.
 
+## Het document van een assessment
+
+Voor tegelijk werken in één invulhulp krijgt een assessment naast zijn JSON
+(`cached_state`) een Yjs-document. `cached_state` blijft leidend. Het document is er een
+afgeleide van: dezelfde antwoorden, rijen en voltooide secties, in de indeling van
+[`packages/assessment-sync`](../../packages/assessment-sync/README.md). Namen en
+tijdstempels staan er niet in, behalve wat een meegenomen pre-scan-antwoord zelf draagt.
+De tabel en de code bestaan, maar nog geen route schrijft of leest een document.
+
+Er is één rij per assessment, in `assessment_documents`. Ze verdwijnt met het assessment.
+
+| Kolom | Betekenis |
+|---|---|
+| `state` | Het hele document (`Y.encodeStateAsUpdate`). Elke schrijfactie vervangt het |
+| `revision` | De revisieteller waar deze inhoud bij hoort. Wijkt ze af van `current_version`, dan loopt het document achter. Is ze gelijk, dan bewijst dat niet dat het bij is: niet elke opslag verhoogt `current_version` |
+| `generation` | Begint op 1. Gaat één omhoog bij elke herbouw, en als het document leeg wordt gemaakt omdat geen document de state aankan. Gaat nooit omlaag |
+| `layout` | De versie van de indeling (`LAYOUT_VERSION`) waarmee het document gemaakt is |
+
+**Schrijven.** `writeDocument` (`src/documents/documentService.ts`) is de enige code die
+een document schrijft. De aanroeper houdt de rij-lock op het assessment vast en geeft de
+state mee die hij opslaat. Bestaat er nog geen document, dan ontstaat het daar. Bestaande
+assessments worden dus niet vooraf omgezet. Anders komt alleen het verschil in het
+bestaande document. Liep dat achter, dan haalt het zo alles in één keer in.
+
+**Herbouwen.** Kan het opgeslagen document de state niet aan, dan maakt de server een
+nieuw document uit de state en verhoogt hij `generation`. Dat gebeurt als de state voor
+een andere vragenlijst of een andere versie ervan is, als de indeling een nieuwe versie
+heeft, en als de bytes onleesbaar, onvolledig of niet volgens de indeling zijn.
+
+Het gebeurt ook als het document te veel onthoudt van wat er niet meer is. Yjs bewaart de
+sleutel van elke rij en elk antwoord dat is weggehaald, en van een open antwoord ook de
+naam van zijn tekst. Boven de 4000 (`MAX_REMOVED`) volgt een herbouw. Een nieuw document
+heeft er geen, dus een herbouw volgt nooit op de state waar het document net voor gemaakt
+is, hoe klein of groot die ook is. Met gewoon bewerken kom je daar niet aan. Eén keer
+nagespeeld: na 1000 sessies van samen 14.709 bewerkingen in een DPIA van 235 kB, waarin
+316 rijen bijkwamen en 290 verdwenen, waren het er 1304. Alle 312 rijen van die DPIA
+weghalen geeft er 1416.
+
+**Een client-id.** De server schrijft altijd onder `generation` als client-id van Yjs. Met
+één client-id voor alle opslagen blijft het document klein. Een nieuw id per herbouw
+voorkomt dat twee generaties tekens met hetzelfde id hebben. Daarom schrijft de server
+tot en met generatie 65535: hogere id's zijn voor browsers. Is die op, dan krijgt het
+assessment geen document meer.
+
+**Verwijder nooit met de hand een rij zolang het assessment bestaat**, ook niet door de
+tabel te legen of opnieuw te maken. Het volgende document begint dan weer bij generatie 1
+en geeft id's uit die al van andere tekst waren. Een browser met een oudere kopie voegt de
+twee zonder foutmelding samen.
+
+Een teruggezette back-up van de database doet hetzelfde. Elk document staat dan op een
+eerder punt van zijn generatie, en een document dat er toen nog niet was begint opnieuw.
+Zolang geen browser een kopie heeft, kan dat geen kwaad. Code die documenten gaat uitdelen
+moet kopieën van vóór het terugzetten weigeren.
+
+**Welke antwoorden open tekst zijn**, staat in `src/documents/textTasks.ts`, want de
+backend leest de vragenlijsten niet. Een test houdt de lijst gelijk aan `sources/`. Voeg
+je daar een `open_text`-vraag toe, dan faalt die test tot de lijst klopt.
+
+**Kosten.** Eén keer gemeten met een los script op een DPIA waarin elke vraag is
+ingevuld. Elke opslag is een paar getypte of gewiste tekens of een kort antwoord, en na
+hoogstens twintig opslagen gaat het verder in een ander veld. De tijd is het laden,
+bijwerken en weer coderen van het document. De database en afbeeldingen tellen niet mee:
+een afbeelding staat met haar volle grootte ook in het document.
+
+| | Opslagen | JSON | Document | Mediaan | 95% onder |
+|---|---|---|---|---|---|
+| Korte antwoorden | 0 | 19 kB | 14 kB | | |
+| | 1.000 | 23 kB | 23 kB | 0,7 ms | 0,9 ms |
+| | 10.000 | 57 kB | 114 kB | 3,3 ms | 4,9 ms |
+| Lange antwoorden, 4 rijen per groep | 0 | 104 kB | 93 kB | | |
+| | 1.000 | 107 kB | 103 kB | 1,7 ms | 2,1 ms |
+| | 10.000 | 136 kB | 191 kB | 4,7 ms | 6,4 ms |
+| Lange antwoorden, 12 rijen per groep | 0 | 235 kB | 208 kB | | |
+| | 1.000 | 238 kB | 218 kB | 4,4 ms | 4,9 ms |
+| | 3.000 | 243 kB | 236 kB | 4,6 ms | 5,2 ms |
+
+Boven op de inhoud blijft er 5 tot 7 bytes per opslag achter. Alleen een herbouw ruimt die
+op, en deze bytes zijn daar geen aanleiding voor. `test/documents/documentCodec.test.ts`
+bewaakt de groei per opslag.
+
 ## Schalen en de connectie-limiet
 
 De gedeelde RIG-Postgres (`rig-db`) staat op `max_connections: 200` met

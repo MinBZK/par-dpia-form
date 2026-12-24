@@ -58,8 +58,8 @@ export const assessmentInstances = pgTable('assessment_instances', {
 // not bring it along.
 export const assessmentDocuments = pgTable('assessment_documents', {
   assessmentInstanceId: uuid('assessment_instance_id').primaryKey().references(() => assessmentInstances.id, { onDelete: 'cascade' }),
-  // One higher each time the document is built anew. Also the Yjs client id
-  // the server writes under, see documentCodec.
+  // One higher each time the document is built anew or emptied. Also the Yjs
+  // client id the server writes under, see documentCodec.
   generation: integer('generation').notNull().default(1),
   // LAYOUT_VERSION of assessment-sync that the document was built with.
   layout: integer('layout').notNull(),

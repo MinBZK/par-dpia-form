@@ -3,7 +3,7 @@ import type { db } from '../db/connection.js'
 import { assessmentVersions } from '../db/schema.js'
 import { stateUrn, versionHash } from './versionHash.js'
 
-type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0]
+export type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0]
 
 // Records that a version is closed: the moment, on the clock of the database,
 // the hash of its content and the URN that hash is taken under. The caller
