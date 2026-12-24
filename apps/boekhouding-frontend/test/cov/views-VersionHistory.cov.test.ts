@@ -1285,8 +1285,12 @@ describe('VersionHistory — formatValue & formatInstanceFields', () => {
     expect(out).toMatch(/maart/)
   })
 
-  it('returns invalid date string unchanged through formatTimestamp', () => {
-    expect(vm.formatTimestamp('not-a-date')).toBe('not-a-date')
+  it('shows a text that only starts like a date as plain text', () => {
+    const text = '2026-03-20T12:00 <b>overleg</b> & "besluit"'
+    const escaped = '2026-03-20T12:00 &lt;b&gt;overleg&lt;/b&gt; &amp; &quot;besluit&quot;'
+    expect(vm.formatTimestamp(text)).toBe(escaped)
+    expect(vm.formatValue(text, null)).toBe(escaped)
+    expect(vm.formatValue({ note: text }, null)).toBe(`note: ${escaped}`)
   })
 
   it('escapes plain strings (HTML-significant chars without tags)', () => {
