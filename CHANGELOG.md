@@ -214,6 +214,9 @@ build) staan kort onder "Onder de motorkap".
 * Hoe lang een versie open blijft, is instelbaar met `VERSION_IDLE_MINUTES`
   (standaard 15) en `VERSION_MAX_MINUTES` (standaard 60). De database meet die
   tijd zelf, zodat een afwijkende klok op de server geen invloed heeft.
+* Typ je door in één veld, dan legt de server dat vast als één wijziging in
+  plaats van één per automatische opslag. Haal je een antwoord weg, dan blijft
+  vastgelegd wat er stond. De versiegeschiedenis toont hetzelfde als eerst.
 * De tests en builds in CI draaien nu op dezelfde Node-versie (26) als
   productie. Een controle voorkomt dat die twee weer uit elkaar lopen.
 * pnpm wordt nu geïnstalleerd vanuit een lockfile met een gecontroleerde
