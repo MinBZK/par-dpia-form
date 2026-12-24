@@ -2,13 +2,18 @@ import { eq, sql } from 'drizzle-orm'
 import type { FastifyBaseLogger } from 'fastify'
 import { LAYOUT_VERSION } from '@overheid-assessment/sync'
 import { assessmentDocuments } from '../db/schema.js'
+import type { EditRecord } from '../utils/diffStates.js'
 import type { Transaction } from '../utils/versionClosing.js'
+import { stateUrn } from '../utils/versionHash.js'
 import { emptied, syncState, type SyncOutcome } from './documentCodec.js'
+import { countEditsOutside } from './touchedFields.js'
 
 interface DocumentWrite {
   assessmentId: string
   /** The state that is being saved. */
   state: unknown
+  /** The edits that go into the version history for this save. */
+  edits: EditRecord[]
   /** The revision the assessment is on, read under the lock. */
   lockedRevision: number
   /** The revision the assessment is on after this save. */
@@ -29,7 +34,7 @@ interface DocumentWrite {
  */
 export async function writeDocument(
   tx: Transaction,
-  { assessmentId, state, lockedRevision, revision, log }: DocumentWrite,
+  { assessmentId, state, edits, lockedRevision, revision, log }: DocumentWrite,
 ): Promise<SyncOutcome> {
   const [stored] = await tx
     .select({
@@ -41,7 +46,8 @@ export async function writeDocument(
     .from(assessmentDocuments)
     .where(eq(assessmentDocuments.assessmentInstanceId, assessmentId))
 
-  if (stored !== undefined && stored.revision !== lockedRevision) {
+  const isBehind = stored !== undefined && stored.revision !== lockedRevision
+  if (isBehind) {
     log.info({ assessmentId, behind: lockedRevision - stored.revision }, 'Document: was behind the stored state')
   }
 
@@ -60,6 +66,11 @@ export async function writeDocument(
   }
   if (outcome.kind === 'rebuilt') {
     log.warn({ assessmentId, reason: outcome.reason, generation: outcome.generation }, 'Document: rebuilt')
+  }
+  // Only a change of a document that held the previous state can be compared.
+  if ('changes' in outcome && !isBehind) {
+    const count = countEditsOutside(stateUrn(state)!, outcome.changes, edits)
+    if (count > 0) log.warn({ assessmentId, count }, 'Document: edits outside the reported changes')
   }
 
   const row = { generation: outcome.generation, layout: LAYOUT_VERSION, revision, state: outcome.state }

@@ -5,6 +5,7 @@ import { db } from '../../src/db/connection.js'
 import { assessmentDocuments } from '../../src/db/schema.js'
 import { MAX_GENERATION } from '../../src/documents/documentCodec.js'
 import { writeDocument } from '../../src/documents/documentService.js'
+import type { EditRecord } from '../../src/utils/diffStates.js'
 import { createAssessment, createProject, createUser } from '../helpers/fixtures.js'
 import { truncateAll } from '../helpers/testDb.js'
 
@@ -29,8 +30,8 @@ beforeEach(async () => {
 })
 
 /** A save that takes the assessment from one revision to the next. */
-const save = (state: unknown, lockedRevision: number, revision = lockedRevision + 1) =>
-  db.transaction(tx => writeDocument(tx, { assessmentId, state, lockedRevision, revision, log }))
+const save = (state: unknown, lockedRevision: number, revision = lockedRevision + 1, edits: EditRecord[] = []) =>
+  db.transaction(tx => writeDocument(tx, { assessmentId, state, edits, lockedRevision, revision, log }))
 
 const rows = () => db.select().from(assessmentDocuments)
 
@@ -185,7 +186,7 @@ describe('writeDocument', () => {
 
   it('goes back with the transaction it is part of', async () => {
     await expect(db.transaction(async (tx) => {
-      await writeDocument(tx, { assessmentId, state: stateOf({}), lockedRevision: 1, revision: 2, log })
+      await writeDocument(tx, { assessmentId, state: stateOf({}), edits: [], lockedRevision: 1, revision: 2, log })
       throw new Error('de rest van de opslag mislukt')
     })).rejects.toThrow('de rest van de opslag mislukt')
     expect(await rows()).toEqual([])
@@ -193,7 +194,46 @@ describe('writeDocument', () => {
 
   it('lets an error of the database through', async () => {
     await expect(db.transaction(tx => writeDocument(tx, {
-      assessmentId: '00000000-0000-4000-8000-000000000000', state: stateOf({}), lockedRevision: 1, revision: 2, log,
+      assessmentId: '00000000-0000-4000-8000-000000000000', state: stateOf({}), edits: [], lockedRevision: 1, revision: 2, log,
     }))).rejects.toMatchObject({ cause: { code: '23503' } })
+  })
+})
+
+describe('the edits of a save next to what it changed in the document', () => {
+  const edit = (id: string, oldValue: unknown, newValue: unknown): EditRecord =>
+    ({ fieldId: `${URN}?=task_id=${id}`, editType: 'answer_change', editedBy: 'iemand', oldValue, newValue })
+  const first = stateOf({ '1.1': answer('Een voorstel') })
+  const next = stateOf({ '1.1': answer('Een beter voorstel') })
+  const touched = edit('1.1', answer('Een voorstel'), answer('Een beter voorstel'))
+  const outside = [edit('1.2', null, answer('Geheimschrift')), edit('3.1', answer('Geheimschrift'), null)]
+
+  it('are all accounted for in an ordinary save', async () => {
+    await save(first, 1)
+    await save(next, 2, 3, [touched])
+    expect(log.warn).not.toHaveBeenCalled()
+  })
+
+  it('are counted in one line when the document did not change with them, and the save goes on', async () => {
+    await save(first, 1)
+    expect((await save(next, 2, 3, [touched, ...outside])).kind).toBe('updated')
+    expect((await rows())[0].revision).toBe(3)
+    expect(log.warn.mock.calls).toEqual([[{ assessmentId, count: 2 }, 'Document: edits outside the reported changes']])
+  })
+
+  it.each([
+    ['changed the content', 3],
+    ['did not', 2],
+  ])('are not compared after a save that %s left the document empty', async (_name, revision) => {
+    await save(first, 1)
+    await save({ ...first, _prescanAnswers: [] }, 2, revision)
+    expect((await save(next, revision, revision + 1, outside)).kind).toBe('updated')
+    expect(log.warn.mock.calls.map(([, line]) => line)).toEqual(['Document: not written'])
+  })
+
+  it('are not compared when the document did not hold the previous state', async () => {
+    await save(first, 1, 2, outside)
+    await save(next, 5, 6, outside)
+    await save(stateOf({ '1.1': answer('Een voorstel') }, 'urn:nl:dpia:4.0'), 6, 7, outside)
+    expect(log.warn.mock.calls.map(([, line]) => line)).toEqual(['Document: rebuilt'])
   })
 })

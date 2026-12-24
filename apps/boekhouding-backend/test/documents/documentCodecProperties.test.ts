@@ -71,11 +71,8 @@ describe('the stored document', () => {
     holds(
       fc.property(saves, (states) => {
         const [last] = store(states).slice(-1)
-        expect(syncState(last, states.at(-1))).toEqual({
-          kind: 'unchanged',
-          generation: last.generation,
-          state: last.state,
-        })
+        const outcome = syncState(last, states.at(-1))
+        expect(outcome).toMatchObject({ kind: 'unchanged', generation: last.generation, state: last.state })
       }),
     ))
 })

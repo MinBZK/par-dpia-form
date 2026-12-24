@@ -314,7 +314,7 @@ export async function assessmentRoutes(app: FastifyInstance, { documentsEnabled 
           await db.transaction(async (tx) => {
             await replaceState(tx)
             await writeDocument(tx, {
-              assessmentId, state: cleanState, lockedRevision: expectedVersion, revision: expectedVersion, log: request.log,
+              assessmentId, state: cleanState, edits, lockedRevision: expectedVersion, revision: expectedVersion, log: request.log,
             })
           })
         } else {
@@ -370,7 +370,7 @@ export async function assessmentRoutes(app: FastifyInstance, { documentsEnabled 
 
         if (documentsEnabled) {
           await writeDocument(tx, {
-            assessmentId, state: cleanState, lockedRevision: expectedVersion, revision: expectedVersion + 1, log: request.log,
+            assessmentId, state: cleanState, edits, lockedRevision: expectedVersion, revision: expectedVersion + 1, log: request.log,
           })
         }
 

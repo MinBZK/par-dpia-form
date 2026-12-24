@@ -599,6 +599,7 @@ In de log staan deze regels, altijd met `assessmentId` en nooit met inhoud:
 | `Document: was behind the stored state` | `info` | Het document liep `behind` revisies achter: er is opgeslagen zonder document, of het was leeggemaakt. Nu is het weer bij, tenzij er `Document: not written` op volgt |
 | `Document: rebuilt` | `warn` | Herbouwd, met `reason` en de nieuwe `generation`. Bij `urn` hoort dat zo: de invulhulp ging naar een andere versie van de vragenlijst. Bij `layout` ook, na een release met een nieuwe indeling. `outgrown` kan voorkomen als er heel veel rijen zijn bijgekomen en weer weggehaald. `undecodable`, `pending` en `malformed` horen niet voor te komen |
 | `Document: not written` | `warn` | Opgeslagen zonder document, met de naam van de fout in `error`. Een document dat er al was, is nu leeg. Hoort niet voor te komen |
+| `Document: edits outside the reported changes` | `warn` | De versiegeschiedenis kreeg `count` wijzigingen in velden die in het document niet veranderden. Hoort niet voor te komen: straks bepaalt het document welke velden de server vergelijkt |
 
 **Welke antwoorden open tekst zijn**, staat in `src/documents/textTasks.ts`, want de
 backend leest de vragenlijsten niet. Een test houdt de lijst gelijk aan `sources/`. Voeg

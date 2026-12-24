@@ -1,11 +1,13 @@
 import * as Y from 'yjs'
 import {
   applyStateToDoc,
+  changesOf,
   checkDoc,
   InvalidStateError,
   LAYOUT_VERSION,
   MalformedDocError,
   type AssessmentState,
+  type DocChanges,
 } from '@overheid-assessment/sync'
 import { stateUrn } from '../utils/versionHash.js'
 import { isTextFor } from './textTasks.js'
@@ -39,20 +41,24 @@ export interface StoredDocument {
 export type RebuildReason = 'undecodable' | 'pending' | 'layout' | 'urn' | 'malformed' | 'outgrown'
 
 export type SyncOutcome =
-  | { kind: 'created' | 'updated' | 'unchanged'; generation: number; state: Uint8Array }
+  | { kind: 'created'; generation: number; state: Uint8Array }
+  | { kind: 'updated' | 'unchanged'; generation: number; state: Uint8Array; changes: DocChanges }
   | { kind: 'rebuilt'; generation: number; state: Uint8Array; reason: RebuildReason }
   // The name of the error and not its message, which can repeat a key of the state.
   | { kind: 'skipped'; error: string }
 
 type Built = { generation: number; state: Uint8Array } | { error: string }
 
-// Makes the document hold the state and returns the number of writes. Throws
-// when the document cannot take it, or holds anything outside the layout then.
-function write(doc: Y.Doc, state: unknown): number {
-  const writes = applyStateToDoc(doc, state as AssessmentState, { isText: isTextFor(stateUrn(state)) })
+// Makes the document hold the state. Throws when the document cannot take it,
+// or holds anything outside the layout then.
+function write(doc: Y.Doc, state: unknown): { writes: number; transaction: Y.Transaction } {
+  const written = doc.transact(transaction => ({
+    writes: applyStateToDoc(doc, state as AssessmentState, { isText: isTextFor(stateUrn(state)) }),
+    transaction,
+  }))
   const problems = checkDoc(doc)
   if (problems.length > 0) throw new MalformedDocError(problems)
-  return writes
+  return written
 }
 
 function load(stored: StoredDocument): Y.Doc | RebuildReason {
@@ -134,11 +140,12 @@ export function syncState(stored: StoredDocument | undefined, next: unknown): Sy
   } else {
     try {
       const { generation } = stored
-      const writes = write(doc, next)
+      const { writes, transaction } = write(doc, next)
       if (countRemoved(doc) <= MAX_REMOVED) {
+        const changes = changesOf(transaction)
         return writes === 0
-          ? { kind: 'unchanged', generation, state: stored.state }
-          : { kind: 'updated', generation, state: Y.encodeStateAsUpdate(doc) }
+          ? { kind: 'unchanged', generation, state: stored.state, changes }
+          : { kind: 'updated', generation, state: Y.encodeStateAsUpdate(doc), changes }
       }
       reason = 'outgrown'
     } catch (error) {
