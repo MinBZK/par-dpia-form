@@ -111,6 +111,46 @@ build) staan kort onder "Onder de motorkap".
 * Een nieuwe rij van een collega verschijnt direct, ook in het onderdeel dat je
   open hebt. Voeg je daarna zelf een rij toe, dan komt die eronder in plaats van
   in de rij van je collega.
+### Opgelost
+
+* De waarschuwing voor niet-opgeslagen wijzigingen bij het sluiten van een
+  tabblad in de samenwerkomgeving verscheen soms terwijl alles al was
+  opgeslagen, bijvoorbeeld nadat een wijziging van een collega was
+  binnengekomen. Een enkele keer bleef ze juist uit terwijl je laatste
+  wijziging nog onderweg was. Beide gevallen zijn verholpen.
+* Typte je iets vlak voordat de wijzigingen van collega's werden opgehaald,
+  dan bleef die wijziging in een zeldzaam geval wachten tot je volgende
+  wijziging voordat ze werd opgeslagen. Ze wordt nu direct daarna opgeslagen.
+* Had een collega hetzelfde formulier gewijzigd op het moment dat jouw
+  wijziging werd opgeslagen, dan kon wat je typte terwijl dat opslaan liep
+  verloren gaan of onverstuurd blijven. Dat is verholpen. Na je keuze bij een
+  bewerkingsconflict krijg je ook niet opnieuw de vraag over een waarde die je
+  daar al had losgelaten.
+* Koos je bij een bewerkingsconflict voor "Jouw waarde" terwijl een eerdere
+  wijziging van jou door een trage verbinding nog onderweg was, dan kon toch
+  de waarde van je collega blijven staan, zonder melding. Je keuze wordt nu
+  overgenomen en opgeslagen. Typte je verder terwijl je keuze nog werd
+  opgeslagen, dan kon die nieuwe wijziging blijven wachten tot je volgende
+  wijziging. Ze wordt nu direct na je keuze opgeslagen.
+* Opslaan kon stilvallen zonder melding als het ophalen van de wijzigingen
+  van een collega mislukte. Het wordt nu opnieuw geprobeerd, met de
+  gebruikelijke melding als het blijft mislukken.
+* Werd je uitgelogd terwijl er nog een wijziging wachtte, dan werd die na het
+  opnieuw inloggen pas opgeslagen bij je volgende wijziging. Ze wordt nu
+  direct opgeslagen. Heeft een collega intussen hetzelfde veld gewijzigd, dan
+  kies je zelf welke waarde blijft. Eerder overschreef jouw wijziging die van
+  je collega ongemerkt.
+* Een wijziging die nog wachtte op een nieuwe poging om op te slaan toen je
+  werd uitgelogd, kon daarna alsnog verloren gaan. Ze blijft nu bewaard. Kon
+  het formulier na het inloggen niet worden geladen, dan blijft wat je had
+  ingevuld nu ook bewaard. Dat geldt ook als je de pagina opnieuw laadt
+  terwijl je direct na het inloggen moet kiezen welke waarde blijft.
+
+### Beveiliging
+
+* Wijzigingen die worden bewaard als je wordt uitgelogd, horen nu bij de
+  persoon die ze maakte. Logt daarna iemand anders in hetzelfde tabblad in,
+  dan worden ze niet meer onder diens naam opgeslagen.
 
 ### Onder de motorkap
 

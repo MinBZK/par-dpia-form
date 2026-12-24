@@ -42,6 +42,11 @@ vi.mock('../src/api', () => ({
   SessionExpiredError,
 }))
 
+// Edits kept over a new login go back to the person who made them.
+vi.mock('../src/composables/useAuth', () => ({
+  useAuth: () => ({ user: { value: { id: 'user-sam' } }, sessionExpired: { value: false } }),
+}))
+
 import { createApiPersistence } from '../src/ApiPersistence'
 
 const answer = (value: string) => ({ value, lastEditedAt: '2026-12-23T09:00:00.000Z' })
