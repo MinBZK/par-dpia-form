@@ -8,6 +8,30 @@ const splitsPair = (text: string, at: number): boolean =>
   at > 0 && at < text.length && isHigh(text.charCodeAt(at - 1)) && isLow(text.charCodeAt(at))
 
 /**
+ * `text.indexOf(part)`, in one pass over each of the two. `borders` holds, for
+ * every start of `part`, how much of it is also how it ends: that much still
+ * fits when the unit after it does not.
+ */
+export function findPart(text: string, part: string): number {
+  if (part === '') return 0
+  if (part.length > text.length) return -1
+  const borders = new Uint32Array(part.length)
+  const extend = (fits: number, unit: number): number => {
+    while (fits > 0 && part.charCodeAt(fits) !== unit) fits = borders[fits - 1] as number
+    return part.charCodeAt(fits) === unit ? fits + 1 : 0
+  }
+  for (let at = 1; at < part.length; at++) {
+    borders[at] = extend(borders[at - 1] as number, part.charCodeAt(at))
+  }
+  let fits = 0
+  for (let at = 0; at < text.length; at++) {
+    fits = extend(fits, text.charCodeAt(at))
+    if (fits === part.length) return at + 1 - fits
+  }
+  return -1
+}
+
+/**
  * The changes that turn `before` into `after`, at most two, in order and not
  * overlapping. No change starts or ends inside a surrogate pair: Yjs replaces
  * both halves of a split pair with U+FFFD.
@@ -32,7 +56,7 @@ export function diffText(before: string, after: string): TextChange[] {
   const inserted = after.slice(from, end)
 
   // Wrapping a selection (bold, a link) inserts on both sides of text that stays.
-  const kept = inserted.indexOf(removed)
+  const kept = findPart(inserted, removed)
   if (
     kept > 0 &&
     kept + removed.length < inserted.length &&
@@ -44,7 +68,7 @@ export function diffText(before: string, after: string): TextChange[] {
       { from: to, to, insert: inserted.slice(kept + removed.length) },
     ]
   }
-  const left = removed.indexOf(inserted)
+  const left = findPart(removed, inserted)
   if (
     left > 0 &&
     left + inserted.length < removed.length &&

@@ -1,6 +1,8 @@
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import { diffText } from '../../src/text.js'
+import { diffText, findPart } from '../../src/text.js'
 import type { TextChange } from '../../src/types.js'
+import { holds } from '../helpers/property.js'
 
 const apply = (before: string, changes: TextChange[]): string => {
   let result = ''
@@ -15,6 +17,29 @@ const apply = (before: string, changes: TextChange[]): string => {
 const HIGH = '\uD83D'
 const GRIN = '\uDE00'
 const BEAM = '\uDE01'
+
+// Few different characters, so that a part often fits almost and starts to fit
+// again halfway.
+const repetitive = (maxLength: number) => fc.string({ unit: fc.constantFrom('a', 'b', HIGH), maxLength })
+
+describe('findPart', () => {
+  it('gives what indexOf gives', () =>
+    holds(
+      fc.property(repetitive(60), repetitive(6), (text, part) => {
+        expect(findPart(text, part)).toBe(text.indexOf(part))
+      }),
+      20,
+    ))
+
+  it('gives what indexOf gives for a part that is in the text', () =>
+    holds(
+      fc.property(repetitive(60), fc.nat(60), fc.nat(60), (text, from, length) => {
+        const part = text.slice(from, from + length)
+        expect(findPart(text, part)).toBe(text.indexOf(part))
+      }),
+      20,
+    ))
+})
 
 describe('diffText', () => {
   it('reports nothing for equal text', () => {
@@ -49,6 +74,17 @@ describe('diffText', () => {
       { from: 11, to: 13, insert: '' },
       { from: 29, to: 31, insert: '' },
     ])
+  })
+
+  it('does so for a selection of any length', () => {
+    const selection = 'De verwerking is nodig. '.repeat(2000)
+    const plain = `Een zin. ${selection} Slot.`
+    const bold = `Een zin. **${selection}** Slot.`
+    for (const [before, after] of [[plain, bold], [bold, plain]] as const) {
+      const changes = diffText(before, after)
+      expect(changes).toHaveLength(2)
+      expect(apply(before, changes)).toBe(after)
+    }
   })
 
   it('replaces the whole span when an edit touches three places', () => {
