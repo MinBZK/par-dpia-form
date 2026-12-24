@@ -312,6 +312,31 @@ describe('VersionHistory — version list rendering', () => {
     await flushPromises()
   })
 
+  it('shows only the changes of the version that is open, whichever answer comes last', async () => {
+    apiVersions.mockResolvedValue([3, 2, 1].map((version) => (
+      { id: `v${version}`, version, createdByName: 'Noor', updatedAt: '2026-03-20T12:00:00Z', changeDescription: null })))
+    const answers = new Map<number, (edits: unknown[]) => void>()
+    apiVersionEdits.mockImplementation((_id: string, version: number) => new Promise((resolve) => { answers.set(version, resolve) }))
+    const change = (version: number) => [{ id: `e${version}`, fieldId: 'dpia.1.1', editType: 'answer_change', oldValue: null, newValue: { value: `uit versie ${version}` }, editedBy: 'u1', editedAt: 't', version }]
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.findAll(DIFF_TOGGLE)[0].trigger('click')
+    await wrapper.findAll(DIFF_TOGGLE)[1].trigger('click')
+    answers.get(3)!(change(3))
+    await flushPromises()
+    expect(wrapper.get('.diff-panel').text()).toContain('Verschillen laden...')
+
+    await wrapper.findAll(DIFF_TOGGLE)[2].trigger('click')
+    expect(wrapper.get('.diff-panel').text()).toContain('Eerste versie')
+    await wrapper.findAll(DIFF_TOGGLE)[1].trigger('click')
+
+    answers.get(2)!(change(2))
+    await flushPromises()
+    expect(wrapper.get('.diff-panel').text()).toContain('uit versie 2')
+    expect(wrapper.get('.diff-panel').text()).not.toContain('uit versie 3')
+  })
+
   it('spans one column less when there are no actions', async () => {
     apiGet.mockResolvedValue({ role: 'viewer', projectId: 'p', currentVersion: 2, state: {} })
     apiVersions.mockResolvedValue([
