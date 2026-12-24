@@ -231,8 +231,8 @@ export async function assessmentRoutes(app: FastifyInstance) {
       // into the history, so one they do not hold would be stored without a
       // trace. That save is refused.
       const recorded = (state: unknown) => {
-        const { answers, completedTasks } = versionContent(state)
-        return canonicalJson({ answers, completedTasks })
+        const { answers, completedTasks, parentRows = {} } = versionContent(state)
+        return canonicalJson({ answers, completedTasks, parentRows })
       }
       if (recorded(previousState) !== recorded(cleanState)) {
         request.log.error({ assessmentId }, 'Save changes an answer without an edit to record: nothing is stored')

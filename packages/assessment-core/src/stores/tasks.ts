@@ -222,12 +222,16 @@ export const useTaskStore = defineStore('TaskStore', () => {
     }
 
     // Propagate specificIndex to children of repeatable tasks so children
-    // get matching indices (e.g. 2.1[2] → 2.1.1[2], 2.1.2[2])
+    // get matching indices (e.g. 2.1[2] → 2.1.1[2], 2.1.2[2]). A repeatable child
+    // may find its index taken by a row the user added under another parent.
     const childTaskIds = flatTasks.value[ns][taskId].childrenIds
     if (childTaskIds.length > 0) {
       const childIndex = task?.repeatable ? (specificIndex ?? parseInstanceId(instanceId).index) : undefined
       childTaskIds.forEach((childTaskId) => {
-        createTaskInstance(childTaskId, instanceId, false, childIndex)
+        const isTaken =
+          flatTasks.value[ns][childTaskId].repeatable &&
+          buildInstanceId(childTaskId, childIndex) in taskInstances.value[ns]
+        createTaskInstance(childTaskId, instanceId, false, isTaken ? undefined : childIndex)
       })
     }
     return instanceId

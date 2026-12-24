@@ -89,6 +89,20 @@ build) staan kort onder "Onder de motorkap".
 * Klapte je in de versiegeschiedenis snel na elkaar twee versies uit, dan kon je
   bij de tweede de wijzigingen van de eerste zien. Je ziet nu altijd de
   wijzigingen van de versie die open is.
+### Opgelost
+
+* DPIA: een tweede rij binnen een gegevensverwerking, zoals een extra
+  betrokken partij bij vraag 6, blijft zichtbaar als je de vragenlijst opnieuw
+  opent. De antwoorden stonden nog in de gegevens en komen nu terug. Is in een
+  eerder opgeslagen vragenlijst niet te achterhalen bij welke
+  gegevensverwerking zo'n rij hoort, dan staat hij bij de eerste. Loop vraag 5
+  tot en met 13 daarom even na.
+* DPIA: voeg je een gegevensverwerking toe, dan verhuizen rijen van een andere
+  gegevensverwerking niet meer mee.
+* DPIA: het verwerkingsdoeleinde bij een extra bewaartermijn (vraag 10)
+  verdwijnt niet meer.
+* Verwijder je een gegevensverwerking, dan verdwijnen ook de antwoorden die er
+  bij andere vragen onder vielen, zoals de melding al zei.
 
 ### Onder de motorkap
 

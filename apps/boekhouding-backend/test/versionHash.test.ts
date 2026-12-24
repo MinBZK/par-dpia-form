@@ -57,6 +57,14 @@ describe('the canonical form, pinned', () => {
     expect(versionHash(state)).toBe('57dea9f578b730c72d214eb7bf53a6b3bb15ded548d41e926bd996489fe6dddb')
   })
 
+  it('lists the parent row that a row of a nested group names', () => {
+    const state = makeState({ '6.1.1': [{ _index: 0, '6.1.1.1': answer('Eerste') }, { _index: 1, '6.1': 0, '6.1.1.1': answer('Tweede') }] })
+
+    expect(canonicalJson(versionContent(state))).toBe(
+      '{"answers":{"6.1.1.1[0]":"Eerste","6.1.1.1[1]":"Tweede"},"completedTasks":[],"emptyRows":{},"parentRows":{"6.1.1[1]":0},"urn":"urn:nl:dpia:3.0"}',
+    )
+  })
+
   it('writes non-ASCII keys and values as they are, in code unit order', () => {
     const state = makeState({
       '😀': answer('smile'),
@@ -116,6 +124,7 @@ describe('what the history sees, the hash sees', () => {
       { _index: 0, '2.1.1': answer('E-mailadres') },
       { _index: 1, '2.1.1': answer('Telefoon') },
     ],
+    '6.1.1': [{ _index: 1, '6.1.1.1': answer('Partij') }],
   }, { completedTasks: ['0'] })
 
   const changed: Array<[string, (state: ReturnType<typeof base>) => void]> = [
@@ -134,6 +143,7 @@ describe('what the history sees, the hash sees', () => {
     ['a new empty row', s => { (s.answers['2.1'] as any).push({ _index: 2 }) }],
     ['a row removed', s => { (s.answers['2.1'] as any).pop() }],
     ['a row with another number', s => { (s.answers['2.1'] as any)[1]._index = 5 }],
+    ['a row of a nested group moved to another parent row', s => { s.answers['6.1.1'] = [{ _index: 1, '6.1': 0, '6.1.1.1': answer('Partij') }] }],
     ['a section completed', s => { s.metadata.completedTasks = ['0', '1'] }],
     ['a section reopened', s => { s.metadata.completedTasks = [] }],
   ]

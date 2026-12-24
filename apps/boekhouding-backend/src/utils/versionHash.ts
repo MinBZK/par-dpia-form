@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { answersById } from './answersById.js'
+import { answersById, isParentLink } from './answersById.js'
 import { canonicalJson } from './canonicalJson.js'
 import { buildInstanceId } from './fieldId.js'
 import { unwrapLegacyState } from './legacyState.js'
@@ -33,7 +33,8 @@ export function stateUrn(state: unknown): string | null {
 //
 // An empty value counts as no answer. A row without answers is listed apart,
 // except the first one: every group has it without anyone adding it, and the
-// history never records that.
+// history never records that. A row of a nested group that names its parent row
+// is listed with the number of that row.
 //
 // A state from before the v2 format is read in the shape of today, as a
 // rebuild of its history reads it.
@@ -43,6 +44,7 @@ export function versionContent(state: unknown, urn: string | null = stateUrn(sta
   const held = answersById(stored)
   const values = new Map<string, unknown>()
   const emptyRows: Record<string, number[]> = {}
+  const parentRows: Record<string, number> = {}
 
   for (const [id, { value }] of held) {
     if (isAnswer(value)) values.set(id, value.value)
@@ -54,6 +56,9 @@ export function versionContent(state: unknown, urn: string | null = stateUrn(sta
     for (const row of rows) {
       if (!isObject(row) || !Number.isInteger(row._index)) continue
       const index = row._index as number
+      for (const [childKey, child] of Object.entries(row)) {
+        if (isParentLink(groupKey, childKey, child)) parentRows[buildInstanceId(groupKey, index)] = child
+      }
       // A copy that another place holds for this state does not fill the row.
       const filled = Object.entries(row).some(([childKey, child]) =>
         isAnswer(child) && !isEmpty(child.value) && held.get(buildInstanceId(childKey, index))?.group === groupKey)
@@ -70,6 +75,8 @@ export function versionContent(state: unknown, urn: string | null = stateUrn(sta
     answers: Object.fromEntries([...values].filter(([, value]) => !isEmpty(value))),
     completedTasks: [...new Set(completed)].sort(),
     emptyRows,
+    // Left out when there is none: a state without nested rows keeps its hash.
+    ...(Object.keys(parentRows).length > 0 && { parentRows }),
     urn,
   }
 }

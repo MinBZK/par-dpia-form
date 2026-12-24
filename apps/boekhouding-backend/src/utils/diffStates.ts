@@ -1,4 +1,4 @@
-import { answersById, type HeldAnswer } from './answersById.js'
+import { answersById, isParentLink, type HeldAnswer } from './answersById.js'
 import { buildFieldUrn } from './fieldId.js'
 
 export type EditRecord = {
@@ -99,7 +99,7 @@ function diffGroupedArrays(
       for (const k of Object.keys(source)) {
         if (k === '_index') continue
         fields[k] = source[k]
-        ;(oldEl ? comparison.went : comparison.came).add(`${k}[${idx}]`)
+        if (!isParentLink(parentKey, k, source[k])) (oldEl ? comparison.went : comparison.came).add(`${k}[${idx}]`)
       }
 
       const instanceId = `${parentKey}[${idx}]`
@@ -115,6 +115,20 @@ function diffGroupedArrays(
     }
 
     for (const childKey of childKeys) {
+      // The row itself moved to another parent row. The version history hides
+      // these edits, so an answer must never end up here.
+      const [oldLink, newLink] = [oldEl, newEl].map(el => (isParentLink(parentKey, childKey, el?.[childKey]) ? el![childKey] : null))
+      if (oldLink !== newLink) {
+        const rowId = `${parentKey}[${idx}]`
+        edits.push({
+          fieldId: urn ? buildFieldUrn(urn, rowId) : rowId,
+          editType: 'instance_moved',
+          editedBy,
+          oldValue: { [childKey]: oldLink },
+          newValue: { [childKey]: newLink },
+        })
+      }
+
       const instanceId = `${childKey}[${idx}]`
       // Once, also when the rows of two groups hold the answer.
       if (compared.has(instanceId)) continue

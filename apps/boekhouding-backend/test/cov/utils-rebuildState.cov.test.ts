@@ -491,6 +491,39 @@ describe('rebuildState — instance_added', () => {
   })
 })
 
+describe('rebuildState — instance_moved', () => {
+  const added = { fieldId: '6.1.1[1]', editType: 'instance_added', newValue: { '6.1.1.1': { value: 'Partij' } } }
+
+  it('sets and clears the parent row on the element', async () => {
+    const moved = { fieldId: '6.1.1[1]', editType: 'instance_moved', newValue: { '6.1': 0 } }
+    const row = { _index: 1, '6.1.1.1': { value: 'Partij' } }
+    expect((await rebuildFromEdits([added, moved])).answers['6.1.1']).toEqual([{ ...row, '6.1': 0 }])
+
+    const cleared = { ...moved, newValue: { '6.1': null } }
+    expect((await rebuildFromEdits([added, moved, cleared])).answers['6.1.1']).toEqual([row])
+  })
+
+  // The first row of a group gets no edit when it comes.
+  it('makes the row when its group is not there yet, with the answers that came before it', async () => {
+    const answered = { fieldId: '6.1.1.1[0]', editType: 'answer_change', newValue: { value: 'Partij' } }
+    const moved = { fieldId: '6.1.1[0]', editType: 'instance_moved', newValue: { '6.1': 1 } }
+    const expected = { '6.1.1': [{ _index: 0, '6.1': 1, '6.1.1.1': { value: 'Partij' } }] }
+    expect((await rebuildFromEdits([answered, moved])).answers).toEqual(expected)
+    expect((await rebuildFromEdits([moved, answered])).answers).toEqual(expected)
+  })
+
+  it('clears nothing when the row or its group is not there', async () => {
+    const cleared = { fieldId: '6.1.1[2]', editType: 'instance_moved', newValue: { '6.1': null } }
+    expect((await rebuildFromEdits([added, cleared])).answers['6.1.1']).toHaveLength(1)
+    expect((await rebuildFromEdits([cleared])).answers).toEqual({})
+  })
+
+  it('ignores a field id without a row', async () => {
+    const moved = { fieldId: '6.1.1', editType: 'instance_moved', newValue: { '6.1': 0 } }
+    expect((await rebuildFromEdits([added, moved])).answers['6.1.1']).toEqual([{ _index: 1, '6.1.1.1': { value: 'Partij' } }])
+  })
+})
+
 describe('rebuildState — instance_removed', () => {
   it('removes a single element and deletes the empty parent array (length === 0 branch)', async () => {
     const initial = { answers: { '2.1': [{ _index: 0, '2.1.1': { value: 'gone' } }] } }

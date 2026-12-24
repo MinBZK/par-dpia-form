@@ -4,7 +4,7 @@ import { assessmentEdits, assessmentInstances, assessmentVersions } from '../db/
 import { eq, and, lte, asc, sql } from 'drizzle-orm'
 import { rebuildCacheKey, getCachedRebuild, setCachedRebuild } from './rebuildStateCache.js'
 import { giveRebuildTurn, RebuildAbandoned, takeRebuildTurn } from './rebuildTurns.js'
-import { answersById, type HeldAnswer } from './answersById.js'
+import { answersById, isParentLink, type HeldAnswer } from './answersById.js'
 import { buildInstanceId, parseFieldUrn, parseInstanceId } from './fieldId.js'
 import { unwrapLegacyState } from './legacyState.js'
 import { STATE_BODY_LIMIT } from './routeSchemas.js'
@@ -309,6 +309,7 @@ function isRow(value: unknown): value is Row {
 
 // The rows of one group while edits are replayed over it.
 type Group = {
+  key: string
   rows: unknown[]
   // The rows by their _index, in the order of the array.
   at: Map<unknown, Row[]>
@@ -335,17 +336,18 @@ function settle(group: Group): void {
   }
 }
 
-// The id of the answer that a row holds under a key. A row without a number
-// holds none: no edit can name it.
-function heldId(row: Row, childKey: string): string | null {
-  return childKey === '_index' || typeof row._index !== 'number' ? null : buildInstanceId(childKey, row._index)
+// The id of the answer that a row of a group holds under a key. A row without
+// a number holds none: no edit can name it.
+function heldId(group: string, row: Row, childKey: string): string | null {
+  if (childKey === '_index' || typeof row._index !== 'number' || isParentLink(group, childKey, row[childKey])) return null
+  return buildInstanceId(childKey, row._index)
 }
 
-// The answers that rows hold, each with its id, one at a time.
-function* heldAnswers(rows: Row[]): Generator<[string, unknown]> {
+// The answers that rows of a group hold, each with its id, one at a time.
+function* heldAnswers(group: string, rows: Row[]): Generator<[string, unknown]> {
   for (const row of rows) {
     for (const childKey of Object.keys(row)) {
-      const id = heldId(row, childKey)
+      const id = heldId(group, row, childKey)
       if (id !== null) yield [id, row[childKey]]
     }
   }
@@ -442,7 +444,7 @@ class Replay {
           this.drop(childTaskId, index)
           const parentKey = edit.newValue === null ? null : this.parent(childTaskId)
           if (parentKey) {
-            this.write(this.row(this.groups.get(parentKey)!, index), childTaskId, edit.newValue)
+            this.write(this.groups.get(parentKey)!, index, childTaskId, edit.newValue)
             return
           }
         }
@@ -473,44 +475,8 @@ class Replay {
       case 'instance_added': {
         if (!state.answers) state.answers = {}
         const { taskId: parentKey, index } = parseInstanceId(key)
-        if (index !== undefined) {
-          const groupIsNew = !this.groups.has(parentKey)
-          if (groupIsNew) {
-            // The rows can take the key of an answer of a row. No edit says
-            // that the answer went, so the state that was saved holds it in
-            // its row.
-            const answer = state.answers[parentKey]
-            const { taskId, index: ofRow } = parseInstanceId(parentKey)
-            this.put(parentKey, [])
-            const above = answer !== undefined && ofRow !== undefined ? this.parent(taskId) : null
-            if (above) this.write(this.row(this.groups.get(above)!, ofRow!), taskId, answer)
-          }
-          const group = this.groups.get(parentKey)!
-          const element = this.row(group, index)
-          // Bundled field values (new format). A row that an earlier answer
-          // already made takes them as well: they are what the row held when
-          // it was added.
-          if (edit.newValue && typeof edit.newValue === 'object') {
-            const fields = Object.entries(edit.newValue).filter(([childKey]) => childKey !== '_index')
-            for (const [childKey] of fields) {
-              this.given.add(buildInstanceId(childKey, index))
-              this.drop(childKey, index)
-            }
-            for (const [childKey, value] of fields) this.write(element, childKey, value)
-          }
-          if (groupIsNew) {
-            // Answers written before the group had rows sit under loose keys.
-            // They move into their rows now that there are rows to hold them.
-            for (const looseKey of [...(this.loose.get(parentKey) ?? [])]) {
-              this.spend(1)
-              const loose = parseInstanceId(looseKey)
-              if (this.groups.get(looseKey)?.at.size || this.parent(loose.taskId) !== parentKey) continue
-              const value = state.answers[looseKey]
-              this.remove(looseKey)
-              this.write(this.row(group, loose.index!), loose.taskId, value)
-            }
-          }
-        }
+        const fields = edit.newValue && typeof edit.newValue === 'object' ? edit.newValue : {}
+        if (index !== undefined) this.add(parentKey, index, fields)
         break
       }
       case 'instance_removed': {
@@ -526,13 +492,13 @@ class Replay {
             const rows = group.at.get(index) ?? []
             for (const row of rows) {
               group.left.add(row)
-              this.release(row)
+              this.release(group, row)
             }
             group.at.delete(index)
             if (group.left.size === group.rows.length) this.remove(parentKey)
             const row = rows[0] ?? {}
             for (const childKey of Object.keys(row)) {
-              if (childKey !== '_index' && !(childKey in fields)) this.put(buildInstanceId(childKey, index), row[childKey])
+              if (heldId(parentKey, row, childKey) !== null && !(childKey in fields)) this.put(buildInstanceId(childKey, index), row[childKey])
             }
             // A row that left stays in the array until the group is settled,
             // to mark its place. What it held goes now: a history can take a
@@ -545,10 +511,58 @@ class Replay {
         }
         break
       }
+      case 'instance_moved': {
+        const { taskId: parentKey, index } = parseInstanceId(key)
+        if (index === undefined) break
+        if (!state.answers) state.answers = {}
+        for (const [parentTaskId, parentIndex] of Object.entries(edit.newValue as Record<string, unknown>)) {
+          if (parentIndex !== null) this.add(parentKey, index, { [parentTaskId]: parentIndex })
+          else for (const row of this.groups.get(parentKey)?.at.get(index) ?? []) delete row[parentTaskId]
+        }
+        break
+      }
       // Legacy edit types — ignore
       case 'task_instance_add':
       case 'task_instance_remove':
         break
+    }
+  }
+
+  // Gives a group a row with these fields. The row can be there already, made
+  // by an earlier answer: it takes the fields as well. The first row of a group
+  // gets no edit when it comes, only the edits of what it holds, so the edit of
+  // a link can be what brings it.
+  private add(parentKey: string, index: number, fields: object): void {
+    const { answers } = this.state
+    const groupIsNew = !this.groups.has(parentKey)
+    if (groupIsNew) {
+      // The rows can take the key of an answer of a row. No edit says that the
+      // answer went, so the state that was saved holds it in its row.
+      const answer = answers[parentKey]
+      const { taskId, index: ofRow } = parseInstanceId(parentKey)
+      this.put(parentKey, [])
+      const above = answer !== undefined && ofRow !== undefined ? this.parent(taskId) : null
+      if (above) this.write(this.groups.get(above)!, ofRow!, taskId, answer)
+    }
+    const group = this.groups.get(parentKey)!
+    this.row(group, index)
+    const bundled = Object.entries(fields).filter(([childKey]) => childKey !== '_index')
+    for (const [childKey, value] of bundled) {
+      if (isParentLink(parentKey, childKey, value)) continue
+      this.given.add(buildInstanceId(childKey, index))
+      this.drop(childKey, index)
+    }
+    for (const [childKey, value] of bundled) this.write(group, index, childKey, value)
+    if (!groupIsNew) return
+    // Answers written before the group had rows sit under loose keys. They move
+    // into their rows now that there are rows to hold them.
+    for (const looseKey of [...(this.loose.get(parentKey) ?? [])]) {
+      this.spend(1)
+      const loose = parseInstanceId(looseKey)
+      if (this.groups.get(looseKey)?.at.size || this.parent(loose.taskId) !== parentKey) continue
+      const value = answers[looseKey]
+      this.remove(looseKey)
+      this.write(group, loose.index!, loose.taskId, value)
     }
   }
 
@@ -559,7 +573,7 @@ class Replay {
     this.spend(1)
     this.ungroup(key)
     if (Array.isArray(value)) {
-      const group: Group = { rows: [], at: new Map(), left: new Set(), unsorted: false }
+      const group: Group = { key, rows: [], at: new Map(), left: new Set(), unsorted: false }
       for (const entry of value) {
         const row = isRow(entry) ? { ...entry } : entry
         group.rows.push(row)
@@ -571,10 +585,10 @@ class Replay {
         else group.at.set(row._index, [row])
         for (const childKey of childKeys) {
           // answersById reads the rows with a whole number, and no other row.
-          const elsewhere = counted && childKey !== '_index' && Number.isInteger(row._index)
+          const elsewhere = counted && heldId(key, row, childKey) !== null && Number.isInteger(row._index)
             && counted.get(buildInstanceId(childKey, row._index))!.group !== key
           if (elsewhere) delete row[childKey]
-          else this.hold(row, childKey)
+          else this.hold(group, row, childKey)
         }
       }
       this.groups.set(key, group)
@@ -601,7 +615,7 @@ class Replay {
     const clear = (key: string, value: unknown) => {
       const rows = [...(this.groups.get(key)?.at.values() ?? [])].flat()
       this.remove(key)
-      taking.push({ key, value, held: heldAnswers(rows) })
+      taking.push({ key, value, held: heldAnswers(key, rows) })
     }
     clear(key, value)
     while (taking.length > 0) {
@@ -631,7 +645,7 @@ class Replay {
     const group = this.groups.get(key)
     if (!group) return
     settle(group)
-    for (const rows of group.at.values()) rows.forEach(row => this.release(row))
+    for (const rows of group.at.values()) rows.forEach(row => this.release(group, row))
     this.groups.delete(key)
   }
 
@@ -647,13 +661,15 @@ class Replay {
     return row
   }
 
-  private write(row: Row, childKey: string, value: unknown): void {
-    if (!Object.hasOwn(row, childKey)) this.hold(row, childKey)
+  private write(group: Group, index: number, childKey: string, value: unknown): void {
+    const row = this.row(group, index)
+    const held = Object.hasOwn(row, childKey) && heldId(group.key, row, childKey) !== null
     row[childKey] = value
+    if (!held) this.hold(group, row, childKey)
   }
 
-  private hold(row: Row, childKey: string): void {
-    const id = heldId(row, childKey)
+  private hold(group: Group, row: Row, childKey: string): void {
+    const id = heldId(group.key, row, childKey)
     if (id === null) return
     const rows = this.holders.get(id)
     if (rows) rows.push(row)
@@ -661,9 +677,9 @@ class Replay {
   }
 
   // A row leaves its group: it holds no answer for the edits that follow.
-  private release(row: Row): void {
+  private release(group: Group, row: Row): void {
     for (const childKey of Object.keys(row)) {
-      const id = heldId(row, childKey)
+      const id = heldId(group.key, row, childKey)
       if (id === null) continue
       const others = this.holders.get(id)!.filter(other => other !== row)
       if (others.length > 0) this.holders.set(id, others)

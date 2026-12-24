@@ -12,6 +12,10 @@ import { type IndexedGroupElement, type GroupedAnswerValue } from '../models/ass
  *
  * When taskInstances is provided, empty repeatable instances (with no answers)
  * are preserved as { _index: N } entries so they survive a save/load cycle.
+ *
+ * A row of a repeatable nested in a repeatable also records which parent row it
+ * belongs to, unless both have the same index:
+ *   "6.1.1": [{ _index: 0, ... }, { _index: 1, "6.1": 0, ... }]
  */
 export function groupAnswers(
   flatAnswers: Record<string, Answer>,
@@ -65,11 +69,18 @@ export function groupAnswers(
     for (const [taskId, task] of Object.entries(flatTasks)) {
       if (!task.repeatable) continue
 
+      const parentTaskId = task.parentId && flatTasks[task.parentId]?.repeatable ? task.parentId : null
       const existingIndices = new Set<number>()
+      const parentIndices = new Map<number, number>()
       for (const instance of Object.values(taskInstances)) {
         if (instance.taskId === taskId) {
-          const parsed = parseInstanceId(instance.id)
-          if (parsed.index !== undefined) existingIndices.add(parsed.index)
+          const { index } = parseInstanceId(instance.id)
+          if (index === undefined) continue
+          existingIndices.add(index)
+          const parentIndex = parentTaskId && instance.parentInstanceId
+            ? parseInstanceId(instance.parentInstanceId).index
+            : undefined
+          if (parentIndex !== undefined && parentIndex !== index) parentIndices.set(index, parentIndex)
         }
       }
 
@@ -78,7 +89,8 @@ export function groupAnswers(
       // other index does have to be written: without it, a load hands the user
       // back instance 0 and the mapping to whatever depends on it shifts.
       const onlyTheDefault =
-        existingIndices.size === 0 || (existingIndices.size === 1 && existingIndices.has(0))
+        parentIndices.size === 0 &&
+        (existingIndices.size === 0 || (existingIndices.size === 1 && existingIndices.has(0)))
       if (onlyTheDefault && !grouped.has(taskId)) continue
 
       if (!grouped.has(taskId)) {
@@ -90,6 +102,9 @@ export function groupAnswers(
         if (!parentMap.has(index)) {
           parentMap.set(index, { _index: index })
         }
+      }
+      for (const [index, parentIndex] of parentIndices) {
+        parentMap.get(index)![parentTaskId!] = parentIndex
       }
     }
   }
@@ -135,7 +150,8 @@ export function flattenGroupedAnswers(
       for (const element of value) {
         const index = element._index
         for (const [childKey, childValue] of Object.entries(element)) {
-          if (childKey === '_index') continue
+          // `_index` and the link to a parent row are numbers, not answers.
+          if (typeof childValue === 'number') continue
           const id = buildInstanceId(childKey, index)
           const other = groupOf.get(id)
           if (other !== undefined && other !== key && outranks(other, key)) continue

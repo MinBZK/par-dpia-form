@@ -52,6 +52,12 @@ describe('answersById', () => {
     })).toEqual({ '2.1.1[0]': { value: answer('tweede'), group: '2.1' } })
   })
 
+  it('does not read the link to a parent row as an answer', () => {
+    expect(read({ '6.1.1': [{ _index: 1, '6.1': 0, '6.1.1.1': answer('Partij') }] })).toEqual({
+      '6.1.1.1[1]': { value: answer('Partij'), group: '6.1.1' },
+    })
+  })
+
   it('passes over what is not a row', () => {
     expect(read({
       '2.1': [null, 'tekst', ['lijst'], { '2.1.1': answer('zonder nummer') }, { _index: 1.5, '2.1.1': answer('half') }],
@@ -67,6 +73,17 @@ describe('dropRepeatedAnswers', () => {
 
     expect(result.state).toBe(state)
     expect(result.dropped).toEqual([])
+  })
+
+  it('keeps the link to a parent row in the rows of every group inside that parent', () => {
+    const state = {
+      answers: {
+        '6.1.1': [{ _index: 1, '6.1': 0, '6.1.1.1': answer('Partij') }],
+        '6.1.5': [{ _index: 1, '6.1': 2 }],
+      },
+    }
+
+    expect(dropRepeatedAnswers(state)).toEqual({ state, dropped: [] })
   })
 
   it('leaves the loose copy out and names its key', () => {
