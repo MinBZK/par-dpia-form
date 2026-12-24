@@ -1,3 +1,4 @@
+import { type FormType } from '../models/dpia'
 import { type AnswerValue } from '../stores/answers'
 import { type FlatTask, type TaskInstance, type TaskStoreType } from '../stores/tasks'
 import { type AnswerStoreType } from '../stores/answers'
@@ -87,14 +88,16 @@ function conditionsHold(
  * The one rule for what counts: a question is shown when its own conditions hold
  * and every group around it is shown. The answer to a question that is not shown
  * counts as no answer, so a condition on it does not hold either.
+ * `namespace` is the form the question is in, the open form unless given.
  */
 export function shouldShowTask(
   taskId: string,
   instanceId: string,
   taskStore: TaskStoreType,
   answerStore: AnswerStoreType,
+  namespace: FormType = taskStore.activeNamespace,
 ): boolean {
-  return isShown(taskId, instanceId, taskStore, answerStore, new Map())
+  return isShown(taskId, instanceId, taskStore, answerStore, namespace, new Map())
 }
 
 function isShown(
@@ -102,10 +105,12 @@ function isShown(
   instanceId: string,
   taskStore: TaskStoreType,
   answerStore: AnswerStoreType,
+  namespace: FormType,
   known: Map<string, boolean>,
 ): boolean {
-  const task = taskStore.taskById(taskId)
-  const instance = taskStore.getInstanceById(instanceId)
+  const task = taskStore.getTasksFromNamespace(namespace)[taskId]
+  const instances = taskStore.getTaskInstancesFromNamespace(namespace)
+  const instance = instances[instanceId]
   if (!instance) return true
 
   const knownResult = known.get(instanceId)
@@ -114,18 +119,20 @@ function isShown(
   known.set(instanceId, true)
 
   const isInstanceShown = (other: TaskInstance) =>
-    isShown(other.taskId, other.id, taskStore, answerStore, known)
+    isShown(other.taskId, other.id, taskStore, answerStore, namespace, known)
 
   const ownConditionsHold = conditionsHold(task, (conditionTaskId) => {
     // Outside a repeatable the instance id is the task id. Such a question holds
     // for every row, while findRelatedInstance only looks within one row.
     const relatedInstance =
-      taskStore.getInstanceById(conditionTaskId) ??
-      taskStore.findRelatedInstance(conditionTaskId, instanceId)
+      instances[conditionTaskId] ??
+      taskStore.findRelatedInstance(conditionTaskId, instanceId, namespace)
     if (!relatedInstance) return undefined
-    return isInstanceShown(relatedInstance) ? answerStore.getAnswer(relatedInstance.id) : null
+    return isInstanceShown(relatedInstance)
+      ? answerStore.getAnswerFromNamespace(namespace, relatedInstance.id)
+      : null
   })
-  const parent = instance.parentInstanceId && taskStore.getInstanceById(instance.parentInstanceId)
+  const parent = instance.parentInstanceId && instances[instance.parentInstanceId]
   const shown = ownConditionsHold && (!parent || isInstanceShown(parent))
   known.set(instanceId, shown)
   return shown

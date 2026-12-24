@@ -32,6 +32,8 @@ build) staan kort onder "Onder de motorkap".
   vervalt ook het advies voor een IAMA.
 * Een DPIA die je begon met een oudere pre-scan, toont de gekozen opties uit
   die pre-scan nu als gewone tekst. Eerst stond er HTML-code omheen.
+* De DPIA neemt uit de pre-scan alleen nog antwoorden over op vragen die daar
+  getoond worden, en wat al in je DPIA staat, blijft staan.
 
 ### Onder de motorkap
 
