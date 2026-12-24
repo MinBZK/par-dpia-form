@@ -3,7 +3,7 @@ import { useAnswerStore, type Answer, type AnswerValue } from '../stores/answers
 import { parseInstanceId, useTaskStore } from '../stores/tasks'
 import { findImpactedByConditionalChange } from '../utils/impactedAnswers'
 import { createHiddenAnswerCache } from '../utils/hiddenAnswerCache'
-import { shouldShowTask } from '../utils/dependency'
+import { storedConditionsHold } from '../utils/dependency'
 
 /**
  * Keeps persisted state in sync with conditional visibility, with a short
@@ -46,7 +46,7 @@ export function useConditionalHideReconcile(ttlMs?: number) {
     const ns = taskStore.activeNamespace
     for (const id of cache.keys()) {
       const { taskId } = parseInstanceId(id)
-      if (!shouldShowTask(taskId, id, taskStore, answerStore)) continue
+      if (!storedConditionsHold(taskId, id, taskStore, answerStore)) continue
       const [entry] = cache.consume([id])
       if (!entry) continue
       answerStore.answers[ns][id] = entry.answer
