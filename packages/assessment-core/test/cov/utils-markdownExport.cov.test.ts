@@ -366,6 +366,8 @@ describe('exportToMarkdown', () => {
         id: '3.3.1', task: 'Onbereikbaar', type: ['text_input'],
         parentId: '3.3', childrenIds: [],
       },
+      '3.flag': { id: '3.flag', task: 'Schakelaar', type: ['text_input'], parentId: '3.3', childrenIds: [] },
+      '3.4.flag': { id: '3.4.flag', task: 'Schakelaar', type: ['text_input'], parentId: '3.4', childrenIds: [] },
       '3.4': {
         id: '3.4', task: 'Beeldgroep', type: ['task_group'],
         parentId: '3', childrenIds: ['3.4.1', '3.4.2'],
@@ -476,6 +478,7 @@ describe('exportToMarkdown', () => {
         id: '4.2.1', task: 'Zichtbaar veld', type: ['text_input'],
         parentId: '4.2', childrenIds: [],
       },
+      '4.flag': { id: '4.flag', task: 'Schakelaar', type: ['text_input'], parentId: '4', childrenIds: [] },
       '4.3': {
         id: '4.3', task: 'Verborgen simpel', type: ['text_input'],
         parentId: '4', childrenIds: [],

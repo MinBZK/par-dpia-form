@@ -151,7 +151,7 @@ export function findImpactedByDelete(
  * had the hypothetical value `nextValue` instead of its current value.
  *
  * Walks every task with a conditional dependency whose condition id matches
- * the changed field's taskId, and checks shouldShowTask against a cloned
+ * the changed field's taskId, and checks storedConditionsHold against a cloned
  * answerStore-view where the change has been applied.
  */
 export function findImpactedByConditionalChange(
@@ -204,7 +204,7 @@ export function findImpactedByConditionalChange(
 }
 
 /**
- * Reimplementation of `shouldShowTask`'s conditional branch that uses an
+ * Reimplementation of `storedConditionsHold` that uses an
  * overridden value for a specific condition instance. Avoids mutating the
  * shared answer store (and triggering Vue reactivity) during what's really
  * a read-only "what if" computation.

@@ -89,8 +89,6 @@ build) staan kort onder "Onder de motorkap".
 * Klapte je in de versiegeschiedenis snel na elkaar twee versies uit, dan kon je
   bij de tweede de wijzigingen van de eerste zien. Je ziet nu altijd de
   wijzigingen van de versie die open is.
-### Opgelost
-
 * DPIA: een tweede rij binnen een gegevensverwerking, zoals een extra
   betrokken partij bij vraag 6, blijft zichtbaar als je de vragenlijst opnieuw
   opent. De antwoorden stonden nog in de gegevens en komen nu terug. Is in een
@@ -103,16 +101,12 @@ build) staan kort onder "Onder de motorkap".
   verdwijnt niet meer.
 * Verwijder je een gegevensverwerking, dan verdwijnen ook de antwoorden die er
   bij andere vragen onder vielen, zoals de melding al zei.
-### Opgelost
-
 * Een rij, actiepunt of afbeelding die een collega toevoegt, verschijnt nu ook
   bij jou en verdwijnt niet meer als jij daarna iets opslaat. Heeft een collega
   iets verwijderd, dan komt het niet meer leeg terug.
 * Een nieuwe rij van een collega verschijnt direct, ook in het onderdeel dat je
   open hebt. Voeg je daarna zelf een rij toe, dan komt die eronder in plaats van
   in de rij van je collega.
-### Opgelost
-
 * De waarschuwing voor niet-opgeslagen wijzigingen bij het sluiten van een
   tabblad in de samenwerkomgeving verscheen soms terwijl alles al was
   opgeslagen, bijvoorbeeld nadat een wijziging van een collega was
@@ -145,6 +139,23 @@ build) staan kort onder "Onder de motorkap".
   het formulier na het inloggen niet worden geladen, dan blijft wat je had
   ingevuld nu ook bewaard. Dat geldt ook als je de pagina opnieuw laadt
   terwijl je direct na het inloggen moet kiezen welke waarde blijft.
+* Antwoorden op vragen die niet getoond worden, staan ook niet meer in de
+  JSON-export en in de gegevens die met de PDF meegaan. Koos je bij vraag 12
+  van de DPIA alsnog "Nee", dan ging wat je daar eerder had ingevuld nog mee.
+  In je vragenlijst zelf blijft het bewaard: kies je daar weer "Ja", dan staat
+  het er nog. Na het importeren van een export is het er niet meer.
+* Een antwoord op een vraag die niet getoond wordt, laat geen andere vraag
+  meer verschijnen. Zo bleef in de IAMA de vraag naar de wettelijke grondslag
+  (1.3.4) staan als je bij 1.3.1 alsnog "Ja" koos.
+* Kies je bij vraag 12 van de DPIA "Nee", dan verdwijnen alle rijen die je
+  daar had toegevoegd uit beeld. Eerst was dat alleen de eerste rij.
+* De uitkomst van de pre-scan kijkt alleen naar antwoorden op vragen die
+  getoond worden. Kies je bij vraag 6 dat je toch geen algoritme gebruikt, dan
+  vervalt ook het advies voor een IAMA.
+* Een DPIA die je begon met een oudere pre-scan, toont de gekozen opties uit
+  die pre-scan nu als gewone tekst. Eerst stond er HTML-code omheen.
+* De DPIA neemt uit de pre-scan alleen nog antwoorden over op vragen die daar
+  getoond worden, en wat al in je DPIA staat, blijft staan.
 
 ### Beveiliging
 
