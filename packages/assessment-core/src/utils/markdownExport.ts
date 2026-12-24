@@ -3,7 +3,7 @@ import { type AnswerStoreType, type ImageValue, isImageValue } from '../stores/a
 import { FormType } from '../models/dpia'
 import { getPlainTextWithoutDefinitions, withoutDefinitionMarkup } from './stripHtml'
 import { hasInstanceMapping, shouldShowTask } from './dependency'
-import { isTextBlock, renderInstanceLabel } from './taskUtils'
+import { findIntroduction, isTextBlock, renderInstanceLabel } from './taskUtils'
 import { generateFilename } from './fileName'
 
 let imageRefCounter = 0
@@ -59,14 +59,22 @@ function buildDpiaSections(
   answerStore: AnswerStoreType,
 ) {
   const metadataTask = rootTasks.find(t => t.id === '19')
+  const signingTask = rootTasks.find(t => t.id === '20')
   const managementSummaryTask = rootTasks.find(t => t.id === '18')
+  const introductionTask = findIntroduction(taskStore, answerStore)
   const officialTasks = rootTasks.filter(t => t.is_official_id)
 
   if (metadataTask) {
     buildSection(lines, metadataTask, taskStore, answerStore, 2)
   }
+  if (signingTask) {
+    buildSection(lines, signingTask, taskStore, answerStore, 2)
+  }
   if (managementSummaryTask) {
     buildSection(lines, managementSummaryTask, taskStore, answerStore, 2)
+  }
+  if (introductionTask) {
+    buildSection(lines, introductionTask, taskStore, answerStore, 2)
   }
 
   let sectionNumber = 1

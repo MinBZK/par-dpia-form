@@ -1,6 +1,6 @@
 import { Task } from '../models/dpia'
-import { useAnswerStore } from '../stores/answers'
-import { type FlatTask, useTaskStore } from '../stores/tasks'
+import { type AnswerStoreType, useAnswerStore } from '../stores/answers'
+import { type FlatTask, type TaskStoreType, useTaskStore } from '../stores/tasks'
 import { escapeHtml } from './escapeHtml'
 
 export function createConclusionTask(
@@ -23,6 +23,18 @@ export function createConclusionTask(
 // (e.g. the IAMA introduction or a "Stop" warning); it is never answered.
 export function isTextBlock(task: FlatTask): boolean {
   return task.type.includes('task_group') && task.childrenIds.length === 0
+}
+
+/**
+ * The introduction of a DPIA for an export, or undefined when nobody wrote
+ * one: it is optional. It comes without its description, which is about the
+ * form and not about the report.
+ */
+export function findIntroduction(taskStore: TaskStoreType, answerStore: AnswerStoreType): FlatTask | undefined {
+  const task = taskStore.getRootTasks.find(({ id }) => id === '0')
+  return task && answerStore.getAnswer(taskStore.getRootTaskInstanceIds(task.id)[0])
+    ? { ...task, description: undefined }
+    : undefined
 }
 
 export function removeTemplatePattern(input: string): string {

@@ -57,6 +57,10 @@ build) staan kort onder "Onder de motorkap".
 
 ### Opgelost
 
+* De PDF- en Markdown-export van de DPIA bevatten nu ook je tekst bij vraag 0,
+  "Inleiding". De Markdown-export bevat ook "Vaststelling en ondertekening".
+  Die antwoorden ontbraken in het bestand. Ze waren wel opgeslagen en stonden
+  in de JSON-export.
 * Het eerste antwoord in de eerste rij van een herhaalbare groep, zoals de
   eerste categorie persoonsgegevens, komt nu in de versiegeschiedenis. Eerder
   werd het opgeslagen zonder dat de geschiedenis het vastlegde. Een collega die
