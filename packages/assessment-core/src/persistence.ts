@@ -53,6 +53,9 @@ export interface PersistenceProvider {
   /** Whether the answers on screen are stored, for the status the form shows.
    *  Undefined while there is nothing the user should be told. */
   saveStatus?: Readonly<Ref<SaveStatus | undefined>>
+  /** True where a version history keeps what is removed. An answer that hides
+   *  other questions then removes their answers. */
+  removesHiddenAnswers?: boolean
 }
 
 export const PERSISTENCE_KEY = Symbol('persistence') as InjectionKey<PersistenceProvider>

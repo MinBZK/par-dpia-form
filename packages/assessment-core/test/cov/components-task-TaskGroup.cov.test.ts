@@ -20,10 +20,10 @@ const FormFieldStub = {
 // to re-emit confirm/cancel.
 const ConfirmDeleteDialogStub = {
   name: 'ConfirmDeleteDialog',
-  props: ['open', 'label', 'summary'],
+  props: ['open', 'question', 'confirmText', 'summary'],
   emits: ['confirm', 'cancel'],
   template:
-    '<div class="confirm-delete-stub" :data-label="label">' +
+    '<div class="confirm-delete-stub" :data-question="question">' +
     '<button class="stub-confirm" @click="$emit(\'confirm\')">confirm</button>' +
     '<button class="stub-cancel" @click="$emit(\'cancel\')">cancel</button>' +
     '</div>',
@@ -450,7 +450,7 @@ describe('TaskGroup delete flow WITH impacted answers (confirm dialog)', () => {
     await nextTick()
     const dialog = w.find('.confirm-delete-stub')
     expect(dialog.exists()).toBe(true)
-    expect(dialog.attributes('data-label')).toBe('Gegeven {index}')
+    expect(dialog.attributes('data-question')).toBe('Weet je zeker dat je "Gegeven {index}" wilt verwijderen?')
   })
 
   it('confirmPendingDelete removes the instance and closes the dialog', async () => {
@@ -485,7 +485,7 @@ describe('TaskGroup names the row that goes in the confirm dialog', () => {
     await nextTick()
     await w.findAll('nldd-button').filter((b) => b.attributes('text') === button)[nth].trigger('click')
     await nextTick()
-    return w.find('.confirm-delete-stub').attributes('data-label')
+    return w.find('.confirm-delete-stub').attributes('data-question')!.match(/"(.*)"/)![1]
   }
 
   it('names a repeatable field, not the group around it, by its place on screen', async () => {
@@ -578,7 +578,7 @@ describe('TaskGroup handleDelete label fallback when target instance/template mi
     await nextTick()
     const dialog = w.find('.confirm-delete-stub')
     expect(dialog.exists()).toBe(true)
-    expect(dialog.attributes('data-label')).toBe('Persoonsgegeven 2')
+    expect(dialog.attributes('data-question')).toBe('Weet je zeker dat je "Persoonsgegeven 2" wilt verwijderen?')
   })
 })
 
@@ -805,7 +805,7 @@ describe('TaskGroup handleDelete with a missing target instance (targetTask null
 
     const dialog = w.find('.confirm-delete-stub')
     expect(dialog.exists()).toBe(true)
-    expect(dialog.attributes('data-label')).toBe('Persoonsgegeven')
+    expect(dialog.attributes('data-question')).toBe('Weet je zeker dat je "Persoonsgegeven" wilt verwijderen?')
 
     await w.find('.stub-confirm').trigger('click')
     await nextTick()
