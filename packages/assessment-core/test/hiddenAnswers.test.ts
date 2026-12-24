@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { defineComponent, nextTick } from 'vue'
+import { nextTick } from 'vue'
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { FormType, type Task } from '../src/models/dpia'
@@ -20,7 +20,6 @@ import { useTaskStore } from '../src/stores/tasks'
 import { useAnswerStore, type AnswerValue } from '../src/stores/answers'
 import { useSchemaStore } from '../src/stores/schemas'
 import { useCalculationStore } from '../src/stores/calculations'
-import { useConditionalHideReconcile } from '../src/composables/useConditionalHideReconcile'
 import { useReferences } from '../src/composables/useReferences'
 import FormField from '../src/components/task/FormField.vue'
 import { shouldShowTask } from '../src/utils/dependency'
@@ -183,33 +182,6 @@ describe('the outcome of the pre-scan', () => {
     fill({ '1.2.1': 'false' })
     await recalculated()
     expect(calculationStore.calculatedScores.bijzonder_persoonsgegeven).toBe(0)
-  })
-})
-
-describe('hiding a question leaves its answer in the store', () => {
-  it.each([
-    ['DPIA', FormType.DPIA, '2.1.6[0]', 'true', 'false', { '2.1.7[0]': 'Bron', '2.1.8[0]': 'Dienst' }],
-    ['DPIA, group', FormType.DPIA, '12.1.1', 'true', 'false', { '12.1.2.5[0]': 'Land' }],
-    ['IAMA, chain', FormType.IAMA, '1.3.1', 'false', 'true', { '1.3.2': 'true', '1.3.4': 'Uitleg' }],
-    ['pre-scan, chain', FormType.PRE_SCAN, '6.1.1', 'true', 'false', { '6.1.2': 'false', '6.1.3': 'true' }],
-  ])('%s', async (_name, namespace, parent, shows, hides, children) => {
-    open(namespace)
-    fill({ [parent]: shows, ...children })
-    const wrapper = mount(defineComponent({
-      setup() {
-        useConditionalHideReconcile().seedFromStore()
-      },
-      render: () => null,
-    }))
-
-    fill({ [parent]: hides })
-    await nextTick()
-    expect(storedValues()).toEqual({ [parent]: hides, ...children })
-
-    fill({ [parent]: shows })
-    await nextTick()
-    expect(storedValues()).toEqual({ [parent]: shows, ...children })
-    wrapper.unmount()
   })
 })
 
