@@ -15,6 +15,11 @@ build) staan kort onder "Onder de motorkap".
 
 ## [Unreleased]
 
+### Beveiliging
+
+* De versiegeschiedenis toont een tekst die op een datum lijkt altijd als
+  gewone tekst, ook als er HTML-code in staat.
+
 ### Onder de motorkap
 
 * De tests en builds in CI draaien nu op dezelfde Node-versie (26) als
