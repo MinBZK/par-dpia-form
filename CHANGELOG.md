@@ -80,6 +80,17 @@ build) staan kort onder "Onder de motorkap".
   heeft de gewone grootte en het gewone lettertype.
 * Op het voorblad van een PDF staat de datum nu op een eigen regel. Eerder brak
   de regel midden in de datum af.
+* Verberg je met een antwoord een andere vraag, dan verdwijnt ook wat daar was
+  ingevuld. Je krijgt eerst een venster dat laat zien welke antwoorden
+  verdwijnen, en kunt dan nog annuleren. Kies je bij vraag 12 van de DPIA
+  alsnog "Nee" en bevestig je dat, dan zijn de teksten die erbij hoorden weg en
+  blijven alleen de lege rijen bewaard. Een eigenaar kan het antwoord later
+  herstellen vanuit de versiegeschiedenis. Kies daarna ook "Ja", want pas dan
+  zie je het weer.
+* Wat al verborgen was, blijft bewaard tot iemand de vraag erboven opnieuw
+  beantwoordt.
+* In het standalone formulier blijft een verborgen antwoord wel in je browser
+  staan, want daar is geen versiegeschiedenis. Het gaat in geen export mee.
 
 ### Opgelost
 
@@ -187,8 +198,7 @@ build) staan kort onder "Onder de motorkap".
 * Antwoorden op vragen die niet getoond worden, staan ook niet meer in de
   JSON-export en in de gegevens die met de PDF meegaan. Koos je bij vraag 12
   van de DPIA alsnog "Nee", dan ging wat je daar eerder had ingevuld nog mee.
-  In je vragenlijst zelf blijft het bewaard: kies je daar weer "Ja", dan staat
-  het er nog. Na het importeren van een export is het er niet meer.
+  Na het importeren van een export is het er niet meer.
 * Een antwoord op een vraag die niet getoond wordt, laat geen andere vraag
   meer verschijnen. Zo bleef in de IAMA de vraag naar de wettelijke grondslag
   (1.3.4) staan als je bij 1.3.1 alsnog "Ja" koos.
@@ -199,6 +209,9 @@ build) staan kort onder "Onder de motorkap".
   vervalt ook het advies voor een IAMA.
 * Een DPIA die je begon met een oudere pre-scan, toont de gekozen opties uit
   die pre-scan nu als gewone tekst. Eerst stond er HTML-code omheen.
+* De versiegeschiedenis toont nu ook tekst die binnen dezelfde versie is getypt
+  en weer verdwenen, en rijen die daarin zijn toegevoegd en weer verwijderd.
+  Een eigenaar kan ze daar herstellen.
 * De DPIA neemt uit de pre-scan alleen nog antwoorden over op vragen die daar
   getoond worden, en wat al in je DPIA staat, blijft staan.
 * Lukt het maken van een PDF niet, bijvoorbeeld door een beschadigde
