@@ -3,7 +3,7 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { nextTick } from 'vue'
-import { mount, flushPromises, DOMWrapper } from '@vue/test-utils'
+import { mount as mountUntracked, flushPromises, DOMWrapper, type VueWrapper } from '@vue/test-utils'
 import { keepCommentDraft, takeCommentDraft } from '../../src/commentDrafts'
 
 const routerPush = vi.fn()
@@ -22,9 +22,7 @@ const {
   taskStore,
   answerStore,
   calculationStore,
-  exportToJson,
-  exportToMarkdown,
-  exportToPdf,
+  written,
   assessmentsApi,
   conflictState,
   sync,
@@ -67,9 +65,8 @@ const {
   })
   const calculationStore = reactive({ reset: vi.fn() })
 
-  const exportToJson = vi.fn().mockResolvedValue(undefined)
-  const exportToMarkdown = vi.fn().mockResolvedValue(undefined)
-  const exportToPdf = vi.fn().mockResolvedValue(undefined)
+  // The files the form writes: the format and the version each names.
+  const written = vi.fn()
 
   const assessmentsApi = {
     get: vi.fn(),
@@ -89,6 +86,8 @@ const {
     saveFailing: ref(false),
     hasUnsavedChanges: ref(false),
     retrySaveNow: vi.fn().mockResolvedValue(undefined),
+    versionForExport: vi.fn(),
+    ownsStores: vi.fn(() => true),
   }
   const persistenceResolve = vi.fn()
   conflictState.resolve = persistenceResolve
@@ -154,9 +153,7 @@ const {
     taskStore,
     answerStore,
     calculationStore,
-    exportToJson,
-    exportToMarkdown,
-    exportToPdf,
+    written,
     assessmentsApi,
     conflictState,
     sync,
@@ -185,6 +182,8 @@ const { sanitizeAnswers } = vi.hoisted(() => ({
 // Drives the header slot props the real Form passes down.
 const formStubState = { tocCollapsed: false, tocOpen: false, toggleToc: vi.fn() }
 
+const { PERSISTENCE_KEY } = vi.hoisted(() => ({ PERSISTENCE_KEY: Symbol('persistence') }))
+
 vi.mock('@overheid-assessment/core', async () => ({
   // The real one: it raises notifications through the NLDD stub, into the body.
   useNotification: (await vi.importActual<typeof import('../../../../packages/assessment-core/src/composables/useNotification')>(
@@ -199,9 +198,22 @@ vi.mock('@overheid-assessment/core', async () => ({
     // real Form hands down the folded-away state of the table of contents and
     // the toggle for it, so the stub does too — tocCollapsed is driven from the
     // test via formStubState.
-    data: () => ({ formStubState }),
+    data: () => ({ formStubState, waiting: false }),
+    inject: { persistence: { from: PERSISTENCE_KEY } },
+    methods: {
+      // The order in which the real Form does this, without a file that fails.
+      async exportAs(this: any, format: string) {
+        if (this.waiting) return
+        this.waiting = true
+        const prepared = await this.persistence.prepareExport(format)
+        this.waiting = false
+        if (!prepared) return
+        written(format, prepared.stamp)
+        prepared.report?.()
+      },
+    },
     template: '<div class="form-stub" :data-namespace="namespace">'
-      + '<slot name="header" :tocCollapsed="formStubState.tocCollapsed" :tocOpen="formStubState.tocOpen" :toggleToc="formStubState.toggleToc" />'
+      + '<slot name="header" :tocCollapsed="formStubState.tocCollapsed" :tocOpen="formStubState.tocOpen" :toggleToc="formStubState.toggleToc" :exportAs="exportAs" />'
       + '</div>',
   },
   FormType: FormTypeMock,
@@ -209,14 +221,12 @@ vi.mock('@overheid-assessment/core', async () => ({
   useTaskStore: () => taskStore,
   useAnswerStore: () => answerStore,
   useCalculationStore: () => calculationStore,
-  exportToJson,
-  exportToMarkdown,
-  exportToPdf,
-  PERSISTENCE_KEY: Symbol('persistence'),
+  PERSISTENCE_KEY,
   sanitizeAnswers,
   migrateOptionValueAnswers: (answers: Record<string, unknown>) => answers,
   shouldShowTask,
   parseInstanceId: (id: string) => ({ taskId: id.replace(/\[\d+\]$/, '') }),
+  hasValue: (value: unknown) => value !== '',
   // The real one strips the definition panels a term carries.
   getPlainTextWithoutDefinitions: (html: string) => {
     const el = document.createElement('div')
@@ -271,6 +281,15 @@ const stubs = {
     template: '<aside class="comment-card-stub" :data-role="role" :data-field="fieldId" :data-question="question" />',
   },
 }
+
+// A test that fails before its own unmount() would leave an editor behind
+// whose watchers answer to the mocks of the tests after it.
+const mounted: VueWrapper[] = []
+const mount = ((...args: Parameters<typeof mountUntracked>) => {
+  const wrapper = mountUntracked(...args)
+  mounted.push(wrapper)
+  return wrapper
+}) as typeof mountUntracked
 
 function makeAssessment(overrides: Record<string, unknown> = {}) {
   return {
@@ -336,7 +355,7 @@ beforeEach(async () => {
   taskStore.getTaskByIdFromNamespace.mockReset()
   shouldShowTask.mockReset()
   shouldShowTask.mockReturnValue(true)
-  answerStore.answers = {}
+  answerStore.answers = { dpia: {}, prescan: {}, iama: {} }
   conflictState.active = false
   conflictState.fields = []
   conflictState.resolve = persistenceResolve
@@ -351,6 +370,10 @@ beforeEach(async () => {
   sync.hasUnsavedChanges.value = false
   sync.retrySaveNow.mockReset()
   sync.retrySaveNow.mockResolvedValue(undefined)
+  sync.versionForExport.mockReset()
+  sync.versionForExport.mockResolvedValue({ reason: 'none' })
+  sync.ownsStores.mockReset()
+  sync.ownsStores.mockReturnValue(true)
   collaborationStore.syncFailing = false
   collaborationStore.commentActionError = null
   collaborationStore.retryCommentAction.mockClear()
@@ -368,6 +391,7 @@ beforeEach(async () => {
 
 afterEach(() => {
   vi.useRealTimers()
+  for (const wrapper of mounted.splice(0)) if (!wrapper.vm.$.isUnmounted) wrapper.unmount()
   // The comment card is teleported to the body, so an unmounted editor can
   // still leave its nodes behind for the next test to find.
   document.body.innerHTML = ''
@@ -1355,22 +1379,381 @@ describe('AssessmentEditor — overflow menu', () => {
     wrapper.unmount()
   })
 
-  it('triggers the PDF, JSON and Markdown exports', async () => {
+  it('triggers the PDF, JSON and Markdown exports, each naming the version it was made from', async () => {
     schemaStore.isInitialized = true
+    const stamp = { version: 12, versionHash: 'a3f9c2e1b07d4c55e1f0a9d8c7b6a5948372615049382716a5b4c3d2e1f00918' }
+    sync.versionForExport.mockResolvedValue({ stamp })
     const wrapper = await mountEditor()
 
     select(menuItem(wrapper, 'Download als PDF')!)
     await flushPromises()
-    expect(exportToPdf).toHaveBeenCalledWith(taskStore, answerStore, calculationStore)
+    expect(written).toHaveBeenCalledWith('pdf', stamp)
 
     select(menuItem(wrapper, 'Download als JSON')!)
     await flushPromises()
-    expect(exportToJson).toHaveBeenCalledWith(taskStore, answerStore)
+    expect(written).toHaveBeenCalledWith('json', stamp)
 
     select(menuItem(wrapper, 'Download als Markdown')!)
     await flushPromises()
-    expect(exportToMarkdown).toHaveBeenCalledWith(taskStore, answerStore)
+    expect(written).toHaveBeenCalledWith('markdown', stamp)
+
+    expect(sync.versionForExport).toHaveBeenCalledTimes(3)
+    expect(sync.versionForExport).toHaveBeenCalledWith(expect.any(AbortSignal), expect.any(Function))
+    expect(inBody('nldd-notification').exists()).toBe(false)
     wrapper.unmount()
+  })
+
+  it.each([
+    ['unsaved', 'Je laatste wijzigingen zijn nog niet opgeslagen. Ze staan wel in de export.'],
+    ['unanswered', 'De server gaf niet op tijd antwoord. Probeer het later opnieuw.'],
+    ['failed', 'Het versienummer kon niet worden opgehaald. Probeer het later opnieuw.'],
+    ['behind', 'Dit assessment is intussen ergens anders gewijzigd. Die wijziging staat niet in de export.'],
+    ['reload', 'Dit assessment is ergens anders gewijzigd. Je ziet dat pas als je de pagina opnieuw laadt. Exporteer daarna nog een keer.'],
+    ['none', 'Er is nog geen versie met precies deze inhoud. Na de volgende wijziging in dit assessment staat het versienummer er wel in.'],
+  ])('still exports when no version can be named (%s), and says why', async (reason, why) => {
+    schemaStore.isInitialized = true
+    sync.versionForExport.mockResolvedValue({ reason })
+    const wrapper = await mountEditor()
+
+    select(menuItem(wrapper, 'Download als JSON')!)
+    await flushPromises()
+
+    expect(written).toHaveBeenCalledWith('json', undefined)
+    const notice = inBody('nldd-notification')
+    expect(notice.attributes('text')).toBe('Deze export heeft geen versienummer')
+    expect(notice.attributes('supporting-text')).toBe(why)
+    expect(notice.attributes('variant')).toBe('warning')
+    wrapper.unmount()
+  })
+
+  it('still exports when finding the version fails outright', async () => {
+    schemaStore.isInitialized = true
+    sync.versionForExport.mockRejectedValue(new Error('boom'))
+    const wrapper = await mountEditor()
+
+    select(menuItem(wrapper, 'Download als PDF')!)
+    await flushPromises()
+
+    expect(written).toHaveBeenCalledWith('pdf', undefined)
+    expect(inBody('nldd-notification').attributes('supporting-text'))
+      .toBe('Het versienummer kon niet worden opgehaald. Probeer het later opnieuw.')
+    wrapper.unmount()
+  })
+
+  it('does not wait longer than five seconds for a server that does not answer, and stops the search then', async () => {
+    schemaStore.isInitialized = true
+    sync.versionForExport.mockReturnValue(new Promise(() => {}))
+    const wrapper = await mountEditor()
+    vi.useFakeTimers()
+    try {
+      select(menuItem(wrapper, 'Download als Markdown')!)
+      await vi.advanceTimersByTimeAsync(4_999)
+      const search = sync.versionForExport.mock.calls[0][0] as AbortSignal
+      expect(written).not.toHaveBeenCalled()
+      expect(search.aborted).toBe(false)
+
+      await vi.advanceTimersByTimeAsync(1)
+      expect(written).toHaveBeenCalledWith('markdown', undefined)
+      expect(search.aborted).toBe(true)
+      expect(inBody('nldd-notification').attributes('supporting-text'))
+        .toBe('De server gaf niet op tijd antwoord. Probeer het later opnieuw.')
+    } finally {
+      vi.useRealTimers()
+    }
+    wrapper.unmount()
+  })
+
+  it('takes the notice of an earlier export away when the next one names its version', async () => {
+    schemaStore.isInitialized = true
+    sync.versionForExport.mockResolvedValueOnce({ reason: 'failed' })
+    const wrapper = await mountEditor()
+    select(menuItem(wrapper, 'Download als JSON')!)
+    await flushPromises()
+    expect(inBody('nldd-notification').exists()).toBe(true)
+
+    sync.versionForExport.mockResolvedValueOnce({ stamp: { version: 3, versionHash: 'f'.repeat(64) } })
+    select(menuItem(wrapper, 'Download als JSON')!)
+    await flushPromises()
+
+    expect(inBody('nldd-notification').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  type ToastVm = { showSyncToast: (m: string, a?: () => void, o?: { kind?: 'failure'; actionLabel?: string }) => void }
+  const STAMPED = { stamp: { version: 3, versionHash: 'f'.repeat(64) } }
+  // The search reports a change of a colleague it took over, as the real one does.
+  const takingOver = async (_signal: AbortSignal, onTakeOver: () => void) => {
+    onTakeOver()
+    return STAMPED
+  }
+
+  it('says the information was updated when the export takes a change of a colleague over', async () => {
+    schemaStore.isInitialized = true
+    sync.versionForExport.mockImplementation(takingOver)
+    const wrapper = await mountEditor()
+
+    select(menuItem(wrapper, 'Download als JSON')!)
+    await flushPromises()
+
+    expect(inBody('nldd-notification').attributes('text')).toBe('Informatie bijgewerkt')
+    expect(written).toHaveBeenCalledWith('json', STAMPED.stamp)
+    wrapper.unmount()
+  })
+
+  it('puts that message in the place of the [Bijwerken] prompt for the change it took over', async () => {
+    schemaStore.isInitialized = true
+    sync.versionForExport.mockImplementation(takingOver)
+    const wrapper = await mountEditor()
+    const update = vi.fn()
+    ;(wrapper.vm as unknown as ToastVm).showSyncToast('Een collega heeft een wijziging gemaakt', update)
+    await nextTick()
+
+    select(menuItem(wrapper, 'Download als JSON')!)
+    await flushPromises()
+
+    const notices = new DOMWrapper(document.body).findAll('nldd-notification')
+    expect(notices.map((notice) => notice.attributes('text'))).toEqual(['Informatie bijgewerkt'])
+    expect(notices[0].find('nldd-button').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('leaves the [Bijwerken] prompt when the export took nothing over', async () => {
+    schemaStore.isInitialized = true
+    sync.versionForExport.mockResolvedValue(STAMPED)
+    const wrapper = await mountEditor()
+    ;(wrapper.vm as unknown as ToastVm).showSyncToast('Een collega heeft een wijziging gemaakt', vi.fn())
+    await nextTick()
+
+    select(menuItem(wrapper, 'Download als JSON')!)
+    await flushPromises()
+
+    expect(inBody('nldd-notification').attributes('text')).toBe('Een collega heeft een wijziging gemaakt')
+    wrapper.unmount()
+  })
+
+  it('leaves a failure that offers a retry in place, also when the export took a change over', async () => {
+    schemaStore.isInitialized = true
+    sync.versionForExport.mockImplementation(takingOver)
+    const wrapper = await mountEditor()
+    ;(wrapper.vm as unknown as ToastVm).showSyncToast('Opslaan lukt even niet', vi.fn(), { kind: 'failure', actionLabel: 'Opnieuw proberen' })
+    await nextTick()
+
+    select(menuItem(wrapper, 'Download als JSON')!)
+    await flushPromises()
+
+    expect(inBody('nldd-notification').attributes('text')).toBe('Opslaan lukt even niet')
+    wrapper.unmount()
+  })
+
+  const notices = () => new DOMWrapper(document.body).findAll('nldd-notification').map((notice) => notice.attributes('text'))
+
+  // The version holds everything that is stored, and the form shows a part of it.
+  describe('of a version that also holds an answer to a question that is not shown', () => {
+    const LEFT_OUT = 'Deze versie bevat ook antwoorden op vragen die niet meer getoond worden. Die staan niet in de export.'
+
+    beforeEach(() => {
+      schemaStore.isInitialized = true
+      sync.versionForExport.mockResolvedValue(STAMPED)
+      answerStore.answers = { dpia: { '1.1': { value: 'Voorstel' }, '2.1.7[0]': { value: 'Een toelichting' } } }
+      taskStore.getInstanceById.mockImplementation((id: string) => ({ id, taskId: id.replace(/\[\d+\]$/, '') }))
+      shouldShowTask.mockImplementation(((taskId: string) => taskId !== '2.1.7') as () => boolean)
+    })
+
+    afterEach(() => {
+      taskStore.getInstanceById.mockReset()
+      shouldShowTask.mockReset().mockReturnValue(true)
+    })
+
+    it.each(['PDF', 'JSON', 'Markdown'])('says that the %s file does not have it', async (format) => {
+      const wrapper = await mountEditor()
+
+      select(menuItem(wrapper, `Download als ${format}`)!)
+      await flushPromises()
+
+      const notice = inBody('nldd-notification')
+      expect(notice.attributes('text')).toBe('Niet alles uit versie 3 staat in de export')
+      expect(notice.attributes('supporting-text')).toBe(LEFT_OUT)
+      expect(notice.attributes('variant')).toBe('accent')
+      wrapper.unmount()
+    })
+
+    it('says nothing when that answer was emptied', async () => {
+      answerStore.answers = { dpia: { '1.1': { value: 'Voorstel' }, '2.1.7[0]': { value: '' } } }
+      const wrapper = await mountEditor()
+
+      select(menuItem(wrapper, 'Download als PDF')!)
+      await flushPromises()
+
+      expect(notices()).toEqual([])
+      wrapper.unmount()
+    })
+
+    it.each([
+      ['PDF', ['Niet alles uit versie 3 staat in de export']],
+      ['JSON', []],
+    ])('knows whether the %s file has an answer to a question the form does not have', async (format, expected) => {
+      answerStore.answers = { dpia: { '1.1': { value: 'Voorstel' }, '99.1': { value: 'Oud antwoord' } } }
+      taskStore.getInstanceById.mockImplementation((id: string) => (id === '1.1' ? { id, taskId: id } : undefined))
+      const wrapper = await mountEditor()
+
+      select(menuItem(wrapper, `Download als ${format}`)!)
+      await flushPromises()
+
+      expect(notices()).toEqual(expected)
+      wrapper.unmount()
+    })
+  })
+
+  it('shows after a second that a download from the menu is on its way, until the file is there', async () => {
+    schemaStore.isInitialized = true
+    const wrapper = await mountEditor()
+    vi.useFakeTimers()
+    try {
+      const search = searching()
+      select(menuItem(wrapper, 'Download als JSON')!)
+      await vi.advanceTimersByTimeAsync(999)
+      expect(notices()).toEqual([])
+      await vi.advanceTimersByTimeAsync(1)
+      expect(notices()).toEqual(['Export wordt voorbereid'])
+      // It stays for as long as the wait does.
+      await vi.advanceTimersByTimeAsync(3_900)
+      expect(notices()).toEqual(['Export wordt voorbereid'])
+
+      await search.found()
+      expect(notices()).toEqual([])
+      expect(written).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+    wrapper.unmount()
+  })
+
+  // The version is being looked up: the test decides when it is found.
+  function searching() {
+    let found!: (version: unknown) => void
+    sync.versionForExport.mockReturnValue(new Promise((resolve) => { found = resolve }))
+    return { found: async (version: unknown = STAMPED) => { found(version); await flushPromises() } }
+  }
+
+  it('writes no file for someone who left the editor while the version was looked up', async () => {
+    schemaStore.isInitialized = true
+    const search = searching()
+    const wrapper = await mountEditor()
+    select(menuItem(wrapper, 'Download als PDF')!)
+    await flushPromises()
+
+    wrapper.unmount()
+    await search.found({ reason: 'behind' })
+
+    expect(written).not.toHaveBeenCalled()
+    expect(inBody('nldd-notification').exists()).toBe(false)
+    expect((sync.versionForExport.mock.calls[0][0] as AbortSignal).aborted).toBe(true)
+  })
+
+  it('writes no file when the form holds another assessment by the time the version is found', async () => {
+    schemaStore.isInitialized = true
+    const search = searching()
+    const wrapper = await mountEditor()
+    select(menuItem(wrapper, 'Download als PDF')!)
+    await flushPromises()
+
+    sync.ownsStores.mockReturnValue(false)
+    await search.found()
+
+    expect(written).not.toHaveBeenCalled()
+    expect(inBody('nldd-notification').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it.each([500, 1_500])('writes no file after five seconds either, and shows nothing, for someone who left after %d ms', async (left) => {
+    schemaStore.isInitialized = true
+    sync.versionForExport.mockReturnValue(new Promise(() => {}))
+    const wrapper = await mountEditor()
+    vi.useFakeTimers()
+    try {
+      select(menuItem(wrapper, 'Download als PDF')!)
+      await vi.advanceTimersByTimeAsync(left)
+      wrapper.unmount()
+      await vi.advanceTimersByTimeAsync(600)
+      expect(inBody('nldd-notification').exists()).toBe(false)
+      await vi.advanceTimersByTimeAsync(5_000)
+
+      expect(written).not.toHaveBeenCalled()
+      expect(inBody('nldd-notification').exists()).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('leaves that notice alone when the menu is used again while the first export waits', async () => {
+    schemaStore.isInitialized = true
+    const wrapper = await mountEditor()
+    vi.useFakeTimers()
+    try {
+      const search = searching()
+      select(menuItem(wrapper, 'Download als JSON')!)
+      await vi.advanceTimersByTimeAsync(1_000)
+      const notice = inBody('nldd-notification').element
+      select(menuItem(wrapper, 'Download als PDF')!)
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(inBody('nldd-notification').element).toBe(notice)
+
+      await search.found()
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(notices()).toEqual([])
+      expect(written.mock.calls).toEqual([['json', STAMPED.stamp]])
+    } finally {
+      vi.useRealTimers()
+    }
+    wrapper.unmount()
+  })
+
+  type Provided = { prepareExport(format: string): Promise<{ stamp?: unknown; report?: () => void } | null>; flushSave: unknown }
+  const provided = (wrapper: Awaited<ReturnType<typeof mountEditor>>) =>
+    (wrapper.findComponent({ name: 'Form' }).vm.$ as unknown as { provides: Record<symbol, Provided> })
+      .provides[PERSISTENCE_KEY as symbol]
+
+  it('gives the export button of the form itself the same version', async () => {
+    schemaStore.isInitialized = true
+    const stamp = { version: 12, versionHash: 'a'.repeat(64) }
+    sync.versionForExport.mockResolvedValue({ stamp })
+    const wrapper = await mountEditor()
+
+    expect(await provided(wrapper).prepareExport('json')).toEqual({ stamp })
+    expect(provided(wrapper).flushSave).toBeTypeOf('function')
+    wrapper.unmount()
+  })
+
+  // Whether the file can be made is only known later, and there is nothing to
+  // say about the version of a file that is not there.
+  it.each([
+    ['that names no version', { reason: 'failed' }, 'Deze export heeft geen versienummer'],
+    ['that leaves an answer out', STAMPED, 'Niet alles uit versie 3 staat in de export'],
+  ])('leaves it to the form when to show the notice about a file %s', async (_what, found, notice) => {
+    schemaStore.isInitialized = true
+    sync.versionForExport.mockResolvedValue(found)
+    answerStore.answers = { dpia: { '1.1': { value: 'Voorstel' } } }
+    shouldShowTask.mockReturnValue(false)
+    const wrapper = await mountEditor()
+
+    const prepared = await provided(wrapper).prepareExport('pdf')
+    expect(notices()).toEqual([])
+
+    prepared!.report!()
+    expect(notices()).toEqual([notice])
+    wrapper.unmount()
+  })
+
+  it('tells the form to write no file for someone who has left', async () => {
+    schemaStore.isInitialized = true
+    const search = searching()
+    const wrapper = await mountEditor()
+
+    const preparing = provided(wrapper).prepareExport('json')
+    wrapper.unmount()
+    await search.found()
+
+    expect(await preparing).toBeNull()
   })
 
   it('shows the delete item as destructive for an owner', async () => {

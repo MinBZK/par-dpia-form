@@ -969,9 +969,9 @@ function mapEditsToDiffFields(
                   </template>
                   <template v-else-if="version.version === openVersion">
                     <nldd-text v-if="version.running" data-test="version-running"
-                      text="Deze versie loopt nog en heeft daarom nog geen hash. De hash volgt zodra de versie is afgesloten."></nldd-text>
+                      text="Deze versie loopt nog en heeft daarom nog geen hash. De hash volgt zodra de versie is afgesloten, bijvoorbeeld bij een export."></nldd-text>
                     <nldd-text v-else-if="version.running === false" data-test="version-pending"
-                      text="Deze versie heeft nog geen hash. De hash volgt bij de volgende wijziging."></nldd-text>
+                      text="Deze versie heeft nog geen hash. De hash volgt bij de volgende wijziging of bij een export."></nldd-text>
                   </template>
                   <nldd-text v-else-if="version.contentHash === null" data-test="version-unhashed"
                     text="Deze versie is afgesloten voordat versies een hash kregen."></nldd-text>
