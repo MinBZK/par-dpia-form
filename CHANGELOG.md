@@ -103,6 +103,14 @@ build) staan kort onder "Onder de motorkap".
   verdwijnt niet meer.
 * Verwijder je een gegevensverwerking, dan verdwijnen ook de antwoorden die er
   bij andere vragen onder vielen, zoals de melding al zei.
+### Opgelost
+
+* Een rij, actiepunt of afbeelding die een collega toevoegt, verschijnt nu ook
+  bij jou en verdwijnt niet meer als jij daarna iets opslaat. Heeft een collega
+  iets verwijderd, dan komt het niet meer leeg terug.
+* Een nieuwe rij van een collega verschijnt direct, ook in het onderdeel dat je
+  open hebt. Voeg je daarna zelf een rij toe, dan komt die eronder in plaats van
+  in de rij van je collega.
 
 ### Onder de motorkap
 
