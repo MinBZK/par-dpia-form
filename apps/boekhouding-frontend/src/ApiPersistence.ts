@@ -1,4 +1,4 @@
-import { nextTick, reactive, ref, watch } from 'vue'
+import { computed, nextTick, reactive, ref, watch, watchSyncEffect } from 'vue'
 import {
   useAnswerStore,
   useTaskStore,
@@ -6,6 +6,8 @@ import {
   FormType,
   OUTPUT_SCHEMA_URL,
   type PersistenceProvider,
+  type SaveState,
+  type SaveStatus,
   type AssessmentState,
   migrateStateV1toV2,
   getPlainTextWithoutDefinitions,
@@ -76,13 +78,17 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
   let debounceWaits = false
   // A poll cancelled a debounce that still had to run, and no resume has given
   // that save back yet.
-  let pollHoldsSave = false
+  const pollHoldsSave = ref(false)
   let retryTimer: ReturnType<typeof setTimeout> | null = null
   let failedSaves = 0
   // Surfaced to the editor: saveFailing only after a retry has also failed, so a
   // single blip stays invisible; hasUnsavedChanges drives the unload guard.
   const saveFailing = ref(false)
   const hasUnsavedChanges = ref(false)
+  // A save is out, from its first request to the end of its turn: that takes
+  // in the fetch and the merge that a conflict may add to it.
+  const saveUnderWay = ref(false)
+  const lastSavedAt = ref<Date>()
   const knownVersion = ref<number | undefined>()
   const knownUpdatedAt = ref<string | undefined>()
 
@@ -118,6 +124,39 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     resolve(resolutions: Map<string, 'mine' | 'theirs'>) {
       resolveCallback?.(resolutions)
     },
+  })
+
+  // What is going on with saving right now. An edit that only waits its turn to
+  // be sent changes nothing here, or the line would change at every pause in typing.
+  const saveState = computed<SaveState>(() => {
+    // Nothing gets stored until the user acts: an assessment that did not load
+    // has no version to save against, a conflict waits for a choice, and an
+    // expired session for a new login.
+    if (
+      knownVersion.value === undefined
+      || saveFailing.value
+      || conflictState.active
+      || (sessionExpired.value && hasUnsavedChanges.value)
+    ) return 'unsaved'
+    if (saveUnderWay.value || (pollHoldsSave.value && hasUnsavedChanges.value)) return 'saving'
+    return 'saved'
+  })
+
+  // The status left saved and has not been back there with everything sent.
+  // Kept as it happens: a computed only sees the moments at which it is read.
+  const unsettled = ref(false)
+  watchSyncEffect(() => {
+    if (saveState.value !== 'saved') unsettled.value = true
+    else if (!hasUnsavedChanges.value) unsettled.value = false
+  })
+
+  // What the form says about saving. Once it has said unsaved or saving it only
+  // says saved again when nothing is unsent: what is left goes out by itself,
+  // with the save that follows or with the retry of one that failed.
+  const saveStatus = computed<SaveStatus>(() => {
+    if (saveState.value !== 'saved') return { state: saveState.value }
+    if (unsettled.value) return { state: 'saving' }
+    return { state: 'saved', savedAt: lastSavedAt.value }
   })
 
   // Build current state as flat answers (for internal diff)
@@ -291,6 +330,7 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     saveInProgress = true
     return () => {
       saveInProgress = false
+      saveUnderWay.value = false
       resolveSave!()
       if (saveQueued || resumeQueued) {
         const asked = saveQueued
@@ -305,6 +345,7 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
   // after it: anything that changes while it is under way would otherwise count
   // as saved, and the next save would find nothing left to send.
   async function sendState(): Promise<AssessmentState> {
+    saveUnderWay.value = true
     const apiState = buildApiState()
     const sentState: AssessmentState = JSON.parse(JSON.stringify(buildState()))
     const sentInstances = instancesDirty
@@ -351,6 +392,7 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
       throw error
     }
     if (!overtaken) lastSavedState = sentState
+    lastSavedAt.value = new Date()
     clearSaveFailure()
     return sentState
   }
@@ -760,7 +802,7 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
 
     // Pause debounce to prevent new save from starting
     if (debounceTimer) {
-      if (debounceWaits) pollHoldsSave = true
+      if (debounceWaits) pollHoldsSave.value = true
       clearTimeout(debounceTimer)
       debounceTimer = null
     }
@@ -791,6 +833,10 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     const shown: AssessmentState | undefined = keptEditsWait === 'unread'
       ? JSON.parse(JSON.stringify(buildState()))
       : undefined
+    // Those edits are unsent from here on. That has to be known before the
+    // version is, or the status passes through saved with them still to send.
+    // Where there turns out to be nothing to send, the resume takes it back.
+    if (shown) hasUnsavedChanges.value = true
 
     if (serverDiff.size === 0) {
       // No actual content changes, just sync versions
@@ -864,8 +910,8 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
   function resumeSaving(asked: boolean) {
     // The save that a poll took away is given back by the first resume after
     // it, which need not be that poll's own.
-    const due = asked || pollHoldsSave
-    pollHoldsSave = false
+    const due = asked || pollHoldsSave.value
+    pollHoldsSave.value = false
     // The conflict dialog sends the edits itself once the user has chosen.
     if (disposed || conflictState.active) return
     // The baseline only moves when the request is done, so what it leaves behind
@@ -965,13 +1011,15 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
         knownVersion.value = deferredVersion
         knownUpdatedAt.value = deferredUpdatedAt
       }
-      conflictState.active = false
       applyToBaseline(deferredChanges)
       deferredChanges = []
       deferredServerState = null
       pendingChanges.clear()
 
       debouncedSave()
+      // Last, with the choice counted as unsent: the status would read the end
+      // of the question as saved, half a second ahead of the save of the choice.
+      conflictState.active = false
     }
 
     conflictState.active = false
@@ -1282,6 +1330,7 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
       instancesDirty = false
       restorePendingFromSession()
     },
+    saveStatus,
   }
 
   const sync = {

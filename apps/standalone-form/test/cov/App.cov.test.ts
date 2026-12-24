@@ -1,10 +1,13 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import { inject, nextTick } from 'vue'
 import {
   FormType,
+  PERSISTENCE_KEY,
   useTaskStore,
   useAnswerStore,
+  useSchemaStore,
   type NavigationFunctions,
 } from '@overheid-assessment/core'
 import App from '../../src/App.vue'
@@ -339,5 +342,173 @@ describe('App.vue — page title and skip link', () => {
     nav.goToLanding()
     await wrapper.vm.$nextTick()
     expect(document.title).toBe('Overzicht - Invulhulpen')
+  })
+})
+
+describe('App.vue: a save that storage refuses', () => {
+  // Stands in for the form, and hands out the provider App gives it.
+  const FormProbe = {
+    name: 'Form',
+    setup: () => ({ persistence: inject(PERSISTENCE_KEY) }),
+    template: '<div class="form-stub" />',
+  }
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    localStorage.clear()
+    vi.spyOn(useSchemaStore(), 'getUrn').mockReturnValue('urn:nl:dpia:3.0')
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    document.querySelectorAll('nldd-notification').forEach((el) => el.remove())
+  })
+
+  function storageThatRefuses() {
+    return vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('The quota has been exceeded.', 'QuotaExceededError')
+    })
+  }
+
+  async function openApp() {
+    const wrapper = mount(App, { global: { stubs: { LandingView: LandingStub, Form: FormProbe } } })
+    const landing = wrapper.findComponent(LandingStub)
+    const navigation = landing.props('navigation') as NavigationFunctions
+    const go = async (to: () => void) => { to(); await nextTick() }
+    // Saves like the watchers of the form do, for the form that is open.
+    const save = async () => {
+      const { persistence } = wrapper.findComponent(FormProbe).vm as unknown as {
+        persistence: { saveAppState: () => void }
+      }
+      persistence.saveAppState()
+      await nextTick()
+    }
+    return { wrapper, navigation, go, save }
+  }
+
+  async function openForm() {
+    const app = await openApp()
+    await app.go(app.navigation.goToDPIA)
+    return app
+  }
+
+  const notifications = () => Array.from(document.querySelectorAll('nldd-notification'))
+
+  it('says nothing while saving works', async () => {
+    const { save } = await openForm()
+
+    await save()
+
+    expect(notifications()).toHaveLength(0)
+  })
+
+  it('says that saving failed and advises to export, until it works again', async () => {
+    const { save } = await openForm()
+    const setItem = storageThatRefuses()
+
+    await save()
+
+    expect(notifications()).toHaveLength(1)
+    const [notification] = notifications()
+    expect(notification.getAttribute('text')).toBe('Opslaan in deze browser is niet gelukt')
+    expect(notification.getAttribute('supporting-text')).toBe(
+      'Je laatste wijzigingen gaan verloren als je dit formulier verlaat of de pagina sluit. '
+      + 'Exporteer je antwoorden als PDF of JSON om ze te bewaren.',
+    )
+    // critical is the variant that interrupts and never leaves on a clock.
+    expect(notification.getAttribute('variant')).toBe('critical')
+
+    setItem.mockRestore()
+    await save()
+    expect(notifications()).toHaveLength(0)
+  })
+
+  it('does not say it again for every next write that fails: the one message stays as it is', async () => {
+    const { save } = await openForm()
+    storageThatRefuses()
+    await save()
+    const [first] = notifications()
+
+    await save()
+    await save()
+
+    expect(notifications()).toEqual([first])
+  })
+
+  it('does not come back by itself once the user has closed it, while saving keeps failing', async () => {
+    const { save } = await openForm()
+    storageThatRefuses()
+    await save()
+    notifications()[0].remove()
+
+    await save()
+
+    expect(notifications()).toHaveLength(0)
+  })
+
+  it('leaves on the overview, where there is nothing to export, and returns with the form', async () => {
+    const { navigation, go, save } = await openForm()
+    storageThatRefuses()
+    await save()
+    expect(notifications()).toHaveLength(1)
+
+    await go(navigation.goToLanding)
+    expect(notifications()).toHaveLength(0)
+
+    // Storage still has nothing for this form, so its answers are still only on screen.
+    await go(navigation.goToDPIA)
+    expect(notifications()).toHaveLength(1)
+  })
+
+  it('stays away in another form, where nothing failed', async () => {
+    const { navigation, go, save } = await openForm()
+    const setItem = storageThatRefuses()
+    await save()
+    setItem.mockRestore()
+
+    await go(navigation.goToLanding)
+    await go(navigation.goToPreScanDPIA)
+    expect(notifications()).toHaveLength(0)
+
+    await save()
+    expect(notifications()).toHaveLength(0)
+  })
+
+  it('shows one message when a second form fails too', async () => {
+    const { navigation, go, save } = await openForm()
+    storageThatRefuses()
+    await save()
+
+    await go(navigation.goToLanding)
+    await go(navigation.goToPreScanDPIA)
+    expect(notifications()).toHaveLength(0)
+    await save()
+
+    expect(notifications()).toHaveLength(1)
+  })
+
+  it('does not return after "Wis alle opgeslagen gegevens": nothing unsaved is left to warn about', async () => {
+    const { wrapper, navigation, go, save } = await openForm()
+    const setItem = storageThatRefuses()
+    await save()
+    setItem.mockRestore()
+    await go(navigation.goToLanding)
+
+    wrapper.findComponent(LandingStub).vm.$emit('clearAll')
+    await go(navigation.goToDPIA)
+
+    expect(notifications()).toHaveLength(0)
+  })
+
+  it('takes the message along when the app goes away', async () => {
+    const { wrapper, save } = await openForm()
+    storageThatRefuses()
+    await save()
+    expect(notifications()).toHaveLength(1)
+
+    wrapper.unmount()
+
+    expect(notifications()).toHaveLength(0)
   })
 })

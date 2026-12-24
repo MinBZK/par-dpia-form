@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount, flushPromises, DOMWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { inject, watch } from 'vue'
+import { inject, ref, watch } from 'vue'
 
 const exportToJsonMock = vi.fn()
 const exportToPdfMock = vi.fn<() => Promise<void>>()
@@ -23,7 +23,8 @@ vi.mock('../../src/utils/applyState', () => ({
 }))
 
 import Form from '../../src/components/Form.vue'
-import { PERSISTENCE_KEY, type PersistenceProvider } from '../../src/persistence'
+import SaveStatusIndicator from '../../src/components/SaveStatusIndicator.vue'
+import { PERSISTENCE_KEY, type PersistenceProvider, type SaveStatus } from '../../src/persistence'
 import { HEADING_LEVEL_KEY } from '../../src/injectionKeys'
 import { FormType, type DPIA } from '../../src/models/dpia'
 import type { AssessmentState } from '../../src/models/assessmentState'
@@ -1068,6 +1069,68 @@ describe('Form.vue read-only role', () => {
   it('leaves the completion checkbox interactive for an editor', async () => {
     const { wrapper } = await mountForm({ autoStart: true })
     expect(wrapper.find('nldd-checkbox-field.step-complete').attributes('inert')).toBeUndefined()
+  })
+})
+
+describe('Form.vue save status', () => {
+  function withStatus(status: SaveStatus) {
+    const saveStatus = ref(status)
+    return { saveStatus, persistence: Object.assign(makePersistence(), { saveStatus }) }
+  }
+
+  const statusLine = (wrapper: ReturnType<typeof mount>) => wrapper.findComponent(SaveStatusIndicator)
+  const statusText = (wrapper: ReturnType<typeof mount>) => statusLine(wrapper).find('nldd-text p')
+
+  it('shows what the provider reports, above the step, and follows it', async () => {
+    const { saveStatus, persistence } = withStatus({ state: 'savedInBrowser' })
+    const { wrapper } = await mountForm({ autoStart: true, persistence })
+
+    expect(statusText(wrapper).text()).toBe('Opgeslagen in deze browser')
+    // The line opens the question column and scrolls with it. A spacer of the
+    // design system sets it apart from the step, there is no styling of its own.
+    const [line, announcement, spacer, step] = Array.from(wrapper.find('div[role="form"]').element.children)
+    expect(line.tagName).toBe('NLDD-CONTAINER')
+    expect(line.textContent).toBe('Opgeslagen in deze browser')
+    expect(line.getAttribute('class')).toBeNull()
+    expect(announcement.getAttribute('role')).toBe('status')
+    expect(spacer.tagName).toBe('NLDD-SPACER')
+    expect(spacer.getAttribute('size')).toBe('16')
+    expect(step.tagName).not.toBe('NLDD-SPACER')
+
+    saveStatus.value = { state: 'unsaved' }
+    await wrapper.vm.$nextTick()
+    expect(statusText(wrapper).text()).toBe('Nog niet opgeslagen')
+  })
+
+  it('waits for the form to start: the start page has nothing to save yet', async () => {
+    const { persistence } = withStatus({ state: 'savedInBrowser' })
+    const { wrapper } = await mountForm({ persistence })
+
+    expect(wrapper.find('.stub-fileupload').exists()).toBe(true)
+    expect(statusLine(wrapper).exists()).toBe(false)
+
+    await wrapper.find('.fu-start').trigger('click')
+    expect(statusText(wrapper).text()).toBe('Opgeslagen in deze browser')
+  })
+
+  it('shows nothing for a provider that reports no status', async () => {
+    const { wrapper } = await mountForm({ autoStart: true })
+
+    expect(statusLine(wrapper).exists()).toBe(false)
+    expect(wrapper.find('div[role="form"]').element.firstElementChild?.tagName).not.toBe('NLDD-SPACER')
+  })
+
+  it('says "Alleen lezen" for a read-only role, whatever the provider reports', async () => {
+    const { persistence } = withStatus({ state: 'saving' })
+    const { wrapper } = await mountForm({ autoStart: true, contentInert: true, persistence })
+
+    expect(statusText(wrapper).text()).toBe('Alleen lezen')
+  })
+
+  it('says "Alleen lezen" for a read-only role when the provider reports nothing', async () => {
+    const { wrapper } = await mountForm({ autoStart: true, contentInert: true })
+
+    expect(statusText(wrapper).text()).toBe('Alleen lezen')
   })
 })
 
