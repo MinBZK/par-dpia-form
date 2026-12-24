@@ -38,6 +38,47 @@ Tests draaien tegen een echte Postgres. Zet `TEST_DATABASE_URL`, of laat de defa
 
 Ongeldige/ontbrekende waarden vallen veilig terug op de default.
 
+## Revisieteller en versienummer
+
+Een assessment heeft twee tellers. Ze lijken op elkaar en betekenen iets anders.
+
+| | Revisieteller | Versienummer |
+|---|---|---|
+| Database | `assessment_instances.current_version` | `assessment_versions.version` |
+| API | `currentVersion`, `expectedVersion` (PUT-body), `version` in het `/sync`-antwoord | `latestVersion` (assessment en `/sync`), `version` en `previousVersion` in de versielijst |
+| Loopt op | bij elke opslag die de inhoud wijzigt of een nieuwe versie afdwingt | alleen als er een versie bijkomt |
+| Waarvoor | optimistic locking en het signaal dat er iets veranderd is | wat iemand in de versiegeschiedenis ziet en aanhaalt |
+
+**Revisieteller.** De client stuurt bij opslaan de `currentVersion` die hij het laatst
+kreeg terug als `expectedVersion`. Opslaan is een conditionele
+`UPDATE ... WHERE current_version = expectedVersion`. Raakt die geen rij, dan heeft
+iemand anders intussen opgeslagen en volgt een 409 met de actuele `currentVersion`. De
+naam is historisch: het is geen versienummer, en hij loopt ver voor op het aantal
+versies.
+
+**Versienummer.** Een versie krijgt haar nummer één keer, bij het aanmaken: het hoogste
+bestaande nummer van dat assessment plus één. Daarna verandert het niet meer, ook niet
+als latere opslagen van dezelfde persoon in dezelfde versie terechtkomen. Het nummer
+wordt binnen de opslag-transactie bepaald, ná de conditionele UPDATE. Die houdt de
+rij-lock op het assessment vast, dus twee gelijktijdige opslagen delen nooit hetzelfde
+nummer uit. `latestVersion` is `null` zolang een assessment geen versie heeft.
+
+**Gaten in oudere geschiedenissen.** Vroeger nam een versie de stand van de
+revisieteller over en schoof een lopende versie bij elke opslag mee omhoog. Oudere
+assessments hebben daardoor gaten in hun nummering, bijvoorbeeld 1, 41, 42, 67. Die
+nummers blijven zoals ze zijn, want iemand kan ernaar verwezen hebben. De eerstvolgende
+versie krijgt daar 68. Reken dus nooit met `versie - 1`: de voorganger van een versie is
+de vorige bestaande rij. De versielijst geeft die mee als `previousVersion` (`null` bij
+de oudste).
+
+Twee randgevallen:
+
+- Nummer 1 is de beginversie die bij het aanmaken van een assessment ontstaat. Een
+  assessment zonder versierijen begint bij de eerste opslag daarom met nummer 2.
+- `GET /versions/:version?includeState=true` cachet de opgebouwde state alleen voor een
+  versie waar een nieuwere boven staat (`version < latestVersion`). De nieuwste versie
+  kan nog groeien en wordt elke keer opnieuw opgebouwd.
+
 ## Wijzigingsregels en herbouwen
 
 **Opslaan zonder wijziging.** Een opslag zonder wijzigingsregels bewaart de inhoud die hij

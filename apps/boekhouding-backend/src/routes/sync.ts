@@ -4,12 +4,13 @@ import { assessmentInstances, assessmentVersions, comments, projectMembers } fro
 import { eq, and, count } from 'drizzle-orm'
 import { requireAuth } from '../middleware/auth.js'
 import { assessmentParams, dutchSchemaErrorFormatter } from '../utils/routeSchemas.js'
+import { latestVersionNumber } from '../utils/latestVersion.js'
 
 /**
  * Sync endpoint — exposes collaboration signals for polling clients. Separate from /comments to keep concerns isolated.
  *
- * Returns only the minimum data needed for clients to decide whether to refresh: the current version, last update
- * timestamp, and whether the latest change was made by the requesting user.
+ * Returns only the minimum data needed for clients to decide whether to refresh: the revision counter, the latest
+ * version number, the last update timestamp, and whether the latest version was made by the requesting user.
  *
  * Does NOT expose user UUIDs (AVG dataminimalisatie).
  *
@@ -28,17 +29,24 @@ export async function syncRoutes(app: FastifyInstance) {
     schema: {
       tags: ['sync'],
       params: assessmentParams,
-      description: 'Lightweight collaboration sync signal. Returns the current assessment version, last update timestamp, and whether the last change was made by the requesting user. Used by clients to decide whether to fetch updated state.',
+      description: 'Lightweight collaboration sync signal. Returns the revision counter of the assessment, the number of its latest version, the last update timestamp, and whether the latest version was made by the requesting user. Used by clients to decide whether to fetch updated state.',
       response: {
         200: {
           type: 'object',
           properties: {
-            version: { type: 'integer' },
+            version: {
+              type: 'integer',
+              description: 'Revision counter for optimistic locking, the `currentVersion` of the assessment. It goes up with every save that changes content or forces a new version, so it is not a version number.',
+            },
+            latestVersion: {
+              type: ['integer', 'null'],
+              description: 'Number of the latest version in the version history, or null while the assessment has no version.',
+            },
             updatedAt: { type: 'string', format: 'date-time' },
             lastModifiedBySelf: { type: 'boolean' },
             commentCount: { type: 'integer' },
           },
-          required: ['version', 'updatedAt', 'lastModifiedBySelf', 'commentCount'],
+          required: ['version', 'latestVersion', 'updatedAt', 'lastModifiedBySelf', 'commentCount'],
         },
       },
     },
@@ -61,6 +69,7 @@ export async function syncRoutes(app: FastifyInstance) {
           updatedAt: assessmentInstances.updatedAt,
           projectId: assessmentInstances.projectId,
           memberRole: projectMembers.role,
+          latestVersion: assessmentVersions.version,
           latestVersionCreatedBy: assessmentVersions.createdBy,
         })
         .from(assessmentInstances)
@@ -68,7 +77,7 @@ export async function syncRoutes(app: FastifyInstance) {
           assessmentVersions,
           and(
             eq(assessmentVersions.assessmentInstanceId, assessmentInstances.id),
-            eq(assessmentVersions.version, assessmentInstances.currentVersion),
+            eq(assessmentVersions.version, latestVersionNumber),
           ),
         )
         .leftJoin(
@@ -115,6 +124,7 @@ export async function syncRoutes(app: FastifyInstance) {
 
     return {
       version: row.currentVersion,
+      latestVersion: row.latestVersion,
       updatedAt: row.updatedAt.toISOString(),
       lastModifiedBySelf: row.latestVersionCreatedBy === userId,
       commentCount: total,

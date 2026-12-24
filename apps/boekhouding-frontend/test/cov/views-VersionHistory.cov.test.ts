@@ -1479,7 +1479,7 @@ describe('VersionHistory — field-level restore', () => {
       state: currentState ?? { answers: {}, metadata: { completedTasks: [] } },
     })
     apiVersions.mockResolvedValue([
-      { id: 'v2', version: 2, createdByName: 'A', updatedAt: '2026-01-02T10:00:00Z', changeDescription: null },
+      { id: 'v2', version: 2, previousVersion: 1, createdByName: 'A', updatedAt: '2026-01-02T10:00:00Z', changeDescription: null },
     ])
     if (tasks) setTasks(tasks)
     apiVersionEdits.mockResolvedValue([edit])
@@ -1860,25 +1860,60 @@ describe('VersionHistory — field-level restore', () => {
     expect((state as any).answers['5.1[0]']).toBeUndefined()
   })
 
-  it('uses originVersion when provided instead of version-1', async () => {
-    // mapEditsToDiffFields always sets originVersion = version-1, so drive handleFieldRestore directly to vary it.
-    apiGet.mockResolvedValue({ role: 'owner', projectId: 'p', currentVersion: 4, state: { answers: {}, metadata: {} } })
-    apiVersions.mockResolvedValue([
-      { id: 'v2', version: 2, createdByName: 'A', updatedAt: '2026-01-02T10:00:00Z', changeDescription: null },
-    ])
-    apiVersionEdits.mockResolvedValue([])
-    setTasks({ [FormType.DPIA]: { '1.1': { id: '1.1', task: 'N' } }, [FormType.PRE_SCAN]: {} })
-    const wrapper = mountView()
-    await flushPromises()
-    const vm = wrapper.vm as any
-    await vm.toggleDiff(3)
-    await flushPromises()
-    vm.openFieldRestoreModal({ fieldId: 'dpia.1.1', label: 'N', rawOldValue: { value: 'oud' }, originVersion: 1 })
-    await flushPromises()
-    await vm.handleFieldRestore()
-    await flushPromises()
-    const [, , opts] = apiUpdate.mock.calls[0]
-    expect(opts.changeDescription).toBe('Antwoord uit versie 1 hersteld')
+  describe('origin of the old value', () => {
+    const answerEdit = {
+      id: 'e1', fieldId: 'dpia.1.1', editType: 'answer_change',
+      oldValue: { value: 'oud' }, newValue: { value: 'nieuw' }, editedBy: 'sam@example.com', editedAt: 't', version: 67,
+    }
+
+    async function expandNewest(versionList: unknown[]) {
+      apiGet.mockResolvedValue({ role: 'owner', projectId: 'p', currentVersion: 90, state: { answers: {}, metadata: {} } })
+      apiVersions.mockResolvedValue(versionList)
+      apiVersionEdits.mockResolvedValue([answerEdit])
+      setTasks({ [FormType.DPIA]: { '1.1': { id: '1.1', task: 'Naam' } }, [FormType.PRE_SCAN]: {} })
+      const wrapper = mountView()
+      await flushPromises()
+      await wrapper.find(DIFF_TOGGLE).trigger('click')
+      await flushPromises()
+      return wrapper
+    }
+
+    it('names the previous existing version in a history with gaps, not the number minus one', async () => {
+      const wrapper = await expandNewest([
+        { id: 'v67', version: 67, previousVersion: 42, createdByName: 'A', updatedAt: '2026-01-04T10:00:00Z', changeDescription: null },
+        { id: 'v42', version: 42, previousVersion: 41, createdByName: 'B', updatedAt: '2026-01-03T10:00:00Z', changeDescription: null },
+        { id: 'v41', version: 41, previousVersion: 1, createdByName: 'A', updatedAt: '2026-01-02T10:00:00Z', changeDescription: null },
+        { id: 'v1', version: 1, previousVersion: null, createdByName: 'A', updatedAt: '2026-01-01T10:00:00Z', changeDescription: null },
+      ])
+
+      expect(wrapper.find('.diff-old-footer').text()).toContain('versie 42')
+      expect(wrapper.find('.diff-old-footer').text()).not.toContain('versie 66')
+
+      await openFieldRestore(wrapper)
+      expect(fieldRestoreDialog(wrapper).text()).toContain('wilt herstellen naar de waarde uit versie 42?')
+
+      await confirmFieldRestore(wrapper)
+      const [, , opts] = apiUpdate.mock.calls[0]
+      expect(opts.changeDescription).toBe('Antwoord uit versie 42 hersteld')
+    })
+
+    it.each([
+      ['the oldest version of a history that lacks its first version', null],
+      ['a list from a backend that does not name the previous version yet', undefined],
+    ])('mentions no version number for %s', async (_case, previousVersion) => {
+      const wrapper = await expandNewest([
+        { id: 'v67', version: 67, previousVersion, createdByName: 'A', updatedAt: '2026-01-04T10:00:00Z', changeDescription: null },
+      ])
+
+      expect(wrapper.find('.diff-old-footer').text()).not.toContain('versie')
+
+      await openFieldRestore(wrapper)
+      expect(fieldRestoreDialog(wrapper).text()).toContain('wilt herstellen naar de oude waarde?')
+
+      await confirmFieldRestore(wrapper)
+      const [, , opts] = apiUpdate.mock.calls[0]
+      expect(opts.changeDescription).toBe('Antwoord hersteld')
+    })
   })
 
   it('handleFieldRestore returns early when there is no target or no expanded version', async () => {
@@ -2225,26 +2260,6 @@ describe('VersionHistory — remaining branch coverage', () => {
     expect(arr.find((e: any) => e._index === 2)['2.1.1'].value).toBe('oud')
   })
 
-  it('handleFieldRestore: originVersion undefined falls back to version-1 (?? branch)', async () => {
-    apiGet.mockResolvedValue({ role: 'owner', projectId: 'p', currentVersion: 4, state: { answers: {}, metadata: {} } })
-    apiVersions.mockResolvedValue([
-      { id: 'v2', version: 2, createdByName: 'A', updatedAt: '2026-01-02T10:00:00Z', changeDescription: null },
-    ])
-    apiVersionEdits.mockResolvedValue([])
-    setTasks({ [FormType.DPIA]: { '1.1': { id: '1.1', task: 'N' } }, [FormType.PRE_SCAN]: {} })
-    const wrapper = mountView()
-    await flushPromises()
-    const vm = wrapper.vm as any
-    await vm.toggleDiff(3)
-    await flushPromises()
-    vm.openFieldRestoreModal({ fieldId: 'dpia.1.1', label: 'N', rawOldValue: { value: 'oud' } })
-    await flushPromises()
-    await vm.handleFieldRestore()
-    await flushPromises()
-    const [, , opts] = apiUpdate.mock.calls[0]
-    expect(opts.changeDescription).toBe('Antwoord uit versie 2 hersteld')
-  })
-
   it('read-only description span: single-line, multi-line marker, and empty fallback (viewer role)', async () => {
     apiGet.mockResolvedValue({ role: 'viewer', projectId: 'p', currentVersion: 3, state: {} })
     apiVersions.mockResolvedValue([
@@ -2261,7 +2276,7 @@ describe('VersionHistory — remaining branch coverage', () => {
     expect(descSpans.length).toBeGreaterThanOrEqual(3)
   })
 
-  it('diff old-footer renders oldTimestamp and originVersion-fallback in template', async () => {
+  it('diff old-footer renders oldTimestamp before the origin version', async () => {
     apiGet.mockResolvedValue({ role: 'owner', projectId: 'p', currentVersion: 4, state: {} })
     apiVersions.mockResolvedValue([
       { id: 'v2', version: 2, createdByName: 'A', updatedAt: '2026-01-02T10:00:00Z', changeDescription: null },
@@ -2272,7 +2287,7 @@ describe('VersionHistory — remaining branch coverage', () => {
     const vm = wrapper.vm as any
     await vm.toggleDiff(2)
     await flushPromises()
-    // mapEditsToDiffFields never sets oldTimestamp nor a nullish originVersion, so craft a diff field directly.
+    // mapEditsToDiffFields never sets oldTimestamp, so craft a diff field directly.
     vm.diffFields = [
       {
         fieldId: 'dpia.1.1',
@@ -2280,15 +2295,14 @@ describe('VersionHistory — remaining branch coverage', () => {
         oldValue: 'oud',
         newValue: 'nieuw',
         oldTimestamp: '20 maart 2026',
-        originVersion: undefined,
+        originVersion: 1,
         canRestore: true,
       },
     ]
     await flushPromises()
     const footer = wrapper.find('.diff-old-footer')
     expect(footer.exists()).toBe(true)
-    expect(footer.text()).toContain('20 maart 2026')
-    expect(footer.text()).toContain('versie 1')
+    expect(footer.text()).toContain('20 maart 2026 · versie 1')
   })
 
   describe('IAMA namespace branches', () => {
