@@ -94,6 +94,9 @@ jobs:
       - name: Run Python pipeline tests
         run: uv run --frozen pytest script/tests -q
 
+      - name: Type check sync package
+        run: cd packages/assessment-sync && npx tsc --noEmit
+
       - name: Type check backend
         run: cd apps/boekhouding-backend && npx tsc --noEmit
 

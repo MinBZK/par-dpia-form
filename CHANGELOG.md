@@ -162,6 +162,10 @@ build) staan kort onder "Onder de motorkap".
 * Wijzigingen die worden bewaard als je wordt uitgelogd, horen nu bij de
   persoon die ze maakte. Logt daarna iemand anders in hetzelfde tabblad in,
   dan worden ze niet meer onder diens naam opgeslagen.
+* De API weigert een assessment met een sleutel van meer dan 128 tekens of een
+  rijnummer hoger dan 999999, bij opslaan en bij aanmaken of importeren. Je
+  krijgt dan een 400 die zegt welke grens is overschreden. In Invulhulpen zelf
+  merk je hier niets van, want de formulieren blijven daar ver onder.
 
 ### Onder de motorkap
 
@@ -222,6 +226,11 @@ build) staan kort onder "Onder de motorkap".
   Playwright 1.66, marked 18.4.2, pyyaml 6.0.5, zad-actions 4.5.1).
 * De markdown-renderer van de verdwenen leesweergave is opgeruimd. De
   PDF-export verandert niet.
+* Voorbereiding op tegelijk werken in één invulhulp: een nieuw intern pakket
+  (`packages/assessment-sync`) vertaalt een assessment naar een document
+  waarin wijzigingen van meerdere mensen per veld samenkomen, en weer terug.
+  De backend heeft het pakket nu aan boord en gebruikt er alleen nog de
+  grenzen voor sleutels en rijnummers van.
 
 ## [2026.12.18]
 
