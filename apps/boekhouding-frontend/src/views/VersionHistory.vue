@@ -647,6 +647,18 @@ async function toggleDiff(version: number) {
   }
 }
 
+// An answer that was cleared by hand is still there, with nothing in it.
+function isBlank(answer: unknown): boolean {
+  const value = (answer as { value?: unknown } | null)?.value
+  return answer === null || value === '' || (Array.isArray(value) && value.length === 0)
+}
+
+// The same answer given at another moment is no change.
+function isSame(a: unknown, b: unknown): boolean {
+  const content = (value: unknown) => JSON.stringify(value, (key, field) => (key === 'lastEditedAt' ? undefined : field))
+  return content(a) === content(b)
+}
+
 function mapEditsToDiffFields(
   edits: VersionEdit[],
   version: number,
@@ -654,34 +666,49 @@ function mapEditsToDiffFields(
   // During consolidation, multiple edits for the same field can exist within one version.
   // Collapse them to show only the net change: first oldValue → last newValue.
   // If the net result is no change, skip the field entirely.
+  // A field that is gone in the end shows what was in it last, so that a text
+  // typed and taken out within the version can be restored.
   const relevant = edits.filter(edit =>
     edit.editType !== 'initial_state' &&
     edit.editType !== 'task_instance_add' &&
     edit.editType !== 'task_instance_remove',
   )
 
-  const collapsed = new Map<string, { editType: string; fieldId: string; oldValue: unknown; newValue: unknown }>()
+  const collapsed = new Map<string, { first: VersionEdit; last: VersionEdit; content: unknown; typedHere: boolean }>()
+  const cameWithRow = new Set<string>()
   for (const edit of relevant) {
     const dotId = toDotFieldId(edit.fieldId)
-    const existing = collapsed.get(dotId)
-    if (existing) {
-      // Keep original oldValue, update newValue to latest
-      existing.newValue = edit.newValue
-    } else {
-      collapsed.set(dotId, {
-        editType: edit.editType,
-        fieldId: edit.fieldId,
-        oldValue: edit.oldValue,
-        newValue: edit.newValue,
-      })
+    const field = collapsed.get(dotId) ?? { first: edit, last: edit, content: null, typedHere: cameWithRow.has(dotId) }
+    field.last = edit
+    if (!isBlank(edit.oldValue)) field.content = edit.oldValue
+
+    // A row brings its answers along and takes them with it, all in its own edit.
+    const inRow = (childId: string) => dotId.replace(/\.[^[]+/, `.${childId}`)
+    if (edit.editType === 'instance_added') {
+      for (const childId of Object.keys(edit.newValue ?? {})) cameWithRow.add(inRow(childId))
+    } else if (edit.editType === 'instance_removed') {
+      for (const [childId, value] of Object.entries(edit.oldValue ?? {})) {
+        const typed = collapsed.get(inRow(childId))
+        if (!typed || isBlank(value)) continue
+        if (!isSame(typed.first.oldValue, value)) field.typedHere = true
+        collapsed.delete(inRow(childId))
+      }
     }
+    collapsed.set(dotId, field)
   }
 
   const result: DiffField[] = []
 
-  for (const [dotId, edit] of collapsed) {
+  for (const [dotId, { first, last, content, typedHere }] of collapsed) {
+    const gone = last.newValue === null && last.editType !== 'instance_added'
+    const edit = { ...(gone ? last : first), oldValue: gone ? content : first.oldValue, newValue: last.newValue }
+    const unchanged = isSame(edit.oldValue, edit.newValue)
+    const originVersion = typedHere || !isSame(edit.oldValue, first.oldValue) ? version : version - 1
+
     // Instance added/removed: both values are null, so handle before the no-change check
     if (edit.editType === 'instance_added' || edit.editType === 'instance_removed') {
+      // Went and came back as it was, or came and went without holding anything.
+      if (unchanged && first.editType !== last.editType) continue
       const parsed = parseFieldUrn(edit.fieldId)
       const { taskId, index } = parsed ? parseInstanceId(parsed.key) : { taskId: dotId, index: undefined }
       const formType = formTypeForNamespace(parsed?.namespace)
@@ -697,16 +724,16 @@ function mapEditsToDiffFields(
         label,
         editType: edit.editType,
         oldValue: added ? '\u00a0' : (formattedFields || '<em>Aanwezig</em>'),
-        newValue: added ? (formattedFields || '<em>Toegevoegd</em>') : '<em>Verwijderd</em>',
+        newValue: added ? (formattedFields || '<em>Toegevoegd</em>') : (formatInstanceFields(edit.newValue, formType) || '<em>Verwijderd</em>'),
         rawOldValue: added ? null : edit.oldValue,
-        originVersion: version - 1,
+        originVersion,
         canRestore: true,
       })
       continue
     }
 
     // Skip if net result is no change
-    if (JSON.stringify(edit.oldValue) === JSON.stringify(edit.newValue)) continue
+    if (unchanged) continue
 
     const options = getFieldOptions(dotId)
 
@@ -722,7 +749,7 @@ function mapEditsToDiffFields(
         oldValue: edit.oldValue === true ? 'Voltooid' : 'Niet voltooid',
         newValue: edit.newValue === true ? 'Voltooid' : 'Niet voltooid',
         rawOldValue: edit.oldValue,
-        originVersion: version - 1,
+        originVersion,
         canRestore: true,
       })
       continue
@@ -737,7 +764,7 @@ function mapEditsToDiffFields(
       oldValue: formatValue(edit.oldValue, options),
       newValue: formatValue(edit.newValue, options),
       rawOldValue: edit.oldValue,
-      originVersion: version - 1,
+      originVersion,
       canRestore: true,
     })
   }

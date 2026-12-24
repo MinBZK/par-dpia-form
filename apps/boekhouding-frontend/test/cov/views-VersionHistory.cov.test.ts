@@ -1118,6 +1118,214 @@ describe('VersionHistory — mapEditsToDiffFields branches', () => {
   })
 })
 
+// Saves within a quarter of an hour go into one version, so one field can have
+// several edits there. The edits below are what the backend records for them.
+describe('VersionHistory - several saves in one version', () => {
+  const NBSP = '\u00a0'
+  const urn = (key: string, index?: number) => `urn:nl:dpia:3.0?=task_id=${key}${index === undefined ? '' : `&task_index=${index}`}`
+  const text = (value: string) => ({ value, lastEditedAt: '2026-01-02T10:00:00Z' })
+  const answer = (key: string, index: number | undefined, oldValue: unknown, newValue: unknown) =>
+    ({ fieldId: urn(key, index), editType: 'answer_change', oldValue, newValue })
+  const added = (index: number, newValue: unknown) => ({ fieldId: urn('2.1', index), editType: 'instance_added', oldValue: null, newValue })
+  const removed = (index: number, oldValue: unknown) => ({ fieldId: urn('2.1', index), editType: 'instance_removed', oldValue, newValue: null })
+
+  async function open(edits: object[], answers: object = {}) {
+    setTasks({
+      [FormType.DPIA]: {
+        '1.1': { id: '1.1', task: 'Naam' },
+        '2.1': { id: '2.1', task: 'Gegeven', repeatable: true },
+        '2.1.1': { id: '2.1.1', task: 'Soort', parentId: '2.1' },
+        '2.1.7': { id: '2.1.7', task: 'Bron', parentId: '2.1' },
+      },
+    })
+    apiGet.mockResolvedValue({ role: 'owner', projectId: 'p', currentVersion: 5, state: { answers, metadata: {} } })
+    apiVersions.mockResolvedValue([
+      { id: 'v5', version: 5, createdByName: 'A', updatedAt: '2026-01-02T10:00:00Z', changeDescription: null },
+    ])
+    apiVersionEdits.mockResolvedValue(edits)
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.find(DIFF_TOGGLE).trigger('click')
+    await flushPromises()
+    return wrapper
+  }
+
+  // What the owner reads: the field, what was in it, what it became, and of which version.
+  const read = (wrapper: ReturnType<typeof mountView>) => wrapper.findAll('.diff-row').map((row) => [
+    row.find('.diff-field').text().replace(/\s+/g, ' '),
+    row.find('.diff-old span').element.textContent,
+    row.find('.diff-new span').element.textContent,
+    row.find('.diff-timestamp').text(),
+  ])
+
+  async function restore(wrapper: ReturnType<typeof mountView>) {
+    await menuItem(wrapper, 'Herstel dit antwoord')!.trigger('select')
+    await flushPromises()
+    const dialog = dialogByTitle(wrapper, 'Antwoord herstellen')
+    const asked = dialog.text().replace(/\s+/g, ' ')
+    await dialogButton(dialog, 'Herstellen').trigger('click')
+    await flushPromises()
+    const [, state, { changeDescription }] = apiUpdate.mock.calls[0]
+    return { asked, answers: (state as any).answers, changeDescription }
+  }
+
+  it('shows a text that was typed and taken out, and restores it outside a group', async () => {
+    const wrapper = await open([
+      answer('1.1', undefined, null, text('Ja')),
+      answer('1.1', undefined, text('Ja'), text('Jansen')),
+      answer('1.1', undefined, text('Jansen'), null),
+    ])
+    expect(read(wrapper)).toEqual([['Naam', 'Jansen', NBSP, 'versie 5']])
+
+    const { asked, answers, changeDescription } = await restore(wrapper)
+    expect(asked).toContain('naar de waarde uit versie 5?')
+    expect(changeDescription).toBe('Antwoord uit versie 5 hersteld')
+    expect(answers['1.1'].value).toBe('Jansen')
+  })
+
+  it('restores such a text in the row it stood in', async () => {
+    const rows = { '2.1': [{ _index: 0, '2.1.1': text('Naam') }, { _index: 1 }] }
+    const wrapper = await open([
+      answer('2.1.7', 1, null, text('RDW')),
+      answer('2.1.7', 1, text('RDW'), null),
+    ], rows)
+    expect(read(wrapper)).toEqual([['Bron Gegeven #2', 'RDW', NBSP, 'versie 5']])
+
+    const { answers } = await restore(wrapper)
+    expect(answers['2.1'][0]).toEqual(rows['2.1'][0])
+    expect(answers['2.1'][1]['2.1.7'].value).toBe('RDW')
+  })
+
+  it('shows what was in the field last, not what the previous version had', async () => {
+    const wrapper = await open([
+      answer('1.1', undefined, text('Jansen'), text('Jansen en Pietersen')),
+      answer('1.1', undefined, text('Jansen en Pietersen'), null),
+    ])
+    expect(read(wrapper)).toEqual([['Naam', 'Jansen en Pietersen', NBSP, 'versie 5']])
+  })
+
+  it('names the previous version when the text came from there', async () => {
+    const wrapper = await open([
+      answer('1.1', undefined, text('Jansen'), null),
+      answer('1.1', undefined, null, text('Jansen')),
+      answer('1.1', undefined, text('Jansen'), null),
+    ])
+    expect(read(wrapper)).toEqual([['Naam', 'Jansen', NBSP, 'versie 4']])
+  })
+
+  it('looks past an answer that was cleared by hand before it went', async () => {
+    const wrapper = await open([
+      answer('1.1', undefined, text('Jansen'), text('')),
+      answer('1.1', undefined, text(''), null),
+    ])
+    expect(read(wrapper)).toEqual([['Naam', 'Jansen', NBSP, 'versie 4']])
+  })
+
+  it('looks past a visit in which nothing was filled in', async () => {
+    const wrapper = await open([
+      answer('1.1', undefined, text('Jansen'), null),
+      answer('1.1', undefined, null, text('')),
+      answer('1.1', undefined, text(''), null),
+    ])
+    expect(read(wrapper)).toEqual([['Naam', 'Jansen', NBSP, 'versie 4']])
+  })
+
+  it.each([
+    ['was given again at another moment', [answer('1.1', undefined, { value: 'true', lastEditedAt: 'a' }, { value: 'false', lastEditedAt: 'b' }), answer('1.1', undefined, { value: 'false', lastEditedAt: 'b' }, { value: 'true', lastEditedAt: 'c' })]],
+    ['came back', [answer('1.1', undefined, text('Jansen'), null), answer('1.1', undefined, null, text('Jansen'))]],
+    ['came back in the only row of a group', [answer('2.1.7', 0, text('RDW'), null), answer('2.1.7', 0, null, text('RDW'))]],
+    ['never held anything', [answer('1.1', undefined, null, text('')), answer('1.1', undefined, text(''), null)]],
+    ['had no box ticked', [answer('1.1', undefined, { value: [] }, null)]],
+  ])('says nothing about an answer that %s', async (_, edits) => {
+    expect(read(await open(edits))).toEqual([])
+  })
+
+  it('compares a field that ends filled with the previous version', async () => {
+    const wrapper = await open([
+      answer('1.1', undefined, text('Jansen'), text('Pietersen')),
+      answer('1.1', undefined, text('Pietersen'), null),
+      answer('1.1', undefined, null, text('De Vries')),
+    ])
+    expect(read(wrapper)).toEqual([['Naam', 'Jansen', 'De Vries', 'versie 4']])
+  })
+
+  // A box is a save of its own: of a list that was cleared, the last edit
+  // only knows the last box.
+  it('keeps the whole list of boxes that were unticked one by one', async () => {
+    const wrapper = await open([
+      answer('1.1', undefined, { value: ['a', 'b'] }, { value: ['b'] }),
+      answer('1.1', undefined, { value: ['b'] }, { value: [] }),
+    ])
+    expect(read(wrapper)).toEqual([['Naam', 'ab', 'Geen selectie', 'versie 4']])
+  })
+
+  it('shows a row that was added and removed as removed, and restores it', async () => {
+    const wrapper = await open([
+      added(1, null),
+      answer('2.1.1', 1, null, text('Kent')),
+      answer('2.1.1', 1, text('Kent'), text('Kenteken')),
+      removed(1, { '2.1.1': text('Kenteken') }),
+    ], { '2.1': [{ _index: 0, '2.1.1': text('Naam') }] })
+    expect(read(wrapper)).toEqual([['Gegeven #2', 'Soort: Kenteken', 'Verwijderd', 'versie 5']])
+
+    const { answers, changeDescription } = await restore(wrapper)
+    expect(changeDescription).toBe('Groep uit versie 5 hersteld')
+    expect(answers['2.1'][1]).toEqual({ _index: 1, '2.1.1': text('Kenteken') })
+  })
+
+  it('names this version for a row whose text was typed in it', async () => {
+    const wrapper = await open([
+      answer('2.1.1', 0, text('Naam'), text('Naam en adres')),
+      removed(0, { '2.1.1': text('Naam en adres'), '2.1.7': text('RDW') }),
+    ])
+    expect(read(wrapper)).toEqual([['Gegeven #1', 'Soort: Naam en adresBron: RDW', 'Verwijderd', 'versie 5']])
+  })
+
+  it('names the previous version for a row that was changed and changed back', async () => {
+    const wrapper = await open([
+      answer('2.1.1', 0, text('Naam'), text('Adres')),
+      answer('2.1.1', 0, text('Adres'), text('Naam')),
+      removed(0, { '2.1.1': text('Naam') }),
+    ])
+    expect(read(wrapper)).toEqual([['Gegeven #1', 'Soort: Naam', 'Verwijderd', 'versie 4']])
+  })
+
+  it('still shows an answer that was cleared by hand before its row went', async () => {
+    const wrapper = await open([
+      answer('2.1.7', 0, text('RDW'), text('')),
+      removed(0, { '2.1.1': text('Naam'), '2.1.7': text('') }),
+    ])
+    expect(read(wrapper)[0]).toEqual(['Bron Gegeven #1', 'RDW', NBSP, 'versie 4'])
+  })
+
+  it.each([
+    ['its row', []],
+    ['a row that took the number of another', [removed(1, null)]],
+  ])('names this version for a text that came in with %s', async (_, before) => {
+    const wrapper = await open([
+      ...before,
+      added(1, { '2.1.7': text('RDW') }),
+      answer('2.1.7', 1, text('RDW'), null),
+    ])
+    expect(read(wrapper)[1]).toEqual(['Bron Gegeven #2', 'RDW', NBSP, 'versie 5'])
+  })
+
+  it.each([
+    ['came back as it was', [removed(1, { '2.1.7': text('RDW') }), added(1, { '2.1.7': text('RDW') })]],
+    ['came and went empty', [added(1, null), removed(1, null)]],
+  ])('says nothing about a row that %s', async (_, edits) => {
+    expect(read(await open(edits))).toEqual([])
+  })
+
+  it('shows what took the place of a removed row', async () => {
+    const wrapper = await open([
+      removed(1, { '2.1.7': text('RDW') }),
+      added(1, { '2.1.7': text('CBS') }),
+    ])
+    expect(read(wrapper)).toEqual([['Gegeven #2', 'Bron: RDW', 'Bron: CBS', 'versie 4']])
+  })
+})
+
 describe('VersionHistory — getFieldLabel branches', () => {
   beforeEach(() => {
     apiGet.mockResolvedValue({ role: 'owner', projectId: 'p', currentVersion: 3, state: {} })
