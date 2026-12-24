@@ -28,6 +28,7 @@ describe('version consolidation logic', () => {
     const latest = (overrides: Partial<LatestVersion> = {}): LatestVersion => ({
       version: 2,
       changeDescription: null,
+      closed: false,
       idleSeconds: 0,
       ageSeconds: 0,
       ...overrides,
@@ -84,6 +85,11 @@ describe('version consolidation logic', () => {
 
     it('leaves a version that has a description alone', () => {
       expect(joinsRunningVersion(latest({ changeDescription: 'Mijlpaal' }), {}, LIMITS)).toBe(false)
+    })
+
+    it('never joins a version whose closing is recorded, however recent its last save', () => {
+      expect(joinsRunningVersion(latest({ closed: true }), {}, LIMITS)).toBe(false)
+      expect(joinsRunningVersion(latest({ closed: true, version: 1 }), {}, LIMITS)).toBe(false)
     })
   })
 

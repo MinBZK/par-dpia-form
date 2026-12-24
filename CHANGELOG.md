@@ -17,6 +17,9 @@ build) staan kort onder "Onder de motorkap".
 
 ### Gewijzigd
 
+* Een afgesloten versie blijft afgesloten. Geef je de nieuwste versie een
+  beschrijving en haal je die later weer weg, dan komen nieuwe wijzigingen toch
+  in een volgende versie. Eerder ging de versie dan weer open.
 * Een versie in de versiegeschiedenis is voortaan een werksessie, ook als je
   met collega's tegelijk werkt. Alles wat jullie opslaan komt in dezelfde
   versie, tot er een kwartier niets is opgeslagen. Werk je langer dan een uur
@@ -66,6 +69,27 @@ build) staan kort onder "Onder de motorkap".
   en nog eens los ernaast, dan bewaart de server alleen het antwoord uit de
   rij. De versiegeschiedenis en het scherm lezen zo'n antwoord op dezelfde
   manier.
+* De API geeft bij een versie `closedAt` en `contentHash`: wanneer de versie
+  is afgesloten en de hash van haar inhoud. De versielijst geeft daarnaast
+  `running`: of een opslag van dit moment nog in die versie terechtkomt. Met de
+  nieuwe aanroep `POST /api/v1/assessments/{id}/versions/_close` legt een
+  client het afsluiten van de lopende versie vast. Stuurt hij inhoud mee, dan
+  krijgt hij het versienummer alleen als de server daar dezelfde hash voor
+  berekent als voor de versie. Voor die aanroep geldt een eigen limiet van 20
+  verzoeken per minuut per gebruiker.
+  `GET .../versions/{versie}?checkState=true` zegt of de geschiedenis dezelfde
+  inhoud opbouwt als waar de hash bij hoort.
+* Een assessment dat zonder inhoud wordt aangemaakt, begint voortaan met de urn
+  van zijn vragenlijst. `POST /api/v1/projects/{id}/assessments` geeft die
+  begintoestand terug in `cachedState`, waar eerder een leeg object stond.
+* Een opslag met twee rijen met hetzelfde nummer in één herhaalbare groep wordt
+  geweigerd. De editor las zulke rijen al als één rij en slaat ze zo op.
+* Een opslag met de urn van een ander soort assessment, zoals de urn van een
+  IAMA bij een DPIA, wordt geweigerd met een 400.
+* De server controleert bij een opslag of de vastgelegde wijzigingen dezelfde
+  inhoud opbouwen als wat hij opslaat, en meldt een verschil in het log. Een
+  opslag die een antwoord zou wijzigen zonder vastgelegde wijziging, weigert
+  hij met een 500. Er is geen invoer bekend waarbij dat gebeurt.
 * Hoe lang een versie open blijft, is instelbaar met `VERSION_IDLE_MINUTES`
   (standaard 15) en `VERSION_MAX_MINUTES` (standaard 60). De database meet die
   tijd zelf, zodat een afwijkende klok op de server geen invloed heeft.

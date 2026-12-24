@@ -36,7 +36,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   const app = Fastify({
     logger: options.logger ?? true,
     // Small by default so a new route cannot inherit a 25 MB parse budget by
-    // accident. The two routes that carry an assessment state raise it
+    // accident. The routes that carry an assessment state raise it
     // themselves (STATE_BODY_LIMIT); everything else sends a handful of fields.
     bodyLimit: 64 * 1024,
     // Trust the proxy hop so req.ip is the real client (rate limiting); see config.ts.

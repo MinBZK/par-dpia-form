@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, it, expect } from 'vitest'
 import { normalizeCreateState, ASSESSMENT_TYPE_URNS } from '../../src/utils/normalizeCreateState.js'
 import { OUTPUT_SCHEMA_URL } from '../../src/utils/validateState.js'
@@ -11,6 +12,16 @@ describe('ASSESSMENT_TYPE_URNS', () => {
       dpia: 'urn:nl:dpia:3.0',
       iama: 'urn:nl:iama:2.0',
     })
+  })
+
+  // The hash of a version covers the urn, so an assessment made without a
+  // state has to begin with the urn that the form of its type sends.
+  it('names the urn and the version of the form of each type', () => {
+    for (const [assessmentType, urn] of Object.entries(ASSESSMENT_TYPE_URNS)) {
+      const source = readFileSync(new URL(`../../../../sources/${assessmentType}.yaml`, import.meta.url), 'utf8')
+      const field = (name: string) => source.match(new RegExp(`^${name}: ['"](.+)['"]$`, 'm'))?.[1]
+      expect(`${field('urn')}:${field('version')}`).toBe(urn)
+    }
   })
 })
 
