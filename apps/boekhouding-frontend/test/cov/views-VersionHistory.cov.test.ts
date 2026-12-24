@@ -2885,8 +2885,8 @@ describe('VersionHistory - number and hash of a version', () => {
     expect(identity.get('p').text()).toBe(`Volledige hash van deze versie: ${HASH}`)
   })
 
-  const RUNNING = 'Deze versie loopt nog en heeft daarom nog geen hash. De hash volgt zodra de versie is afgesloten.'
-  const PENDING = 'Deze versie heeft nog geen hash. De hash volgt bij de volgende wijziging.'
+  const RUNNING = 'Deze versie loopt nog en heeft daarom nog geen hash. De hash volgt zodra de versie is afgesloten, bijvoorbeeld bij een export.'
+  const PENDING = 'Deze versie heeft nog geen hash. De hash volgt bij de volgende wijziging of bij een export.'
   const UNHASHED = 'Deze versie is afgesloten voordat versies een hash kregen.'
   const badges = (wrapper: ReturnType<typeof mountView>) =>
     wrapper.findAll('.version-row:not(.version-row--header)').map((row) => row.find('nldd-badge').exists() ? row.get('nldd-badge').attributes('text') : null)

@@ -8,9 +8,6 @@ import {
   useTaskStore,
   useAnswerStore,
   useCalculationStore,
-  exportToJson,
-  exportToMarkdown,
-  exportToPdf,
   PERSISTENCE_KEY,
   sanitizeAnswers,
   migrateOptionValueAnswers,
@@ -20,9 +17,12 @@ import {
   useNotification,
   parseInstanceId,
   shouldShowTask,
+  hasValue,
+  type ExportFormat,
+  type PreparedExport,
 } from '@overheid-assessment/core'
 import { assessments as assessmentsApi, type AssessmentInstance } from '../api'
-import { createApiPersistence } from '../ApiPersistence'
+import { createApiPersistence, type ExportVersion } from '../ApiPersistence'
 import '@nldd/design-system/button'
 import '@nldd/design-system/page'
 import '@nldd/design-system/simple-section'
@@ -243,7 +243,89 @@ watch(deleteModalOpen, (open) => {
 
 // Provide API persistence for this assessment
 const { conflictState, sync, ...persistence } = createApiPersistence(props.assessmentId)
-provide(PERSISTENCE_KEY, persistence)
+provide(PERSISTENCE_KEY, { ...persistence, prepareExport })
+
+// An export names the version it was made from. Finding that version saves,
+// closes and may fetch, and an export must not wait on a server that is slow
+// to answer: after this long it goes out without a version.
+const EXPORT_VERSION_TIMEOUT_MS = 5_000
+const WHY_NO_VERSION: Record<Extract<ExportVersion, { reason: string }>['reason'], string> = {
+  unsaved: 'Je laatste wijzigingen zijn nog niet opgeslagen. Ze staan wel in de export.',
+  unanswered: 'De server gaf niet op tijd antwoord. Probeer het later opnieuw.',
+  failed: 'Het versienummer kon niet worden opgehaald. Probeer het later opnieuw.',
+  behind: 'Dit assessment is intussen ergens anders gewijzigd. Die wijziging staat niet in de export.',
+  reload: 'Dit assessment is ergens anders gewijzigd. Je ziet dat pas als je de pagina opnieuw laadt. Exporteer daarna nog een keer.',
+  none: 'Er is nog geen versie met precies deze inhoud. Na de volgende wijziging in dit assessment staat het versienummer er wel in.',
+}
+const exportNotification = useNotification()
+
+// The version holds everything that is stored, and no file has the answer to
+// a question that is not shown. Only the JSON file keeps an answer that has no
+// place in the form at all.
+function leavesOutAnswers(format: ExportFormat): boolean {
+  return Object.entries(answerStore.answers[taskStore.activeNamespace]).some(([fieldId, answer]) =>
+    hasValue(answer.value) && !isShown(fieldId) && (format !== 'json' || !!taskStore.getInstanceById(fieldId)))
+}
+
+// A button shows that it is busy, and an item of a menu that has closed again
+// cannot. Most exports are done before this.
+const SHOW_WAITING_AFTER_MS = 1_000
+let waitingNotice: ReturnType<typeof setTimeout> | undefined
+
+function stopWaitingNotice() {
+  clearTimeout(waitingNotice)
+  waitingNotice = undefined
+}
+
+function download(format: ExportFormat, exportAs: (format: ExportFormat) => Promise<void>) {
+  waitingNotice ??= setTimeout(
+    () => exportNotification.show({ text: 'Export wordt voorbereid', duration: 0 }),
+    SHOW_WAITING_AFTER_MS,
+  )
+  void exportAs(format)
+}
+
+// There is no file for a reader who has left by the time the version is found,
+// because the stores then hold the page they went to.
+async function prepareExport(format: ExportFormat): Promise<PreparedExport | null> {
+  exportNotification.dismiss()
+  const search = new AbortController()
+  let timer: ReturnType<typeof setTimeout>
+  const found = await Promise.race([
+    sync.versionForExport(
+      search.signal,
+      // A message about a failure stays up for as long as the failure does.
+      () => { if (syncToast.value?.kind !== 'failure') showSyncToast('Informatie bijgewerkt') },
+    ).catch((): ExportVersion => ({ reason: 'failed' })),
+    new Promise<ExportVersion>((resolve) => {
+      timer = setTimeout(() => resolve({ reason: 'unanswered' }), EXPORT_VERSION_TIMEOUT_MS)
+    }),
+  ])
+  clearTimeout(timer!)
+  search.abort()
+  stopWaitingNotice()
+  exportNotification.dismiss()
+  if (unmounted || !sync.ownsStores()) return null
+  if ('reason' in found) {
+    return {
+      report: () => exportNotification.show({
+        text: 'Deze export heeft geen versienummer',
+        supportingText: WHY_NO_VERSION[found.reason],
+        variant: 'warning',
+      }),
+    }
+  }
+  const { stamp } = found
+  if (!leavesOutAnswers(format)) return { stamp }
+  return {
+    stamp,
+    report: () => exportNotification.show({
+      text: `Niet alles uit versie ${stamp.version} staat in de export`,
+      supportingText: 'Deze versie bevat ook antwoorden op vragen die niet meer getoond worden. Die staan niet in de export.',
+      variant: 'accent',
+    }),
+  }
+}
 
 function handleConflictResolve(resolutions: Map<string, 'mine' | 'theirs'>) {
   conflictState.resolve(resolutions)
@@ -445,6 +527,7 @@ window.addEventListener('beforeunload', handleBeforeUnload)
 
 onUnmounted(() => {
   unmounted = true
+  stopWaitingNotice()
   window.removeEventListener('beforeunload', handleBeforeUnload)
   collaborationStore.reset()
   clearCommentDrafts()
@@ -528,18 +611,6 @@ const handleVersionHistory = () => {
   router.push(`/assessment/${props.assessmentId}/versies`)
 }
 
-const handleDownloadPdf = async () => {
-  await exportToPdf(taskStore, answerStore, calculationStore)
-}
-
-const handleDownloadJson = async () => {
-  await exportToJson(taskStore, answerStore)
-}
-
-const handleDownloadMarkdown = async () => {
-  await exportToMarkdown(taskStore, answerStore)
-}
-
 const isOwner = computed(() => assessment.value?.role === 'owner')
 
 const openDeleteModal = () => {
@@ -586,7 +657,7 @@ const confirmDelete = async () => {
           :commentedRootTaskIds="commentedRootTaskIds"
           :headingLevel="2"
         >
-          <template #header="{ tocCollapsed, tocOpen, toggleToc }">
+          <template #header="{ tocCollapsed, tocOpen, toggleToc, exportAs }">
           <!-- The toolbar is the one thing at the end of the title line; its
                overflow menu holds the assessment actions, so there is no kebab
                of our own beside it. -->
@@ -618,9 +689,9 @@ const confirmDelete = async () => {
               </template>
               <nldd-menu-item slot="overflow" text="Versiegeschiedenis" @select="handleVersionHistory"></nldd-menu-item>
               <nldd-menu-divider slot="overflow"></nldd-menu-divider>
-              <nldd-menu-item slot="overflow" text="Download als PDF" @select="handleDownloadPdf"></nldd-menu-item>
-              <nldd-menu-item slot="overflow" text="Download als JSON" @select="handleDownloadJson"></nldd-menu-item>
-              <nldd-menu-item slot="overflow" text="Download als Markdown" @select="handleDownloadMarkdown"></nldd-menu-item>
+              <nldd-menu-item slot="overflow" text="Download als PDF" @select="download('pdf', exportAs)"></nldd-menu-item>
+              <nldd-menu-item slot="overflow" text="Download als JSON" @select="download('json', exportAs)"></nldd-menu-item>
+              <nldd-menu-item slot="overflow" text="Download als Markdown" @select="download('markdown', exportAs)"></nldd-menu-item>
               <template v-if="isOwner">
                 <nldd-menu-divider slot="overflow"></nldd-menu-divider>
                 <nldd-menu-item slot="overflow" text="Assessment verwijderen" destructive @select="openDeleteModal"></nldd-menu-item>
