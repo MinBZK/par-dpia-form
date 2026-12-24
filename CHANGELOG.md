@@ -15,13 +15,25 @@ build) staan kort onder "Onder de motorkap".
 
 ## [Unreleased]
 
+### Gewijzigd
+
+* Verberg je met een antwoord een andere vraag, dan verdwijnt ook wat daar was
+  ingevuld. Kies je bij vraag 12 van de DPIA alsnog "Nee", dan zijn de teksten
+  die erbij hoorden weg en blijven alleen de lege rijen bewaard. Bedenk je je
+  terwijl de vragenlijst nog openstaat, dan zet "Ja" alles terug. Daarna kan
+  een eigenaar het antwoord herstellen vanuit de versiegeschiedenis. Kies
+  daarna ook "Ja", want pas dan zie je het weer.
+* Wat al verborgen was, blijft bewaard tot iemand de vraag erboven opnieuw
+  beantwoordt.
+* In het standalone formulier blijft een verborgen antwoord wel in je browser
+  staan, want daar is geen versiegeschiedenis. Het gaat in geen export mee.
+
 ### Opgelost
 
 * Antwoorden op vragen die niet getoond worden, staan ook niet meer in de
   JSON-export en in de gegevens die met de PDF meegaan. Koos je bij vraag 12
   van de DPIA alsnog "Nee", dan ging wat je daar eerder had ingevuld nog mee.
-  In je vragenlijst zelf blijft het bewaard: kies je daar weer "Ja", dan staat
-  het er nog. Na het importeren van een export is het er niet meer.
+  Na het importeren van een export is het er niet meer.
 * Een antwoord op een vraag die niet getoond wordt, laat geen andere vraag
   meer verschijnen. Zo bleef in de IAMA de vraag naar de wettelijke grondslag
   (1.3.4) staan als je bij 1.3.1 alsnog "Ja" koos.
@@ -32,6 +44,9 @@ build) staan kort onder "Onder de motorkap".
   vervalt ook het advies voor een IAMA.
 * Een DPIA die je begon met een oudere pre-scan, toont de gekozen opties uit
   die pre-scan nu als gewone tekst. Eerst stond er HTML-code omheen.
+* De versiegeschiedenis toont nu ook tekst die binnen hetzelfde kwartier is
+  getypt en weer verdwenen, en rijen die in die tijd zijn toegevoegd en weer
+  verwijderd. Een eigenaar kan ze daar herstellen.
 * De DPIA neemt uit de pre-scan alleen nog antwoorden over op vragen die daar
   getoond worden, en wat al in je DPIA staat, blijft staan.
 * De waarschuwing voor niet-opgeslagen wijzigingen bij het sluiten van een
