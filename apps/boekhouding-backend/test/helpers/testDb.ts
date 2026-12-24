@@ -26,6 +26,7 @@ const TABLES = [
   'comments',
   'assessment_edits',
   'assessment_versions',
+  'assessment_documents',
   'assessment_instances',
   'project_members',
   'projects',
