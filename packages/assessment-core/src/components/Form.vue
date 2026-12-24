@@ -173,9 +173,10 @@ onBeforeUnmount(() => {
   teardownPersistence?.()
 })
 
-// Sync instances whenever answers change
+// Sync instances whenever answers change, and when a row is added: a load
+// makes the rows that follow it, so they have to be in what is saved as well.
 watch(
-  () => answerStore.answers,
+  [() => answerStore.answers, () => taskStore.taskInstances],
   () => syncInstances.value(),
   { deep: true },
 )

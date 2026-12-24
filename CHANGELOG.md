@@ -191,6 +191,9 @@ build) staan kort onder "Onder de motorkap".
   begintoestand terug in `cachedState`, waar eerder een leeg object stond.
 * Een opslag met twee rijen met hetzelfde nummer in één herhaalbare groep wordt
   geweigerd. De editor las zulke rijen al als één rij en slaat ze zo op.
+* DPIA: voeg je een rij toe waar andere vragen op verdergaan, zoals een
+  gegevensverwerking, dan worden de lege rijen bij die vragen meteen mee
+  opgeslagen. Eerder gebeurde dat pas bij het volgende antwoord dat je gaf.
 * Een opslag met de urn van een ander soort assessment, zoals de urn van een
   IAMA bij een DPIA, wordt geweigerd met een 400.
 * De server controleert bij een opslag of de vastgelegde wijzigingen dezelfde

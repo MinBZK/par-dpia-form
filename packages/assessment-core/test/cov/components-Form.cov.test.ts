@@ -948,6 +948,29 @@ describe('Form.vue LiveResults (PRE_SCAN)', () => {
 })
 
 describe('Form.vue answers watcher and unmount', () => {
+  it('adds the rows that follow a row the moment it is added, before there is an answer in it', async () => {
+    const group = (id: string, child: string, dependencies?: unknown[]) =>
+      ({ id, task: id, type: ['task_group'], repeatable: true, dependencies, tasks: [{ id: child, task: child, type: ['text_input'] }] })
+    const validData = {
+      ...makeValidData(),
+      tasks: [
+        ...makeValidData().tasks,
+        { id: '3', task: 'Verwerkingen', type: ['task_group'], tasks: [group('3.1', '3.1.1')] },
+        { id: '5', task: 'Partijen', type: ['task_group'], tasks: [
+          group('5.1', '5.1.1', [{ type: 'instance_mapping', action: 'sync_instances', source: { id: '3.1.1' } }]),
+        ] },
+      ],
+    } as unknown as ValidData
+    const { wrapper } = await mountForm({ autoStart: true, validData })
+    const taskStore = useTaskStore()
+    expect(taskStore.getInstanceIdsForTask('5.1')).toEqual(['5.1[0]'])
+
+    taskStore.addRepeatableTaskInstance('3.1', '3')
+    await wrapper.vm.$nextTick()
+
+    expect(taskStore.getInstanceIdsForTask('5.1')).toEqual(['5.1[0]', '5.1[1]'])
+  })
+
   it('syncs instances when answers change (deep watcher)', async () => {
     const { wrapper } = await mountForm({ autoStart: true })
     const answerStore = useAnswerStore()
