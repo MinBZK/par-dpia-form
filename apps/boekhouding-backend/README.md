@@ -126,6 +126,35 @@ Schrijven twee leden binnen dezelfde versie na elkaar in hetzelfde veld, dan too
 overzicht alleen de waarde van vóór de versie en de laatste waarde. De tussenstap staat
 nog in `assessment_edits`, maar is in het scherm niet te zien en niet terug te zetten.
 
+**Eén regel per bewerking.** Typt iemand door in één veld, dan is dat één regel in
+`assessment_edits`, hoe vaak de editor tussendoor ook opslaat. `old_value` is de waarde
+van vóór het typen, `new_value` de laatste waarde en `edited_at` het moment waarop het
+typen begon. Elke volgende opslag vervangt alleen `new_value`. Na elk van deze momenten
+krijgt de volgende wijziging een eigen regel:
+
+- Een ander wijzigt hetzelfde veld.
+- Er komt een rij bij, of er gaat er een weg of verhuist er een, in welke groep en door
+  wie dan ook. De eerste rij van een groep heeft geen eigen regel en telt niet mee, net
+  als een vraag die van een antwoord in rijen verandert of andersom.
+- Er komt een opslag met de URN van een andere versie van de vragenlijst.
+- Er begint een nieuwe versie. Een herstel opent er altijd een.
+
+Maakt iemand een antwoord leeg, dan is dat altijd een eigen regel, met in `old_value` wat
+er stond. Een tekst die in dezelfde versie is getypt en weggehaald, blijft zo in de
+geschiedenis. Wat niet bewaard blijft, zijn de waarden tussen het begin en het eind van
+één bewerking.
+
+Het naspelen zet de laatste waarde op het moment waarop de bewerking begon. Daarom mag er
+niets tussen liggen dat bepaalt waar een antwoord terechtkomt of dat het blijft staan. De
+grens bij een rij geldt voor het hele assessment en niet per groep: dat kost af en toe een
+regel meer, en er hoeft niet te worden uitgezocht welke groepen elkaar raken.
+`writeEdits` in `src/utils/writeEdits.ts` past dit toe, terwijl de opslag het assessment
+vergrendeld houdt.
+
+Bestaande regels voegt de server niet samen, en een pod van de vorige release schrijft
+tijdens een uitrol nog een regel per opslag. Een geschiedenis waarin beide soorten door
+elkaar staan, bouwt dezelfde inhoud op.
+
 **Wie het laatst wijzigde.** `assessment_instances.last_modified_by` wordt gezet in
 dezelfde `UPDATE` die de revisieteller ophoogt. `/sync` leidt daar `lastModifiedBySelf`
 uit af. De kolom zelf komt in geen enkel antwoord voor. Ze is leeg bij een assessment
@@ -346,6 +375,7 @@ leeg werd geen antwoord weg dat dezelfde opslag een waarde gaf.
 
 Bij elke opslag met wijzigingsregels speelt de server die regels na op de inhoud van
 vóór de opslag en vergelijkt hij de hash van de uitkomst met de hash van wat hij opslaat.
+Het gaat om de wijzigingen van deze ene opslag, voordat ze in een lopende bewerking opgaan.
 De opslag gaat altijd door. De uitkomst staat alleen in het log, zonder inhoud:
 
 - `Save has edits that do not rebuild its content` (`warn`): de wijzigingsregels bouwen

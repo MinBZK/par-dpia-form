@@ -241,7 +241,8 @@ describe('a version rebuilt from the edits', () => {
     const { sam, assessmentId } = await team()
     await save(sam, assessmentId, { '2.1': [{ _index: 0, '2.1.1': answer('E-mailadres') }] })
 
-    await save(sam, assessmentId, { '0.1': answer('Naam') })
+    // In a version of its own: within one, the two are one run and one row.
+    await save(sam, assessmentId, { '0.1': answer('Naam') }, { newVersion: true })
 
     const [first, ...second] = (await editsOf(assessmentId)).map(edit => [edit.editType, edit.fieldId, edit.newValue])
     expect(first).toEqual(['answer_change', FIRST, answer('E-mailadres')])
@@ -325,11 +326,12 @@ describe('a key that changes between a plain answer and rows', () => {
     const { sam, assessmentId } = await team()
     await save(sam, assessmentId, { '2.1': answer('x') })
 
-    const toRows = await save(sam, assessmentId, { '2.1': [{ _index: 0 }] })
+    // Each in a version of its own: within one, they are one run and one row.
+    const toRows = await save(sam, assessmentId, { '2.1': [{ _index: 0 }] }, { newVersion: true })
     expect(toRows.currentVersion).toBe(3)
     await expectRebuildHoldsTheStoredAnswers(assessmentId)
 
-    const toPlain = await save(sam, assessmentId, { '2.1': answer('y') })
+    const toPlain = await save(sam, assessmentId, { '2.1': answer('y') }, { newVersion: true })
     expect(toPlain.currentVersion).toBe(4)
     await expectRebuildHoldsTheStoredAnswers(assessmentId)
 
