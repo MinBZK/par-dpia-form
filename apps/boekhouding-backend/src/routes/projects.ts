@@ -8,6 +8,7 @@ import { hasOnlyAllowedImages } from '../utils/imageValidator.js'
 import { validateState } from '../utils/validateState.js'
 import { normalizeCreateState } from '../utils/normalizeCreateState.js'
 import { stripUnknownStateKeys } from '../utils/sanitizeState.js'
+import { dropRepeatedAnswers, REPEATED_PLACES_LOGGED } from '../utils/answersById.js'
 import { parsePagination, pageQuerySchema, type PageQuery } from '../utils/pagination.js'
 import { projectParams, dutchSchemaErrorFormatter, STATE_BODY_LIMIT } from '../utils/routeSchemas.js'
 
@@ -259,6 +260,14 @@ export async function projectRoutes(app: FastifyInstance) {
           instance: request.url,
         })
       }
+      const single = dropRepeatedAnswers(initialState)
+      if (single.dropped.length > 0) {
+        request.log.warn(
+          { repeated: single.dropped.length, places: single.dropped.slice(0, REPEATED_PLACES_LOGGED) },
+          'Initial assessment state held an answer more than once',
+        )
+      }
+      initialState = single.state as Record<string, unknown>
     }
 
     let finalName = name

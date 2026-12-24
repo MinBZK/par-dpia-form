@@ -9,6 +9,7 @@ import { rebuildState } from '../utils/rebuildState.js'
 import { hasOnlyAllowedImages } from '../utils/imageValidator.js'
 import { validateState } from '../utils/validateState.js'
 import { stripUnknownStateKeys } from '../utils/sanitizeState.js'
+import { dropRepeatedAnswers, REPEATED_PLACES_LOGGED } from '../utils/answersById.js'
 import { parsePagination, pageQuerySchema, type PageQuery } from '../utils/pagination.js'
 import { assessmentParams, assessmentVersionParams, dutchSchemaErrorFormatter, STATE_BODY_LIMIT } from '../utils/routeSchemas.js'
 
@@ -108,12 +109,12 @@ export async function assessmentRoutes(app: FastifyInstance) {
 
     // Strip before validating, never reject: a legacy row can still carry keys
     // the v2 schema dropped, and its owner must stay able to save.
-    const { state: cleanState, dropped } = stripUnknownStateKeys(state)
+    const { state: strippedState, dropped } = stripUnknownStateKeys(state)
     if (dropped.length > 0) {
       request.log.warn({ dropped }, 'Assessment state carried keys the schema does not define')
     }
 
-    const stateValidation = validateState(cleanState)
+    const stateValidation = validateState(strippedState)
     if (!stateValidation.valid) {
       request.log.warn({ errors: stateValidation.errors }, 'Assessment state rejected: schema validation failed')
       return reply.status(400).type('application/problem+json').send({
@@ -123,6 +124,14 @@ export async function assessmentRoutes(app: FastifyInstance) {
         detail: 'Assessmentgegevens voldoen niet aan het verwachte formaat.',
         instance: request.url,
       })
+    }
+
+    const { state: cleanState, dropped: repeated } = dropRepeatedAnswers(strippedState)
+    if (repeated.length > 0) {
+      request.log.warn(
+        { assessmentId, repeated: repeated.length, places: repeated.slice(0, REPEATED_PLACES_LOGGED) },
+        'Assessment state held an answer more than once',
+      )
     }
 
     // Optimistic locking — expectedVersion is required for state saves.
@@ -156,21 +165,6 @@ export async function assessmentRoutes(app: FastifyInstance) {
       ? diffStates(previousState, cleanState, userId)
       : []
 
-    // No content changes: update cachedState only (saves UI-state like
-    // navigation position without creating a new version). No version bump,
-    // no race risk — cachedState UI-state only, overwrite is acceptable.
-    // Gated on !forceNewVersion (not !changeDescription): a changeDescription
-    // alone must NOT mint an empty version row — that is unbounded, so an
-    // explicit empty checkpoint must go through forceNewVersion, which is
-    // owner-gated above.
-    if (previousState && edits.length === 0 && !forceNewVersion) {
-      await db
-        .update(assessmentInstances)
-        .set({ cachedState: cleanState, updatedAt: new Date() })
-        .where(eq(assessmentInstances.id, assessmentId))
-      return assessment
-    }
-
     // Check if we can consolidate into the latest version (same user, < 15 min, no special flags)
     const CONSOLIDATION_WINDOW_MS = 15 * 60 * 1000
     const [lastVersion] = await db
@@ -190,10 +184,32 @@ export async function assessmentRoutes(app: FastifyInstance) {
 
     const nextVersion = assessment.currentVersion + 1
 
-    // Single transaction with the optimistic-lock check in the UPDATE's
-    // WHERE-clause (currentVersion = expectedVersion): this both closes the
-    // simultaneous-save race and prevents orphan version/edit rows.
     try {
+      // No content changes: update cachedState only (saves UI-state like
+      // navigation position without creating a new version). No version bump.
+      // The revision is still checked in the UPDATE: this state was compared
+      // with a read from before the row lock, and a save that landed since
+      // must not be replaced by it.
+      // Gated on !forceNewVersion (not !changeDescription): a changeDescription
+      // alone must NOT mint an empty version row. That is unbounded, so an
+      // explicit empty checkpoint must go through forceNewVersion, which is
+      // owner-gated above.
+      if (previousState && edits.length === 0 && !forceNewVersion) {
+        const unchanged = await db
+          .update(assessmentInstances)
+          .set({ cachedState: cleanState, updatedAt: new Date() })
+          .where(and(
+            eq(assessmentInstances.id, assessmentId),
+            eq(assessmentInstances.currentVersion, expectedVersion),
+          ))
+          .returning({ id: assessmentInstances.id })
+        if (unchanged.length === 0) throw new OptimisticLockError()
+        return assessment
+      }
+
+      // Single transaction with the optimistic-lock check in the UPDATE's
+      // WHERE-clause (currentVersion = expectedVersion): this both closes the
+      // simultaneous-save race and prevents orphan version/edit rows.
       const updated = await db.transaction(async (tx) => {
         // Conditional UPDATE first: it gates the version/edit writes below.
         const updateData: Record<string, unknown> = {

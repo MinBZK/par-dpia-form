@@ -38,6 +38,56 @@ Tests draaien tegen een echte Postgres. Zet `TEST_DATABASE_URL`, of laat de defa
 
 Ongeldige/ontbrekende waarden vallen veilig terug op de default.
 
+## Wijzigingsregels en herbouwen
+
+**Opslaan zonder wijziging.** Een opslag zonder wijzigingsregels bewaart de inhoud die hij
+meekrijgt en hoogt de revisieteller (`current_version`) niet op. Ook deze opslag toetst
+`expectedVersion` en geeft een 409 als iemand intussen heeft opgeslagen.
+
+**Een antwoord dat twee keer in de gegevens staat.** Een antwoord uit een rij kan op meer
+dan één plek staan: in zijn rij en onder een losse sleutel (`2.1.1[0]`), of in de rijen
+van twee groepen. De server leest dan de rij vóór de losse sleutel, en van twee groepen
+de groep met de langste sleutel (bij gelijke lengte de laatste op alfabet). Bij opslaan
+en aanmaken bewaart hij alleen die ene kopie en schrijft hij een logregel
+`Assessment state held an answer more than once` (bij aanmaken
+`Initial assessment state held an answer more than once`), met het aantal weggelaten
+kopieën (`repeated`) en de plek van de eerste twintig (`places`), zonder het antwoord. Er
+komt geen 400, want de versiegeschiedenis stuurt zo'n dubbel antwoord als iemand één
+antwoord herstelt nadat een hele versie is hersteld. De wijzigingsregels lezen de
+gegevens via één functie, `answersById` in `src/utils/answersById.ts`.
+De editor leest op dezelfde manier (`flattenGroupedAnswers` in assessment-core).
+`test/answersByIdConformance.test.ts` bewaakt dat die twee gelijk blijven.
+
+**De wijzigingsregels van een opslag naspelen.** Een rij die erbij komt of weggaat, krijgt
+één wijzigingsregel met de antwoorden van die rij. Het herbouwen van een versie speelt de
+regels van één opslag in een vaste volgorde af: eerst de rijen die weggingen, dan de
+rijen die erbij kwamen, dan de losse antwoorden. Wisselt een antwoord bij een opslag van
+plek, van een rij naar een losse sleutel of naar een andere groep, dan krijgt het daarom
+een eigen wijzigingsregel naast die van de rij.
+
+Staat onder een sleutel eerst een gewoon antwoord en daarna een lijst met rijen, of
+andersom, dan krijgt het antwoord dat verdwijnt of verschijnt een eigen wijzigingsregel
+naast de regels van de rijen. Dat komt voor als een vraag een herhaalbare groep is
+geworden nadat hij was beantwoord. Rijen met hetzelfde nummer leest de vergelijking als
+één rij, waarin een later antwoord een eerder vervangt.
+
+De vergelijking van twee waarden let niet op de volgorde van hun velden: de database geeft
+de velden van een waarde in een eigen volgorde terug. De volgorde in een lijst telt wel.
+
+Het naspelen begint met één kopie van elk antwoord: de kopie die `answersById` aanwijst.
+Een rij of een groep kan verdwijnen zonder wijzigingsregel voor een antwoord dat erin
+stond. Dat antwoord verhuist dan naar een losse sleutel, en een kopie die niet telde, mag
+daarna niet het antwoord worden.
+
+Onder de sleutel van een antwoord uit een rij (`2.1.1[1]`) kan ook een lijst met rijen
+staan. Die rijen zijn dan een eigen groep. Een wijzigingsregel die de sleutel leegmaakt,
+haalt het antwoord weg en laat de rijen staan.
+
+Geschiedenis van vóór deze release kan één antwoord in één opslag twee keer noemen: in de
+rij die erbij kwam, en als losse sleutel die leeg werd. Het naspelen herkent de regels
+van één opslag aan hun versie en hun tijdstip. Binnen één opslag haalt een sleutel die
+leeg werd geen antwoord weg dat dezelfde opslag een waarde gaf.
+
 ## Schalen en de connectie-limiet
 
 De gedeelde RIG-Postgres (`rig-db`) staat op `max_connections: 200` met

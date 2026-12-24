@@ -9,7 +9,8 @@ import type { FastifyInstance } from 'fastify'
 import { buildApp } from '../../src/app.js'
 import { db } from '../../src/db/connection.js'
 import { assessmentVersions, assessmentEdits, assessmentInstances } from '../../src/db/schema.js'
-import { eq } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
+import postgres from 'postgres'
 import { getJwks } from '../helpers/testContext.js'
 import { truncateAll } from '../helpers/testDb.js'
 import { createUser, createProject, addMember, createAssessment, type SeededUser } from '../helpers/fixtures.js'
@@ -230,6 +231,78 @@ describe('PUT /assessments/:id — optimistic locking (issue #50)', () => {
       .from(assessmentInstances)
       .where(eq(assessmentInstances.id, assessment.id))
     expect(inst.currentVersion).toBe(3)
+  })
+
+  // A save that changes no answer stores the state it carries and leaves the
+  // revision alone. It reads the stored state first and takes the row lock
+  // later, so a colleague's save can land in between.
+  describe('a save without content changes', () => {
+    const start = { '0.1': { value: 'Start', lastEditedAt: '2026-01-01T00:00:00Z' } }
+
+    it('stores its state on the current revision without raising it', async () => {
+      const user = await createUser()
+      const { assessment } = await seed(user)
+
+      const res = await app.inject({
+        method: 'PUT',
+        url: `/api/v1/assessments/${assessment.id}`,
+        headers: authHeader(await tokenFor(user)),
+        payload: { state: { ...makeState(URN, start), metadata: { createdAt: '2026-02-02T00:00:00Z', urn: URN } }, expectedVersion: 1 },
+      })
+
+      expect(res.statusCode).toBe(200)
+      expect(res.json().currentVersion).toBe(1)
+      const [inst] = await db
+        .select({ currentVersion: assessmentInstances.currentVersion, cachedState: assessmentInstances.cachedState })
+        .from(assessmentInstances)
+        .where(eq(assessmentInstances.id, assessment.id))
+      expect(inst.currentVersion).toBe(1)
+      expect((inst.cachedState as any).metadata.createdAt).toBe('2026-02-02T00:00:00Z')
+    })
+
+    it('is refused when a colleague saved while it waited for the row', async () => {
+      const user = await createUser()
+      const { assessment } = await seed(user)
+      const headers = authHeader(await tokenFor(user))
+      const fromColleague = makeState(URN, { '0.1': { value: 'Van de collega', lastEditedAt: '2026-01-05T00:00:00Z' } })
+
+      const holder = postgres(process.env.DATABASE_SERVER_FULL!, { max: 1 })
+      try {
+        // Wrapped in an object: a promise returned as it is would be awaited
+        // before the commit, and the save waits for that commit.
+        const { pending } = await holder.begin(async (lock) => {
+          await lock`select 1 from assessment_instances where id = ${assessment.id} for update`
+          const request = app.inject({
+            method: 'PUT',
+            url: `/api/v1/assessments/${assessment.id}`,
+            headers,
+            payload: { state: makeState(URN, start), expectedVersion: 1 },
+          }).then(res => res)
+          await expect.poll(async () => {
+            const [{ waiting }] = await db.execute<{ waiting: number }>(
+              sql`select count(*)::int as waiting from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`,
+            )
+            return waiting
+          }, { timeout: 10_000 }).toBe(1)
+          await lock`update assessment_instances set cached_state = ${lock.json(fromColleague)}, current_version = 2 where id = ${assessment.id}`
+          return { pending: request }
+        })
+
+        const res = await pending
+        expect(res.statusCode).toBe(409)
+        expect(res.headers['content-type']).toContain('application/problem+json')
+        expect(res.json().currentVersion).toBe(2)
+      } finally {
+        await holder.end()
+      }
+
+      const [inst] = await db
+        .select({ currentVersion: assessmentInstances.currentVersion, cachedState: assessmentInstances.cachedState })
+        .from(assessmentInstances)
+        .where(eq(assessmentInstances.id, assessment.id))
+      expect(inst.currentVersion).toBe(2)
+      expect(inst.cachedState).toEqual(fromColleague)
+    })
   })
 
   it('non-lock DB error during save propagates as 500 and rolls back (re-throw branch)', async () => {
