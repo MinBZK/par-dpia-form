@@ -1,10 +1,10 @@
 import type { TextChange } from './types.js'
 
-const isHigh = (unit: number): boolean => unit >= 0xd800 && unit <= 0xdbff
-const isLow = (unit: number): boolean => unit >= 0xdc00 && unit <= 0xdfff
+export const isHigh = (unit: number): boolean => unit >= 0xd800 && unit <= 0xdbff
+export const isLow = (unit: number): boolean => unit >= 0xdc00 && unit <= 0xdfff
 
 // Whether `at` falls between the two halves of a surrogate pair.
-const splitsPair = (text: string, at: number): boolean =>
+export const splitsPair = (text: string, at: number): boolean =>
   at > 0 && at < text.length && isHigh(text.charCodeAt(at - 1)) && isLow(text.charCodeAt(at))
 
 /**

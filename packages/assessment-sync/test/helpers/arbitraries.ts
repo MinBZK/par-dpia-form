@@ -18,6 +18,12 @@ export const text: fc.Arbitrary<string> = fc.oneof(
   fc.constantFrom('', 'ja', 'nee', 'a😀b', 'x\ny', '**vet** en _cursief_', 'e\u0301', '👨‍👩‍👧', '😀😁', ' spaties '),
 )
 
+const pieces = (units: string[], maxLength: number): fc.Arbitrary<string> =>
+  fc.array(fc.constantFrom(...units), { maxLength }).map((units) => units.join(''))
+
+/** Text with few different characters: many places where one edit could be another. */
+export const repetitive = pieces(['a', 'b', ' ', '\n', '\n\n', '- ', '1. ', '2. ', '😀', '😁', '👍🏽'], 14)
+
 const image = fc.record(
   { data: fc.constantFrom('data:image/png;base64,AAAA', 'data:image/webp;base64,BBBB'), title: text, source: text },
   { requiredKeys: ['data'] },
