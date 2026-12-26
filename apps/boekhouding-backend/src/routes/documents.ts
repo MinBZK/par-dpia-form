@@ -22,6 +22,8 @@ const REFUSALS: Record<RefusalReason, { status: number; title: string; detail: s
   lineage: { status: 409, title: 'Conflict', detail: 'Het document is opnieuw opgebouwd. Open het opnieuw.' },
   reload: { status: 409, title: 'Conflict', detail: 'Deze pagina hoort bij een andere versie van de invulhulp. Laad de pagina opnieuw.' },
   'document-unavailable': { status: 409, title: 'Conflict', detail: 'Voor dit assessment is er geen document. Sla de antwoorden op de gewone manier op.' },
+  'client-id': { status: 409, title: 'Conflict', detail: 'Deze browser schrijft onder het nummer van een ander. Open het document opnieuw.' },
+  'update-refused': { status: 422, title: 'Niet verwerkbaar', detail: 'Het document kan deze wijziging niet opnemen. Er is niets van opgeslagen.' },
 }
 
 const REASON_DOC = 'Een weigering heeft in `reason` een vast woord voor de oorzaak.'

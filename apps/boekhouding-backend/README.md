@@ -616,6 +616,7 @@ UPDATE assessment_documents
 SET state = '\x0000', generation = generation + 1, lineage = gen_random_uuid(),
     seq = seq + 1, revision = 0, updated_at = now()
 WHERE state <> '\x0000';
+DELETE FROM assessment_document_clients;
 ```
 
 `\x0000` is een document zonder inhoud. De eerstvolgende opslag met documenten aan vult het
@@ -839,6 +840,20 @@ verder.
 |---|---|---|
 | `MAX_CLIENT_IDS` | 10.000 | De client-id's in het document. Elke keer dat iemand een pagina opent en er iets in schrijft, komt er een bij |
 | `MAX_PIECES` | 100.000 | De stukjes waaruit het document bestaat, naast die van de inhoud zelf. Een document dat net gemaakt is, heeft er geen |
+
+**Wie onder welk nummer schrijft.** Een pagina die het document opent, krijgt van Yjs een
+willekeurig nummer: haar client-id. Elk teken in het document draagt het nummer van de
+pagina waarin het is getypt. De tabel `assessment_document_clients` zegt bij welke gebruiker
+een nummer hoort, vanaf de eerste wijziging. Van dan af schrijft niemand anders onder dat
+nummer. Er staat niets in over de browser of het apparaat. Eén gebruiker kan per dag in één
+assessment 1000 nieuwe nummers gebruiken (`MAX_NEW_CLIENTS_PER_DAY`). De regels blijven
+zolang het document bestaat: ze verdwijnen met het assessment, en als het document opnieuw
+wordt opgebouwd of leeg wordt gemaakt. Ze verdwijnen ook met de gebruiker, maar die is
+alleen te verwijderen zolang hij niet in een versiegeschiedenis staat. Nummers tot en met
+65.535 zijn van de server.
+
+Elk projectlid haalt het hele document op, ook wie alleen meeleest. Daaruit en uit de
+versiegeschiedenis samen is af te leiden wie wat typte.
 
 Een pod zonder documenten kan iets opslaan terwijl er browsers in het document werken. Dat
 komt bij hen aan na de eerstvolgende opslag of het eerstvolgende openen via een pod met een

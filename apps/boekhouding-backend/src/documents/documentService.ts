@@ -6,6 +6,7 @@ import { compareContent, lockRevision, replaceState, storeContent, type ContentW
 import type { EditRecord } from '../utils/diffStates.js'
 import type { Transaction } from '../utils/versionClosing.js'
 import { stateUrn } from '../utils/versionHash.js'
+import { forgetClients } from './documentClients.js'
 import { emptied, leadState, syncState, type StoredDocument, type SyncOutcome } from './documentCodec.js'
 import { countEditsOutside } from './touchedFields.js'
 
@@ -158,11 +159,13 @@ export async function storeDocument(
         // Behind, also when this save leaves the assessment on the revision it was on.
         .set({ ...empty, ...NEW_LINEAGE, ...NEXT_SEQ, revision: Math.min(stored.revision, revision - 1), updatedAt: sql`now()` })
         .where(eq(assessmentDocuments.assessmentInstanceId, assessmentId))
+      await forgetClients(tx, assessmentId)
     }
     return undefined
   }
   if (outcome.kind === 'rebuilt') {
     log.warn({ assessmentId, reason: outcome.reason, generation: outcome.generation }, 'Document: rebuilt')
+    await forgetClients(tx, assessmentId)
   }
   if (changes) {
     const count = countEditsOutside(stateUrn(state)!, changes, edits)

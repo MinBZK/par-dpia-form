@@ -8,6 +8,7 @@ import {
   projectMembers,
   assessmentInstances,
   assessmentDocuments,
+  assessmentDocumentClients,
   assessmentVersions,
   assessmentEdits,
   assessmentEditAuthors,
@@ -120,6 +121,17 @@ describe('db/schema assessmentDocuments table', () => {
   it('stores the document as bytes', () => {
     const config = getTableConfig(assessmentDocuments)
     expect(config.columns.find((c) => c.name === 'state')?.getSQLType()).toBe('bytea')
+  })
+})
+
+describe('db/schema assessmentDocumentClients table', () => {
+  it('has one user per client id, and goes with the assessment and with the user', () => {
+    const config = getTableConfig(assessmentDocumentClients)
+    expect(config.name).toBe('assessment_document_clients')
+    expect(config.primaryKeys[0].columns.map((c) => c.name)).toEqual(['assessment_instance_id', 'client_id'])
+    expect(config.foreignKeys.map((fk) => fk.onDelete)).toEqual(['cascade', 'cascade'])
+    expect(config.foreignKeys.map((fk) => fk.reference().foreignTable)).toEqual([assessmentInstances, users])
+    expect(config.indexes.map((i) => i.config.name)).toEqual(['assessment_document_clients_user_idx'])
   })
 })
 

@@ -27,6 +27,7 @@ const TABLES = [
   'assessment_edit_authors',
   'assessment_edits',
   'assessment_versions',
+  'assessment_document_clients',
   'assessment_documents',
   'assessment_instances',
   'project_members',

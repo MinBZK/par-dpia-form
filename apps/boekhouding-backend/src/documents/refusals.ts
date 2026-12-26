@@ -9,10 +9,18 @@ export type RefusalReason =
   | 'reload'
   /** There is no document for this assessment, only the ordinary save. */
   | 'document-unavailable'
+  /** The browser writes under the client id of someone else. */
+  | 'client-id'
+  /** The document does not take what the browser sent. */
+  | 'update-refused'
 
 /** Ends the transaction it is thrown in, so nothing of the request is stored. */
 export class DocumentRefusal extends Error {
-  constructor(readonly reason: RefusalReason) {
+  constructor(
+    readonly reason: RefusalReason,
+    /** Which check it did not pass, for the log. Never anything out of the document. */
+    readonly check?: string,
+  ) {
     super(reason)
     this.name = 'DocumentRefusal'
   }
