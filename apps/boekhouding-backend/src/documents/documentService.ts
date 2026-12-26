@@ -21,6 +21,11 @@ interface DocumentWrite {
   log: Pick<FastifyBaseLogger, 'info' | 'warn'>
 }
 
+// For bytes that do not go on from the stored ones: a copy of those cannot take
+// what comes after.
+const NEW_LINEAGE = { lineage: sql`gen_random_uuid()` }
+const NEXT_SEQ = { seq: sql`${assessmentDocuments.seq} + 1` }
+
 /**
  * Makes the stored document of an assessment hold the state that is being
  * saved. The only code that writes a document.
@@ -59,7 +64,7 @@ export async function writeDocument(
       await tx
         .update(assessmentDocuments)
         // Behind, also when this save leaves the assessment on the revision it was on.
-        .set({ ...empty, revision: Math.min(stored.revision, revision - 1), updatedAt: sql`now()` })
+        .set({ ...empty, ...NEW_LINEAGE, ...NEXT_SEQ, revision: Math.min(stored.revision, revision - 1), updatedAt: sql`now()` })
         .where(eq(assessmentDocuments.assessmentInstanceId, assessmentId))
     }
     return outcome
@@ -79,7 +84,11 @@ export async function writeDocument(
   } else if (outcome.kind !== 'unchanged' || stored.revision !== revision) {
     await tx
       .update(assessmentDocuments)
-      .set({ ...(outcome.kind === 'unchanged' ? { revision } : row), updatedAt: sql`now()` })
+      .set({
+        ...(outcome.kind === 'unchanged' ? { revision } : { ...row, ...NEXT_SEQ }),
+        ...(outcome.kind === 'rebuilt' && NEW_LINEAGE),
+        updatedAt: sql`now()`,
+      })
       .where(eq(assessmentDocuments.assessmentInstanceId, assessmentId))
   }
   return outcome

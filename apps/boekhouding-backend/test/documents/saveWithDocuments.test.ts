@@ -204,10 +204,12 @@ describe('with documents on', () => {
     const id = await create(on, start)
     await save(on, id, stateOf({ '1.1': answer('Naam: Kluisnummer') }))
     await save(off, id, stateOf({ '1.1': answer('Naam: ') }))
+    const [before] = await db.select().from(assessmentDocuments)
 
     await db.execute(query)
     const emptied = await db.select().from(assessmentDocuments)
-    expect(emptied).toMatchObject([{ generation: 2, revision: 0 }])
+    expect(emptied).toMatchObject([{ generation: 2, revision: 0, seq: 1 }])
+    expect(emptied[0].lineage).not.toBe(before.lineage)
     expect([...emptied[0].state]).toEqual([...Y.encodeStateAsUpdate(new Y.Doc())])
     await db.execute(query)
     expect(await db.select().from(assessmentDocuments)).toEqual(emptied)

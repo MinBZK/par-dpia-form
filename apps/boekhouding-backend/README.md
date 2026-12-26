@@ -561,7 +561,8 @@ geen rijen, maar gebruik deze query:
 
 ```sql
 UPDATE assessment_documents
-SET state = '\x0000', generation = generation + 1, revision = 0, updated_at = now()
+SET state = '\x0000', generation = generation + 1, lineage = gen_random_uuid(),
+    seq = seq + 1, revision = 0, updated_at = now()
 WHERE state <> '\x0000';
 ```
 
@@ -575,7 +576,12 @@ Er is één rij per assessment, in `assessment_documents`. Ze verdwijnt met het 
 | `state` | Het hele document (`Y.encodeStateAsUpdate`). Elke schrijfactie vervangt het |
 | `revision` | De revisieteller waar deze inhoud bij hoort. Wijkt ze af van `current_version`, dan loopt het document achter. Is ze gelijk, dan bewijst dat niet dat het bij is: niet elke opslag verhoogt `current_version` |
 | `generation` | Begint op 1. Gaat één omhoog bij elke herbouw, en als het document leeg wordt gemaakt: met de query hierboven, of omdat geen document de state aankan. Gaat nooit omlaag |
+| `lineage` | Een willekeurig id voor de reeks bytes. Het document krijgt een nieuw id bij het ontstaan, bij elke herbouw en als het leeg wordt gemaakt. Een kopie met een ander id kan niet verder op deze bytes. Anders dan een generatie komt een `lineage` nooit bij twee documenten voor |
+| `seq` | Begint op 0 en gaat één omhoog bij elke wijziging van `state` |
 | `layout` | De versie van de indeling (`LAYOUT_VERSION`) waarmee het document gemaakt is |
+
+Migratie 0007 voegt `lineage` en `seq` toe en herschrijft daarvoor de hele tabel. Rol haar
+uit terwijl documenten uit staan of er nog weinig zijn.
 
 **Schrijven.** `writeDocument` (`src/documents/documentService.ts`) is de enige code die
 een document schrijft. De aanroeper houdt de rij-lock op het assessment vast en geeft de
@@ -610,8 +616,15 @@ twee zonder foutmelding samen.
 
 Een teruggezette back-up van de database doet hetzelfde. Elk document staat dan op een
 eerder punt van zijn generatie, en een document dat er toen nog niet was begint opnieuw.
-Zolang geen browser een kopie heeft, kan dat geen kwaad. Code die documenten gaat uitdelen
-moet kopieën van vóór het terugzetten weigeren.
+Zolang geen browser een kopie heeft, kan dat geen kwaad. Geef na het terugzetten elk
+document een nieuwe `lineage`, voordat er weer verkeer op de database komt:
+
+```sql
+UPDATE assessment_documents SET lineage = gen_random_uuid();
+```
+
+Code die documenten gaat uitdelen herkent een kopie van vóór het terugzetten daaraan, en
+weigert haar.
 
 **Een opslag mislukt nooit op het document.** Kan ook een nieuw document de state niet
 aan, dan slaat de server de state op zonder document. Dat gebeurt ook bij meer dan 2000

@@ -50,6 +50,13 @@
       "when": 1798124422361,
       "tag": "0006_ancient_pixie",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798288951869,
+      "tag": "0007_petite_landau",
+      "breakpoints": true
     }
   ]
 }

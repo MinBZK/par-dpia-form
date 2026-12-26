@@ -23,10 +23,10 @@ const insert = () => db.insert(assessmentDocuments).values({ assessmentInstanceI
 const rows = () => db.select().from(assessmentDocuments)
 
 describe('assessment_documents', () => {
-  it('gives the bytes back as they went in, on generation 1', async () => {
+  it('gives the bytes back as they went in, on generation 1 and seq 0', async () => {
     await insert()
     const [row] = await rows()
-    expect(row).toMatchObject({ assessmentInstanceId, generation: 1, layout: 1, revision: 2 })
+    expect(row).toMatchObject({ assessmentInstanceId, generation: 1, layout: 1, revision: 2, seq: 0 })
     expect(row.state).toBeInstanceOf(Uint8Array)
     expect([...row.state]).toEqual([...state])
   })
@@ -50,14 +50,33 @@ describe('the migrations', () => {
   const folder = new URL('../../drizzle/', import.meta.url)
   const files = readdirSync(folder).filter(name => name.endsWith('.sql'))
 
-  it('that adds the table can run again on a database that has it', async () => {
-    await insert()
-    const before = await rows()
-    const file = files.find(name => name.startsWith('0006_'))!
+  const run = async (number: string) => {
+    const file = files.find(name => name.startsWith(`${number}_`))!
     for (const statement of readFileSync(new URL(file, folder), 'utf-8').split('--> statement-breakpoint')) {
       await db.execute(sql.raw(statement))
     }
+  }
+
+  it.each([
+    ['adds the table', '0006'],
+    ['adds the lineage and the counter', '0007'],
+  ])('that %s can run again on a database that has it', async (_name, number) => {
+    await insert()
+    const before = await rows()
+    await run(number)
     expect(await rows()).toEqual(before)
+  })
+
+  it('that adds the lineage gives every document that is there one of its own', async () => {
+    await insert()
+    const other = await createAssessment(projectId, (await createUser()).id)
+    await db.insert(assessmentDocuments).values({ assessmentInstanceId: other.id, layout: 1, revision: 2, state })
+    await db.execute(sql`ALTER TABLE assessment_documents DROP COLUMN lineage, DROP COLUMN seq`)
+    await run('0007')
+
+    const after = await rows()
+    expect(after.map(row => row.seq)).toEqual([0, 0])
+    expect(new Set(after.map(row => row.lineage)).size).toBe(2)
   })
 
   // The tables are found through the search path, which a prefix would bypass.
