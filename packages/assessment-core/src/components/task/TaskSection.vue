@@ -13,6 +13,7 @@ import '@nldd/design-system/title'
 import { FormType } from '../../models/dpia'
 import { getPlainTextWithoutDefinitions } from '../../utils/stripHtml'
 import { tidyDescriptionHtml } from '../../utils/descriptionHtml'
+import { useAddRow } from '../../composables/useAddRow'
 import { useTaskDependencies } from '../../composables/useTaskDependencies'
 import { type FlatTask, taskIsOfTaskType, useTaskStore } from '../../stores/tasks'
 import { computed, inject, ref } from 'vue'
@@ -31,6 +32,7 @@ const readonly = inject(CONTENT_READONLY_KEY, ref(false))
 const headingLevel = inject(HEADING_LEVEL_KEY, ref<1 | 2>(1))
 
 const { shouldShowTask, canUserCreateInstances, hasSourceTaskValues, getDependencySourceTaskId } = useTaskDependencies()
+const { addRow, isWaitingForRow } = useAddRow()
 
 const task = computed<FlatTask>(() => taskStore.taskById(props.taskId))
 
@@ -204,13 +206,13 @@ function handleAddRepeatableTask(childId: string) {
       throw new Error(`Root task ${props.taskId} should have exactly one instance`)
     }
     const rootInstanceId = instanceIds[0]
-    taskStore.addRepeatableTaskInstance(childId, rootInstanceId)
+    return addRow(childId, rootInstanceId)
   } catch (error) {
     console.error(`Failed to add repeatable task with TaskId ${props.taskId}: ${error}`)
     console.warn(
       'Could not properly create a new item because parent item is ambigious. The resulting form structure may be invalid.',
     )
-    taskStore.addRepeatableTaskInstance(childId)
+    return addRow(childId)
   }
 }
 
@@ -318,6 +320,7 @@ function shouldSkipTask(taskId: string): boolean {
               <nldd-container padding="16">
                 <nldd-button appearance="secondary" start-icon="plus"
                   :text="`Voeg extra ${taskStore.taskById(group.id).item_name || getPlainTextWithoutDefinitions(taskStore.taskById(group.id).task.toLowerCase())} toe`"
+                  :loading="isWaitingForRow(group.id, taskId) || undefined" loading-text="Aan het toevoegen"
                   @click="handleAddRepeatableTask(group.id)"></nldd-button>
               </nldd-container>
             </nldd-box>

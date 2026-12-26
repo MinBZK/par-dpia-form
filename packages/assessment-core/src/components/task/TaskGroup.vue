@@ -7,6 +7,7 @@ import '@nldd/design-system/button'
 import '@nldd/design-system/container'
 import '@nldd/design-system/spacer'
 import { getPlainTextWithoutDefinitions } from '../../utils/stripHtml'
+import { useAddRow } from '../../composables/useAddRow'
 import { useTaskDependencies } from '../../composables/useTaskDependencies'
 import { useTaskStore, type FlatTask, type TaskInstance } from '../../stores/tasks'
 import { useAnswerStore } from '../../stores/answers'
@@ -29,6 +30,7 @@ const readonly = inject(CONTENT_READONLY_KEY, ref(false))
 const taskStore = useTaskStore()
 const answerStore = useAnswerStore()
 const { shouldShowTask, canUserCreateInstances, syncInstances} = useTaskDependencies()
+const { addRow, isWaitingForRow } = useAddRow()
 const task = computed<FlatTask>(() => taskStore.taskById(props.taskId))
 const isRepeatable = computed(() => task.value.repeatable === true)
 
@@ -215,7 +217,8 @@ const cancelPendingDelete = () => {
               <template v-if="canEditInstances(childId)">
                 <nldd-button :id="addButtonId(childId)" appearance="secondary" start-icon="plus"
                   :text="`Voeg extra ${taskStore.taskById(childId).item_name || getPlainTextWithoutDefinitions(taskStore.taskById(childId).task.toLowerCase())} toe`"
-                  @click="taskStore.addRepeatableTaskInstance(childId, instanceId)"></nldd-button>
+                  :loading="isWaitingForRow(childId, instanceId) || undefined" loading-text="Aan het toevoegen"
+                  @click="addRow(childId, instanceId)"></nldd-button>
                 <nldd-spacer size="16"></nldd-spacer>
               </template>
             </template>
@@ -251,7 +254,8 @@ const cancelPendingDelete = () => {
                 <nldd-container padding="16">
                   <nldd-button appearance="secondary" start-icon="plus"
                     :text="`Voeg extra ${taskStore.taskById(childId).item_name || getPlainTextWithoutDefinitions(taskStore.taskById(childId).task.toLowerCase())} toe`"
-                    @click="taskStore.addRepeatableTaskInstance(childId, instanceId)"></nldd-button>
+                    :loading="isWaitingForRow(childId, instanceId) || undefined" loading-text="Aan het toevoegen"
+                    @click="addRow(childId, instanceId)"></nldd-button>
                 </nldd-container>
               </nldd-box>
             </template>

@@ -46,6 +46,22 @@ export interface HostWrites {
   // answer. Called while the question is on screen without an answer in the store,
   // in every open form, and again for each other value.
   prefill?: (instanceId: string, value: string) => void
+  // Gives the number of a new row, or null when there is none to be. A rejection
+  // counts as null, and the host tells the user why in both cases. The add button
+  // is busy until the answer, also for a user who leaves the step and comes back.
+  // `parentInstanceId` is what the row goes in, for a nested row its parent row.
+  // The number has to be free in the whole form. The new row hands it on to the
+  // first row of each repeatable question in it, to the rows that follow it
+  // elsewhere and to the first rows in those. Where it is taken in there, the form
+  // makes up another one, which can meet that of a colleague.
+  requestRow?: (taskId: string, parentInstanceId?: string) => Promise<number | null>
+  // Asked after the changes of one tick, for all of them together: true as soon
+  // as one was made here, false when none was. With false the form makes and
+  // removes no rows that follow the rows of another question, because they come in
+  // with the change itself. For a row that `requestRow` gives nobody else does
+  // that. So the row comes in after that answer, where the form adds it, or this
+  // is true when it comes in before.
+  isOwnChange?: () => boolean
 }
 
 export const HOST_WRITES_KEY: InjectionKey<HostWrites> = Symbol('hostWrites')
