@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { useTaskStore } from '../../src/stores/tasks'
 import { useAnswerStore } from '../../src/stores/answers'
+import { useSchemaStore } from '../../src/stores/schemas'
 import { applyStateToStores, rebuildRepeatableInstances } from '../../src/utils/applyState'
 import type { AssessmentState, GroupedAnswerValue } from '../../src/models/assessmentState'
 import { FormType, type Task } from '../../src/models/dpia'
@@ -68,6 +69,30 @@ describe('applyStateToStores', () => {
 
       expect(taskStore.completedRootTaskIds.dpia).toEqual(new Set(['5']))
     })
+  })
+
+  it('puts the pre-scan of a DPIA in the stores of the pre-scan', () => {
+    useSchemaStore().init({
+      preScan: {
+        name: 'Pre-scan', urn: 'urn:nl:prescan', version: '2.0', description: '',
+        tasks: [{ id: '0', task: 'Inleiding', type: ['task_group'], tasks: [{ id: '0.2', task: 'Naam', type: ['open_text'] }] }],
+      },
+      dpia: null,
+      iama: null,
+    })
+    taskStore.setActiveNamespace(FormType.DPIA)
+    answerStore.setActiveNamespace(FormType.DPIA)
+
+    applyStateToStores({
+      metadata: { createdAt: '2024-01-01' },
+      answers: { '1.1': { value: 'van de DPIA', lastEditedAt: '2024-01-01' } },
+      _prescanAnswers: { '0.2': { value: 'van de pre-scan', lastEditedAt: '2024-01-01' } },
+    }, taskStore, answerStore)
+
+    expect(Object.keys(answerStore.answers.dpia)).toEqual(['1.1'])
+    expect(Object.keys(answerStore.answers.prescan)).toEqual(['0.2'])
+    expect(taskStore.getInstanceIdsForTaskFromNamespace(FormType.PRE_SCAN, '0.2')).toEqual(['0.2'])
+    expect([taskStore.activeNamespace, answerStore.activeNamespace]).toEqual([FormType.DPIA, FormType.DPIA])
   })
 
   describe('answers branch (state.answers || {} and Object.keys length)', () => {

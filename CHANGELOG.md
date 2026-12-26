@@ -15,6 +15,14 @@ build) staan kort onder "Onder de motorkap".
 
 ## [Unreleased]
 
+### Opgelost
+
+* Upload je een pre-scan op de startpagina van de DPIA, dan neemt de DPIA de
+  antwoorden weer over, ook als je later in dezelfde browser verdergaat. Eerst
+  kwamen ze ongezien in de DPIA terecht en stonden stappen op afgerond die je
+  nog moest invullen. De startpagina van de pre-scan weigert nu een DPIA, en de
+  samenwerkomgeving leest ook oudere pre-scan- en IAMA-bestanden in.
+
 ### Onder de motorkap
 
 * De tests en builds in CI draaien nu op dezelfde Node-versie (26) als

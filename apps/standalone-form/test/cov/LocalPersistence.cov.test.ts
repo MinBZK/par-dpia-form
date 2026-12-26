@@ -329,6 +329,75 @@ describe('createLocalPersistence — applyAppState', () => {
   })
 })
 
+describe('createLocalPersistence: the pre-scan a DPIA was started from', () => {
+  const at = '2026-01-01T00:00:00Z'
+  const preScan = { '0.2': { value: 'Uit de pre-scan', lastEditedAt: at } }
+  const answers = { '1.1': { value: 'Uit de DPIA', lastEditedAt: at } }
+  const stored = (ns: FormType) => JSON.parse(localStorage.getItem(storageKey(ns)) as string)
+
+  beforeEach(() => {
+    stubUrns()
+    vi.spyOn(useSchemaStore(), 'getSchema').mockReturnValue({
+      tasks: [{ id: '0', task: 'Inleiding', type: ['task_group'], tasks: [] }],
+    } as never)
+  })
+
+  it('is saved and loaded with the DPIA, also after another form was open', () => {
+    const provider = createLocalPersistence()
+    provider.applyAppState({ metadata: { createdAt: at }, answers, _prescanAnswers: preScan })
+    expect(useAnswerStore().answers[FormType.PRE_SCAN]).toEqual(preScan)
+
+    useTaskStore().setActiveNamespace(FormType.IAMA)
+    provider.applyAppState({ metadata: { createdAt: at }, answers: {} })
+    provider.saveAppState()
+    expect(stored(FormType.IAMA)).not.toHaveProperty('_prescanAnswers')
+
+    useTaskStore().setActiveNamespace(FormType.DPIA)
+    provider.saveAppState()
+    expect(stored(FormType.DPIA)._prescanAnswers).toEqual(preScan)
+    expect(createLocalPersistence().loadAppState()).toMatchObject({ answers, _prescanAnswers: preScan })
+  })
+
+  it('counts as something to continue with, unless it is empty', () => {
+    const provider = createLocalPersistence()
+    const save = (_prescanAnswers: object) =>
+      localStorage.setItem(storageKey(FormType.DPIA), JSON.stringify({ metadata: { createdAt: at }, answers: {}, _prescanAnswers }))
+
+    save(preScan)
+    expect(provider.hasSavedState(FormType.DPIA)).toBe(true)
+    expect(provider.loadAppState()).toMatchObject({ answers: {}, _prescanAnswers: preScan })
+    save({})
+    expect(provider.hasSavedState(FormType.DPIA)).toBe(false)
+    expect(provider.loadAppState()).toBeNull()
+  })
+
+  it('makes room for the own pre-scan of the user, which is never dropped itself', () => {
+    const provider = createLocalPersistence()
+    provider.applyAppState({ metadata: { createdAt: at }, answers, _prescanAnswers: preScan })
+    provider.dropPreScanOfDpia()
+    expect(useAnswerStore().answers[FormType.PRE_SCAN]).toEqual({})
+
+    const own = { '0.2': { value: 'Een eigen pre-scan', lastEditedAt: at } }
+    useAnswerStore().answers[FormType.PRE_SCAN] = own
+    provider.dropPreScanOfDpia()
+    provider.clearSavedState(FormType.DPIA)
+    expect(useAnswerStore().answers[FormType.PRE_SCAN]).toEqual(own)
+  })
+
+  it('goes when the DPIA is cleared, and only then', () => {
+    const provider = createLocalPersistence()
+    provider.applyAppState({ metadata: { createdAt: at }, answers, _prescanAnswers: preScan })
+
+    provider.clearSavedState(FormType.IAMA)
+    expect(useAnswerStore().answers[FormType.PRE_SCAN]).toEqual(preScan)
+
+    provider.clearSavedState(FormType.DPIA)
+    expect(useAnswerStore().answers[FormType.PRE_SCAN]).toEqual({})
+    provider.saveAppState()
+    expect(stored(FormType.DPIA)).not.toHaveProperty('_prescanAnswers')
+  })
+})
+
 describe('createLocalPersistence — clearSavedState', () => {
   it('clears the active namespace when no argument is given', () => {
     localStorage.setItem(storageKey(FormType.DPIA), '{}')
