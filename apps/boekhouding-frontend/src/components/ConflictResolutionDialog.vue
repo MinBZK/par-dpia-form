@@ -63,6 +63,7 @@ function handleResolve() {
     text="Bewerkingsconflict"
     @close="onClose"
   >
+    <nldd-button slot="actions" appearance="primary" text="Toepassen" @click="handleResolve"></nldd-button>
     <div>
       <p>
         Een andere gebruiker heeft dezelfde velden gewijzigd.
@@ -116,6 +117,5 @@ function handleResolve() {
         </div>
       </nldd-form-section>
     </div>
-    <nldd-button slot="actions" appearance="primary" text="Toepassen" @click="handleResolve"></nldd-button>
   </nldd-modal-dialog>
 </template>

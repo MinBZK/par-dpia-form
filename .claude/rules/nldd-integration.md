@@ -71,6 +71,17 @@ ook voor een screenreader, want `nldd-form-field` zet dan geen
 in `custom-elements.json` (het is geen property), maar `nldd-form-field` leest
 het wel degelijk uit het DOM-attribuut.
 
+## Dialoogknoppen eerst in de bron
+
+In `nldd-modal-dialog`, `nldd-inline-dialog` en `nldd-banner` komen de
+`slot="actions"`-knoppen **vóór** de inhoud. De interne `nldd-button-group`
+verbergt `::slotted(:nth-child(n + 4))`, en `:nth-child` telt ook de inhoud van
+het default slot mee. Drie inhoudselementen vóór de knoppen en ze zijn weg,
+zonder waarschuwing ([NLDD #558](https://github.com/NederlandseDigitaleDienst/design-system/issues/558)).
+De knoppen landen in hun eigen slot, dus op het scherm en voor toetsenbord en
+screenreader verandert de volgorde niet. `pnpm check:dialog-actions` dwingt
+dit af in CI. Is #558 opgelost, dan kan die controle weg.
+
 ## Gebruik wat het DS al heeft
 
 Voor je eigen CSS schrijft: bestaat er een component voor?
