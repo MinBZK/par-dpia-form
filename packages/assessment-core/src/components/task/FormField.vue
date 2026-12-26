@@ -10,7 +10,8 @@ import ReferenceSuggestions from '../ReferenceSuggestions.vue'
 import ImageField from './ImageField.vue'
 import OpenTextToolbar from './OpenTextToolbar.vue'
 import { getPlainTextWithoutDefinitions } from '../../utils/stripHtml'
-import { ANSWER_QUESTION_KEY, CONTENT_READONLY_KEY, FIELD_PRESENCE_KEY, type PresentPerson } from '../../injectionKeys'
+import { ANSWER_QUESTION_KEY, CONTENT_READONLY_KEY, FIELD_PRESENCE_KEY, HOST_WRITES_KEY, type PresentPerson } from '../../injectionKeys'
+import type { NLDDTextEditor } from '@nldd/design-system/text-editor'
 import { computed, inject, ref, watch } from 'vue'
 import '@nldd/design-system/container'
 import '@nldd/design-system/text'
@@ -62,6 +63,7 @@ const focusListeners = presence
 
 const answerStore = useAnswerStore()
 const answerQuestion = inject(ANSWER_QUESTION_KEY, answerStore.setAnswer)
+const { bindText } = inject(HOST_WRITES_KEY, {})
 const taskStore = useTaskStore()
 const { getSourceOptions, getDependencySourceTaskId } = useTaskDependencies()
 const { getPrefillValueForTask } = useReferences()
@@ -133,6 +135,14 @@ const accessibleLabel = computed(() =>
 // The nldd-text-editor element, handed to the formatting toolbar: its commands
 // are methods on the element itself.
 const textEditor = ref<HTMLElement | null>(null)
+
+// The same component can go on to another question, as between two steps of one
+// question each.
+if (bindText) {
+  watch([textEditor, () => props.instanceId], ([editor, instanceId], _previous, onCleanup) => {
+    if (editor) onCleanup(bindText(editor as NLDDTextEditor, instanceId))
+  }, { flush: 'post' })
+}
 
 // A field without a label still needs the toolbar named for assistive tech.
 const toolbarLabel = computed(() =>
@@ -248,6 +258,12 @@ const handleTextInput = (event: Event) => {
   setAnswer(detail?.value ?? target.value)
 }
 
+// Vue writes a `value` it knows of on every render, also one that did not
+// change. So an editor that a host binds has none at all.
+const textBinding = computed(() => bindText
+  ? {}
+  : { value: safeString(currentValue.value as string | boolean | null), onInput: handleTextInput })
+
 // nldd-date-field reports text that is no date as value '', the same value as
 // an emptied field. Saving that would replace the answer with nothing while the
 // text stays on screen, so a bad date marks the field and leaves the answer as
@@ -361,8 +377,7 @@ const handleRadioGroupChange = (event: Event) => {
       :readonly="readonlyAttr"
       :input-id="`field-${task.id}-${instanceId}`" dir="auto"
       :accessible-label="accessibleLabel" :accessible-described-by="describedBy" rows="5" resize="auto"
-      :value="safeString(currentValue as string | boolean | null)"
-      @input="handleTextInput"></nldd-text-editor>
+      v-bind="textBinding"></nldd-text-editor>
     <!-- Inside the frame, under the text: the buttons act on what you are
          looking at. Not while read-only — there is nothing to format. -->
     <OpenTextToolbar v-if="!readonly" :editor="textEditor"
