@@ -155,8 +155,9 @@ te zien en niet terug te zetten.
 **Eén regel per bewerking.** Typt iemand door in één veld, dan is dat één regel in
 `assessment_edits`, hoe vaak de editor tussendoor ook opslaat. `old_value` is de waarde
 van vóór het typen, `new_value` de laatste waarde en `edited_at` het moment waarop het
-typen begon. Elke volgende opslag vervangt alleen `new_value`. Na elk van deze momenten
-krijgt de volgende wijziging een eigen regel:
+typen begon. Elke volgende opslag vervangt alleen `new_value`. De regels van één opslag
+hebben dezelfde tijd, en die ligt altijd na de tijden die al in de versie staan. Na elk van
+deze momenten krijgt de volgende wijziging een eigen regel:
 
 - Een ander wijzigt hetzelfde veld, tenzij ze samen typen (zie hieronder).
 - Er komt een rij bij, of er gaat er een weg of verhuist er een, in welke groep en door

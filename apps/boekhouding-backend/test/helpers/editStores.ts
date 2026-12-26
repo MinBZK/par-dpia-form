@@ -34,7 +34,8 @@ export type Played = {
 
 /**
  * Every save is one step: the saves with the same number go in one
- * transaction, whatever session they are of, so a step has one time.
+ * transaction, whatever session they are of. Both stores write a save at one
+ * time.
  */
 export async function play(sessions: Session[]): Promise<{ played: Played[]; authors: SeededUser[] }> {
   const count = 1 + Math.max(...sessions.flatMap(({ saves }) => saves.map(save => save.by)))
@@ -79,11 +80,13 @@ export async function play(sessions: Session[]): Promise<{ played: Played[]; aut
           }
         }
         versions[versions.length - 1] = save.state
-        const inRows = async (assessmentVersionId: string) => {
-          if (edits.length > 0) await tx.insert(assessmentEdits).values(edits.map(edit => ({ ...edit, assessmentVersionId })))
+        const inRows = async (assessmentVersionId: string, time?: string) => {
+          const editedAt = time ? sql`${time}::timestamptz` : undefined
+          if (edits.length > 0) await tx.insert(assessmentEdits).values(edits.map(edit => ({ ...edit, assessmentVersionId, editedAt })))
+          return time
         }
-        await (save.asBefore ? inRows(open[number].runs) : writeEdits(tx, open[number].runs, edits))
-        await inRows(open[number].everyEdit)
+        const time = await (save.asBefore ? inRows(open[number].runs) : writeEdits(tx, open[number].runs, edits))
+        await inRows(open[number].everyEdit, time)
       }
     })
   }
@@ -180,7 +183,7 @@ async function runsOf({ runs, everyEdit }: Played, version: number) {
       // A row of a group can have the field id of an answer.
       const ofField = (other: Row) => other.fieldId === row.fieldId && other.editType === row.editType
       const next = rows.find(other => ofField(other) && other.editedAt > row.editedAt)
-      // Both stores write a save in one transaction, so at one time.
+      // Both stores write a save at one time.
       const of = edits.filter(edit => ofField(edit) && edit.editedAt >= row.editedAt && !(next && edit.editedAt >= next.editedAt))
       const first = next && edits.find(edit => ofField(edit) && edit.editedAt >= next.editedAt)!
       // From the edit on with which someone else came in.

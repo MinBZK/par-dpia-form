@@ -31,8 +31,9 @@ const MAX_REMOVED = 50
 // What one save compares closely, in characters. Nobody types more than this.
 const MAX_COMPARED = 100_000
 
-// On the clock of the database, and later than the lock of the assessment:
-// now() is the start of the transaction, which can have waited for that lock.
+// What the TOGETHER_SECONDS are measured with: the clock of the database, and
+// later than the lock of the assessment. The time of an edit is no measure of
+// how long ago it was, since it can lie ahead of the clock, see timeAfter.
 const WRITTEN_AT = sql`statement_timestamp()`
 
 const valueOf = (answer: unknown): unknown => (answer as { value?: unknown } | null)?.value
@@ -93,10 +94,11 @@ function takesCompany(edit: EditRecord): boolean {
  * was in the field, which the version history can give back. Nobody else goes
  * on with that run, so that it says who emptied the answer.
  *
- * The caller holds the row lock of the assessment.
+ * The caller holds the row lock of the assessment. Gives back the time of the
+ * edits, which is the same for all of them.
  */
-export async function writeEdits(tx: Transaction, versionId: string, edits: EditRecord[]): Promise<void> {
-  if (edits.length === 0) return
+export async function writeEdits(tx: Transaction, versionId: string, edits: EditRecord[]): Promise<string | undefined> {
+  if (edits.length === 0) return undefined
   const runs = await openRuns(tx, versionId, edits)
   let compared = 0
   const goesOnWith = (edit: EditRecord): Run | undefined => {
@@ -109,12 +111,15 @@ export async function writeEdits(tx: Transaction, versionId: string, edits: Edit
     return removed > Math.min(MAX_REMOVED, before.length / 2) ? undefined : { ...run, removed }
   }
   const writes = edits.map(edit => ({ edit, run: goesOnWith(edit) }))
+  const time = await timeAfter(tx, versionId)
+  const editedAt = sql`${time}::timestamptz`
   await tx
     .insert(assessmentEdits)
     .values(writes.map(({ edit, run }) => ({
       ...edit,
       id: run?.id,
       assessmentVersionId: versionId,
+      editedAt,
       continuedAt: takesCompany(edit) ? WRITTEN_AT : null,
       removedSinceJoined: run?.removed,
     })))
@@ -129,8 +134,21 @@ export async function writeEdits(tx: Transaction, versionId: string, edits: Edit
     })
 
   const joined = writes.flatMap(({ edit, run }) =>
-    run && run.editedBy !== edit.editedBy ? [{ assessmentEditId: run.id, userId: edit.editedBy, joinedAt: WRITTEN_AT }] : [])
+    run && run.editedBy !== edit.editedBy ? [{ assessmentEditId: run.id, userId: edit.editedBy, joinedAt: editedAt }] : [])
   if (joined.length > 0) await tx.insert(assessmentEditAuthors).values(joined).onConflictDoNothing()
+  return time
+}
+
+// A time after that of every edit in the version, whatever the clock does. Not
+// now(): that is the start of the transaction, which can hold several saves and
+// can have waited for the lock while someone else saved. As text, since a Date
+// has no microseconds.
+async function timeAfter(tx: Transaction, versionId: string): Promise<string> {
+  const [{ time }] = await tx
+    .select({ time: sql<string>`greatest(statement_timestamp(), max(${assessmentEdits.editedAt}) + interval '1 microsecond')::text` })
+    .from(assessmentEdits)
+    .where(eq(assessmentEdits.assessmentVersionId, versionId))
+  return time
 }
 
 // The rows of the version that an edit of this save may go on with, by field.
