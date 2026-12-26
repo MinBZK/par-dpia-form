@@ -19,7 +19,7 @@ import { assessmentParams, assessmentVersionParams, dutchSchemaErrorFormatter, S
 import { assessmentColumns } from '../utils/assessmentColumns.js'
 import { joinsRunningVersion, sessionColumns } from '../utils/versionSession.js'
 import { recordClosing } from '../utils/versionClosing.js'
-import { versionAuthorNames } from '../utils/versionAuthors.js'
+import { editAuthors, versionAuthorNames } from '../utils/versionAuthors.js'
 import { latestVersionNumber } from '../utils/latestVersion.js'
 import {
   compareContent, lockRevision, OptimisticLockError, replaceState, storeContent, UnrecordedChangeError, type ContentWrite,
@@ -481,7 +481,7 @@ export async function assessmentRoutes(
   }>('/:assessmentId/versions/:version/edits', {
     schema: {
       tags: ['assessments'],
-      description: 'Veldwijzigingen van één versie (gepagineerd). Het totale aantal staat in de X-Total-Count response-header. Elke wijziging noemt wie haar deed (`editedByName`). Wat iemand achter elkaar in één veld typt, is één wijziging: `oldValue` is de waarde van ervoor, `newValue` de laatste en `editedAt` het begin. Een antwoord leegmaken is altijd een eigen wijziging, met in `oldValue` wat er stond. Zolang de versie loopt, kan `newValue` daardoor nog veranderen.',
+      description: 'Veldwijzigingen van één versie (gepagineerd). Het totale aantal staat in de X-Total-Count response-header. Elke wijziging noemt in `authors` iedereen die eraan schreef, te beginnen met wie haar begon (`editedByName`). Wat iemand achter elkaar in één veld typt, is één wijziging: `oldValue` is de waarde van ervoor, `newValue` de laatste en `editedAt` het begin. Een antwoord leegmaken is altijd een eigen wijziging, met in `oldValue` wat er stond. Zolang de versie loopt, kan `newValue` daardoor nog veranderen.',
       params: assessmentVersionParams,
       querystring: pageQuerySchema(EDITS_PAGE),
     },
@@ -528,6 +528,7 @@ export async function assessmentRoutes(
         newValue: assessmentEdits.newValue,
         editedBy: assessmentEdits.editedBy,
         editedByName: users.displayName,
+        authors: editAuthors,
         editedAt: assessmentEdits.editedAt,
       })
       .from(assessmentEdits)
@@ -768,7 +769,7 @@ export async function assessmentRoutes(
   }>('/:assessmentId/edits', {
     schema: {
       tags: ['assessments'],
-      description: 'Volledig wijzigingslogboek van een assessment (gepagineerd). Het totale aantal staat in de X-Total-Count response-header. Wat iemand achter elkaar in één veld typt, is één wijziging: `oldValue` is de waarde van ervoor, `newValue` de laatste en `editedAt` het begin. Een antwoord leegmaken is altijd een eigen wijziging, met in `oldValue` wat er stond. Zolang de versie loopt, kan `newValue` daardoor nog veranderen.',
+      description: 'Volledig wijzigingslogboek van een assessment (gepagineerd). Het totale aantal staat in de X-Total-Count response-header. Elke wijziging noemt in `authors` iedereen die eraan schreef, te beginnen met wie haar begon (`editedBy`). Wat iemand achter elkaar in één veld typt, is één wijziging: `oldValue` is de waarde van ervoor, `newValue` de laatste en `editedAt` het begin. Een antwoord leegmaken is altijd een eigen wijziging, met in `oldValue` wat er stond. Zolang de versie loopt, kan `newValue` daardoor nog veranderen.',
       params: assessmentParams,
       querystring: pageQuerySchema(EDITS_PAGE),
     },
@@ -786,7 +787,7 @@ export async function assessmentRoutes(
     reply.header('X-Total-Count', total)
 
     const edits = await db
-      .select()
+      .select({ assessment_edits: assessmentEdits, assessment_versions: assessmentVersions, authors: editAuthors })
       .from(assessmentEdits)
       .innerJoin(assessmentVersions, eq(assessmentEdits.assessmentVersionId, assessmentVersions.id))
       .where(eq(assessmentVersions.assessmentInstanceId, assessmentId))
