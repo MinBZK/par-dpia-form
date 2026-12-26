@@ -23,6 +23,7 @@ import { joinsRunningVersion, sessionColumns } from '../utils/versionSession.js'
 import { recordClosing } from '../utils/versionClosing.js'
 import { versionAuthorNames } from '../utils/versionAuthors.js'
 import { latestVersionNumber } from '../utils/latestVersion.js'
+import { writeEdits } from '../utils/writeEdits.js'
 
 // Generous page-size caps: normal histories fit in one page, but the result set
 // can never grow unbounded. Edits are the largest (one row per changed field).
@@ -390,11 +391,7 @@ export async function assessmentRoutes(app: FastifyInstance, { documentsEnabled 
 
         if (joins) {
           // Add the edits to the running version, which keeps its number.
-          if (edits.length > 0) {
-            await tx.insert(assessmentEdits).values(
-              edits.map(edit => ({ ...edit, assessmentVersionId: lastVersion.id })),
-            )
-          }
+          await writeEdits(tx, lastVersion.id, edits)
 
           // Database time, like created_at: the idle limit is measured from it.
           await tx
@@ -634,7 +631,7 @@ export async function assessmentRoutes(app: FastifyInstance, { documentsEnabled 
   }>('/:assessmentId/versions/:version/edits', {
     schema: {
       tags: ['assessments'],
-      description: 'Veldwijzigingen van één versie (gepagineerd). Het totale aantal staat in de X-Total-Count response-header. Elke wijziging noemt wie haar deed (`editedByName`).',
+      description: 'Veldwijzigingen van één versie (gepagineerd). Het totale aantal staat in de X-Total-Count response-header. Elke wijziging noemt wie haar deed (`editedByName`). Wat iemand achter elkaar in één veld typt, is één wijziging: `oldValue` is de waarde van ervoor, `newValue` de laatste en `editedAt` het begin. Een antwoord leegmaken is altijd een eigen wijziging, met in `oldValue` wat er stond. Zolang de versie loopt, kan `newValue` daardoor nog veranderen.',
       params: assessmentVersionParams,
       querystring: pageQuerySchema(EDITS_PAGE),
     },
@@ -921,7 +918,7 @@ export async function assessmentRoutes(app: FastifyInstance, { documentsEnabled 
   }>('/:assessmentId/edits', {
     schema: {
       tags: ['assessments'],
-      description: 'Volledig wijzigingslogboek van een assessment (gepagineerd). Het totale aantal staat in de X-Total-Count response-header.',
+      description: 'Volledig wijzigingslogboek van een assessment (gepagineerd). Het totale aantal staat in de X-Total-Count response-header. Wat iemand achter elkaar in één veld typt, is één wijziging: `oldValue` is de waarde van ervoor, `newValue` de laatste en `editedAt` het begin. Een antwoord leegmaken is altijd een eigen wijziging, met in `oldValue` wat er stond. Zolang de versie loopt, kan `newValue` daardoor nog veranderen.',
       params: assessmentParams,
       querystring: pageQuerySchema(EDITS_PAGE),
     },

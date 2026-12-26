@@ -151,13 +151,12 @@ describe('who writes into the running version', () => {
     expect(second).toMatchObject({ version: 2, authorNames: ['Noor de Vries'] })
   })
 
-  it('keeps every winning edit when members race into the running version', async () => {
+  it('keeps the last winning edit of every member when they race into the running version', async () => {
     const { sam, noor, bo, assessmentId } = await team()
     await save(sam, assessmentId, { '0.1': answer('begin') })
 
     const rounds = 5
     const statuses: number[] = []
-    const won: string[] = []
     await Promise.all([sam, noor, bo].map(async (racer, i) => {
       const headers = await headersFor(racer)
       const url = `/api/v1/assessments/${assessmentId}`
@@ -177,7 +176,6 @@ describe('who writes into the running version', () => {
         if (res.statusCode === 409) continue
         expect(res.statusCode).toBe(200)
         expect(res.json().latestVersion).toBe(2)
-        won.push(value)
         round++
       }
     }))
@@ -190,7 +188,9 @@ describe('who writes into the running version', () => {
       .from(assessmentEdits)
       .innerJoin(assessmentVersions, eq(assessmentEdits.assessmentVersionId, assessmentVersions.id))
       .where(eq(assessmentVersions.version, 2))
-    expect(edits.map(edit => (edit.newValue as { value: string }).value).sort()).toEqual(['begin', ...won].sort())
+    expect(edits.map(edit => (edit.newValue as { value: string }).value).sort()).toEqual([
+      'begin', ...[0, 1, 2].map(i => `racer ${i}, ronde ${rounds - 1}`),
+    ])
 
     const [instance] = await db
       .select({ currentVersion: assessmentInstances.currentVersion, cachedState: assessmentInstances.cachedState })
