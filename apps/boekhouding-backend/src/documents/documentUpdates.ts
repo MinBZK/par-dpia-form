@@ -12,8 +12,8 @@ import {
   stateFromDoc,
   type AssessmentState,
 } from '@overheid-assessment/sync'
-import { db } from '../db/connection.js'
 import { assessmentDocumentRows } from '../db/schema.js'
+import { transactionUntil } from '../db/transactionUntil.js'
 import { findEditors } from '../middleware/assessmentAccess.js'
 import { compareContent, replaceState, storeContent } from '../utils/contentWrite.js'
 import type { EditRecord } from '../utils/diffStates.js'
@@ -61,8 +61,9 @@ async function writeInDocument<Result>(
   lineage: string,
   log: FastifyBaseLogger,
   work: (write: Write) => Promise<Result>,
+  until?: number,
 ): Promise<WrittenDocument<Result>> {
-  return db.transaction(async (tx) => {
+  return transactionUntil(until, async (tx) => {
     const locked = await lockStored(tx, assessmentId)
     if (locked?.stored?.lineage !== lineage) throw new DocumentRefusal('lineage')
     const { current, revision: lockedRevision, stored } = locked
@@ -151,13 +152,15 @@ async function requireEditor(tx: Transaction, assessmentId: string, userId: stri
  * refused as well, like one of an author who may not write any more. In the
  * version history neighbours of one author are one change. Throws a
  * DocumentRefusal for all of them together when the document is not of this
- * lineage any more, or is gone.
+ * lineage any more, or is gone. Stores nothing after `until`, see
+ * transactionUntil.
  */
 export async function storeUpdates(
   assessmentId: string,
   lineage: string,
   updates: SentUpdate[],
   log: FastifyBaseLogger,
+  until?: number,
 ): Promise<WrittenDocument<UpdateResult[]>> {
   return writeInDocument(assessmentId, lineage, log, async ({ tx, document, record }) => {
     const editors = await findEditors(tx, assessmentId, updates.map(({ userId }) => userId))
@@ -198,7 +201,7 @@ export async function storeUpdates(
       if (updates[n + 1]?.userId !== sent.userId) await record(sent.userId)
     }
     return results
-  })
+  }, until)
 }
 
 /** Looks no further than one past the size of the two together. */

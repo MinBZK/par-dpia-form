@@ -958,6 +958,29 @@ describe('several updates at once', () => {
     expect(await db.$count(assessmentDocumentClients)).toBe(0)
   })
 
+  it('are stored before a given moment or not at all, also when someone else holds the assessment', async () => {
+    const page = await tab()
+    const updates = [part(page, sam, doc => setText(doc, '4', 'Op tijd'))]
+    let release = () => {}
+    const released = new Promise<void>((resolve) => { release = resolve })
+    let holder!: Promise<void>
+    await new Promise<void>((locked) => {
+      holder = db.transaction(async (tx) => {
+        await tx.select().from(assessmentInstances).for('update')
+        locked()
+        await released
+      })
+    })
+    await expect(storeUpdates(assessmentId, page.lineage, updates, leads.log, performance.now() + 200)).rejects.toThrow()
+    release()
+    await holder
+    expect((await storedAssessment(assessmentId)).currentVersion).toBe(1)
+
+    const { result } = await storeUpdates(assessmentId, page.lineage, updates, leads.log, performance.now() + 5000)
+    expect(result).toEqual([{ stored: true, dropped: [] }])
+    expect((await storedAssessment(assessmentId)).cachedState.answers['4']).toMatchObject({ value: 'Op tijd' })
+  })
+
   it('do not hide an error that is no refusal', async () => {
     const page = await tab()
     const { update, ...sent } = part(page, sam, doc => setText(doc, '4', 'x'))
