@@ -794,7 +794,10 @@ function mapEditsToDiffFields(
     const field = collapsed.get(dotId) ?? { first: edit, last: edit, content: null, typedHere: cameWithRow.has(dotId), authors: new Map() }
     field.last = edit
     // Keyed by user, so that two people with the same name both count.
-    if (edit.editedByName) field.authors.set(edit.editedBy, edit.editedByName)
+    const { editedBy: userId, editedByName: displayName } = edit
+    for (const author of edit.authors ?? (displayName ? [{ userId, displayName }] : [])) {
+      field.authors.set(author.userId, author.displayName)
+    }
     if (!isBlank(edit.oldValue)) field.content = edit.oldValue
 
     // A row brings its answers along and takes them with it, all in its own edit.

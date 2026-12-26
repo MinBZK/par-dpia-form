@@ -1308,6 +1308,31 @@ describe('VersionHistory — mapEditsToDiffFields branches', () => {
     expect(changedBy(wrapper)).toEqual(['Gewijzigd door Sam de Vries en Sam de Vries'])
   })
 
+  describe('and changes that several people wrote', () => {
+    const [sam, noor, omer] = [['u-sam', 'Sam de Vries'], ['u-noor', 'Noor Bakker'], ['u-omer', 'Ömer Çelik']]
+      .map(([userId, displayName]) => ({ userId, displayName }))
+    const change = (id: string, [from, to]: string, authors: typeof sam[], fieldId = 'dpia.1.1') => ({
+      id, fieldId, editType: 'answer_change', oldValue: { value: from }, newValue: { value: to },
+      editedBy: authors[0].userId, editedByName: authors[0].displayName, authors, editedAt: 't', version: 2,
+    })
+
+    it('names everyone who wrote a change', async () => {
+      const wrapper = await expandWithEdits([
+        change('e1', 'AB', [sam, noor]),
+        change('e2', 'CD', [noor, omer, sam], 'dpia.1.2'),
+      ])
+      expect(changedBy(wrapper)).toEqual([
+        'Gewijzigd door Sam de Vries en Noor Bakker',
+        'Gewijzigd door Noor Bakker, Ömer Çelik en Sam de Vries',
+      ])
+    })
+
+    it('names each of them once when they come back in a later change', async () => {
+      const wrapper = await expandWithEdits([change('e1', 'AB', [noor, sam]), change('e2', 'BC', [sam]), change('e3', 'CD', [omer, noor])])
+      expect(changedBy(wrapper)).toEqual(['Gewijzigd door Noor Bakker, Sam de Vries en Ömer Çelik'])
+    })
+  })
+
   it('names who completed a section and who added or removed a row', async () => {
     const wrapper = await expandWithEdits([
       { id: 'e1', fieldId: 'urn:nl:dpia:3.0?=task_id=completed.3', editType: 'section_complete', oldValue: false, newValue: true, editedBy: 'u-sam', editedByName: 'Sam de Vries', editedAt: 't1', version: 2 },
