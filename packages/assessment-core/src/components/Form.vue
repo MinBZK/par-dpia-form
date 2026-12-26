@@ -93,7 +93,8 @@ const { syncInstances } = useTaskDependencies()
 const persistence = inject(PERSISTENCE_KEY)!
 const hostWrites = inject(HOST_WRITES_KEY, {})
 
-if (persistence.removesHiddenAnswers) provide(ANSWER_QUESTION_KEY, useConditionalHideReconcile().answerQuestion)
+const hiding = persistence.removesHiddenAnswers ? useConditionalHideReconcile(hostWrites.hiddenAnswers) : null
+if (hiding) provide(ANSWER_QUESTION_KEY, hiding.answerQuestion)
 
 // A read-only role has nothing to save, whatever the provider reports.
 const saveStatus = computed<SaveStatus | undefined>(() =>
@@ -156,7 +157,10 @@ onMounted(async () => {
     }
 
     // Step 7: Set up watchers for automatic saving (after snapshot).
-    teardownPersistence = persistenceScope.run(() => persistence.setupWatchers())
+    teardownPersistence = persistenceScope.run(() => {
+      hiding?.watchOtherWrites()
+      return persistence.setupWatchers()
+    })
 
   } catch (e: unknown) {
     if (e instanceof Error) {

@@ -330,6 +330,9 @@ build) staan kort onder "Onder de motorkap".
   inlogt en een rol in het project heeft, ziet daarover wie er nog meer in
   een assessment aan het werk is. Ze staat standaard uit, dus je merkt er nog
   niets van.
+* Voor tegelijk typen heeft het formulier aansluitpunten gekregen. Een app kan
+  daarmee tekst, vooringevulde antwoorden, nieuwe rijen en verborgen antwoorden
+  zelf bijhouden. Nog geen app doet dat, dus er verandert niets.
 
 ## [2026.12.18]
 

@@ -1,6 +1,6 @@
 import type { NLDDTextEditor } from '@nldd/design-system/text-editor'
 import type { InjectionKey, Ref } from 'vue'
-import type { AnswerValue } from './stores/answers'
+import type { Answer, AnswerValue } from './stores/answers'
 
 // True when the current user may read but not answer: the inputs are inert, the
 // text around them (including the term tooltips) stays interactive.
@@ -62,6 +62,23 @@ export interface HostWrites {
   // that. So the row comes in after that answer, where the form adds it, or this
   // is true when it comes in before.
   isOwnChange?: () => boolean
+  // The answers in questions that another answer hides. Only used where the
+  // persistence provider has `removesHiddenAnswers`.
+  hiddenAnswers?: {
+    // Puts back an answer that this form removed when the user hid its question,
+    // now that the question shows again, whoever did that. Somebody else can
+    // have answered it in the meantime, and the form does not look at that.
+    // An emptied answer comes back as well, before the question asks for `prefill`:
+    // it keeps that out.
+    putBack: (instanceId: string, answer: Answer) => void
+    // Called when a change that the user did not make here has just hidden a
+    // question that still has an answer. `by` is the question whose answer hid
+    // it. If it is on screen, it still is until the next update.
+    // The form leaves the answer where it is and calls this in every open form,
+    // also in one that is only read. So a host takes out only what was typed in
+    // its own form, and leaves the rest to the others.
+    onHidden: (instanceId: string, by: string) => void
+  }
 }
 
 export const HOST_WRITES_KEY: InjectionKey<HostWrites> = Symbol('hostWrites')
