@@ -426,6 +426,29 @@ describe('assessments endpoints', () => {
     expect(init.method).toBe('PATCH')
     expect(JSON.parse(init.body)).toEqual({ changeDescription: 'beschrijving' })
   })
+
+  it('closeVersion -> POST without a body', async () => {
+    const closed = { version: 12, contentHash: 'a3f9', closedAt: '2026-12-23T10:00:00.000Z', urn: 'urn:nl:dpia:3.0', currentVersion: 40, stateMatches: null }
+    const f = mockFetchOk(closed)
+    expect(await api.assessments.closeVersion('a1')).toEqual(closed)
+    const [url, init] = f.mock.calls[0]
+    expect(url).toBe('/api/v1/assessments/a1/versions/_close')
+    expect(init.method).toBe('POST')
+    expect(init.body).toBeUndefined()
+    expect(init.headers['Content-Type']).toBeUndefined()
+  })
+
+  it('closeVersion with a state -> POST of that state, for the server to compare', async () => {
+    const closed = { version: 12, contentHash: 'a3f9', closedAt: '2026-12-23T10:00:00.000Z', urn: 'urn:nl:dpia:3.0', currentVersion: 40, stateMatches: true }
+    const f = mockFetchOk(closed)
+    const state = { metadata: { urn: 'urn:nl:dpia:3.0' }, answers: { '1.1': { value: 'x' } } }
+    expect(await api.assessments.closeVersion('a1', state)).toEqual(closed)
+    const [url, init] = f.mock.calls[0]
+    expect(url).toBe('/api/v1/assessments/a1/versions/_close')
+    expect(init.method).toBe('POST')
+    expect(JSON.parse(init.body)).toEqual({ state })
+    expect(init.headers['Content-Type']).toBe('application/json')
+  })
 })
 
 describe('commentsApi endpoints', () => {

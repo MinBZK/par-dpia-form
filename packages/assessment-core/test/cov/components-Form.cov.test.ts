@@ -23,7 +23,7 @@ vi.mock('../../src/utils/applyState', () => ({
 }))
 
 import Form from '../../src/components/Form.vue'
-import { PERSISTENCE_KEY, type PersistenceProvider } from '../../src/persistence'
+import { PERSISTENCE_KEY, type ExportFormat, type PersistenceProvider } from '../../src/persistence'
 import { HEADING_LEVEL_KEY } from '../../src/injectionKeys'
 import { FormType, type DPIA } from '../../src/models/dpia'
 import type { AssessmentState } from '../../src/models/assessmentState'
@@ -106,10 +106,10 @@ const stubs = {
   },
   ExportMenu: {
     name: 'ExportMenu',
-    props: ['split', 'menuBar'],
+    props: ['split', 'menuBar', 'waiting'],
     emits: ['export'],
     template:
-      '<div class="stub-exportmenu"><button class="em-pdf" @click="$emit(\'export\', \'pdf\')">Exporteer als PDF</button><button class="em-json" @click="$emit(\'export\', \'json\')">Exporteer als JSON</button><button class="em-markdown" @click="$emit(\'export\', \'markdown\')">Exporteer als Markdown</button></div>',
+      '<div class="stub-exportmenu" :data-waiting="waiting"><button class="em-pdf" @click="$emit(\'export\', \'pdf\')">Exporteer als PDF</button><button class="em-json" @click="$emit(\'export\', \'json\')">Exporteer als JSON</button><button class="em-markdown" @click="$emit(\'export\', \'markdown\')">Exporteer als Markdown</button></div>',
   },
   TaskSection: {
     name: 'TaskSection',
@@ -804,7 +804,7 @@ describe('Form.vue export handlers', () => {
     await flushPromises()
 
     expect(exportToJsonMock).toHaveBeenCalledTimes(1)
-    expect(exportToJsonMock).toHaveBeenCalledWith(expect.anything(), expect.anything())
+    expect(exportToJsonMock).toHaveBeenCalledWith(expect.anything(), expect.anything(), undefined, undefined)
   })
 
   it('exports to Markdown via the ExportMenu (handleExport markdown branch)', async () => {
@@ -814,7 +814,197 @@ describe('Form.vue export handlers', () => {
     await flushPromises()
 
     expect(exportToMarkdownMock).toHaveBeenCalledTimes(1)
-    expect(exportToMarkdownMock).toHaveBeenCalledWith(expect.anything(), expect.anything())
+    expect(exportToMarkdownMock).toHaveBeenCalledWith(expect.anything(), expect.anything(), undefined, undefined)
+  })
+
+  it('exports a PDF without a version where the form keeps no versions', async () => {
+    const { wrapper } = await mountForm({ autoStart: true })
+
+    await wrapper.findAll('.em-pdf')[0].trigger('click')
+    await flushPromises()
+
+    expect(exportToPdfMock).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.anything(), undefined, undefined)
+  })
+
+  it('hands the version the provider names to every export', async () => {
+    const stamp = { version: 12, versionHash: 'a3f9c2e1b07d4c55e1f0a9d8c7b6a5948372615049382716a5b4c3d2e1f00918' }
+    const persistence = makePersistence()
+    persistence.prepareExport = vi.fn(async () => ({ stamp }))
+    const { wrapper } = await mountForm({ autoStart: true, persistence })
+
+    await wrapper.findAll('.em-pdf')[0].trigger('click')
+    await flushPromises()
+    await wrapper.findAll('.em-json')[0].trigger('click')
+    await flushPromises()
+    await wrapper.findAll('.em-markdown')[0].trigger('click')
+    await flushPromises()
+
+    // Which file it is for matters: not every format holds the same answers.
+    expect(vi.mocked(persistence.prepareExport!).mock.calls).toEqual([['pdf'], ['json'], ['markdown']])
+    expect(exportToPdfMock).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.anything(), undefined, stamp)
+    expect(exportToJsonMock).toHaveBeenCalledWith(expect.anything(), expect.anything(), undefined, stamp)
+    expect(exportToMarkdownMock).toHaveBeenCalledWith(expect.anything(), expect.anything(), undefined, stamp)
+  })
+
+  it('exports without a version when the provider has none to name', async () => {
+    const persistence = makePersistence()
+    persistence.prepareExport = vi.fn(async () => ({}))
+    const { wrapper } = await mountForm({ autoStart: true, persistence })
+
+    await wrapper.findAll('.em-json')[0].trigger('click')
+    await flushPromises()
+
+    expect(exportToJsonMock).toHaveBeenCalledWith(expect.anything(), expect.anything(), undefined, undefined)
+  })
+
+  // The reader left the form while the version was looked up.
+  it.each(['pdf', 'json', 'markdown'])('writes no %s file when the provider says none is to be written', async (format) => {
+    const persistence = makePersistence()
+    persistence.prepareExport = vi.fn(async () => null)
+    const { wrapper } = await mountForm({ autoStart: true, persistence })
+
+    await wrapper.findAll(`.em-${format}`)[0].trigger('click')
+    await flushPromises()
+
+    expect(persistence.prepareExport).toHaveBeenCalledTimes(1)
+    expect(exportToPdfMock).not.toHaveBeenCalled()
+    expect(exportToJsonMock).not.toHaveBeenCalled()
+    expect(exportToMarkdownMock).not.toHaveBeenCalled()
+  })
+
+  it('shows on the export button that it waits for the version, and starts no second export meanwhile', async () => {
+    const stamp = { version: 3, versionHash: 'a3f9c2e1b07d4c55e1f0a9d8c7b6a5948372615049382716a5b4c3d2e1f00918' }
+    let found!: (prepared: { stamp: typeof stamp }) => void
+    const persistence = makePersistence()
+    persistence.prepareExport = vi.fn(() => new Promise<{ stamp: typeof stamp }>((resolve) => { found = resolve }))
+    const { wrapper } = await mountForm({ autoStart: true, persistence })
+    // On the last step there are two: in the toolbar and under the questions.
+    await buttonByText(wrapper, 'Volgende stap')!.trigger('click')
+    await wrapper.vm.$nextTick()
+    const menu = () => wrapper.findAll('.stub-exportmenu').map((each) => each.attributes('data-waiting')).join()
+    expect(menu()).toBe('false,false')
+
+    await wrapper.findAll('.em-json')[0].trigger('click')
+    await wrapper.findAll('.em-json')[0].trigger('click')
+    await wrapper.findAll('.em-pdf')[1].trigger('click')
+
+    expect(menu()).toBe('true,true')
+    expect(persistence.prepareExport).toHaveBeenCalledTimes(1)
+    expect(exportToJsonMock).not.toHaveBeenCalled()
+
+    found({ stamp })
+    await flushPromises()
+
+    expect(menu()).toBe('false,false')
+    expect(exportToJsonMock).toHaveBeenCalledTimes(1)
+    expect(exportToJsonMock).toHaveBeenCalledWith(expect.anything(), expect.anything(), undefined, stamp)
+    expect(exportToPdfMock).not.toHaveBeenCalled()
+
+    // The wait is over, so the next export is a new one.
+    await wrapper.findAll('.em-pdf')[0].trigger('click')
+    expect(persistence.prepareExport).toHaveBeenCalledTimes(2)
+  })
+
+  it('stops showing the wait when looking up the version fails, and says the export failed', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const persistence = makePersistence()
+    persistence.prepareExport = vi.fn(async () => { throw new Error('boom') })
+    const { wrapper } = await mountForm({ autoStart: true, persistence })
+
+    await wrapper.findAll('.em-json')[0].trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('.stub-exportmenu').attributes('data-waiting')).toBe('false')
+    expect(exportToJsonMock).not.toHaveBeenCalled()
+    expect(inBody('nldd-notification').attributes('text')).toBe('Exporteren als JSON is niet gelukt')
+  })
+
+  it('reports on the version once the file is there, and not before', async () => {
+    let written!: () => void
+    exportToPdfMock.mockReturnValueOnce(new Promise<void>((resolve) => { written = resolve }))
+    const persistence = makePersistence()
+    const report = vi.fn()
+    persistence.prepareExport = vi.fn(async () => ({ report }))
+    const { wrapper } = await mountForm({ autoStart: true, persistence })
+
+    await wrapper.findAll('.em-pdf')[0].trigger('click')
+    await flushPromises()
+    expect(exportToPdfMock).toHaveBeenCalledTimes(1)
+    expect(report).not.toHaveBeenCalled()
+
+    written()
+    await flushPromises()
+    expect(report).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['pdf', 'PDF', exportToPdfMock],
+    ['json', 'JSON', exportToJsonMock],
+    ['markdown', 'Markdown', exportToMarkdownMock],
+  ])('says that a %s file could not be made, and nothing about the version of it', async (format, label, exporter) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    exporter.mockImplementationOnce(() => { throw new Error('boom') })
+    const persistence = makePersistence()
+    const report = vi.fn()
+    persistence.prepareExport = vi.fn(async () => ({ report }))
+    const { wrapper } = await mountForm({ autoStart: true, persistence })
+
+    await wrapper.findAll(`.em-${format}`)[0].trigger('click')
+    await flushPromises()
+
+    expect(exporter).toHaveBeenCalledTimes(1)
+    expect(report).not.toHaveBeenCalled()
+    expect(inBody('nldd-notification').attributes('text')).toBe(`Exporteren als ${label} is niet gelukt`)
+  })
+
+  it('reports nothing to someone who left the form while the file was being made', async () => {
+    let written!: () => void
+    exportToPdfMock.mockReturnValueOnce(new Promise<void>((resolve) => { written = resolve }))
+    const persistence = makePersistence()
+    const report = vi.fn()
+    persistence.prepareExport = vi.fn(async () => ({ report }))
+    const { wrapper } = await mountForm({ autoStart: true, persistence })
+    await wrapper.findAll('.em-pdf')[0].trigger('click')
+    await flushPromises()
+
+    wrapper.unmount()
+    written()
+    await flushPromises()
+
+    expect(report).not.toHaveBeenCalled()
+  })
+
+  // A page with a menu of its own in the header exports the way the buttons do.
+  it('hands the export to the header', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    exportToPdfMock.mockRejectedValueOnce(new Error('pdf failed'))
+    let exportAs!: (format: ExportFormat) => Promise<void>
+    const wrapper = mount(Form, {
+      props: { navigation: makeNavigation(), namespace: FormType.DPIA, validData: makeValidData(), autoStart: true },
+      slots: {
+        header: (scope: { exportAs: typeof exportAs }) => {
+          exportAs = scope.exportAs
+          return []
+        },
+      },
+      global: { provide: { [PERSISTENCE_KEY as symbol]: makePersistence() }, stubs },
+    })
+    await flushPromises()
+
+    await exportAs('pdf')
+
+    expect(exportToPdfMock).toHaveBeenCalledTimes(1)
+    expect(inBody('nldd-notification').attributes('text')).toBe('Exporteren als PDF is niet gelukt')
+    wrapper.unmount()
+  })
+
+  it('does not wait at all where the form keeps no versions', async () => {
+    const { wrapper } = await mountForm({ autoStart: true })
+
+    await wrapper.findAll('.em-json')[0].trigger('click')
+
+    expect(exportToJsonMock).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('.stub-exportmenu').attributes('data-waiting')).toBe('false')
   })
 })
 
@@ -948,6 +1138,29 @@ describe('Form.vue LiveResults (PRE_SCAN)', () => {
 })
 
 describe('Form.vue answers watcher and unmount', () => {
+  it('adds the rows that follow a row the moment it is added, before there is an answer in it', async () => {
+    const group = (id: string, child: string, dependencies?: unknown[]) =>
+      ({ id, task: id, type: ['task_group'], repeatable: true, dependencies, tasks: [{ id: child, task: child, type: ['text_input'] }] })
+    const validData = {
+      ...makeValidData(),
+      tasks: [
+        ...makeValidData().tasks,
+        { id: '3', task: 'Verwerkingen', type: ['task_group'], tasks: [group('3.1', '3.1.1')] },
+        { id: '5', task: 'Partijen', type: ['task_group'], tasks: [
+          group('5.1', '5.1.1', [{ type: 'instance_mapping', action: 'sync_instances', source: { id: '3.1.1' } }]),
+        ] },
+      ],
+    } as unknown as ValidData
+    const { wrapper } = await mountForm({ autoStart: true, validData })
+    const taskStore = useTaskStore()
+    expect(taskStore.getInstanceIdsForTask('5.1')).toEqual(['5.1[0]'])
+
+    taskStore.addRepeatableTaskInstance('3.1', '3')
+    await wrapper.vm.$nextTick()
+
+    expect(taskStore.getInstanceIdsForTask('5.1')).toEqual(['5.1[0]', '5.1[1]'])
+  })
+
   it('syncs instances when answers change (deep watcher)', async () => {
     const { wrapper } = await mountForm({ autoStart: true })
     const answerStore = useAnswerStore()

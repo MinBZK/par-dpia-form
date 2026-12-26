@@ -16,10 +16,12 @@ import {
   parseInstanceId,
   buildInstanceId,
   hasInstanceMapping,
+  hasValue,
   type FlatTask,
   type GroupedAnswerValue,
+  type VersionStamp,
 } from '@overheid-assessment/core'
-import { assessments, ApiError, SessionExpiredError } from './api'
+import { assessments, ApiError, SessionExpiredError, type ClosedVersion } from './api'
 import { useAuth } from './composables/useAuth'
 import { computeFieldDiff } from './utils/fieldDiff'
 import { escapeHtml, stripHtml } from './utils/html'
@@ -55,6 +57,17 @@ function readKeptEdits(raw: string, userId: string | undefined): [string, KeptEd
     return null
   }
 }
+
+// A colleague who keeps saving could hold an export up for as long as they type.
+const EXPORT_ROUNDS = 3
+
+// The version an export names, or why it names none: this tab holds work the
+// server does not have, the server did not answer or answered with an error, a
+// change of a colleague is not in the form, or not all of it shows before a
+// reload, or no version holds what the file will hold.
+export type ExportVersion =
+  | { stamp: VersionStamp }
+  | { reason: 'unsaved' | 'unanswered' | 'failed' | 'behind' | 'reload' | 'none' }
 
 export interface ConflictState {
   active: boolean
@@ -108,6 +121,10 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
   let saveComplete: Promise<void> = Promise.resolve()
 
   let lastSavedState: AssessmentState | null = null
+  // The revision at which this tab and the server last held the same, and what
+  // made that so. Every change of the content raises it, also one that is no
+  // difference here.
+  let inStep: { by: 'load' | 'save'; revision: number | undefined } | null = null
   const pendingChanges = new Map<string, PendingChange>()
   // The session holds edits that are not settled here: unread because the answers
   // did not load, or with a question open because a colleague changed their field.
@@ -395,6 +412,7 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
       if (updated?.currentVersion && !overtaken) {
         knownVersion.value = updated.currentVersion
         knownUpdatedAt.value = new Date().toISOString()
+        inStep = { by: 'save', revision: updated.currentVersion }
       }
     } catch (error) {
       if (sentInstances) instancesDirty = true
@@ -864,7 +882,7 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     return rootTaskId
   }
 
-  async function handleRemoteChange(activeSectionId: string): Promise<RemoteChangeResult & { changeId: number }> {
+  async function handleRemoteChange(activeSectionId: string, signal?: AbortSignal): Promise<RemoteChangeResult & { changeId: number }> {
     // Skip while conflict dialog is open — the user is still resolving the previous batch of deferred changes.
     // Overwriting deferredChanges now would invalidate the dialog's state and show a stale [Overnemen] toast
     // alongside the open dialog. The editor does not ask again until the version changes once more, so until
@@ -892,9 +910,12 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
       if (error instanceof SessionExpiredError) return { backgroundMerged: 0, activeSectionChanges: [], backgroundSectionLabels: [], activeSectionFieldLabels: [], changeId: deferredChangeId }
       throw error
     }
+    // A save can pass this fetch, as that of an export does, and take in what the
+    // server had by then. This answer would put older content back over it.
+    const overtaken = knownVersion.value !== undefined && fresh.currentVersion < knownVersion.value
     // A dialog that opened during the fetch shows values of the state before it.
     // The choice has to go out against that version, or it overwrites unasked.
-    if (disposed || conflictState.active || !fresh.state) {
+    if (disposed || signal?.aborted || conflictState.active || !fresh.state || overtaken) {
       resumeSaving(false)
       return { backgroundMerged: 0, activeSectionChanges: [], backgroundSectionLabels: [], activeSectionFieldLabels: [], changeId: deferredChangeId }
     }
@@ -1116,6 +1137,102 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
 
   function hasDeferredChanges(): boolean {
     return deferredChanges.length > 0
+  }
+
+  // Whether this tab has work that the server does not have, or may not have yet.
+  function isUnsettled(): boolean {
+    updatePendingChanges()
+    return saveInProgress || instancesDirty || pendingChanges.size > 0
+  }
+
+  // The files walk the rows, so they lack an answer in a row that is not here,
+  // and a load builds that row. A colleague's answer can come without its row:
+  // in a row inside another row, or in one that this user removed.
+  function hasAnswerWithoutRow(): boolean {
+    const ns = taskStore.activeNamespace
+    return Object.entries(answerStore.answers[ns]).some(([key, answer]) => {
+      const { taskId, index } = parseInstanceId(key)
+      const task = definedTasks()[taskId]
+      const group = task?.repeatable ? task : parentOf(task)
+      return index !== undefined && !!group?.repeatable && !hasInstanceMapping(group)
+        && !taskStore.taskInstances[ns][key] && hasValue(answer.value)
+    })
+  }
+
+  // An export may name a version only when the file will hold what that
+  // version holds. The caller reads the stores right after this resolves.
+  // `signal` aborts when the caller stopped waiting: from then on nothing of a
+  // colleague's is taken over any more, and nobody reads the answer.
+  // `onTakeOver` runs when a change of a colleague went into the form.
+  //
+  // Nothing here takes a save off its clock. What is unsent is sent at once,
+  // and whatever comes after that waits for its own save as always.
+  async function versionForExport(signal: AbortSignal, onTakeOver: () => void): Promise<ExportVersion> {
+    // The stores can be another assessment's then, so nothing is read from them.
+    const stopped = () => signal.aborted || disposed || !ownsStores()
+    let why: 'unsaved' | 'behind' | 'failed' = 'unsaved'
+    for (let round = 0; round < EXPORT_ROUNDS; round++) {
+      await saveComplete
+      // A conflict waits for a choice, and what is unsent waits with it.
+      if (stopped() || conflictState.active) break
+
+      // Taken over here and not when it was found: once the rounds run out, that
+      // change is not in the form, as the caller is told.
+      if (why === 'behind') {
+        try {
+          const activeSectionId = taskStore.currentRootTaskId[taskStore.activeNamespace]
+          if ((await handleRemoteChange(activeSectionId, signal)).backgroundMerged > 0) onTakeOver()
+        } catch {
+          break
+        }
+        if (stopped()) break
+      }
+      // What waits for [Bijwerken] goes in as well, as it does before a save.
+      if (deferredChanges.length > 0 && await applyDeferredChanges() === 'merged') onTakeOver()
+
+      // Until the next tick the rows that were taken over count as added here, and
+      // a save would send them back without the rows that did not come over.
+      await nextTick()
+      if (!conflictState.active) await saveAppState()
+      if (stopped()) break
+      if (isUnsettled()) {
+        why = 'unsaved'
+        // A save that failed tries again on a clock of its own.
+        if (retryTimer) break
+        continue
+      }
+      if (hasAnswerWithoutRow()) return { reason: 'reload' }
+
+      // At the revision of a save of its own the server holds what this tab
+      // sent. In every other case the server compares.
+      const baseline = lastSavedState
+      const revision = knownVersion.value
+      const synced = inStep && inStep.revision === revision ? inStep.by : null
+      let closed: ClosedVersion
+      try {
+        closed = await assessments.closeVersion(assessmentId, synced === 'save' ? undefined : buildApiState())
+      } catch (error) {
+        // fetch() rejects with a TypeError when no answer came at all.
+        return { reason: error instanceof TypeError ? 'unanswered' : 'failed' }
+      }
+      if (stopped()) break
+      if (isUnsettled()) {
+        why = 'unsaved'
+      } else if (closed.currentVersion > knownVersion.value! || deferredChanges.length > 0) {
+        why = 'behind'
+      } else if (closed.currentVersion !== revision || lastSavedState !== baseline) {
+        // A save or a poll came through while the call was out.
+        why = 'failed'
+      } else if (closed.version !== null) {
+        return { stamp: { version: closed.version, versionHash: closed.contentHash } }
+      } else {
+        // What differs is a colleague's, in something that does not come over
+        // here, or it is how the content was stored before this tab loaded it.
+        // A save stores it as this tab shows it, and a reload changes nothing.
+        return { reason: closed.stateMatches === false && !synced ? 'reload' : 'none' }
+      }
+    }
+    return { reason: why }
   }
 
   function debouncedSave() {
@@ -1399,6 +1516,7 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
       claimStores()
       pinnedNamespace = taskStore.activeNamespace
       lastSavedState = JSON.parse(JSON.stringify(buildState()))
+      inStep = { by: 'load', revision: knownVersion.value }
       instancesDirty = false
       restorePendingFromSession()
     },
@@ -1415,6 +1533,8 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     saveFailing,
     hasUnsavedChanges,
     retrySaveNow,
+    versionForExport,
+    ownsStores,
   }
 
   return { ...persistence, conflictState, sync }

@@ -13,6 +13,7 @@ import pdfMake from 'pdfmake/build/pdfmake'
 import pdfFonts from 'pdfmake/build/vfs_fonts'
 import type { StyleDictionary, TDocumentDefinitions, TDocumentInformation, Content } from 'pdfmake/interfaces'
 import FontService from '../services/fontService'
+import type { VersionStamp } from '../models/assessmentState'
 
 // Extends pdfmake's document information with a custom key carrying the full
 // assessment state, so the exported PDF doubles as a re-importable data file.
@@ -36,6 +37,7 @@ export async function exportToPdf(
   answerStore: AnswerStoreType,
   calculationStore: CalculationStoreType,
   filename?: string,
+  stamp?: VersionStamp,
 ): Promise<void> {
   const activeNamespace = taskStore.activeNamespace
   const formType = activeNamespace === FormType.DPIA
@@ -44,10 +46,9 @@ export async function exportToPdf(
       ? 'IAMA'
       : 'Pre-scan DPIA'
 
-  // Pre-convert WebP images to PNG (pdfmake only supports JPEG/PNG)
-  pdfImageCache.clear()
-  await preConvertImages(answerStore, activeNamespace)
-
+  // Everything the stores hold is read before the first wait. A file that
+  // names a version must not pick up what is typed while the images convert.
+  webpImages.length = 0
   const contentSections: Content[] = activeNamespace === FormType.DPIA
     ? buildDpiaContentSections(taskStore, answerStore)
     : activeNamespace === FormType.IAMA
@@ -110,8 +111,10 @@ export async function exportToPdf(
     title: `${formType} Rapportagemodel`,
     author: TOOL_NAME,
     creator: TOOL_NAME,
-    AssessmentData: JSON.stringify(buildOutputData(taskStore, answerStore)),
+    AssessmentData: JSON.stringify(buildOutputData(taskStore, answerStore, stamp)),
   }
+
+  await convertWebpImages()
 
   try {
     const docDefinition: TDocumentDefinitions = {
@@ -127,6 +130,20 @@ export async function exportToPdf(
               text: `Gegenereerd met de ${TOOL_NAME} op ${dutchDateFormatter.format(new Date())}`,
               style: 'subsubtitle',
             },
+            ...(stamp ? [
+              {
+                text: `Inhoud van versie ${stamp.version} · ${stamp.versionHash.slice(0, 8)}`,
+                fontSize: 14,
+                color: '#666666',
+                margin: [0, 12, 0, 0] as [number, number, number, number],
+              },
+              {
+                text: `Volledige hash van die versie: ${stamp.versionHash}`,
+                fontSize: 9,
+                color: '#666666',
+                margin: [0, 6, 0, 0] as [number, number, number, number],
+              },
+            ] : []),
           ],
           alignment: 'center',
           margin: [0, 150, 0, 0],
@@ -185,13 +202,13 @@ export async function exportToPdf(
     // pdfmake 0.3: register fonts and VFS on the instance before creating PDF
     pdfMake.addFonts(fontDefinitions)
     pdfMake.addVirtualFileSystem(vfs)
-    pdfMake.createPdf(docDefinition).download(actualFilename)
+    await pdfMake.createPdf(docDefinition).download(actualFilename)
 
     return Promise.resolve()
   } catch (error) {
     return Promise.reject(new Error(`Failed to export PDF: ${error}`))
   } finally {
-    pdfImageCache.clear()
+    webpImages.length = 0
   }
 }
 
@@ -415,27 +432,14 @@ const TOOL_NAME = 'Invulhulpen voor pre-scan, DPIA en IAMA'
 // A4 (595pt) minus page margins (70+70) = 455pt usable content width
 const CONTENT_WIDTH = 455
 
-// Cache for WebP→PNG converted images (populated before content building)
-const pdfImageCache = new Map<string, string>()
+// The WebP images in the content that is being built. pdfmake only takes JPEG
+// and PNG, and converting has to wait until the content is complete.
+const webpImages: { image: string }[] = []
 
-async function preConvertImages(answerStore: AnswerStoreType, namespace: FormType) {
-  const answers = answerStore.answers[namespace] || {}
-  const conversions: Promise<void>[] = []
-
-  for (const answer of Object.values(answers)) {
-    if (isImageValue(answer.value) && answer.value.data.startsWith('data:image/webp')) {
-      const webpData = answer.value.data
-      conversions.push(
-        convertWebpToPng(webpData).then(png => { pdfImageCache.set(webpData, png) }),
-      )
-    }
-  }
-
-  await Promise.all(conversions)
-}
-
-function getPdfImageData(dataUri: string): string {
-  return pdfImageCache.get(dataUri) ?? dataUri
+async function convertWebpImages() {
+  await Promise.all(webpImages.map(async (node) => {
+    node.image = await convertWebpToPng(node.image)
+  }))
 }
 
 function buildImageContent(img: ImageValue): Content {
@@ -443,7 +447,9 @@ function buildImageContent(img: ImageValue): Content {
   if (img.title) {
     elements.push({ text: img.title, bold: true, margin: [0, 5, 0, 3] })
   }
-  elements.push({ image: getPdfImageData(img.data), fit: [CONTENT_WIDTH, 700], margin: [0, 3, 0, 3] })
+  const image: Content & { image: string } = { image: img.data, fit: [CONTENT_WIDTH, 700], margin: [0, 3, 0, 3] }
+  if (img.data.startsWith('data:image/webp')) webpImages.push(image)
+  elements.push(image)
   if (img.description) {
     elements.push({ text: img.description, italics: true, margin: [0, 3, 0, 3] })
   }

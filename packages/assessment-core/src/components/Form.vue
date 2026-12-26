@@ -21,7 +21,7 @@ import { exportToJson } from '../utils/jsonExport'
 import { exportToMarkdown } from '../utils/markdownExport'
 import { exportToPdf } from '../utils/pdfExport'
 import { rebuildRepeatableInstances } from '../utils/applyState'
-import { PERSISTENCE_KEY } from '../persistence'
+import { PERSISTENCE_KEY, type ExportFormat, type PreparedExport } from '../persistence'
 import { CONTENT_READONLY_KEY, HEADING_LEVEL_KEY } from '../injectionKeys'
 import * as t from 'io-ts'
 import { computed, effectScope, inject, onMounted, onBeforeUnmount, provide, ref, toRef, watch } from 'vue'
@@ -173,9 +173,10 @@ onBeforeUnmount(() => {
   teardownPersistence?.()
 })
 
-// Sync instances whenever answers change
+// Sync instances whenever answers change, and when a row is added: a load
+// makes the rows that follow it, so they have to be in what is saved as well.
 watch(
-  () => answerStore.answers,
+  [() => answerStore.answers, () => taskStore.taskInstances],
   () => syncInstances.value(),
   { deep: true },
 )
@@ -200,16 +201,28 @@ const EXPORT_LABELS = { pdf: 'PDF', json: 'JSON', markdown: 'Markdown' }
 
 const exportNotification = useNotification()
 
-const handleExport = async (format: 'pdf' | 'json' | 'markdown') => {
+// True while the version an export names is being looked up.
+const exportWaiting = ref(false)
+
+const handleExport = async (format: ExportFormat) => {
+  if (exportWaiting.value) return
   exportNotification.dismiss()
   try {
-    if (format === 'pdf') {
-      await exportToPdf(taskStore, answerStore, calculationStore)
-    } else if (format === 'json') {
-      exportToJson(taskStore, answerStore)
-    } else {
-      await exportToMarkdown(taskStore, answerStore)
+    let prepared: PreparedExport | null = {}
+    if (persistence.prepareExport) {
+      exportWaiting.value = true
+      prepared = await persistence.prepareExport(format).finally(() => { exportWaiting.value = false })
+      if (!prepared) return
     }
+    const { stamp, report } = prepared
+    if (format === 'pdf') {
+      await exportToPdf(taskStore, answerStore, calculationStore, undefined, stamp)
+    } else if (format === 'json') {
+      exportToJson(taskStore, answerStore, undefined, stamp)
+    } else {
+      await exportToMarkdown(taskStore, answerStore, undefined, stamp)
+    }
+    if (!unmounted) report?.()
   } catch (error) {
     console.error(`Failed to export ${format}:`, error)
     exportNotification.show({
@@ -430,7 +443,7 @@ const completeAnnouncement = computed(() => {
           <nldd-menu-item slot="overflow" icon="arrow-clockwise"
             :text="`Begin nieuwe ${resetLabel}`" @select="resetOpen = true"></nldd-menu-item>
         </nldd-toolbar-item>
-        <ExportMenu toolbar @export="handleExport" />
+        <ExportMenu toolbar :waiting="exportWaiting" @export="handleExport" />
       </nldd-toolbar>
     </template>
   </Banner>
@@ -457,7 +470,7 @@ const completeAnnouncement = computed(() => {
         <!-- A consumer that hides the banner (and with it the toolbar above) has
              nowhere else to put the trigger for the collapsed contents, so it
              gets the state and the toggle to place one itself. -->
-        <slot name="header" :tocCollapsed="tocCollapsed" :tocOpen="tocSheetOpen" :toggleToc="toggleToc" />
+        <slot name="header" :tocCollapsed="tocCollapsed" :tocOpen="tocSheetOpen" :toggleToc="toggleToc" :exportAs="handleExport" />
       </div>
 
       <nav ref="tocNav" slot="sidebar" aria-label="Stappen navigatie">
@@ -491,7 +504,7 @@ const completeAnnouncement = computed(() => {
                 text="Vorige stap" @click="goToPrevious"></nldd-button>
               <nldd-button v-if="!isLastTask" appearance="primary" end-icon="arrow-right"
                 text="Volgende stap" @click="goToNext"></nldd-button>
-              <ExportMenu v-if="isLastTask" split @export="handleExport" />
+              <ExportMenu v-if="isLastTask" split :waiting="exportWaiting" @export="handleExport" />
             </div>
           </nldd-container>
           <template v-if="isLastTask">

@@ -4,7 +4,7 @@ import './assets/base.css'
 // Models
 export { FormType, DPIA } from './models/dpia'
 export { OUTPUT_SCHEMA_URL } from './models/assessmentState'
-export type { AssessmentState, IndexedGroupElement, GroupedAnswerValue, GroupedAnswers } from './models/assessmentState'
+export type { AssessmentState, IndexedGroupElement, GroupedAnswerValue, GroupedAnswers, VersionStamp } from './models/assessmentState'
 export { ViewState } from './models/navigation'
 export type { NavigationFunctions } from './models/navigation'
 
@@ -28,7 +28,7 @@ export type { ReferenceSuggestion, ReferenceMatch, ReferenceScope } from './comp
 
 // Persistence
 export { PERSISTENCE_KEY } from './persistence'
-export type { PersistenceProvider } from './persistence'
+export type { ExportFormat, PersistenceProvider, PreparedExport } from './persistence'
 
 // Utils
 export { migrateOptionValueAnswers, migrateStateV1toV2 } from './utils/stateMigration'
@@ -42,6 +42,7 @@ export { generateFilename } from './utils/fileName'
 export { createConclusionTask, renderInstanceLabel } from './utils/taskUtils'
 export { getPlainTextWithoutDefinitions } from './utils/stripHtml'
 export { hasInstanceMapping, shouldShowTask } from './utils/dependency'
+export { hasValue } from './utils/impactedAnswers'
 export { groupAnswers, flattenGroupedAnswers } from './utils/groupedAnswers'
 export { buildFieldUrn, parseFieldUrn } from './utils/fieldUrn'
 export { sanitizeAnswers } from './utils/sanitizeState'

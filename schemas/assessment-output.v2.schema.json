@@ -50,6 +50,16 @@
                         "pattern": "^[0-9]+(\\.[A-Za-z0-9-]+){0,31}$",
                         "maxLength": 256
                     }
+                },
+                "version": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Number of the version this file was exported from. Only present in an export from an application that keeps a version history. Not taken over when the file is imported."
+                },
+                "versionHash": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$",
+                    "description": "SHA-256 (lower-case hex) of the content of that version, computed by the application that keeps the version history. It identifies the version and is not a hash of this file. Not taken over when the file is imported."
                 }
             },
             "required": ["urn", "createdAt"]

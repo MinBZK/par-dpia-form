@@ -92,7 +92,8 @@ sluit zodra een van deze dingen gebeurt:
 - Ze krijgt een beschrijving, bij het opslaan of later via `PATCH`.
 - Iemand herstelt een versie of een antwoord. Dat is een opslag met een beschrijving.
 - Een eigenaar slaat op met `newVersion: true`.
-- Een client roept `POST /versions/_close` aan.
+- Iemand exporteert de inhoud zoals die is opgeslagen. De export roept daarvoor
+  `POST /versions/_close` aan.
 
 De eerstvolgende opslag opent dan een nieuwe versie. In versie 1, de beginversie, komt
 nooit een latere opslag terecht.
@@ -112,9 +113,8 @@ in hetzelfde bestand). Alleen de nieuwste versie kan lopen. `running` is `false`
 afgesloten versie, bij versie 1, bij een versie met een beschrijving en bij een versie
 die voorbij de stilte- of de leeftijdsgrens is. Zo'n versie kan dus `closedAt: null`
 hebben en toch niet lopen: bij een herstel bijvoorbeeld wordt het afsluiten pas
-vastgelegd bij de volgende opslag of de volgende sluit-aanroep. `running` is een
-momentopname. Tussen het ophalen van de lijst en de volgende opslag kan een grens
-verstrijken.
+vastgelegd bij de volgende opslag of de volgende export. `running` is een momentopname.
+Tussen het ophalen van de lijst en de volgende opslag kan een grens verstrijken.
 
 **Wie eraan werkte.** De auteurs van een versie zijn degene die haar opende en iedereen
 van wie er een wijziging in staat (`assessment_edits.edited_by`). De versielijst geeft
@@ -161,7 +161,7 @@ Het afsluiten wordt op vier momenten vastgelegd:
 
 De tijdsgrenzen worden alleen bij een opslag getoetst, nooit bij het lezen. Een versie
 die al een uur stil ligt, heeft dus nog geen `closedAt`. Dat komt bij de eerstvolgende
-opslag, sluit-aanroep of beschrijving.
+opslag, export of beschrijving.
 
 **Een assessment zonder inhoud begint met een URN.** Wie een assessment aanmaakt zonder
 inhoud mee te sturen, zoals de projectpagina doet, krijgt een begintoestand met de URN
@@ -225,6 +225,10 @@ de antwoorden onder `answers.dpia` of `answers.prescan`, wordt eerst uitgepakt d
 dezelfde functie, zodat zo'n stand dezelfde hash heeft als dezelfde antwoorden in het
 huidige formaat.
 
+De hash zegt iets over de versie, niet over een geëxporteerd bestand. Een export bevat
+alleen de antwoorden die in het formulier zichtbaar zijn, in zijn eigen opmaak. Uit een
+bestand is de hash dus niet na te rekenen.
+
 **De sluit-aanroep.** `POST /api/v1/assessments/:assessmentId/versions/_close` antwoordt
 met `version`, `contentHash`, `closedAt`, `urn`, `currentVersion` en `stateMatches`. De
 aanroep legt het afsluiten van de lopende versie vast als dat nog niet was gebeurd en
@@ -232,14 +236,17 @@ noemt de versie die de inhoud bevat zoals die nu is opgeslagen. `urn` is de URN 
 de hash is berekend. `currentVersion` is de revisieteller op dat moment. Er ontstaat
 nooit een versie, en herhalen geeft hetzelfde antwoord.
 
-De aanroep is gemaakt voor een export. Een client stuurt in de body de inhoud mee die hij
-gaat wegschrijven: `{ "state": ... }`, in het formaat van een opslag. De server leest die
-zoals een opslag dat doet (onbekende sleutels vallen weg, daarna de schemacontrole, met
-een 400 als die faalt) en berekent er met `versionHash` de hash van. `stateMatches` zegt
-of die hash gelijk is aan de hash van de opgeslagen inhoud. Zo bepaalt de server of die
-inhoud bij een versie hoort, en niet de boekhouding van de client. Omdat de hash
-vergelijkt, maken tijdstempels en een lege eerste rij geen verschil. Van de body wordt
-niets opgeslagen.
+Een export kan in de body de inhoud van het tabblad meesturen, zoals het tabblad die zou
+opslaan: `{ "state": ... }`. De server leest die zoals een opslag dat doet (onbekende
+sleutels vallen weg, daarna de schemacontrole, met een 400 als die faalt) en berekent er
+met `versionHash` de hash van. `stateMatches` zegt of die hash gelijk is aan de hash van
+de opgeslagen inhoud. Zo bepaalt de server of het tabblad de inhoud van een versie heeft.
+Omdat de hash vergelijkt, maken tijdstempels en een lege eerste rij geen verschil. Van de
+body wordt niets opgeslagen.
+
+Na een eigen opslag gaat er geen inhoud mee. Het tabblad kent dan de revisie van wat het
+zelf stuurde. Is `currentVersion` in het antwoord die revisie, dan is de opgeslagen inhoud
+die van het tabblad.
 
 - Zonder body, of zonder `state` erin, is `stateMatches` `null` en doet de aanroep wat
   hierboven staat.
@@ -263,9 +270,10 @@ als bij de algemene limiet. De teller staat los van `RATE_LIMIT_USER_MAX`.
 opgeslagen inhoud bevat. Dat is zo bij een assessment zonder versies, en als de nieuwste
 versie al was afgesloten terwijl de opgeslagen inhoud een andere hash heeft. Dat laatste
 kan alleen door een opslag van een pod van de vorige release (zie hieronder) en geeft een
-logregel `Stored state does not match the hash of its closed version`. `stateMatches`
-zegt ook dan of de meegestuurde inhoud de opgeslagen inhoud is: `true` met
-`version: null` betekent dat de inhoud klopt, maar dat geen versie die bevat.
+logregel `Stored state does not match the hash of its closed version`. De export gaat dan
+door zonder versienummer. `stateMatches` zegt ook dan of de meegestuurde inhoud de
+opgeslagen inhoud is: `true` met `version: null` betekent dat de inhoud klopt, maar dat
+geen versie die bevat.
 
 Elk lid dat mag lezen, mag de aanroep doen, want elk lid mag exporteren. Een lezer legt
 daarmee het afsluiten van een versie vast. Voor de body geldt de grens van een opslag
@@ -469,9 +477,9 @@ pod naast de nieuwe draait, kan dit gebeuren:
 - De oude pod opent een versie zonder de vorige af te sluiten. Die vorige versie houdt
   `closedAt` en `contentHash` leeg, net als de versies van vóór deze release.
 - De release tot en met 2026.12.18 verhoogt bij een opslag ook het nummer van de lopende
-  versie. De hash blijft bij de rij, dus bij het nieuwe nummer. Had iemand versie N met
-  haar hash genoteerd, dan bestaat versie N daarna niet meer. Die hash staat dan voorgoed
-  bij een ander nummer, met andere inhoud.
+  versie. De hash blijft bij de rij, dus bij het nieuwe nummer. Stond die versie al in een
+  export, als "Versie N" met haar hash, dan bestaat versie N daarna niet meer. De hash uit
+  dat bestand staat dan voorgoed bij een ander nummer, met andere inhoud.
 
 Er gaat geen opslag verloren en nummers blijven uniek. Het venster is de duur van de
 uitrol.

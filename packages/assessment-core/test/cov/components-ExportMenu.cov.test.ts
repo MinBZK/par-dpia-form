@@ -123,6 +123,21 @@ describe('ExportMenu.vue split-variant', () => {
     expect(wrapper.emitted('export')).toEqual([['pdf'], ['json'], ['markdown']])
   })
 
+  it.each([
+    ['split', { split: true }, 'nldd-split-button'],
+    ['toolbar', { toolbar: true }, 'nldd-button'],
+    ['compacte', {}, 'nldd-button'],
+  ])('toont op de %s-knop dat een export wordt voorbereid', async (_host, props, tag) => {
+    const wrapper = mount(ExportMenu, { props })
+    const button = wrapper.find(tag)
+    expect(button.attributes('loading')).toBeUndefined()
+    expect(button.attributes('loading-text')).toBe('Aan het exporteren')
+
+    await wrapper.setProps({ waiting: true })
+
+    expect(button.attributes('loading')).toBe('true')
+  })
+
   it('emit ook vanuit de overflow-items', async () => {
     const wrapper = mount(ExportMenu, { props: { toolbar: true } })
 
