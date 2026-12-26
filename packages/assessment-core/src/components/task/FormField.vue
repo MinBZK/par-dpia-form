@@ -127,8 +127,9 @@ const currentValue = computed(() => {
   const referencedValue = getPrefillValueForTask(props.task)
 
   // If there's a referenced value and no stored answer yet,
-  // STORE IT IMMEDIATELY and then return it
-  if (referencedValue !== null && storedAnswer === null) {
+  // STORE IT IMMEDIATELY and then return it. An answer the user emptied is
+  // still in the store, without a value.
+  if (referencedValue !== null && !answerStore.answers[answerStore.activeNamespace][props.instanceId]) {
     // Store the value in the answer store
     answerStore.setAnswer(props.instanceId, String(referencedValue))
     // Return the newly stored value
