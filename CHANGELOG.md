@@ -81,6 +81,16 @@ build) staan kort onder "Onder de motorkap".
 * In de versiegeschiedenis staat het pijltje om een versie uit te klappen nu in
   dezelfde kolom als het nummer. Alle tekst heeft de gewone grootte en het
   gewone lettertype.
+* Verberg je met een antwoord een andere vraag, dan verdwijnt ook wat daar was
+  ingevuld. Kies je bij vraag 12 van de DPIA alsnog "Nee", dan zijn de teksten
+  die erbij hoorden weg en blijven alleen de lege rijen bewaard. Bedenk je je
+  terwijl de vragenlijst nog openstaat, dan zet "Ja" alles terug. Daarna kan
+  een eigenaar het antwoord herstellen vanuit de versiegeschiedenis. Kies
+  daarna ook "Ja", want pas dan zie je het weer.
+* Wat al verborgen was, blijft bewaard tot iemand de vraag erboven opnieuw
+  beantwoordt.
+* In het standalone formulier blijft een verborgen antwoord wel in je browser
+  staan, want daar is geen versiegeschiedenis. Het gaat in geen export mee.
 
 ### Opgelost
 
@@ -138,21 +148,6 @@ build) staan kort onder "Onder de motorkap".
 * Een nieuwe rij van een collega verschijnt direct, ook in het onderdeel dat je
   open hebt. Voeg je daarna zelf een rij toe, dan komt die eronder in plaats van
   in de rij van je collega.
-### Gewijzigd
-
-* Verberg je met een antwoord een andere vraag, dan verdwijnt ook wat daar was
-  ingevuld. Kies je bij vraag 12 van de DPIA alsnog "Nee", dan zijn de teksten
-  die erbij hoorden weg en blijven alleen de lege rijen bewaard. Bedenk je je
-  terwijl de vragenlijst nog openstaat, dan zet "Ja" alles terug. Daarna kan
-  een eigenaar het antwoord herstellen vanuit de versiegeschiedenis. Kies
-  daarna ook "Ja", want pas dan zie je het weer.
-* Wat al verborgen was, blijft bewaard tot iemand de vraag erboven opnieuw
-  beantwoordt.
-* In het standalone formulier blijft een verborgen antwoord wel in je browser
-  staan, want daar is geen versiegeschiedenis. Het gaat in geen export mee.
-
-### Opgelost
-
 * Antwoorden op vragen die niet getoond worden, staan ook niet meer in de
   JSON-export en in de gegevens die met de PDF meegaan. Koos je bij vraag 12
   van de DPIA alsnog "Nee", dan ging wat je daar eerder had ingevuld nog mee.
@@ -212,37 +207,17 @@ build) staan kort onder "Onder de motorkap".
   van de DPIA alsnog "Nee", dan ging wat je daar eerder had ingevuld nog mee.
   In je vragenlijst zelf blijft het bewaard: kies je daar weer "Ja", dan staat
   het er nog. Na het importeren van een export is het er niet meer.
-* Een antwoord op een vraag die niet getoond wordt, laat geen andere vraag
-  meer verschijnen. Zo bleef in de IAMA de vraag naar de wettelijke grondslag
-  (1.3.4) staan als je bij 1.3.1 alsnog "Ja" koos.
-* Kies je bij vraag 12 van de DPIA "Nee", dan verdwijnen alle rijen die je
-  daar had toegevoegd uit beeld. Eerst was dat alleen de eerste rij.
-* De uitkomst van de pre-scan kijkt alleen naar antwoorden op vragen die
-  getoond worden. Kies je bij vraag 6 dat je toch geen algoritme gebruikt, dan
-  vervalt ook het advies voor een IAMA.
-* Een DPIA die je begon met een oudere pre-scan, toont de gekozen opties uit
-  die pre-scan nu als gewone tekst. Eerst stond er HTML-code omheen.
-* De DPIA neemt uit de pre-scan alleen nog antwoorden over op vragen die daar
-  getoond worden, en wat al in je DPIA staat, blijft staan.
 * Lukt het maken van een PDF niet, bijvoorbeeld door een beschadigde
   afbeelding, dan krijg je daar nu een melding van. Eerder kwam er via
   "Download als PDF" geen bestand en ook geen melding.
-* Het eerste antwoord in de eerste rij van een herhaalbare groep, zoals de
-  eerste categorie persoonsgegevens, komt nu in de versiegeschiedenis. Eerder
-  werd het opgeslagen zonder dat de geschiedenis het vastlegde. Een collega die
-  het antwoord nog niet had binnengekregen, kon het daardoor ongemerkt
-  overschrijven. En wie een versie herstelde waar dat antwoord in hoorde, kreeg
-  het niet terug.
-* Een tabblad dat achterliep, kon bij een opslag zonder wijzigingen de
-  antwoorden van een collega ongemerkt terugzetten naar een oudere stand. Zo'n
-  opslag wordt nu geweigerd, waarna het tabblad eerst de wijzigingen van je
-  collega ophaalt.
-* Werd een vraag een herhaalbare groep nadat hij al was beantwoord, of
-  andersom, dan kon het oude antwoord verdwijnen zonder dat de
-  versiegeschiedenis dat vastlegde. Dat antwoord krijgt nu een eigen regel in
-  de geschiedenis.
-* De versiegeschiedenis legt een afbeelding alleen nog vast als je haar
-  verandert.
+* Koos je in het standalone formulier (zonder account) voor "Start nieuwe ..."
+  of "Wis alle opgeslagen gegevens", dan kwamen je oude antwoorden terug in het
+  formulier zolang je de pagina niet opnieuw laadde. Nu zijn ze meteen weg, ook
+  voor wie na jou op een gedeelde computer verdergaat.
+* Dialogen tonen hun knoppen weer. Bij "Project verwijderen", "Assessment
+  verwijderen" en "Versie herstellen" ontbraken de knoppen helemaal, in
+  andere dialogen soms de tweede knop, zoals "Annuleer" als je bij het
+  starten van een DPIA voor importeren kiest.
 
 ### Beveiliging
 
@@ -266,16 +241,8 @@ build) staan kort onder "Onder de motorkap".
   iets heeft gewijzigd, met de knop "Bijwerken". Het antwoord staat pas in
   het veld als je daarop klikt. Ook dit hoort bij het live samenwerken en
   staat nog standaard uit.
-### Beveiliging
-
 * De versiegeschiedenis toont een tekst die op een datum lijkt altijd als
   gewone tekst, ook als er HTML-code in staat.
-### Opgelost
-
-* Koos je in het standalone formulier (zonder account) voor "Start nieuwe ..."
-  of "Wis alle opgeslagen gegevens", dan kwamen je oude antwoorden terug in het
-  formulier zolang je de pagina niet opnieuw laadde. Nu zijn ze meteen weg, ook
-  voor wie na jou op een gedeelde computer verdergaat.
 
 ### Onder de motorkap
 
@@ -336,15 +303,6 @@ build) staan kort onder "Onder de motorkap".
 * Typ je door in één veld, dan legt de server dat vast als één wijziging in
   plaats van één per automatische opslag. Haal je een antwoord weg, dan blijft
   vastgelegd wat er stond. De versiegeschiedenis toont hetzelfde als eerst.
-### Opgelost
-
-* Dialogen tonen hun knoppen weer. Bij "Project verwijderen", "Assessment
-  verwijderen" en "Versie herstellen" ontbraken de knoppen helemaal, in
-  andere dialogen soms de tweede knop, zoals "Annuleer" als je bij het
-  starten van een DPIA voor importeren kiest.
-
-### Onder de motorkap
-
 * Een controle in CI zorgt dat de knoppen van een dialoog zichtbaar blijven.
 * De tests en builds in CI draaien nu op dezelfde Node-versie (26) als
   productie. Een controle voorkomt dat die twee weer uit elkaar lopen.

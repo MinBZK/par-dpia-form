@@ -18,6 +18,7 @@ vi.mock('../src/api', () => ({
   ApiError: class extends Error {},
   SessionExpiredError: class extends Error {},
 }))
+vi.mock('../src/config', () => ({ getConfig: () => ({ liveEnabled: false }) }))
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 
 import AssessmentEditor from '../src/views/AssessmentEditor.vue'

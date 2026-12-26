@@ -6,8 +6,8 @@ const MAX_POSITION_LENGTH = 255
 // A task id, and a task id with the index of one instance of a repeatable
 // task. These are the shapes schemas/assessment-output.v2.schema.json gives
 // metadata.completedTasks and an answer key. A test holds the two together.
-export const SECTION_PATTERN = /^[0-9]+(\.[A-Za-z0-9-]+)*$/
-export const FIELD_PATTERN = /^[0-9]+(\.[A-Za-z0-9-]+)*(\[[0-9]+\])?$/
+export const SECTION_PATTERN = /^[0-9]+(\.[A-Za-z0-9-]+){0,31}$/
+export const FIELD_PATTERN = /^[0-9]+(\.[A-Za-z0-9-]+){0,31}(\[(0|[1-9][0-9]{0,8})\])?$/
 
 export interface PresenceUser {
   id: string

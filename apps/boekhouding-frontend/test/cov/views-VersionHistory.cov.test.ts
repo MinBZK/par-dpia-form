@@ -1352,7 +1352,7 @@ describe('VersionHistory - several saves in one version', () => {
     })
     apiGet.mockResolvedValue({ role: 'owner', projectId: 'p', currentVersion: 5, state: { answers, metadata: {} } })
     apiVersions.mockResolvedValue([
-      { id: 'v5', version: 5, createdByName: 'A', updatedAt: '2026-01-02T10:00:00Z', changeDescription: null },
+      { id: 'v5', version: 5, previousVersion: 4, createdByName: 'A', updatedAt: '2026-01-02T10:00:00Z', changeDescription: null },
     ])
     apiVersionEdits.mockResolvedValue(edits)
     const wrapper = mountView()
