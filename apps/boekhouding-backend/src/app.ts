@@ -1,4 +1,4 @@
-import Fastify, { type FastifyInstance } from 'fastify'
+import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify'
 import compress from '@fastify/compress'
 import cors from '@fastify/cors'
 import helmet from '@fastify/helmet'
@@ -7,6 +7,14 @@ import swagger from '@fastify/swagger'
 import swaggerUi from '@fastify/swagger-ui'
 import { config } from './config.js'
 import { verifyBearer } from './middleware/auth.js'
+import {
+  attachLiveServer,
+  isWebsocketUpgrade,
+  liveDisabled,
+  LIVE_TIMINGS,
+  type LiveNotifier,
+  type LiveServerOptions,
+} from './live/liveServer.js'
 import { projectRoutes } from './routes/projects.js'
 import { memberRoutes } from './routes/members.js'
 import { assessmentRoutes } from './routes/assessments.js'
@@ -20,21 +28,30 @@ declare module 'fastify' {
   interface FastifyInstance {
     /** Flip the readiness probe to 503 ahead of a graceful shutdown. */
     beginShutdown: () => void
+    /** Where the routes report an access change. Does nothing while the live endpoint is off. */
+    live: LiveNotifier
   }
 }
 
 export interface BuildAppOptions {
-  logger?: boolean
+  logger?: FastifyServerOptions['logger']
   /** Expose Swagger UI + /api/openapi.json. Defaults to config.exposeApiDocs. */
   exposeApiDocs?: boolean
   /** Write the document of an assessment on every save. Defaults to config.documentsEnabled. */
   documentsEnabled?: boolean
   /** Fastify trustProxy value (proxy CIDR or named range). Defaults to config.trustProxy. */
   trustProxy?: string | boolean
+  /**
+   * Live websocket endpoint. Defaults to config.live. Timings are in ms here,
+   * so tests can keep them far below the one-second floor of the env vars.
+   */
+  live?: { enabled?: boolean } & Partial<Omit<LiveServerOptions, 'apiVersion' | 'isShuttingDown'>>
 }
 
 export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyInstance> {
   const exposeApiDocs = options.exposeApiDocs ?? config.exposeApiDocs
+  const { enabled: liveEnabled = config.live.enabled, ...liveOverrides } = options.live ?? {}
+  const trustProxy = options.trustProxy ?? config.trustProxy
   const app = Fastify({
     logger: options.logger ?? true,
     // Small by default so a new route cannot inherit a 25 MB parse budget by
@@ -42,7 +59,10 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     // themselves (STATE_BODY_LIMIT); everything else sends a handful of fields.
     bodyLimit: 64 * 1024,
     // Trust the proxy hop so req.ip is the real client (rate limiting); see config.ts.
-    trustProxy: options.trustProxy ?? config.trustProxy,
+    trustProxy,
+    // Only with the live endpoint: without an 'upgrade' listener this option
+    // would have Node destroy the socket of every websocket request.
+    ...(liveEnabled && { http: { shouldUpgradeCallback: isWebsocketUpgrade } }),
   })
 
   await app.register(helmet, {
@@ -205,6 +225,34 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     })
   })
 
+  // Readiness: reports 503 once beginShutdown() has been called, so Kubernetes
+  // stops routing new traffic here before the server actually closes.
+  let shuttingDown = false
+  app.decorate('beginShutdown', () => {
+    shuttingDown = true
+  })
+
+  // Before the routes: they report access changes to app.live.
+  app.decorate('live', !liveEnabled ? liveDisabled : attachLiveServer(app, {
+    allowedOrigins: config.cors.origin,
+    trustProxy,
+    authTimeoutMs: config.live.authTimeout * 1000,
+    pingIntervalMs: config.live.pingInterval * 1000,
+    heartbeatIntervalMs: config.live.heartbeatInterval * 1000,
+    maxMessageBytes: config.live.maxMessageBytes,
+    maxMessagesPerMinute: config.live.maxMessagesPerMinute,
+    maxConnections: config.live.maxConnections,
+    maxConnectionsPerUser: config.live.maxConnectionsPerUser,
+    maxConnectionsPerDocument: config.live.maxConnectionsPerDocument,
+    maxUnauthenticatedPerAddress: config.live.maxUnauthenticatedPerIp,
+    maxConnectsPerAddressPerMinute: config.live.maxConnectsPerIp,
+    maxLoginsPerUserPerMinute: config.live.maxLoginsPerUser,
+    ...LIVE_TIMINGS,
+    ...liveOverrides,
+    apiVersion: API_VERSION,
+    isShuttingDown: () => shuttingDown,
+  }))
+
   await app.register(projectRoutes, { prefix: '/api/v1/projects' })
   await app.register(memberRoutes, { prefix: '/api/v1/projects' })
   await app.register(assessmentRoutes, {
@@ -213,13 +261,6 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   })
   await app.register(commentRoutes, { prefix: '/api/v1/assessments' })
   await app.register(syncRoutes, { prefix: '/api/v1/assessments' })
-
-  // Readiness: reports 503 once beginShutdown() has been called, so Kubernetes
-  // stops routing new traffic here before the server actually closes.
-  let shuttingDown = false
-  app.decorate('beginShutdown', () => {
-    shuttingDown = true
-  })
 
   app.get('/api/health', { schema: { hide: true } }, async (_request, reply) => {
     if (shuttingDown) reply.status(503)

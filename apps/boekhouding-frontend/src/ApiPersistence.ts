@@ -1535,6 +1535,7 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     retrySaveNow,
     versionForExport,
     ownsStores,
+    waitForSaveComplete,
   }
 
   return { ...persistence, conflictState, sync }

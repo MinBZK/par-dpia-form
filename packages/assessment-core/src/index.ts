@@ -29,6 +29,8 @@ export type { ReferenceSuggestion, ReferenceMatch, ReferenceScope } from './comp
 // Persistence
 export { PERSISTENCE_KEY } from './persistence'
 export type { ExportFormat, PersistenceProvider, PreparedExport } from './persistence'
+export { FIELD_PRESENCE_KEY } from './injectionKeys'
+export type { FieldPresence, PresentPerson } from './injectionKeys'
 
 // Utils
 export { migrateOptionValueAnswers, migrateStateV1toV2 } from './utils/stateMigration'

@@ -186,6 +186,19 @@ build) staan kort onder "Onder de motorkap".
   rijnummer hoger dan 999999, bij opslaan en bij aanmaken of importeren. Je
   krijgt dan een 400 die zegt welke grens is overschreden. In Invulhulpen zelf
   merk je hier niets van, want de formulieren blijven daar ver onder.
+* Je ziet wie er nog meer in een assessment aan het werk is: onder de titel,
+  in de inhoudsopgave bij de stap waar iemand is en bij het veld waar iemand
+  aan werkt. Wie erbij komt of weggaat, wordt ook aan schermlezers gemeld. Dit
+  hoort bij het live samenwerken en staat nog standaard uit, dus je merkt er
+  nog niets van.
+* Wat een collega opslaat of als opmerking plaatst, zie je na een rustig
+  moment sneller: binnen een seconde of twee, waar dat eerder tot tien
+  seconden kon duren. Werkt je collega door, dan blijft het bij ongeveer
+  elke tien seconden. Een opmerking verschijnt vanzelf. Bij een antwoord in
+  de stap die je open hebt, krijg je net als nu de melding dat een collega
+  iets heeft gewijzigd, met de knop "Bijwerken". Het antwoord staat pas in
+  het veld als je daarop klikt. Ook dit hoort bij het live samenwerken en
+  staat nog standaard uit.
 
 ### Onder de motorkap
 
@@ -260,6 +273,10 @@ build) staan kort onder "Onder de motorkap".
   De backend heeft het pakket nu aan boord, gebruikt er de grenzen voor sleutels
   en rijnummers van en kan zo'n document per assessment bijhouden. Dat laatste
   staat standaard uit (`DOCUMENTS_ENABLED`) en verandert niets aan het invullen.
+* Voor het live samenwerken staat de verbinding met de server klaar: wie
+  inlogt en een rol in het project heeft, ziet daarover wie er nog meer in
+  een assessment aan het werk is. Ze staat standaard uit, dus je merkt er nog
+  niets van.
 
 ## [2026.12.18]
 

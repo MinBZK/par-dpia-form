@@ -420,6 +420,7 @@ export async function assessmentRoutes(app: FastifyInstance, { documentsEnabled 
         return { ...saved, latestVersion: versionRow.version }
       })
 
+      app.live.assessmentChanged(assessmentId, updated.currentVersion)
       return updated
     } catch (err) {
       if (err instanceof OptimisticLockError) {
@@ -451,6 +452,7 @@ export async function assessmentRoutes(app: FastifyInstance, { documentsEnabled 
     if (!result) return
 
     await db.delete(assessmentInstances).where(eq(assessmentInstances.id, assessmentId))
+    app.live.assessmentDeleted(assessmentId)
     return reply.status(204).send()
   })
 

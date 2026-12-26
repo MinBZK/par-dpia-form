@@ -25,6 +25,19 @@ test('accepts a template without the optional doc field', () => {
   assert.deepEqual(findRuntimeConfigViolations(noDoc), [])
 })
 
+test('accepts the optional feature flag', () => {
+  const withFlag = JSON.stringify({ ...JSON.parse(VALID), liveEnabled: '${LIVE_ENABLED}' })
+  assert.deepEqual(findRuntimeConfigViolations(withFlag), [])
+})
+
+test('flags a literal value for the feature flag', () => {
+  const literal = JSON.stringify({ ...JSON.parse(VALID), liveEnabled: 'true' })
+  const violations = findRuntimeConfigViolations(literal)
+  assert.equal(violations.length, 1)
+  assert.equal(violations[0].key, 'liveEnabled')
+  assert.match(violations[0].reason, /placeholder/)
+})
+
 // The point of the guard: a new field cannot ride along unreviewed.
 test('flags a key that is not on the allowlist', () => {
   const extra = JSON.stringify({
@@ -148,5 +161,6 @@ test('the allowlist stays in lockstep with AppConfig', () => {
     'keycloakRealm',
     'keycloakClientId',
     'standaloneUrl',
+    'liveEnabled',
   ])
 })

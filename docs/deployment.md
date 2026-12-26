@@ -26,6 +26,10 @@ De app is host-agnostisch: de frontend roept de API same-origin/relatief aan
 (`/api/...`), Keycloak-redirects worden afgeleid van `window.location.origin` en
 de Content-Security-Policy is host-relatief.
 
+De live-verbinding (`wss://<host>/api/v1/live`, alleen met `LIVE_ENABLED=true`) is
+een websocket op diezelfde `/api`-route van de ingress. Er hoort geen eigen route,
+poort of component bij. Zie [Live-verbinding](#live-verbinding).
+
 ## Containers lokaal bouwen
 
 Vereist: `sources/generated/` moet aanwezig zijn (draai eerst `python script/run_all.py`).
@@ -73,6 +77,7 @@ De frontend fetcht `/config.json` bij het laden. Dit bestand en `/.well-known/se
 | `OIDC_REALM`            | `invulhulpen` | Auto-inject door ZAD Keycloak |
 | `OIDC_PUBLIC_CLIENT_ID` | `boekhouding-frontend`   | Auto-inject door ZAD Keycloak |
 | `STANDALONE_URL`        | `/zonder-account/`          | Default is correct            |
+| `LIVE_ENABLED`          | `false`                  | Niet zetten buiten een preview. Komt als `liveEnabled` in `config.json`. Met `true` opent de editor per open assessment een live-verbinding en toont hij wie er nog meer in het assessment is, in welke stap en bij welk veld. Alleen dan haalt de browser de bibliotheken voor de verbinding op (Hocuspocus en Yjs, een los bestand van ongeveer 106 kB, 30 kB gecomprimeerd). De eigen code voor de verbinding en de onderdelen die aanwezigheid tekenen zitten altijd in de bundel van de editor, en doen met de vlag uit niets. Alleen de letterlijke waarde `true` zet hem aan, leeg of afwezig is uit. Zet hem samen met dezelfde variabele op de `api`-component aan en samen weer uit, zie [Aanzetten](#aanzetten). |
 | `PUBLIC_HOST`           | (geen)                   | Auto-inject volgt webadres; bepaalt de `Canonical` in `/.well-known/security.txt`. Onbekend/leeg (lokale build, of ZAD-injectie die uitvalt) laat de `Canonical`-regel gewoon weg in plaats van er een gok op te wagen: de container start altijd. |
 
 ### Backend (runtime)
@@ -101,6 +106,18 @@ De frontend fetcht `/config.json` bij het laden. Dit bestand en `/.well-known/se
 | `VERSION_IDLE_MINUTES` | `15` (min)                   | Na zoveel minuten zonder opslag sluit een versie in de versiegeschiedenis. De eerstvolgende opslag opent een nieuwe. Geclampt op `[1, 1440]`. Default is correct. |
 | `VERSION_MAX_MINUTES`  | `60` (min)                   | Zo lang na het openen sluit een versie, ook als er nog gewerkt wordt. Nooit lager dan `VERSION_IDLE_MINUTES`, hoogstens `1440`. Default is correct. |
 | `DOCUMENTS_ENABLED`    | uit                          | Zet op `true` om bij elke opslag ook het document voor tegelijk werken bij te houden. Nog niets leest dat document. Uitzetten kan op elk moment, zie de README van de backend. |
+| `LIVE_ENABLED`         | (uit)                        | Niet zetten buiten een preview. `true` zet de live-verbinding op `/api/v1/live` aan: aanwezigheid, nog geen inhoud. Alleen de letterlijke waarde `true` telt. Zie [Live-verbinding](#live-verbinding). |
+| `LIVE_AUTH_TIMEOUT`    | `10` (s)                     | Tijd waarbinnen een nieuwe live-verbinding moet zijn ingelogd, daarna sluit de server hem met code 4408. Geclampt op `[1, 60]`. |
+| `LIVE_PING_INTERVAL`   | `25` (s)                     | Tijd tussen twee websocket-pings. Een client die er een onbeantwoord laat, wordt bij de volgende verbroken: een dode verbinding is dus na hooguit twee keer deze tijd weg. Moet onder de idle-timeout van de ingress blijven, en die is nog te meten. Geclampt op `[1, 30]`. |
+| `LIVE_HEARTBEAT_INTERVAL` | `20` (s)                  | Tijd tussen twee `heartbeat`-signalen aan elke ingelogde verbinding. De client verbindt zelf opnieuw na 30 seconden zonder bericht, en een ping telt daarvoor in een browser niet. Geclampt op `[1, 25]`. |
+| `LIVE_MAX_MESSAGE_BYTES` | `65536`                    | Grootste bericht dat een client mag sturen. Er gaat nog geen inhoud over de lijn. Geclampt op `[1, 1048576]`. |
+| `LIVE_MAX_MESSAGES_PER_MINUTE` | `600`                | Berichten per minuut per verbinding, pings en pongs meegeteld. Daarboven sluit de server de verbinding met code 1008. Geclampt op `[1, 100000]`. |
+| `LIVE_MAX_CONNECTIONS` | `500`                        | Open live-verbindingen **per pod**, ingelogd of niet. Daarboven krijgt een nieuwe verbinding een 503. Geclampt op `[1, 10000]`. |
+| `LIVE_MAX_CONNECTIONS_PER_USER` | `10`                | Ingelogde live-verbindingen per persoon, per pod. Daarboven wordt de login geweigerd. Geclampt op `[1, 1000]`. |
+| `LIVE_MAX_CONNECTIONS_PER_DOCUMENT` | `50`            | Ingelogde live-verbindingen per assessment, per pod. Daarboven wordt de login geweigerd. Geclampt op `[1, 10000]`. |
+| `LIVE_MAX_UNAUTHENTICATED_PER_IP` | `50`              | Live-verbindingen van één adres die tegelijk nog niet zijn ingelogd. Daarboven krijgt een nieuwe verbinding een 429. Het adres volgt `TRUST_PROXY`, net als bij de rate limit. Geclampt op `[1, 10000]`. |
+| `LIVE_MAX_CONNECTS_PER_IP` | `600`                    | Nieuwe live-verbindingen per minuut vanaf één adres, daarboven een 429. Ruimer dan `LIVE_MAX_CONNECTIONS`, zodat een heel kantoor achter één adres na een rollout opnieuw kan verbinden. Geclampt op `[1, 100000]`. |
+| `LIVE_MAX_LOGINS_PER_USER` | `60`                     | Keren per minuut dat één account op een live-verbinding inlogt of een nieuw token aanbiedt. Een login kost twee queries op de pool van de REST-routes, en dit begrenst ze. Geclampt op `[1, 10000]`. |
 
 ### Connectiebudget (RIG-Postgres 20-cap)
 
@@ -115,6 +132,8 @@ Een **rolling deploy** draait kort 2 pods (oude + surge), dus de default `2 × 9
 ### Graceful shutdown
 
 Bij een rolling deploy stuurt de kubelet SIGTERM op hetzelfde moment dat de endpoint-controller de pod uit de service haalt; die twee planten zich onafhankelijk voort. De backend sluit daarom niet direct: `/api/health` gaat meteen op **503** (readiness faalt), daarna wacht het proces `SHUTDOWN_DELAY` seconden, en pas dan worden lopende requests afgerond en de DB-pool vrijgegeven. Zonder die volgorde krijgt de ingress bij elke deploy kortstondig 502's. In de Containerfile staat daarom `exec node`, zodat node PID 1 is en SIGTERM daadwerkelijk ontvangt.
+
+Met `LIVE_ENABLED=true` gaan open live-verbindingen in dezelfde volgorde mee: vanaf SIGTERM weigert de server nieuwe verbindingen met een 503, en na `SHUTDOWN_DELAY` krijgt elke open verbinding sluitcode **1012** (service restart). Een client die antwoordt is direct weg. Een client die dat binnen twee seconden niet doet, wordt verbroken, zodat het afsluiten niet op een stille client wacht. Zie [Wat er bij een rollout gebeurt](#wat-er-bij-een-rollout-gebeurt).
 
 ### Niet nodig op ZAD
 
@@ -318,6 +337,227 @@ Wat je moet weten voordat je hierop bouwt:
   gebruiken de gedeelde databaseserver van het platform (scope `shared`), geen
   eigen Postgres-pod. Een slapende deployment geeft zijn connecties wel terug,
   wat ruimte scheelt binnen de 20-cap hierboven.
+
+## Live-verbinding
+
+Voor het live samenwerken luistert de backend op `/api/v1/live` naar websockets,
+achter een vlag die standaard uit staat. In deze fase gaat er over die lijn wie er in
+een assessment aanwezig is en waar, en nog geen inhoud. De editor opent per open
+assessment één verbinding en toont daarmee wie er nog meer is. Het protocol, de
+grenzen, de sluitcodes en de logregels staan in `apps/boekhouding-backend/README.md`,
+onder "Live-verbinding".
+
+Wie verbindt, logt in met zijn access token. De server zoekt daarbij het account en de
+rol in het project op, met dezelfde functie als de REST-routes. Wat het platform met
+zo'n verbinding doet, is nog niet gemeten: of hij door de ingress komt, hoe lang hij
+open blijft en wat een browser ziet bij een rollout of de slaapstand. Daarom hoort de
+vlag voorlopig alleen op een preview aan te staan.
+
+### Aanzetten
+
+Een preview bestaat alleen als de pull request het label `preview` heeft. Zie
+[Een preview aanzetten](#een-preview-aanzetten). De workflows zetten alleen images,
+geen env-vars. Doe daarom met de hand in de ZAD Operations Manager, op de
+preview-deployment (`pr-<nummer>`):
+
+1. Zet `LIVE_ENABLED=true` op de component `api`.
+2. Controleer op de component `api` dat `PUBLIC_HOST` het adres van de preview zelf
+   is (`https://<host van de preview>`) en dat `CORS_ORIGIN` leeg is of dat adres
+   bevat. Staat er een ander adres, dan weigert de server elke live-verbinding,
+   terwijl de rest van de app gewoon werkt. Zie
+   [De herkomst van de pagina](#de-herkomst-van-de-pagina-origin).
+3. Zet `LIVE_ENABLED=true` op de component `frontend`.
+4. Rol opnieuw uit. Beide componenten lezen de waarde bij het starten.
+
+Zet de vlag op de twee componenten samen aan en samen weer uit. Staat hij alleen op
+`api` aan, dan opent geen browser een verbinding. Staat hij alleen op `frontend` aan,
+dan werkt de editor zoals altijd, maar blijft elke open editor het op de achtergrond
+proberen zolang hij open staat: met een willekeurige wachttijd tussen 1 en 30
+seconden, gemiddeld om de 15 seconden, en dat houdt niet op. Elke poging is een
+geweigerd verzoek aan de backend en één foutregel in de browserconsole (lokaal
+gemeten: 14 pogingen en 14 foutregels in 150 seconden). Onder de titel van een
+assessment blijft dan een lege regel staan: de plek voor wie er nog meer is.
+
+Zet de vlag niet op `acceptatie` of `productie`.
+
+### De herkomst van de pagina (`Origin`)
+
+De server laat een live-verbinding alleen toe vanaf een pagina waarvan het adres in
+de toegestane origins staat. Dat is dezelfde lijst als voor CORS (`parseCorsOrigin`
+in `apps/boekhouding-backend/src/config.ts`): de waarde van `CORS_ORIGIN`, als die
+leeg is die van `PUBLIC_HOST`, en als die ook leeg is `http://localhost:5174`. In
+beide mag een lijst staan, gescheiden door komma's. Elk adres is een volledige
+origin: schema, host en zo nodig de poort. Een schuine streep aan het eind mag.
+
+Bij de REST-routes merk je een verkeerde waarde niet. De pagina haalt die op via
+haar eigen host (de ingress, of lokaal de proxy van Vite), en voor zo'n verzoek van
+dezelfde herkomst kijkt de browser niet naar CORS. Een websocket valt buiten CORS. Daarom
+controleert de server daar de `Origin`-header zelf, en weigert hij met een 403. De
+app werkt dan, alleen de live-verbinding niet.
+
+Waar dit speelt:
+
+- **Een ZAD-preview.** `PUBLIC_HOST` volgt het webadres, dus dit hoort vanzelf goed
+  te gaan. Een met de hand gezette `CORS_ORIGIN` wint van `PUBLIC_HOST`. Staat die
+  er, haal hem dan weg of zet het adres van de preview erin.
+- **Lokaal.** `containers/compose.dev.yaml` zet `CORS_ORIGIN` op
+  `http://localhost:5174`. Open je de app via een ander adres, bijvoorbeeld een
+  Tailscale-adres of een andere poort, zet dat adres er dan bij in
+  `containers/compose.override.yaml`:
+  `CORS_ORIGIN: http://localhost:5174,https://<andere host>`.
+
+Zo herken je een geweigerde herkomst:
+
+- De eerste curl-aanroep hieronder geeft een 403 in plaats van een 101.
+- De backend schrijft per weigering één regel op `warn`:
+  `Live: upgrade refused, origin not allowed`. In `origin` staat wat de browser
+  stuurde, in `allowed` de lijst die de server hanteert. Er staat geen token in:
+  bij de upgrade is er nog niet ingelogd.
+- De browser ziet alleen een websocket die niet opengaat, zonder reden. De console
+  van een Chromium-browser noemt de 403 wel (`Unexpected response code: 403`), die
+  van WebKit niet.
+
+### Controleren vanaf de terminal, zonder inloggen
+
+```bash
+HOST=<host van de preview>
+# Een websocket-handshake vraagt om 16 willekeurige bytes, base64-gecodeerd.
+KEY=$(openssl rand -base64 16)
+
+# Met de eigen Origin: verwacht 101. Er wordt niet ingelogd, dus de server sluit
+# de verbinding na LIVE_AUTH_TIMEOUT met code 4408. curl beantwoordt dat niet,
+# dus twee seconden later verbreekt de server hem: samen ruim 12 seconden.
+curl --http1.1 -s -o /dev/null -w '%{http_code}\n' --max-time 15 \
+  -H 'Connection: Upgrade' -H 'Upgrade: websocket' \
+  -H 'Sec-WebSocket-Version: 13' -H "Sec-WebSocket-Key: $KEY" \
+  -H "Origin: https://$HOST" "https://$HOST/api/v1/live"
+
+# Met een vreemde Origin: verwacht 403 met een problem+json-body.
+curl --http1.1 -s -i --max-time 15 \
+  -H 'Connection: Upgrade' -H 'Upgrade: websocket' \
+  -H 'Sec-WebSocket-Version: 13' -H "Sec-WebSocket-Key: $KEY" \
+  -H 'Origin: https://example.org' "https://$HOST/api/v1/live"
+```
+
+`--http1.1` is nodig: over HTTP/2 bestaat de `Upgrade`-header niet. Wat een ander
+antwoord betekent:
+
+- **403**: het adres van de preview staat niet in de toegestane origins (zie
+  hierboven).
+- **404**: de vlag staat niet op de `api`-component.
+- **429**: vanaf jouw adres kwamen deze minuut te veel verbindingen, of er staan er te
+  veel open die nog niet zijn ingelogd. Elke aanroep hierboven houdt zo'n plek ruim
+  12 seconden bezet.
+- **503**: meestal slaapt de deployment (zie
+  [Slaapstand](#slaapstand-sleep-mode-voor-previews-en-acceptatie)). De backend zelf
+  geeft alleen een 503, met een problem+json-body, tijdens het afsluiten of als de pod
+  vol zit.
+
+### Wat er bij een rollout gebeurt
+
+Een rollout vervangt de pod, en een live-verbinding hangt aan één pod. Elke open
+verbinding eindigt dus, in deze volgorde:
+
+1. **SIGTERM.** De oude pod weigert nieuwe live-verbindingen met een 503, en
+   `/api/health` geeft 503 zodat Kubernetes hem uit de Service haalt. Open verbindingen
+   blijven werken.
+2. **Na `SHUTDOWN_DELAY`** krijgt elke open verbinding sluitcode **1012**, met de reden
+   "De server wordt herstart". Een client die antwoordt is direct weg, een stille
+   client na twee seconden.
+3. **De client verbindt zelf opnieuw.** De frontend opent na elke sluiting een nieuwe
+   verbinding, onder een nieuw Yjs-client-id. Hij wacht daar een willekeurige tijd
+   tussen één en vijf seconden mee, zodat niet elk tabblad in dezelfde seconde
+   terugkomt. Hij komt dan op de nieuwe pod uit en logt opnieuw in, met het token dat
+   hij op dat moment heeft. Is er nog geen pod die antwoordt, dan probeert de
+   Hocuspocus-provider het zelf opnieuw, en lopen de pogingen op tot hooguit 30
+   seconden uit elkaar. Lokaal gemeten, na 20 seconden zonder server: het ene tabblad
+   was 3 seconden na de herstart terug, het andere 28 seconden. Neemt de server de
+   verbinding wel aan maar sluit hij haar weer voordat een login een minuut heeft
+   standgehouden (bijvoorbeeld met 1011 omdat de database niet bereikbaar is), dan
+   wacht het tabblad elke keer twee keer zo lang, tot hooguit acht keer zijn eigen
+   wachttijd: 8 tot 40 seconden. Na een login die een minuut standhoudt, is de
+   wachttijd weer die van het tabblad zelf. Weigert de server de
+   login met `unauthenticated` of `too-many-connections`, dan begint het tabblad na
+   een minuut opnieuw, oplopend tot eens per tien minuten. Na `forbidden` wacht
+   het tabblad tot een poll voor dit assessment weer een antwoord krijgt, en probeert
+   het dan opnieuw. Wie uit het project is gehaald en er weer in komt, hoeft de pagina
+   dus niet te herladen.
+4. **Aanwezigheid komt terug bij het inloggen.** De server bewaart haar niet: elk
+   tabblad meldt na zijn login opnieuw waar het is.
+
+Lokaal gemeten, met een stille client erbij: de sluitcode kwam 5,0 seconden na SIGTERM
+(de default van `SHUTDOWN_DELAY`) en het proces was na 7,0 seconden weg.
+
+Waar je bij een rollout op let:
+
+- **Alle tabbladen kloppen tegelijk aan.** Een login is twee queries op de pool van de
+  REST-routes. De grens op nieuwe verbindingen per adres (`LIVE_MAX_CONNECTS_PER_IP`)
+  is daarom ruimer dan wat een pod aan verbindingen heeft: een heel kantoor achter één
+  adres moet in één keer terug kunnen komen.
+- **Een tabblad van vóór de rollout.** De bibliotheken voor de verbinding haalt een
+  tabblad pas op als het een assessment opent. Vraagt een tabblad dat vóór de rollout
+  geladen is dan om een bestand dat er niet meer is, dan mislukt dat en probeert het
+  het niet opnieuw: het werkt zonder live-verbinding tot de pagina opnieuw geladen is.
+  Opslaan en ophalen gaan gewoon door.
+- **Grenzen en aanwezigheid gelden per pod.** Zolang de oude en de nieuwe pod naast
+  elkaar draaien, zien twee mensen op verschillende pods elkaar niet. Dat duurt tot de
+  oude pod zijn verbindingen sluit. Met meer dan één replica is het blijvend, zie
+  "Meer dan één pod" in de README van de backend.
+- **Toegang die verandert.** Haalt iemand een lid uit een project, dan sluit de
+  verbinding van dat lid direct als ze op dezelfde pod zit als het REST-verzoek. Op een
+  andere pod gebeurt het bij de eerstvolgende controle: als de verbinding een nieuw
+  token krijgt, of bij de controle die de server elke vijf minuten zelf doet. De
+  REST-routes vragen de database bij elk verzoek, dus daar werkt het altijd direct.
+- **De slaapstand** schaalt naar nul pods en volgt dezelfde reeks. Daarna krijgt een
+  nieuwe poging een 503 van het platform, tot iemand de deployment wekt. Wat een
+  browser daar precies van ziet, is nog te meten.
+
+### Meten op een preview
+
+Zonder browser kun je op een preview twee dingen meten:
+
+- **Met curl** (zie hierboven): of de upgrade door de ingress komt, of een vreemde
+  herkomst wordt geweigerd, en of `PUBLIC_HOST` zonder handwerk klopt.
+- **In de log van de backend**: elke verbinding die eindigt geeft één regel,
+  `Live: connection closed`, met de sluitcode, de duur en in `closedBy` wie de sluiting
+  begon: `server`, `client`, of `dropped` als de verbinding wegviel zonder
+  sluitbericht. De velden staan in `apps/boekhouding-backend/README.md`.
+
+De rest vraagt een ingelogde browser met een assessment open, op een preview waar de
+vlag ook op `frontend` aan staat. Let dan hierop:
+
+- **Houd de laptop wakker en noteer het netwerk** (thuis, kantoor, een VPN of een
+  proxy van de organisatie). Een laptop die in slaap valt of een proxy ertussen
+  verbreekt een verbinding ook, en dat lijkt op een timeout van de ingress.
+- **Hoe lang een verbinding open blijft.** De server stuurt elke 25 seconden een ping
+  en elke 20 seconden een `heartbeat`. Valt een verbinding toch weg, leg dan de regel
+  uit de backend-log ernaast: `dropped` betekent dat iets tussen browser en pod hem
+  verbrak.
+- **De Content-Security-Policy** heeft als `connect-src` alleen `'self'` en Keycloak.
+  Dat hoort een `wss:`-verbinding met de eigen host toe te staan. Meet dit in elk geval
+  ook in Safari.
+- **Een rollout en de slaapstand**: welke sluitcode de browser ziet, en na hoeveel tijd
+  de verbinding terug is.
+
+### Resultaten
+
+Gemeten op: nog te meten (preview, datum, commit, browser en netwerk: thuis, kantoor,
+VPN of proxy).
+
+| Wat | Resultaat |
+|---|---|
+| Upgrade komt door de ingress (curl, eigen Origin, verwacht 101) | nog te meten |
+| Vreemde Origin wordt voor de upgrade geweigerd (curl, verwacht 403) | nog te meten |
+| `PUBLIC_HOST` op de preview is zonder handwerk het adres van de preview | nog te meten |
+| Chrome of Edge opent `wss:` onder `connect-src 'self'` | nog te meten |
+| Firefox opent `wss:` onder `connect-src 'self'` | nog te meten |
+| Safari (macOS en iOS) opent `wss:` onder `connect-src 'self'` | nog te meten |
+| Ingelogde verbinding (ping elke 25 s, `heartbeat` elke 20 s): open gebleven tot, sluitcode | nog te meten |
+| Weggevallen verbindingen: wat de backend-log erover zegt (`code`, `closedBy`) | nog te meten |
+| Rollout: sluitcode die de browser ziet | nog te meten |
+| Rollout: na hoeveel tijd is de verbinding terug | nog te meten |
+| Slaapstand: wat de browser ziet als de deployment gaat slapen | nog te meten |
+| Na het wekken: lukt een nieuwe verbinding meteen | nog te meten |
 
 ## Container-hardening: readOnlyRootFilesystem
 
