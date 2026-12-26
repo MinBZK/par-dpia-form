@@ -46,7 +46,7 @@ suite met documenten aan draait met `DOCUMENTS_ENABLED=true pnpm test`.
 | `VERSION_IDLE_MINUTES` | `15` | Minuten zonder opslag waarna een versie sluit. Geclampt op `[1, 1440]` (zie onder) |
 | `VERSION_MAX_MINUTES` | `60` | Minuten na het openen waarna een versie sluit, ook als er nog gewerkt wordt. Nooit lager dan `VERSION_IDLE_MINUTES`, hoogstens `1440` |
 | `DOCUMENTS_ENABLED` | `false` | Schrijf bij elke opslag ook het document van het assessment (zie [Het document van een assessment](#het-document-van-een-assessment)). Alleen `true` zet het aan |
-| `DOCUMENT_LEADS` | `false` | Sla op wat dat document bevat (zie [Het document leidend](#het-document-leidend)). Werkt alleen samen met `DOCUMENTS_ENABLED`. Alleen `true` zet het aan |
+| `DOCUMENT_LEADS` | `false` | Sla op wat dat document bevat, en laat browsers het ophalen (zie [Het document leidend](#het-document-leidend)). Werkt alleen samen met `DOCUMENTS_ENABLED`. Alleen `true` zet het aan |
 | `LIVE_ENABLED` | `false` | Zet de live-verbinding op `/api/v1/live` aan. Alleen de letterlijke waarde `true` telt (zie onder) |
 | `LIVE_AUTH_TIMEOUT` | `10` | Seconden waarbinnen een nieuwe live-verbinding moet zijn ingelogd. Geclampt op `[1, 60]` |
 | `LIVE_PING_INTERVAL` | `25` | Seconden tussen twee websocket-pings. Wie er een onbeantwoord laat, wordt bij de volgende verbroken. Geclampt op `[1, 30]` |
@@ -593,7 +593,8 @@ Voor tegelijk werken in één invulhulp krijgt een assessment naast zijn JSON
 dezelfde antwoorden, rijen en voltooide secties, in de indeling van
 [`packages/assessment-sync`](../../packages/assessment-sync/README.md). Namen en
 tijdstempels staan er niet in, behalve wat een meegenomen pre-scan-antwoord zelf draagt.
-Browsers krijgen het nog niet.
+Een browser kan het ophalen waar het [leidend is](#het-document-in-de-browser). De
+frontend doet dat nog niet.
 
 **Aan- en uitzetten.** Met `DOCUMENTS_ENABLED=true` schrijft elke opslag van antwoorden ook
 het document, in dezelfde transactie. Ook een opslag die geen antwoord wijzigt: het
@@ -654,9 +655,10 @@ nagespeeld: na 1000 sessies van samen 14.709 bewerkingen in een DPIA van 235 kB,
 316 rijen bijkwamen en 290 verdwenen, waren het er 1304. Alle 312 rijen van die DPIA
 weghalen geeft er 1416.
 
-Een leidend document wordt niet herbouwd om wat het onthoudt. De query hierboven, die
-documenten leegmaakt, maakt het weer klein: de eerstvolgende opslag vult het met alleen wat
-er nog is.
+Een leidend document wordt bij een opslag niet herbouwd om wat het onthoudt. Dat gebeurt
+als [een browser het opent](#het-document-in-de-browser), met eigen grenzen. De query
+hierboven, die documenten leegmaakt, maakt het ook weer klein: de eerstvolgende opslag vult
+het met alleen wat er nog is.
 
 **Een client-id.** De server schrijft altijd onder `generation` als client-id van Yjs. Met
 één client-id voor alle opslagen blijft het document klein. Een nieuw id per herbouw
@@ -671,15 +673,15 @@ twee zonder foutmelding samen.
 
 Een teruggezette back-up van de database doet hetzelfde. Elk document staat dan op een
 eerder punt van zijn generatie, en een document dat er toen nog niet was begint opnieuw.
-Zolang geen browser een kopie heeft, kan dat geen kwaad. Geef na het terugzetten elk
-document een nieuwe `lineage`, voordat er weer verkeer op de database komt:
+Geef daarom na het terugzetten elk document een nieuwe `lineage`, voordat er weer verkeer
+op de database komt:
 
 ```sql
 UPDATE assessment_documents SET lineage = gen_random_uuid();
 ```
 
-Code die documenten gaat uitdelen herkent een kopie van vóór het terugzetten daaraan, en
-weigert haar.
+Een browser met een kopie van vóór het terugzetten krijgt dan een weigering en opent het
+document opnieuw.
 
 **Een opslag mislukt nooit op het document.** Kan ook een nieuw document de state niet
 aan, dan slaat de server de state op zonder document. Dat gebeurt ook bij meer dan 2000
@@ -706,17 +708,18 @@ documenten kan iets opslaan dat de revisie niet verhoogt: een ander pre-scan-ant
 leeg antwoord of een lege eerste rij. Dat ziet deze query niet, en het komt ook niet in de
 log. De eerstvolgende opslag met documenten aan haalt het in.
 
-**Regel voor code die een document gaat lezen.** Wie een document opent, schrijft er eerst
-`cached_state` in, met `writeDocument` onder de rij-lock op het assessment. Ook bij een
-gelijke `revision`, want die bewijst niet dat het document bij is.
+**Regel voor code die een document leest.** Wie een document opent, vergelijkt het met
+`cached_state` uit dezelfde query. Ook bij een gelijke `revision`, want die bewijst niet dat
+het document bij is. Verschillen ze, dan schrijft hij eerst `cached_state` in het document,
+onder de rij-lock op het assessment. `openDocument` doet dat.
 
 In de log staan deze regels, altijd met `assessmentId` en nooit met inhoud:
 
 | Regel | Niveau | Betekenis |
 |---|---|---|
 | `Document: was behind the stored state` | `info` | Het document liep `behind` revisies achter: er is opgeslagen zonder document, of het was leeggemaakt. Nu is het weer bij, tenzij er `Document: not written` op volgt. Bij een leidend document kan `behind` ook 0 zijn: de revisie klopte en de inhoud niet |
-| `Document: rebuilt` | `warn` | Herbouwd, met `reason` en de nieuwe `generation`. Bij `urn` hoort dat zo: de invulhulp ging naar een andere versie van de vragenlijst. Bij `layout` ook, na een release met een nieuwe indeling. `outgrown` kan voorkomen als er heel veel rijen zijn bijgekomen en weer weggehaald. `undecodable`, `pending` en `malformed` horen niet voor te komen |
-| `Document: not written` | `warn` | Opgeslagen zonder document, met de naam van de fout in `error`. Een document dat er al was, is nu leeg. Hoort niet voor te komen |
+| `Document: rebuilt` | `warn` | Herbouwd, met `reason` en de nieuwe `generation`. Bij `urn` hoort dat zo: de invulhulp ging naar een andere versie van de vragenlijst. Bij `layout` ook, na een release met een nieuwe indeling. `outgrown` kan voorkomen als er heel veel rijen zijn bijgekomen en weer weggehaald, en bij een document waar lang in gewerkt is. `undecodable`, `pending` en `malformed` horen niet voor te komen |
+| `Document: not written` | `warn` | Opgeslagen of geopend zonder document, met de naam van de fout in `error`. Een document dat er al was, is nu leeg. Hoort niet voor te komen |
 | `Document: edits outside the reported changes` | `warn` | De versiegeschiedenis kreeg `count` wijzigingen in velden die in het document niet veranderden. Hoort niet voor te komen: straks bepaalt het document welke velden de server vergelijkt |
 
 **Welke antwoorden open tekst zijn**, staat in `src/documents/textTasks.ts`, want de
@@ -792,9 +795,54 @@ nieuwe pods door elkaar. Er gaat geen opslag verloren:
 - Een pod met documenten zonder deze vlag schrijft ze allebei, vanuit de state van het
   verzoek. Die kan een document nog wel herbouwen om wat het onthoudt.
 - Een pod van een release zonder de kolommen `lineage` en `seq` laat die staan, ook als hij
-  een document herbouwt. Zolang niets documenten uitdeelt, kan dat geen kwaad. Voordat een
-  release dat wel doet, moet zo'n pod weg zijn en krijgt elk document één keer een nieuwe
-  `lineage`, met de query voor een teruggezette back-up.
+  een document herbouwt. De `generation` verhoogt hij dan wel. Een browser krijgt die twee
+  als één kenmerk en ziet dus ook deze herbouw.
+
+### Het document in de browser
+
+Met een leidend document kan een browser in het document zelf werken. Daar zijn deze
+aanroepen voor. Leidt het document niet, dan bestaan ze niet en geven ze een 404.
+
+| Aanroep onder `/api/v1/assessments/{id}` | Rol | Doet |
+|---|---|---|
+| `GET .../document` | kijker | Geeft het hele document. Maakt het eerst als het er nog niet is, en haalt het bij als het achterloopt. Alleen daarvoor neemt het de rij-lock. De antwoorden, de revisie en de versies veranderen daar niet van. Hooguit 60 verzoeken per minuut per gebruiker |
+| `POST .../document/_sync` | kijker | Geeft wat de browser nog niet heeft, of een 204 als hij het laatste al heeft. Neemt geen lock en bouwt niets |
+
+Bytes gaan als base64 in JSON. Een antwoord heeft er meer velden naast, en de server
+comprimeert JSON wel en losse bytes niet. Eén keer gemeten op een document van 172 kB: 105 kB
+over de lijn, tegen 172 kB als losse bytes.
+
+Een browser stuurt in `_sync` mee waar hij is:
+
+| Veld | Betekenis |
+|---|---|
+| `lineage` | Met welk begin van het document hij verder werkt: de kolommen `lineage` en `generation` samen. Voor de browser is het een vaste tekst zonder betekenis |
+| `layout` | De `LAYOUT_VERSION` die hij kent |
+| `seq` | Tot waar hij bij is. Zegt alleen of er iets veranderde |
+| `vector` | Wat hij van het document heeft (`Y.encodeStateVector`). Daaruit volgt wat hem ontbreekt |
+
+`revision` in een antwoord is de `currentVersion` van het assessment bij die inhoud.
+
+Een weigering is `application/problem+json` met de oorzaak in `reason`:
+
+| Status en `reason` | Wat de browser doet |
+|---|---|
+| 409 `lineage` | Het document is opnieuw opgebouwd, het staat op een eerder punt dan de browser, of de opgeslagen bytes zijn onleesbaar. Opnieuw openen en het eigen werk dat nog niet is opgeslagen er weer in zetten |
+| 409 `reload` | De browser kent een andere indeling dan de server. De pagina opnieuw laden |
+| 409 `document-unavailable` | Voor dit assessment is er geen document. Verder met de gewone opslag |
+
+Bij het openen bouwt de server een document opnieuw op dat meer dan een van deze grenzen
+bevat. Browsers die het al open hadden, krijgen daarna `lineage` en gaan in het nieuwe
+verder.
+
+| Grens | Waarde | Telt |
+|---|---|---|
+| `MAX_CLIENT_IDS` | 10.000 | De client-id's in het document. Elke keer dat iemand een pagina opent en er iets in schrijft, komt er een bij |
+| `MAX_PIECES` | 100.000 | De stukjes waaruit het document bestaat, naast die van de inhoud zelf. Een document dat net gemaakt is, heeft er geen |
+
+Een pod zonder documenten kan iets opslaan terwijl er browsers in het document werken. Dat
+komt bij hen aan na de eerstvolgende opslag of het eerstvolgende openen via een pod met een
+leidend document.
 
 ## Schalen en de connectie-limiet
 

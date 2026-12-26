@@ -2,10 +2,13 @@ import { describe, expect, it } from 'vitest'
 import * as Y from 'yjs'
 import { applyStateToDoc, LAYOUT_VERSION, OUTPUT_SCHEMA_URL, stateFromDoc } from '@overheid-assessment/sync'
 import {
+  catchUp,
   emptied,
   leadState,
+  MAX_CLIENT_IDS,
   MAX_GENERATION,
   MAX_OPEN_TEXTS,
+  MAX_PIECES,
   MAX_REMOVED,
   syncState,
   type StoredDocument,
@@ -14,6 +17,7 @@ import {
 import { stateLimitError } from '../../src/utils/stateLimits.js'
 import { validateState } from '../../src/utils/validateState.js'
 import { versionContent, versionHash } from '../../src/utils/versionHash.js'
+import { afterPages } from '../helpers/documentClient.js'
 
 const URN = 'urn:nl:dpia:3.0'
 const AT = '2026-01-01T00:00:00.000Z'
@@ -264,6 +268,40 @@ describe('a stored document that cannot take the state is built anew', () => {
   })
 })
 
+describe('a document that is opened', () => {
+  const withBytes = (change: (state: Uint8Array) => Uint8Array): StoredDocument => {
+    const stored = create(start)
+    return { ...stored, state: change(stored.state) }
+  }
+  // The server that made the document has a client id in it as well.
+  const pages = (clientIds: number) => withBytes(state => afterPages(state, clientIds - 1))
+  const goneAnswers = (count: number) => withBytes((state) => {
+    const doc = open(state)
+    const answers = doc.getMap('answers')
+    doc.transact(() => { for (let n = 0; n < count; n++) answers.set(`3.1[${n}]`, { v: n }) })
+    doc.transact(() => { for (let n = 0; n < count; n++) answers.delete(`3.1[${n}]`) })
+    return Y.encodeStateAsUpdate(doc)
+  })
+
+  it.each([
+    ['client ids', pages, MAX_CLIENT_IDS],
+    ['pieces next to its content', goneAnswers, MAX_PIECES],
+  ])('is built anew with more %s than the limit', (_name, holding, limit) => {
+    expect(catchUp(holding(limit), start)).toMatchObject({ kind: 'unchanged', generation: 1 })
+
+    const past = held(catchUp(holding(limit + 1), start))
+    expect(past).toMatchObject({ kind: 'rebuilt', reason: 'outgrown', generation: 2 })
+    expect(clientsOf(past.state)).toEqual([2])
+    expect(stateFromDoc(open(past.state), { previous: start })).toEqual(start)
+    expect(catchUp(asStored(past), start)).toMatchObject({ kind: 'unchanged', generation: 2 })
+  })
+
+  it('is not built anew for the size of its content', () => {
+    const many = stateOf({ '2.1': Array.from({ length: MAX_PIECES + 1 }, (_, _index) => ({ _index })) })
+    expect(catchUp(create(many), many)).toMatchObject({ kind: 'unchanged', generation: 1 })
+  })
+})
+
 describe('a state that no document can take', () => {
   // Valid for the output schema, which allows any extra property in an answer.
   let deep: unknown = 'Geheimschrift'
@@ -430,6 +468,7 @@ describe('a document in the lead', () => {
       current = following
     }
     expect(stored.generation).toBe(1)
+    expect(catchUp(stored, start)).toMatchObject({ kind: 'unchanged', generation: 1 })
     // The same bytes in a document that follows are.
     expect(syncState(stored, next)).toMatchObject({ kind: 'rebuilt', reason: 'outgrown' })
   })

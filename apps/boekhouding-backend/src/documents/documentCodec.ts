@@ -28,6 +28,12 @@ export const MAX_OPEN_TEXTS = 2_000
 // built anew, unless it leads.
 export const MAX_REMOVED = 4_000
 
+// A document that somebody opens is built anew when it holds more client ids
+// than this, or more pieces next to those of its content. Every visit to a page
+// that writes in it has a client id of its own.
+export const MAX_CLIENT_IDS = 10_000
+export const MAX_PIECES = 100_000
+
 export interface StoredDocument {
   generation: number
   layout: number
@@ -38,7 +44,7 @@ export interface StoredDocument {
  * Why a stored document could not take a state: its bytes cannot be read, it
  * waits for a part that never came, it has another layout version, it is for
  * another questionnaire, it holds something the layout does not allow, or it
- * keeps more than MAX_REMOVED of what is gone.
+ * holds more than one of the limits above allows.
  */
 export type RebuildReason = 'undecodable' | 'pending' | 'layout' | 'urn' | 'malformed' | 'outgrown'
 
@@ -111,6 +117,20 @@ function countRemoved(doc: Y.Doc): number {
   return count
 }
 
+// Next to the pieces of its content, which are one for each entry and one for
+// each text. A document that was just built has none of these either.
+function countPieces(doc: Y.Doc): number {
+  let count = 0
+  for (const pieces of doc.store.clients.values()) count += pieces.length
+  for (const type of doc.share.values()) {
+    if (type._length > 0) count--
+    for (const item of type._map.values()) {
+      if (!item.deleted) count--
+    }
+  }
+  return count
+}
+
 function countOpenTexts(state: unknown): number {
   const { answers } = (state ?? {}) as { answers?: Record<string, unknown> }
   const isText = isTextFor(stateUrn(state))
@@ -128,16 +148,22 @@ function countOpenTexts(state: unknown): number {
   return count
 }
 
+type Outgrown = (doc: Y.Doc) => boolean
+
+const keepsTooMuch: Outgrown = doc => countRemoved(doc) > MAX_REMOVED
+const isTooLongInUse: Outgrown = doc => doc.store.clients.size > MAX_CLIENT_IDS || countPieces(doc) > MAX_PIECES
+const never: Outgrown = () => false
+
 // Makes the document hold the state, or a new one of the next generation when
-// it cannot. An error means that no document can, and leaves this one as it was
-// unless it was malformed already.
-function lay(open: OpenDocument, state: unknown, maxRemoved: number): LaidDocument | { error: string } {
+// it cannot or is outgrown. An error means that no document can, and leaves
+// this one as it was unless it was malformed already.
+function lay(open: OpenDocument, state: unknown, isOutgrown: Outgrown): LaidDocument | { error: string } {
   if (countOpenTexts(state) > MAX_OPEN_TEXTS) return { error: 'OpenTextLimit' }
   let { generation, doc, reason, bytes } = open
   if (doc !== undefined) {
     try {
       const { writes, transaction } = write(doc, state)
-      if (countRemoved(doc) <= maxRemoved) {
+      if (!isOutgrown(doc)) {
         return { generation, doc, reason, bytes: writes === 0 ? bytes : undefined, changes: changesOf(transaction) }
       }
       reason = 'outgrown'
@@ -174,7 +200,19 @@ function outcomeOf(stored: StoredDocument | undefined, laid: LaidDocument | { er
  * more than MAX_OPEN_TEXTS, is skipped.
  */
 export function syncState(stored: StoredDocument | undefined, next: unknown): SyncOutcome {
-  return outcomeOf(stored, lay(open(stored), next, MAX_REMOVED))
+  return outcomeOf(stored, lay(open(stored), next, keepsTooMuch))
+}
+
+/**
+ * The document that holds the stored state, for a browser to go on from. As
+ * syncState, but with MAX_CLIENT_IDS and MAX_PIECES as limits, and it skips a
+ * state that would not come back from the document in the format of a save.
+ */
+export function catchUp(stored: StoredDocument | undefined, current: unknown): SyncOutcome {
+  const laid = lay(open(stored), current, isTooLongInUse)
+  const isValid = 'error' in laid
+    || validateState(stateFromDoc(laid.doc, { previous: current as AssessmentState })).valid
+  return outcomeOf(stored, isValid ? laid : { error: 'InvalidDerivedState' })
 }
 
 /**
@@ -200,13 +238,13 @@ export interface LedState {
  */
 export function leadState(stored: StoredDocument | undefined, current: unknown, next: unknown): LedState {
   const opened = open(stored)
-  const caughtUp = lay(opened, current, Infinity)
+  const caughtUp = lay(opened, current, never)
   const heldCurrent = !('error' in caughtUp)
   const wasBehind = stored !== undefined && !(heldCurrent && caughtUp.bytes)
   // Read before the next state goes into the same document.
   const before = heldCurrent ? stateFromDoc(caughtUp.doc, { previous: current as AssessmentState }) : current
 
-  const laid = lay(heldCurrent ? caughtUp : opened, next, Infinity)
+  const laid = lay(heldCurrent ? caughtUp : opened, next, never)
   const after = 'error' in laid ? next : stateFromDoc(laid.doc, { previous: next as AssessmentState })
   const outcome = outcomeOf(stored, 'error' in laid || validateState(after).valid ? laid : { error: 'InvalidDerivedState' })
   return outcome.kind === 'skipped'

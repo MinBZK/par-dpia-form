@@ -47,7 +47,7 @@ Bij elke authenticatie worden het e-mailadres en de weergavenaam uit Keycloak ge
 
 ## Rate limiting
 
-De API hanteert een limiet van 1000 verzoeken per minuut per ingelogde gebruiker (via `@fastify/rate-limit`). Verzoeken zonder geldig token tellen mee in een limiet van 100 verzoeken per minuut per IP-adres. Hiervoor worden de gebruikersidentificatie uit het token respectievelijk het IP-adres tijdelijk in het geheugen bijgehouden. Deze gegevens worden niet persistent opgeslagen.
+De API hanteert een limiet van 1000 verzoeken per minuut per ingelogde gebruiker (via `@fastify/rate-limit`). Voor het openen van het document van een assessment geldt een eigen limiet van 60 verzoeken per minuut per gebruiker. Haalt een browser op wat er in dat document veranderde, dan geldt daarvoor een limiet van 3000 verzoeken per minuut per gebruiker. Verzoeken zonder geldig token tellen mee in een limiet van 100 verzoeken per minuut per IP-adres. Hiervoor worden de gebruikersidentificatie uit het token respectievelijk het IP-adres tijdelijk in het geheugen bijgehouden. Deze gegevens worden niet persistent opgeslagen.
 
 ## Serverlogs
 
@@ -88,7 +88,7 @@ Persoonsgegevens worden niet gedeeld met derden en niet doorgegeven aan landen b
 - Rolgebaseerde toegangscontrole (eigenaar, bewerker, commentator, lezer)
 - Veld-niveau auditlogging (bewerkingsgeschiedenis)
 - Security headers via `@fastify/helmet` (CSP, X-Frame-Options, etc.)
-- Rate limiting (1000 verzoeken per minuut per ingelogde gebruiker, 100 per IP voor overig verkeer)
+- Rate limiting (1000 verzoeken per minuut per ingelogde gebruiker, 60 voor het openen van het document, 3000 voor het ophalen van wijzigingen erin, 100 per IP voor overig verkeer)
 
 ## Geautomatiseerde besluitvorming
 
