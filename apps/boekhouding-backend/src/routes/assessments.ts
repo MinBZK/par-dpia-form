@@ -6,11 +6,9 @@ import { requireAuth } from '../middleware/auth.js'
 import { requireAssessmentAccess } from '../middleware/assessmentAccess.js'
 import type { ProjectRole } from '../middleware/projectAccess.js'
 import { writeDocument } from '../documents/documentService.js'
-import { diffStates } from '../utils/diffStates.js'
-import { rebuildState, replaySave, ReplayTooLong } from '../utils/rebuildState.js'
+import { rebuildState, ReplayTooLong } from '../utils/rebuildState.js'
 import { RebuildAbandoned, RebuildQueueFull, RebuildsBusy } from '../utils/rebuildTurns.js'
-import { stateUrn, versionContent, versionHash } from '../utils/versionHash.js'
-import { canonicalJson } from '../utils/canonicalJson.js'
+import { stateUrn, versionHash } from '../utils/versionHash.js'
 import { hasOnlyAllowedImages } from '../utils/imageValidator.js'
 import { validateState } from '../utils/validateState.js'
 import { stateLimitError } from '../utils/stateLimits.js'
@@ -23,7 +21,9 @@ import { joinsRunningVersion, sessionColumns } from '../utils/versionSession.js'
 import { recordClosing } from '../utils/versionClosing.js'
 import { versionAuthorNames } from '../utils/versionAuthors.js'
 import { latestVersionNumber } from '../utils/latestVersion.js'
-import { writeEdits } from '../utils/writeEdits.js'
+import {
+  compareContent, lockRevision, OptimisticLockError, replaceState, storeContent, UnrecordedChangeError, type ContentWrite,
+} from '../utils/contentWrite.js'
 
 // Generous page-size caps: normal histories fit in one page, but the result set
 // can never grow unbounded. Edits are the largest (one row per changed field).
@@ -33,22 +33,6 @@ const EDITS_PAGE = { defaultSize: 500, maxSize: 2000 }
 // What a caller is told to wait when a rebuild did not get its turn: as long
 // as the rebuild itself waited.
 const REBUILD_RETRY_AFTER_SECONDS = 10
-
-// What the check of a save against its edits may cost: it replays the save and
-// takes two hashes. Within these sizes that took at most about 25 ms when it
-// was measured, and 4 ms for an assessment as people fill it in. A larger save
-// is not checked.
-const REPLAY_CHECK_MAX_STEPS = 10_000
-const REPLAY_CHECK_MAX_BYTES = 4 * 1024 * 1024
-
-// Sentinel to trigger transaction rollback when a concurrent write wins the
-// optimistic-lock race (conditional UPDATE affected 0 rows).
-class OptimisticLockError extends Error {
-  constructor() {
-    super('Optimistic lock conflict')
-    this.name = 'OptimisticLockError'
-  }
-}
 
 // Closing the running version is what an export needs to name its version,
 // and every member who may read may export. With 'editor' here the export of a
@@ -226,198 +210,44 @@ export async function assessmentRoutes(app: FastifyInstance, { documentsEnabled 
       })
     }
 
-    // Diff against cachedState (no extra query needed)
-    const previousState = assessment.cachedState
-    const edits = previousState
-      ? diffStates(previousState, cleanState, userId)
-      : []
-
-    // Without an edit the content is the same only when the hash says so too.
-    // The list of edits does not compare the URN, and the hash is what goes
-    // out with the revision: content that changes has to raise it. Such a save
-    // takes the path of a save with edits and leaves a line in the log.
-    // A stored state that names no URN gets its first one here: that is no
-    // change of content, and no version comes of it.
-    const sameContent = Boolean(previousState) && edits.length === 0
-      && versionHash(previousState, stateUrn(previousState) ?? stateUrn(cleanState)) === versionHash(cleanState)
-    if (previousState && edits.length === 0 && !sameContent) {
-      // The URN and which rows count as empty can change without an edit. An
-      // answer or a completed section cannot: the edits are how a change gets
-      // into the history, so one they do not hold would be stored without a
-      // trace. That save is refused.
-      const recorded = (state: unknown) => {
-        const { answers, completedTasks, parentRows = {} } = versionContent(state)
-        return canonicalJson({ answers, completedTasks, parentRows })
-      }
-      if (recorded(previousState) !== recorded(cleanState)) {
-        request.log.error({ assessmentId }, 'Save changes an answer without an edit to record: nothing is stored')
-        return reply.status(500).type('application/problem+json').send({
-          type: 'https://httpproblems.com/http-status/500',
-          title: 'Interne serverfout',
-          status: 500,
-          detail: 'De wijziging kon niet in de versiegeschiedenis worden vastgelegd en is daarom niet opgeslagen.',
-          instance: request.url,
-        })
-      }
-      request.log.warn(
-        { assessmentId, urnChanged: stateUrn(previousState) !== stateUrn(cleanState) },
-        'Save changes the content without an edit to record',
-      )
-    }
-
-    // A version is rebuilt from its edits. A save whose edits do not lead from
-    // the stored state to the new one is still saved: the line in the log is
-    // what tells that this history has gone apart from the stored state. The
-    // save does not depend on the check, which is left out above a size and
-    // may fail on a stored state from before the format was validated.
-    if (edits.length > 0) {
-      // A body in chunks has no length: its size is not known here.
-      const size = { edits: edits.length, bytes: Number(request.headers['content-length']) }
-      try {
-        const replayed = size.bytes <= REPLAY_CHECK_MAX_BYTES
-          ? replaySave(previousState, edits, REPLAY_CHECK_MAX_STEPS)
-          : null
-        if (replayed === null) {
-          request.log.info({ assessmentId, ...size }, 'Save is too large to check against its edits')
-        } else if (versionHash(replayed, stateUrn(cleanState)) !== versionHash(cleanState)) {
-          request.log.warn({ assessmentId }, 'Save has edits that do not rebuild its content')
-        }
-      } catch (error) {
-        request.log.warn({ assessmentId, ...size, error: (error as Error).name }, 'Save could not be checked against its edits')
-      }
-    }
-
+    const write: ContentWrite = { assessmentId, userId, revision: expectedVersion, name, changeDescription, forceNewVersion }
     try {
+      // Against the state read above (no extra query needed). The revision is
+      // checked again when this is stored.
+      const change = compareContent(assessment.cachedState, cleanState, {
+        assessmentId, userId, bytes: Number(request.headers['content-length']), log: request.log,
+      })
+
       // No content changes: update cachedState only (saves UI-state like
       // navigation position without creating a new version). No version bump.
-      // The revision is still checked in the UPDATE: this state was compared
-      // with a read from before the row lock, and a save that landed since
-      // must not be replaced by it.
       // Gated on !forceNewVersion (not !changeDescription): a changeDescription
       // alone must NOT mint an empty version row. That is unbounded, so an
       // explicit empty checkpoint must go through forceNewVersion, which is
       // owner-gated above.
-      if (sameContent && !forceNewVersion) {
-        const replaceState = async (executor: Pick<typeof db, 'update'>) => {
-          const unchanged = await executor
-            .update(assessmentInstances)
-            .set({ cachedState: cleanState, updatedAt: new Date() })
-            .where(and(
-              eq(assessmentInstances.id, assessmentId),
-              eq(assessmentInstances.currentVersion, expectedVersion),
-            ))
-            .returning({ id: assessmentInstances.id })
-          if (unchanged.length === 0) throw new OptimisticLockError()
-        }
+      if (change.sameContent && !forceNewVersion) {
         if (documentsEnabled) {
           // The document holds more than the content of a version, such as the
           // pre-scan answers. The UPDATE takes the row lock it is written under.
           await db.transaction(async (tx) => {
-            await replaceState(tx)
+            await replaceState(tx, write, cleanState)
             await writeDocument(tx, {
-              assessmentId, state: cleanState, edits, lockedRevision: expectedVersion, revision: expectedVersion, log: request.log,
+              assessmentId, state: cleanState, edits: change.edits, lockedRevision: expectedVersion, revision: expectedVersion, log: request.log,
             })
           })
         } else {
-          await replaceState(db)
+          await replaceState(db, write, cleanState)
         }
         return assessment
       }
 
-      // Single transaction that starts by taking the row lock of the assessment
-      // and checking the revision under it: this both closes the simultaneous-save
-      // race and prevents orphan version/edit rows.
       const updated = await db.transaction(async (tx) => {
-        // Every writer of this assessment takes this lock first, so its latest
-        // version, its revision and its stored state stay as they are read
-        // here until this transaction ends.
-        const [locked] = await tx
-          .select({ currentVersion: assessmentInstances.currentVersion })
-          .from(assessmentInstances)
-          .where(eq(assessmentInstances.id, assessmentId))
-          .for('update')
-
-        if (locked?.currentVersion !== expectedVersion) {
-          // Signal 409 to outer handler via a sentinel throw that triggers rollback.
-          throw new OptimisticLockError()
-        }
-
-        const [lastVersion] = await tx
-          .select({
-            id: assessmentVersions.id,
-            version: assessmentVersions.version,
-            changeDescription: assessmentVersions.changeDescription,
-            ...sessionColumns,
-          })
-          .from(assessmentVersions)
-          .where(eq(assessmentVersions.assessmentInstanceId, assessmentId))
-          .orderBy(desc(assessmentVersions.version))
-          .limit(1)
-
-        const joins = joinsRunningVersion(lastVersion, { forceNewVersion, changeDescription })
-
-        // A new version closes the one before it. The content of that version
-        // is the state as it is stored now, so it is read here, under the lock
-        // and before this save replaces it. The read before the transaction
-        // can be older: a save without content changes replaces the state
-        // without raising the revision.
-        if (!joins && lastVersion && !lastVersion.closed) {
-          const [{ cachedState }] = await tx
-            .select({ cachedState: assessmentInstances.cachedState })
-            .from(assessmentInstances)
-            .where(eq(assessmentInstances.id, assessmentId))
-          await recordClosing(tx, lastVersion.id, cachedState)
-        }
-
+        await lockRevision(tx, write)
         if (documentsEnabled) {
           await writeDocument(tx, {
-            assessmentId, state: cleanState, edits, lockedRevision: expectedVersion, revision: expectedVersion + 1, log: request.log,
+            assessmentId, state: cleanState, edits: change.edits, lockedRevision: expectedVersion, revision: expectedVersion + 1, log: request.log,
           })
         }
-
-        const updateData: Record<string, unknown> = {
-          currentVersion: expectedVersion + 1,
-          cachedState: cleanState,
-          lastModifiedBy: userId,
-          updatedAt: new Date(),
-        }
-        if (name) updateData.name = name
-
-        const [saved] = await tx
-          .update(assessmentInstances)
-          .set(updateData)
-          .where(eq(assessmentInstances.id, assessmentId))
-          .returning(assessmentColumns)
-
-        if (joins) {
-          // Add the edits to the running version, which keeps its number.
-          await writeEdits(tx, lastVersion.id, edits)
-
-          // Database time, like created_at: the idle limit is measured from it.
-          await tx
-            .update(assessmentVersions)
-            .set({ updatedAt: sql`now()` })
-            .where(eq(assessmentVersions.id, lastVersion.id))
-
-          return { ...saved, latestVersion: lastVersion.version }
-        }
-
-        // Number 1 belongs to the initial version that creating the assessment
-        // writes, so an assessment without version rows starts at 2 here.
-        const [versionRow] = await tx.insert(assessmentVersions).values({
-          assessmentInstanceId: assessmentId,
-          version: (lastVersion?.version ?? 1) + 1,
-          createdBy: userId,
-          changeDescription,
-        }).returning()
-
-        if (edits.length > 0) {
-          await tx.insert(assessmentEdits).values(
-            edits.map(edit => ({ ...edit, assessmentVersionId: versionRow.id })),
-          )
-        }
-
-        return { ...saved, latestVersion: versionRow.version }
+        return storeContent(tx, write, change)
       })
 
       app.live.assessmentChanged(assessmentId, updated.currentVersion)
@@ -437,6 +267,15 @@ export async function assessmentRoutes(app: FastifyInstance, { documentsEnabled 
           detail: 'Assessment is gewijzigd door een andere gebruiker',
           instance: request.url,
           currentVersion: fresh?.currentVersion,
+        })
+      }
+      if (err instanceof UnrecordedChangeError) {
+        return reply.status(500).type('application/problem+json').send({
+          type: 'https://httpproblems.com/http-status/500',
+          title: 'Interne serverfout',
+          status: 500,
+          detail: 'De wijziging kon niet in de versiegeschiedenis worden vastgelegd en is daarom niet opgeslagen.',
+          instance: request.url,
         })
       }
       throw err
