@@ -10,6 +10,7 @@ import {
   assessmentDocuments,
   assessmentVersions,
   assessmentEdits,
+  assessmentEditAuthors,
   comments,
 } from '../../src/db/schema.js'
 
@@ -167,6 +168,22 @@ describe('db/schema assessmentEdits table', () => {
       .map((fk) => fk.reference())
       .find((r) => r.columns[0].name === 'edited_by')
     expect(editedByFk!.foreignTable).toBe(users)
+  })
+})
+
+describe('db/schema assessmentEditAuthors table', () => {
+  it('names a user once for an edit and goes with the edit', () => {
+    const config = getTableConfig(assessmentEditAuthors)
+    expect(config.name).toBe('assessment_edit_authors')
+    expect(config.primaryKeys[0].columns.map((c) => c.name)).toEqual(['assessment_edit_id', 'user_id'])
+    const refs = config.foreignKeys.map((fk) => {
+      const r = fk.reference()
+      return { col: r.columns[0].name, table: r.foreignTable, onDelete: fk.onDelete }
+    })
+    expect(refs).toEqual([
+      { col: 'assessment_edit_id', table: assessmentEdits, onDelete: 'cascade' },
+      { col: 'user_id', table: users, onDelete: 'no action' },
+    ])
   })
 })
 

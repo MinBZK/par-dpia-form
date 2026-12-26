@@ -57,6 +57,13 @@
       "when": 1798288951869,
       "tag": "0007_petite_landau",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798295309056,
+      "tag": "0008_useful_bloodscream",
+      "breakpoints": true
     }
   ]
 }
