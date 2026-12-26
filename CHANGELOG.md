@@ -69,6 +69,8 @@ build) staan kort onder "Onder de motorkap".
 
 ### Beveiliging
 
+* Het logboek van de server legt bij een mislukte databaseopdracht alleen de
+  oorzaak vast, zonder ingevulde gegevens.
 * De versiegeschiedenis toont een tekst die op een datum lijkt altijd als
   gewone tekst, ook als er HTML-code in staat.
 * De server controleert of je bent ingelogd voordat hij de inhoud van een
