@@ -263,6 +263,10 @@ build) staan kort onder "Onder de motorkap".
   iets heeft gewijzigd, met de knop "Bijwerken". Het antwoord staat pas in
   het veld als je daarop klikt. Ook dit hoort bij het live samenwerken en
   staat nog standaard uit.
+### Beveiliging
+
+* De versiegeschiedenis toont een tekst die op een datum lijkt altijd als
+  gewone tekst, ook als er HTML-code in staat.
 
 ### Onder de motorkap
 
