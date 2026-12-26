@@ -1,7 +1,7 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { FormType, useAnswerStore, useSchemaStore, useTaskStore } from '@overheid-assessment/core'
+import { FormType, HOST_WRITES_KEY, useAnswerStore, useSchemaStore, useTaskStore, type HostWrites } from '@overheid-assessment/core'
 import dpia from '../../../sources/generated/DPIA.json' with { type: 'json' }
 import iama from '../../../sources/generated/IAMA.json' with { type: 'json' }
 import preScan from '../../../sources/generated/PreScanDPIA.json' with { type: 'json' }
@@ -29,11 +29,11 @@ const wrapped = {
 let wrapper: VueWrapper
 
 /** A visit to the page: the stores start empty, what the browser keeps is still there. */
-async function visit() {
+async function visit(host: HostWrites = {}) {
   wrapper?.unmount()
   setActivePinia(createPinia())
   useSchemaStore().init({ preScan, dpia, iama })
-  wrapper = mount(App)
+  wrapper = mount(App, { global: { provide: { [HOST_WRITES_KEY as symbol]: host } } })
   await flushPromises()
 }
 
@@ -88,6 +88,18 @@ describe('a pre-scan uploaded on the start page of the DPIA', () => {
       expect(dpiaAnswer('12.1.1')).toBe('true')
       expect(Object.keys(stored(FormType.DPIA).answers)).toEqual(['1.1', '12.1.1'])
     })
+
+  it('goes to a host that takes the pre-fill and the text over', async () => {
+    const prefill = vi.fn()
+    const bindText = vi.fn(() => () => {})
+    await visit({ prefill, bindText })
+    await press('Start DPIA')
+    await upload(exported, 'Beginnen met de DPIA')
+    await goTo('1')
+    expect(prefill.mock.calls).toEqual([['1.1', 'Naam uit de pre-scan']])
+    expect(bindText).toHaveBeenLastCalledWith(wrapper.get('nldd-text-editor').element, '1.1')
+    expect(useAnswerStore().answers[FormType.DPIA]).toEqual({})
+  })
 
   it('still does after a reload, and leaves the pre-scan of this browser alone', async () => {
     localStorage.setItem('app_state_prescan', JSON.stringify({

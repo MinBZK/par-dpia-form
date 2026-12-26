@@ -41,6 +41,11 @@ export interface HostWrites {
   // the question or deletes its row, and the editor is bound at that moment. Such
   // a removal counts for everybody, and the text in the editor no longer does.
   bindText?: (editor: NLDDTextEditor, instanceId: string) => () => void
+  // Fills in the answer of another question that refers to this one, if this one
+  // still has none by the time it is written. One that was emptied counts as an
+  // answer. Called while the question is on screen without an answer in the store,
+  // in every open form, and again for each other value.
+  prefill?: (instanceId: string, value: string) => void
 }
 
 export const HOST_WRITES_KEY: InjectionKey<HostWrites> = Symbol('hostWrites')

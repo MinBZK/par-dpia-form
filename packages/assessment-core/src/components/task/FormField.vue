@@ -63,7 +63,7 @@ const focusListeners = presence
 
 const answerStore = useAnswerStore()
 const answerQuestion = inject(ANSWER_QUESTION_KEY, answerStore.setAnswer)
-const { bindText } = inject(HOST_WRITES_KEY, {})
+const { bindText, prefill = answerStore.setAnswer } = inject(HOST_WRITES_KEY, {})
 const taskStore = useTaskStore()
 const { getSourceOptions, getDependencySourceTaskId } = useTaskDependencies()
 const { getPrefillValueForTask } = useReferences()
@@ -191,18 +191,6 @@ function convertStringValue(value: string | null, typeSpec: string): null | stri
 const currentValue = computed(() => {
   const storedAnswer = answerStore.getAnswer(props.instanceId)
 
-  const referencedValue = getPrefillValueForTask(props.task)
-
-  // If there's a referenced value and no stored answer yet,
-  // STORE IT IMMEDIATELY and then return it. An answer the user emptied is
-  // still in the store, without a value.
-  if (referencedValue !== null && !answerStore.answers[answerStore.activeNamespace][props.instanceId]) {
-    // Store the value in the answer store
-    answerStore.setAnswer(props.instanceId, String(referencedValue))
-    // Return the newly stored value
-    return referencedValue
-  }
-
   // If there is no stored answer but a default value exists, use the default value.
   if (storedAnswer === null && props.task.defaultValue !== undefined) {
     if (props.task.valueType && ['boolean', 'boolean|null'].includes(props.task.valueType)) {
@@ -249,6 +237,17 @@ function optionLabel(option: Option): string {
 const hasType = (typeToCheck: TaskTypeValue): boolean => {
   return props.task.type?.includes(typeToCheck) || false
 }
+
+// The answer of a question that refers to this one, as long as this one has none.
+// An answer the user emptied is still in the store, without a value. In the store
+// before the render that shows it. An image is no text.
+watch(
+  () => hasType('image') || answerStore.answers[answerStore.activeNamespace][props.instanceId]
+    ? null
+    : getPrefillValueForTask(props.task),
+  (value) => { if (value !== null) prefill(props.instanceId, String(value)) },
+  { immediate: true },
+)
 
 // Text input and textarea handler (NLDD fields deliver the value in
 // event.detail; fall back to target.value for native inputs)
