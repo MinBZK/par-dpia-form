@@ -5,12 +5,14 @@ import { InvalidAddressError, InvalidStateError } from '../../src/errors.js'
 import { answerText, readAnswer, rootsOf } from '../../src/layout.js'
 import {
   addInstance,
+  editText,
   putRaw,
   removeAnswer,
   removeInstance,
   setCompleted,
   setText,
   setValue,
+  typeInText,
 } from '../../src/write.js'
 import { reloaded } from '../helpers/replicas.js'
 
@@ -422,5 +424,78 @@ describe('writers inside a caller transaction', () => {
       setCompleted(doc, '2', true)
     }, 'sam')
     expect(origins).toEqual(['sam'])
+  })
+})
+
+describe('typeInText', () => {
+  it('writes what the editor shows against what is stored now', () => {
+    const doc = new Y.Doc()
+    let shown = ''
+    for (const letter of 'abc') {
+      shown += letter
+      expect(typeInText(doc, '9.1', shown, shown.length)).toBe(true)
+    }
+    expect(readAnswer(doc, '9.1')).toEqual({ kind: 'text', value: 'abc' })
+    expect(typeInText(doc, '9.1', shown, 0)).toBe(false)
+  })
+
+  it('leaves what the editor does not show as it is stored', () => {
+    const doc = new Y.Doc()
+    setText(doc, '9.1', 'een\r\ntwee')
+    typeInText(doc, '9.1', 'een!\ntwee', 4)
+    expect(readAnswer(doc, '9.1')).toEqual({ kind: 'text', value: 'een!\r\ntwee' })
+  })
+})
+
+describe('editText', () => {
+  it('writes by position and leaves the rest of the text as it is', () => {
+    const doc = new Y.Doc()
+    setText(doc, '9.1', 'A B C')
+    expect(
+      editText(doc, '9.1', [
+        { from: 0, to: 1, insert: 'a' },
+        { from: 5, to: 5, insert: '!' },
+      ]),
+    ).toBe(true)
+    expect(readAnswer(reloaded(doc), '9.1')).toEqual({ kind: 'text', value: 'a B C!' })
+    expect(editText(doc, '9.1', [])).toBe(false)
+  })
+
+  it('makes the answer text with its first character, in one update with its row', () => {
+    const doc = new Y.Doc()
+    const seen = transactions(doc)
+    editText(doc, '2.1[0]/2.1.t', [{ from: 0, to: 0, insert: 'E' }])
+    expect(seen.count).toBe(1)
+    expect(rootsOf(doc).answers.get('2.1[0]/2.1.t')).toEqual({ t: 1 })
+    expect(orphansOf(doc)).toEqual([])
+  })
+
+  it('makes an empty value text', () => {
+    const doc = new Y.Doc()
+    setValue(doc, '9.1', null)
+    editText(doc, '9.1', [{ from: 0, to: 0, insert: 'E' }])
+    expect(readAnswer(doc, '9.1')).toEqual({ kind: 'text', value: 'E' })
+  })
+
+  it('overwrites a value with content as a whole', () => {
+    const doc = new Y.Doc()
+    setValue(doc, '9.1', 'kort')
+    editText(doc, '9.1', [{ from: 4, to: 4, insert: 'er' }])
+    expect(readAnswer(doc, '9.1')).toEqual({ kind: 'value', value: 'korter' })
+    editText(doc, '9.1', [{ from: 0, to: 6, insert: '' }])
+    expect(readAnswer(doc, '9.1')).toEqual({ kind: 'text', value: '' })
+    setValue(doc, '1.3', ['a'])
+    editText(doc, '1.3', [{ from: 0, to: 0, insert: 'b' }])
+    expect(readAnswer(doc, '1.3')).toEqual({ kind: 'value', value: 'b' })
+  })
+
+  it('writes half a surrogate pair as every replica will read it', () => {
+    const doc = new Y.Doc()
+    editText(doc, '9.1', [{ from: 0, to: 0, insert: 'a\uD83D' }])
+    expect(answerText(doc, '9.1').toString()).toBe('a\uFFFD')
+  })
+
+  it('refuses an address outside the grammar', () => {
+    expect(() => editText(new Y.Doc(), 'geen adres', [])).toThrow(InvalidAddressError)
   })
 })

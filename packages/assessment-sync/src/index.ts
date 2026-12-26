@@ -14,7 +14,7 @@ export type { ParsedAnswerAddress, Row } from './address.js'
 export { changesOf } from './changes.js'
 export { checkDoc, orphansOf } from './check.js'
 export { InvalidAddressError, InvalidStateError, MalformedDocError } from './errors.js'
-export { LAYOUT_VERSION, answerText, readAnswer } from './layout.js'
+export { LAYOUT_VERSION, answerText, rawText, readAnswer } from './layout.js'
 export { diffText } from './text.js'
 export { OUTPUT_SCHEMA_URL, applyStateToDoc, docFromState, stateFromDoc } from './translate.js'
 export type { ReadOptions, TranslateOptions } from './translate.js'
@@ -33,4 +33,6 @@ export type {
   Json,
   TextChange,
 } from './types.js'
-export { addInstance, removeAnswer, removeInstance, setCompleted, setText, setValue } from './write.js'
+export { changesForEditor, viewOf } from './view.js'
+export type { TextDelta } from './view.js'
+export { addInstance, removeAnswer, removeInstance, setCompleted, setText, setValue, typeInText } from './write.js'

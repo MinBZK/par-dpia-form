@@ -24,6 +24,9 @@ const pieces = (units: string[], maxLength: number): fc.Arbitrary<string> =>
 /** Text with few different characters: many places where one edit could be another. */
 export const repetitive = pieces(['a', 'b', ' ', '\n', '\n\n', '- ', '1. ', '2. ', '😀', '😁', '👍🏽'], 14)
 
+/** Text as it may be stored, with what the editor does not show. */
+export const stored = pieces(['a', 'b', '\n', '\r', '\r\n', '\u2060', '\r\u2060\n', '- ', '😀'], 14)
+
 const image = fc.record(
   { data: fc.constantFrom('data:image/png;base64,AAAA', 'data:image/webp;base64,BBBB'), title: text, source: text },
   { requiredKeys: ['data'] },

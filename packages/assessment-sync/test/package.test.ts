@@ -42,6 +42,7 @@ describe('the public interface', () => {
       'answerAddress',
       'answerText',
       'applyStateToDoc',
+      'changesForEditor',
       'changesOf',
       'checkDoc',
       'diffText',
@@ -51,6 +52,7 @@ describe('the public interface', () => {
       'orphansOf',
       'parseAnswerAddress',
       'parseInstanceAddress',
+      'rawText',
       'readAnswer',
       'removeAnswer',
       'removeInstance',
@@ -59,6 +61,8 @@ describe('the public interface', () => {
       'setValue',
       'stateFromDoc',
       'taskIdOf',
+      'typeInText',
+      'viewOf',
     ])
   })
 })
