@@ -15,6 +15,12 @@ build) staan kort onder "Onder de motorkap".
 
 ## [Unreleased]
 
+### Opgelost
+
+* Maak je in de DPIA een antwoord leeg dat uit de pre-scan was overgenomen, dan
+  blijft het leeg. Eerst leek het veld leeg, maar stond het antwoord uit de
+  pre-scan nog in de opgeslagen gegevens en in de export.
+
 ### Onder de motorkap
 
 * De tests en builds in CI draaien nu op dezelfde Node-versie (26) als
