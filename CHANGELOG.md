@@ -78,6 +78,9 @@ build) staan kort onder "Onder de motorkap".
   van je browser vol is, dan staat er "Nog niet opgeslagen" en krijg je een
   melding met het advies om je antwoorden als PDF of JSON te exporteren.
   Eerder ging dat ongemerkt mis.
+* In de versiegeschiedenis staat het pijltje om een versie uit te klappen nu in
+  dezelfde kolom als het nummer. Alle tekst heeft de gewone grootte en het
+  gewone lettertype.
 
 ### Opgelost
 
