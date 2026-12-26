@@ -475,8 +475,10 @@ verbinding eindigt dus, in deze volgorde:
    wachttijd: 8 tot 40 seconden. Na een login die een minuut standhoudt, is de
    wachttijd weer die van het tabblad zelf. Weigert de server de
    login met `unauthenticated` of `too-many-connections`, dan begint het tabblad na
-   een minuut opnieuw, oplopend tot eens per tien minuten. Na `forbidden` probeert
-   het tabblad het niet meer tot de pagina opnieuw geladen is.
+   een minuut opnieuw, oplopend tot eens per tien minuten. Na `forbidden` wacht
+   het tabblad tot een poll voor dit assessment weer een antwoord krijgt, en probeert
+   het dan opnieuw. Wie uit het project is gehaald en er weer in komt, hoeft de pagina
+   dus niet te herladen.
 4. **Aanwezigheid komt terug bij het inloggen.** De server bewaart haar niet: elk
    tabblad meldt na zijn login opnieuw waar het is.
 

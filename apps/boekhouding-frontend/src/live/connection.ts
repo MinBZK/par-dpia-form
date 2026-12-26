@@ -80,6 +80,8 @@ export interface LiveConnection {
   // The awareness states of every tab on this assessment, as they arrived.
   peerStates: Readonly<ShallowRef<readonly unknown[]>>
   connect(): Promise<void>
+  // Starts over when the server refused with `forbidden`, and only then.
+  retryAfterForbidden(): void
   setPosition(place: Place | null): void
   onSignal(type: string, listener: (signal: LiveSignal) => void): () => void
   destroy(): void
@@ -116,6 +118,7 @@ export function createLiveConnection(options: {
   // way can still fail after that, and the provider reports it all the same.
   let abandoned = false
   let refusals = 0
+  let forbidden = false
   let slowRetryDelay = SLOW_RETRY_MIN_MS
   // The next login on this socket, the next socket, or once refused the next
   // round of logins.
@@ -156,14 +159,22 @@ export function createLiveConnection(options: {
     state.value = 'refused'
     abandoned = true
     provider!.disconnect()
+    forbidden = !unauthenticated && reason === 'forbidden'
     // Any other reason, an unknown one included, does not pass by itself.
     if (!unauthenticated && reason !== 'too-many-connections') return
-    retryTimer = setTimeout(() => {
-      refusals = 0
-      state.value = 'connecting'
-      open()
-    }, slowRetryDelay)
+    retryTimer = setTimeout(startOver, slowRetryDelay)
     slowRetryDelay = Math.min(slowRetryDelay * 2, SLOW_RETRY_MAX_MS)
+  }
+
+  function startOver(): void {
+    forbidden = false
+    refusals = 0
+    state.value = 'connecting'
+    open()
+  }
+
+  function retryAfterForbidden(): void {
+    if (forbidden) startOver()
   }
 
   function onStateless({ payload }: { payload: string }): void {
@@ -288,6 +299,7 @@ export function createLiveConnection(options: {
 
   function destroy(): void {
     destroyed = true
+    forbidden = false
     clearTimeout(retryTimer)
     provider?.destroy()
     provider = null
@@ -296,5 +308,5 @@ export function createLiveConnection(options: {
     state.value = 'off'
   }
 
-  return { state, session, peerStates, connect, setPosition, onSignal, destroy }
+  return { state, session, peerStates, connect, retryAfterForbidden, setPosition, onSignal, destroy }
 }

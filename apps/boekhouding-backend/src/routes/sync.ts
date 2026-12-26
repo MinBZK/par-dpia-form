@@ -28,6 +28,17 @@ export async function syncRoutes(app: FastifyInstance) {
     schema: {
       tags: ['sync'],
       params: assessmentParams,
+      // Nothing reads `live`. The request log carries the URL of every poll,
+      // and that is where the polls of tabs without a live connection are
+      // counted. It has no type, so that no value of it can refuse a poll.
+      querystring: {
+        type: 'object',
+        properties: {
+          live: {
+            description: 'Set by the frontend while live collaboration is switched on: `connected` by a tab that has its live connection, `wanted` by a tab that polls without one. The answer is the same with or without it.',
+          },
+        },
+      },
       description: 'Lightweight collaboration sync signal. Returns the current assessment version, last update timestamp, and whether the last change was made by the requesting user. Used by clients to decide whether to fetch updated state.',
       response: {
         200: {

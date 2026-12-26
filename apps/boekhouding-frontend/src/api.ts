@@ -279,6 +279,7 @@ export const commentsApi = {
 }
 
 export const syncApi = {
-  get: (assessmentId: string) =>
-    request<SyncResponse>(`/api/v1/assessments/${assessmentId}/sync`),
+  // The backend reads nothing from `live`. It is there for its request log.
+  get: (assessmentId: string, live?: 'wanted' | 'connected') =>
+    request<SyncResponse>(`/api/v1/assessments/${assessmentId}/sync${live ? `?live=${live}` : ''}`),
 }
