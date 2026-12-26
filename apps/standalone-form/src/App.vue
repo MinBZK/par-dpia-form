@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, provide, ref, watchEffect } from 'vue'
+import { computed, provide, ref, watch, watchEffect } from 'vue'
 import {
   FormType,
   getPlainTextWithoutDefinitions,
@@ -8,6 +8,7 @@ import {
   useTaskStore,
   useAnswerStore,
   useSchemaStore,
+  useNotification,
   PERSISTENCE_KEY,
   STEP_HEADING_ID,
   type NavigationFunctions,
@@ -29,6 +30,25 @@ const answerStore = useAnswerStore()
 const schemaStore = useSchemaStore()
 
 const currentView = ref<ViewState>(ViewState.Landing)
+
+// The status in the form says the answers are not stored. This says what that
+// means and what to do about it, and leaves once storing works again. It only
+// shows with the form: the overview has no export to send the user to.
+const saveFailureNotification = useNotification()
+watch(
+  () => currentView.value !== ViewState.Landing && persistence.saveStatus.value.state === 'unsaved',
+  (unsavedInView) => {
+    if (unsavedInView) {
+      saveFailureNotification.show({
+        text: 'Opslaan in deze browser is niet gelukt',
+        supportingText: 'Je laatste wijzigingen gaan verloren als je dit formulier verlaat of de pagina sluit. Exporteer je antwoorden als PDF of JSON om ze te bewaren.',
+        variant: 'critical',
+      })
+    } else {
+      saveFailureNotification.dismiss()
+    }
+  },
+)
 
 // Which assessments have saved progress in localStorage. Recomputed whenever
 // the landing page is shown, since localStorage is not reactive.

@@ -1,4 +1,4 @@
-import { watch } from 'vue'
+import { computed, reactive, watch, type Ref } from 'vue'
 import {
   useAnswerStore,
   useTaskStore,
@@ -6,6 +6,7 @@ import {
   FormType,
   OUTPUT_SCHEMA_URL,
   type PersistenceProvider,
+  type SaveStatus,
   type AssessmentState,
   type GroupedAnswerValue,
   migrateStateV1toV2,
@@ -25,6 +26,7 @@ interface LoadedState {
 export interface LocalPersistence extends PersistenceProvider {
   /** Whether a non-empty saved state exists for the given assessment type. */
   hasSavedState(namespace: FormType): boolean
+  saveStatus: Readonly<Ref<SaveStatus>>
 }
 
 function getStorageKey(namespace: string): string {
@@ -39,9 +41,18 @@ export function createLocalPersistence(): LocalPersistence {
   const answerStore = useAnswerStore()
   const taskStore = useTaskStore()
 
+  // Storage refuses a write when it is full or when the browser blocks it. The
+  // answers on screen are then ahead of what a reload would bring back. Kept per
+  // form: one provider serves all three, and the stores keep the answers of a
+  // form that is not open.
+  const failedForms = reactive(new Set<FormType>())
+  const saveStatus = computed<SaveStatus>(() => ({
+    state: failedForms.has(taskStore.activeNamespace) ? 'unsaved' : 'savedInBrowser',
+  }))
+
   function saveAppState(): void {
+    const ns = taskStore.activeNamespace
     try {
-      const ns = taskStore.activeNamespace
       const schemaStore = useSchemaStore()
 
       const flatAnswers = answerStore.answers[ns] || {}
@@ -63,11 +74,18 @@ export function createLocalPersistence(): LocalPersistence {
       }
 
       localStorage.setItem(getStorageKey(ns), JSON.stringify(state))
+      failedForms.delete(ns)
+    } catch (error) {
+      console.error('Failed to save app state to local storage:', error)
+      failedForms.add(ns)
+    }
+    // Where the user was in the form is a convenience: losing it loses no work.
+    try {
       localStorage.setItem(getUiStorageKey(ns), JSON.stringify({
         currentRootTaskId: taskStore.currentRootTaskId[ns],
       }))
     } catch (error) {
-      console.error('Failed to save app state to local storage:', error)
+      console.error('Failed to save the place in the form to local storage:', error)
     }
   }
 
@@ -113,6 +131,9 @@ export function createLocalPersistence(): LocalPersistence {
       }
 
       if (Object.keys(state.answers).length > 0) {
+        // The form puts this in place of what the stores hold, so the screen
+        // and storage agree again. Without it the stores keep what was typed.
+        failedForms.delete(ns)
         return state
       }
     } catch (error) {
@@ -143,6 +164,7 @@ export function createLocalPersistence(): LocalPersistence {
     const ns = namespace ?? taskStore.activeNamespace
     localStorage.removeItem(getStorageKey(ns))
     localStorage.removeItem(getUiStorageKey(ns))
+    failedForms.delete(ns)
   }
 
   function setupWatchers(): void {
@@ -188,5 +210,6 @@ export function createLocalPersistence(): LocalPersistence {
     clearSavedState,
     setupWatchers,
     restoreUiState,
+    saveStatus,
   }
 }

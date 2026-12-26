@@ -6,6 +6,7 @@ import ExportMenu from './ExportMenu.vue'
 import TaskSection from './task/TaskSection.vue'
 import FileUploadPage from './FileUploadPage.vue'
 import LiveResults from './LiveResults.vue'
+import SaveStatusIndicator from './SaveStatusIndicator.vue'
 import { useTaskDependencies } from '../composables/useTaskDependencies'
 import { STEP_HEADING_ID, focusStepHeading, useTaskNavigation } from '../composables/useTaskNavigation'
 import { useConditionalHideReconcile } from '../composables/useConditionalHideReconcile'
@@ -21,7 +22,7 @@ import { exportToJson } from '../utils/jsonExport'
 import { exportToMarkdown } from '../utils/markdownExport'
 import { exportToPdf } from '../utils/pdfExport'
 import { rebuildRepeatableInstances } from '../utils/applyState'
-import { PERSISTENCE_KEY, type ExportFormat, type PreparedExport } from '../persistence'
+import { PERSISTENCE_KEY, type ExportFormat, type PreparedExport, type SaveStatus } from '../persistence'
 import { ANSWER_QUESTION_KEY, CONTENT_READONLY_KEY, HEADING_LEVEL_KEY } from '../injectionKeys'
 import * as t from 'io-ts'
 import { computed, effectScope, inject, onMounted, onBeforeUnmount, provide, ref, toRef, watch } from 'vue'
@@ -91,6 +92,10 @@ const { syncInstances } = useTaskDependencies()
 const persistence = inject(PERSISTENCE_KEY)!
 
 if (persistence.removesHiddenAnswers) provide(ANSWER_QUESTION_KEY, useConditionalHideReconcile().answerQuestion)
+
+// A read-only role has nothing to save, whatever the provider reports.
+const saveStatus = computed<SaveStatus | undefined>(() =>
+  props.contentInert ? { state: 'readonly' } : persistence.saveStatus?.value)
 
 // Code after the await in onMounted runs without an active component instance:
 // a lifecycle hook registered there is dropped and a watcher created there is
@@ -480,6 +485,10 @@ const completeAnnouncement = computed(() => {
         <FileUploadPage v-if="!formStarted" @start="handleStart" />
 
         <template v-else>
+          <template v-if="saveStatus">
+            <SaveStatusIndicator :status="saveStatus" />
+            <nldd-spacer size="16"></nldd-spacer>
+          </template>
           <TaskSection :taskId="currentRootTaskId" />
 
           <!-- A rule closes off the questions: without it the checkbox and the

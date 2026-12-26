@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
-import { PERSISTENCE_KEY, type PersistenceProvider } from '../../src/persistence'
+import { computed, ref } from 'vue'
+import { PERSISTENCE_KEY, type PersistenceProvider, type SaveStatus } from '../../src/persistence'
 import type { AssessmentState } from '../../src/models/assessmentState'
 import { FormType } from '../../src/models/dpia'
 
@@ -67,6 +68,24 @@ describe('PersistenceProvider interface', () => {
     expect(provider.flushSave).toBeUndefined()
     expect(provider.restoreUiState).toBeUndefined()
     expect(provider.snapshotBaseline).toBeUndefined()
+    expect(provider.saveStatus).toBeUndefined()
+  })
+
+  it('takes a save status as a ref the provider keeps up to date', () => {
+    const failing = ref(false)
+    const provider: PersistenceProvider = {
+      saveAppState: () => {},
+      loadAppState: () => null,
+      applyAppState: () => {},
+      clearSavedState: () => {},
+      setupWatchers: () => {},
+      saveStatus: computed<SaveStatus>(() =>
+        failing.value ? { state: 'unsaved' } : { state: 'saved', savedAt: new Date(2026, 2, 20, 14, 32) }),
+    }
+
+    expect(provider.saveStatus?.value).toEqual({ state: 'saved', savedAt: new Date(2026, 2, 20, 14, 32) })
+    failing.value = true
+    expect(provider.saveStatus?.value).toEqual({ state: 'unsaved' })
   })
 
   it('supports async return values for the awaitable members', async () => {
