@@ -149,10 +149,12 @@ async function requireEditor(tx: Transaction, assessmentId: string, userId: stri
  * Stores updates of browsers in the order they are given, each as the work of
  * its own author, in one transaction. Gives back for each whether it is
  * stored. A refused one changes nothing, and one after it that builds on it is
- * refused as well, like one of an author who may not write any more. In the
- * version history neighbours of one author are one change. Throws a
- * DocumentRefusal for all of them together when the document is not of this
- * lineage any more, or is gone. Stores nothing after `until`, see
+ * refused as well, like one of an author who may not write any more. Of an
+ * author the document had to be built again for, the rest is not looked at and
+ * gets "ahead": whatever one author sends, the others wait for one such refusal
+ * at most. In the version history neighbours of one author are one change.
+ * Throws a DocumentRefusal for all of them together when the document is not of
+ * this lineage any more, or is gone. Stores nothing after `until`, see
  * transactionUntil.
  */
 export async function storeUpdates(
@@ -186,18 +188,23 @@ export async function storeUpdates(
       return dropped
     }
 
-    const results: UpdateResult[] = []
-    for (const [n, sent] of updates.entries()) {
+    const setAside = new Set<string>()
+    const tryToTake = async (sent: SentUpdate): Promise<UpdateResult> => {
       const mark = document.mark()
       try {
-        results.push({ stored: true, dropped: await take(sent) })
+        return { stored: true, dropped: await take(sent) }
       } catch (error) {
         if (!(error instanceof DocumentRefusal)) throw error
         const { reason, check } = error
         log.warn({ assessmentId, reason, check }, 'Document: update refused')
-        document.restore(mark)
-        results.push({ stored: false, reason })
+        if (document.restore(mark)) setAside.add(sent.userId)
+        return { stored: false, reason }
       }
+    }
+
+    const results: UpdateResult[] = []
+    for (const [n, sent] of updates.entries()) {
+      results.push(setAside.has(sent.userId) ? { stored: false, reason: 'ahead' } : await tryToTake(sent))
       if (updates[n + 1]?.userId !== sent.userId) await record(sent.userId)
     }
     return results

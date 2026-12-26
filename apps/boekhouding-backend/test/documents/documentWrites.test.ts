@@ -22,6 +22,7 @@ import { inspectUpdate } from '../../src/documents/browserUpdate.js'
 import { MAX_NEW_CLIENTS_PER_DAY } from '../../src/documents/documentClients.js'
 import { MAX_CLIENT_IDS } from '../../src/documents/documentCodec.js'
 import { storeUpdates } from '../../src/documents/documentUpdates.js'
+import { WorkingDocument } from '../../src/documents/workingDocument.js'
 import { rebuildState } from '../../src/utils/rebuildState.js'
 import { versionHash } from '../../src/utils/versionHash.js'
 import { addMember, createAssessment, createProject, createUser, type SeededUser } from '../helpers/fixtures.js'
@@ -947,6 +948,41 @@ describe('several updates at once', () => {
     ])
     expect(result).toEqual([{ stored: false, reason: 'forbidden' }, { stored: true, dropped: [] }])
     expect((await storedAssessment(assessmentId)).cachedState.answers).not.toHaveProperty('18')
+  })
+
+  it('build the document again once per author at most, and leave the rest of that author for later', async () => {
+    const [a, b] = [await tab(), await tab(noor)]
+    const good = part(a, sam, doc => setText(doc, '4', 'Van Sam'))
+    const wrong = await Promise.all(Array.from({ length: 5 }, async () => part(await tab(), sam, doc => setText(doc, '9.9', 'x'))))
+    const later = part(await tab(), sam, doc => setText(doc, '1.1', 'Later'))
+    const [one, two] = ['18', '1.1'].map(key => part(b, noor, doc => setText(doc, key, 'Van Noor')))
+    const restore = vi.spyOn(WorkingDocument.prototype, 'restore')
+
+    const { result } = await store(a.lineage, [good, ...wrong, later, one, wrong[0], two])
+
+    const ahead = { stored: false, reason: 'ahead' }
+    const stored = { stored: true, dropped: [] }
+    expect(result).toEqual([stored, { stored: false, reason: 'update-refused' }, ...Array(5).fill(ahead), stored, ahead, stored])
+    expect(restore.mock.results.filter(({ value }) => value === true)).toHaveLength(1)
+    const edits = await editsOf()
+    expect(edits).toHaveLength(3)
+    expect(edits.find(({ fieldId }) => fieldId.endsWith('=4'))).toMatchObject({ editedBy: sam.id })
+    expect(edits.filter(({ editedBy }) => editedBy === noor.id)).toHaveLength(2)
+  })
+
+  it('are refused without building the document again when they never got into it', async () => {
+    const [a, b] = [await tab(), await tab(noor)]
+    await write(b, doc => setText(doc, '18', 'Van Noor'), noor)
+    updateOf(a.doc, doc => setText(doc, '4', 'Niet verstuurd'))
+    const early = Array.from({ length: 5 }, () => part(a, sam, doc => answerText(doc, '4').insert(0, 'x')))
+    const ofNoor = part(b, sam, doc => setText(doc, '4', 'x'))
+    const good = part(await tab(), sam, doc => setText(doc, '1.1', 'Erna'))
+    const restore = vi.spyOn(WorkingDocument.prototype, 'restore')
+
+    const { result } = await store(a.lineage, [...early, ofNoor, good])
+
+    expect(result.map(taken => (taken.stored ? 'stored' : taken.reason))).toEqual([...Array(5).fill('ahead'), 'client-id', 'stored'])
+    expect(restore.mock.results.map(({ value }) => value)).toEqual(Array(6).fill(false))
   })
 
   it('that are all refused leave everything as it is', async () => {

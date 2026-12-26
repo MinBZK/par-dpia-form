@@ -92,6 +92,8 @@ export class WorkingDocument {
   rowNumbers!: Set<number>
   private size: Size
   private encoded?: Uint8Array
+  /** Whether anything went into the document since the last mark. */
+  private isTouched = false
   /** What was out of place already when the document was opened: answers outside a row, and rows without the one around them. It stays. */
   private readonly strays: ReadonlySet<string>
   private readonly looseRows: ReadonlySet<string>
@@ -144,11 +146,16 @@ export class WorkingDocument {
 
   /** Where the document is now, for `restore`. */
   mark(): Mark {
+    this.isTouched = false
     return { steps: this.steps.length, size: this.size }
   }
 
-  /** Back to the document as it was then. */
-  restore({ steps, size }: Mark): void {
+  /**
+   * Back to the document as it was at the last mark. Gives back whether it had
+   * to be built again for that.
+   */
+  restore({ steps, size }: Mark): boolean {
+    if (!this.isTouched) return false
     const { clientID } = this.doc
     this.doc = new Y.Doc()
     Y.applyUpdate(this.doc, this.bytes)
@@ -158,6 +165,7 @@ export class WorkingDocument {
     for (const { update } of this.steps) Y.applyUpdate(this.doc, update)
     this.doc.clientID = clientID
     this.watch()
+    return true
   }
 
   /**
@@ -172,6 +180,7 @@ export class WorkingDocument {
     }
     for (const root of CHECKED) this.found[root].clear()
     const count = this.steps.length
+    this.isTouched = true
     try {
       applyUpdate(this.doc, update, MAX_UPDATE_MS)
     } catch (error) {
