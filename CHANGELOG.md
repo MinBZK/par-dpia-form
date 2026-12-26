@@ -243,6 +243,11 @@ build) staan kort onder "Onder de motorkap".
   staat nog standaard uit.
 * De versiegeschiedenis toont een tekst die op een datum lijkt altijd als
   gewone tekst, ook als er HTML-code in staat.
+### Opgelost
+
+* Maak je in de DPIA een antwoord leeg dat uit de pre-scan was overgenomen, dan
+  blijft het leeg. Eerst leek het veld leeg, maar stond het antwoord uit de
+  pre-scan nog in de opgeslagen gegevens en in de export.
 
 ### Onder de motorkap
 
