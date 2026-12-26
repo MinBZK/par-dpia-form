@@ -10,9 +10,10 @@ function byIndex(instances: TaskInstance[]): Map<number, TaskInstance> {
 /**
  * Give a task with an instance_mapping dependency one instance per instance of
  * its source. Matched on the shared _index: mappedFromInstanceId is not
- * persisted, so it can't survive a reload.
+ * persisted, so it can't survive a reload. With `linkOnly` the rows stay as they
+ * are, and those that are there learn what they follow.
  */
-export function syncMappedInstances(taskId: string, taskStore: TaskStoreType): void {
+export function syncMappedInstances(taskId: string, taskStore: TaskStoreType, linkOnly = false): void {
   const task = taskStore.taskById(taskId)
 
   for (const dep of task.dependencies ?? []) {
@@ -27,6 +28,8 @@ export function syncMappedInstances(taskId: string, taskStore: TaskStoreType): v
 
       if (source && target) {
         taskStore.setInstanceMappingSource(target.id, source.id)
+      } else if (linkOnly) {
+        continue
       } else if (source) {
         const newId = taskStore.addRepeatableTaskInstance(taskId, task.parentId || undefined, index)
         if (newId) taskStore.setInstanceMappingSource(newId, source.id)
