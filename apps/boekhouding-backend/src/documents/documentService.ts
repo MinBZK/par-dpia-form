@@ -1,11 +1,11 @@
 import { eq, sql } from 'drizzle-orm'
 import type { FastifyBaseLogger } from 'fastify'
-import { LAYOUT_VERSION } from '@overheid-assessment/sync'
+import { LAYOUT_VERSION, type DocChanges } from '@overheid-assessment/sync'
 import { assessmentDocuments } from '../db/schema.js'
 import type { EditRecord } from '../utils/diffStates.js'
 import type { Transaction } from '../utils/versionClosing.js'
 import { stateUrn } from '../utils/versionHash.js'
-import { emptied, syncState, type SyncOutcome } from './documentCodec.js'
+import { emptied, syncState, type StoredDocument, type SyncOutcome } from './documentCodec.js'
 import { countEditsOutside } from './touchedFields.js'
 
 interface DocumentWrite {
@@ -21,6 +21,15 @@ interface DocumentWrite {
   log: Pick<FastifyBaseLogger, 'info' | 'warn'>
 }
 
+type StoredRow = StoredDocument & { revision: number }
+
+const STORED_COLUMNS = {
+  generation: assessmentDocuments.generation,
+  layout: assessmentDocuments.layout,
+  revision: assessmentDocuments.revision,
+  state: assessmentDocuments.state,
+}
+
 // For bytes that do not go on from the stored ones: a copy of those cannot take
 // what comes after.
 const NEW_LINEAGE = { lineage: sql`gen_random_uuid()` }
@@ -28,7 +37,7 @@ const NEXT_SEQ = { seq: sql`${assessmentDocuments.seq} + 1` }
 
 /**
  * Makes the stored document of an assessment hold the state that is being
- * saved. The only code that writes a document.
+ * saved.
  *
  * The caller holds the row lock of the assessment, and has taken it in an
  * earlier statement: a statement that waited for the lock still reads other
@@ -37,26 +46,29 @@ const NEXT_SEQ = { seq: sql`${assessmentDocuments.seq} + 1` }
  * that it does not keep what the save removed. An error of the database does
  * stop the save.
  */
-export async function writeDocument(
-  tx: Transaction,
-  { assessmentId, state, edits, lockedRevision, revision, log }: DocumentWrite,
-): Promise<SyncOutcome> {
+export async function writeDocument(tx: Transaction, write: DocumentWrite): Promise<SyncOutcome> {
   const [stored] = await tx
-    .select({
-      generation: assessmentDocuments.generation,
-      layout: assessmentDocuments.layout,
-      revision: assessmentDocuments.revision,
-      state: assessmentDocuments.state,
-    })
+    .select(STORED_COLUMNS)
     .from(assessmentDocuments)
-    .where(eq(assessmentDocuments.assessmentInstanceId, assessmentId))
+    .where(eq(assessmentDocuments.assessmentInstanceId, write.assessmentId))
+  const isBehind = stored !== undefined && stored.revision !== write.lockedRevision
+  const outcome = syncState(stored, write.state)
+  // Only a change of a document that held the previous state can be compared.
+  const changes = 'changes' in outcome && !isBehind ? outcome.changes : undefined
+  await storeDocument(tx, { stored, outcome, isBehind, changes }, write)
+  return outcome
+}
 
-  const isBehind = stored !== undefined && stored.revision !== lockedRevision
-  if (isBehind) {
+// The only code that writes a document.
+async function storeDocument(
+  tx: Transaction,
+  { stored, outcome, isBehind, changes }: { stored?: StoredRow; outcome: SyncOutcome; isBehind: boolean; changes?: DocChanges },
+  { assessmentId, state, edits, lockedRevision, revision, log }: DocumentWrite,
+): Promise<void> {
+  if (stored && isBehind) {
     log.info({ assessmentId, behind: lockedRevision - stored.revision }, 'Document: was behind the stored state')
   }
 
-  const outcome = syncState(stored, state)
   if (outcome.kind === 'skipped') {
     log.warn({ assessmentId, error: outcome.error }, 'Document: not written')
     const empty = stored && emptied(stored)
@@ -67,14 +79,13 @@ export async function writeDocument(
         .set({ ...empty, ...NEW_LINEAGE, ...NEXT_SEQ, revision: Math.min(stored.revision, revision - 1), updatedAt: sql`now()` })
         .where(eq(assessmentDocuments.assessmentInstanceId, assessmentId))
     }
-    return outcome
+    return
   }
   if (outcome.kind === 'rebuilt') {
     log.warn({ assessmentId, reason: outcome.reason, generation: outcome.generation }, 'Document: rebuilt')
   }
-  // Only a change of a document that held the previous state can be compared.
-  if ('changes' in outcome && !isBehind) {
-    const count = countEditsOutside(stateUrn(state)!, outcome.changes, edits)
+  if (changes) {
+    const count = countEditsOutside(stateUrn(state)!, changes, edits)
     if (count > 0) log.warn({ assessmentId, count }, 'Document: edits outside the reported changes')
   }
 
@@ -91,5 +102,4 @@ export async function writeDocument(
       })
       .where(eq(assessmentDocuments.assessmentInstanceId, assessmentId))
   }
-  return outcome
 }
