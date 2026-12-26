@@ -1,4 +1,5 @@
-// What a save does to the document of an assessment, over the API.
+// What a save does to the document of an assessment, over the API. Runs once
+// more with the document in the lead, see vitest.config.ts.
 import { readFileSync } from 'node:fs'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { eq, sql } from 'drizzle-orm'
@@ -6,6 +7,7 @@ import { NoopLogger } from 'drizzle-orm/logger'
 import type { FastifyInstance } from 'fastify'
 import * as Y from 'yjs'
 import { buildApp } from '../../src/app.js'
+import { config } from '../../src/config.js'
 import { db } from '../../src/db/connection.js'
 import { assessmentDocuments } from '../../src/db/schema.js'
 import { addMember, createProject, createUser, type SeededUser } from '../helpers/fixtures.js'
@@ -73,9 +75,11 @@ describe('with documents on', () => {
   it.each([
     ['an empty assessment', undefined],
     ['an import', start],
-  ])('%s gets its document at the first save', async (_name, state) => {
+  ])('%s gets its document at the first save, or right away when it leads', async (_name, state) => {
     const id = await create(on, state)
-    expect(await storedDocument(id)).toBeUndefined()
+    const made = await storedDocument(id)
+    if (config.documentLeads) expect(made).toMatchObject({ generation: 1, revision: 1, isUpToDate: true })
+    else expect(made).toBeUndefined()
 
     await save(on, id, stateOf({ ...start.answers, '3.1': answer('ja') }))
     expect(await storedDocument(id)).toMatchObject({ generation: 1, revision: 2, isUpToDate: true })
@@ -147,7 +151,7 @@ describe('with documents on', () => {
 
   it('a state the document cannot take is saved all the same, and the log does not say what is in it', async () => {
     const refused = refusedOf({ '1.1': answer('Een beter voorstel') })
-    const id = await create(on, start)
+    const id = await create(off, start)
     const warn = vi.spyOn(on.log, 'warn')
 
     await save(on, id, refused)
@@ -201,7 +205,7 @@ describe('with documents on', () => {
   it('the query of the README empties every document, and the next save fills it under a new generation', async () => {
     const readme = readFileSync(new URL('../../README.md', import.meta.url), 'utf-8')
     const query = sql.raw(/^UPDATE assessment_documents$[^;]*;/m.exec(readme)![0])
-    const id = await create(on, start)
+    const id = await create(off, start)
     await save(on, id, stateOf({ '1.1': answer('Naam: Kluisnummer') }))
     await save(off, id, stateOf({ '1.1': answer('Naam: ') }))
     const [before] = await db.select().from(assessmentDocuments)
@@ -232,7 +236,7 @@ describe('with documents on', () => {
 describe('next to a save without documents', () => {
   /** The statements the first save of a new assessment takes, and the keys of the answer to it. */
   async function firstSave(app: FastifyInstance, state: unknown) {
-    const id = await create(app, start)
+    const id = await create(off, start)
     const query = vi.spyOn(NoopLogger.prototype, 'logQuery')
     const res = await put(app, sam, id, { state, expectedVersion: 1 })
     const statements = query.mock.calls.map(([text]) => text)
@@ -241,16 +245,20 @@ describe('next to a save without documents', () => {
     return { statements, keys: Object.keys(res.json()) }
   }
 
+  const isLock = (statement: string) => statement.endsWith('for update')
+
   it.each([
-    ['a change', stateOf({ ...start.answers, '1.1': answer('Een beter voorstel') })],
-    ['no change of content', stateOf(start.answers, { _prescanAnswers: { '0.2': answer('ja') } })],
-  ])('a save with %s takes two statements more and answers the same', async (_name, state) => {
+    ['a change', stateOf({ ...start.answers, '1.1': answer('Een beter voorstel') }), 1],
+    ['no change of content', stateOf(start.answers, { _prescanAnswers: { '0.2': answer('ja') } }), config.documentLeads ? 1 : 0],
+  ])('a save with %s takes two statements more, and a lock when the document leads, and answers the same', async (_name, state, locks) => {
     const without = await firstSave(off, state)
     const withDocuments = await firstSave(on, state)
 
     const ofDocuments = (statement: string) => statement.includes('"assessment_documents"')
+    const others = (statements: string[]) => statements.filter(statement => !ofDocuments(statement) && !isLock(statement))
     expect(without.statements.some(statement => statement.startsWith('update "assessment_instances"'))).toBe(true)
-    expect(withDocuments.statements.filter(statement => !ofDocuments(statement))).toEqual(without.statements)
+    expect(others(withDocuments.statements)).toEqual(others(without.statements))
+    expect(withDocuments.statements.filter(isLock)).toHaveLength(locks)
     expect(withDocuments.statements.filter(ofDocuments).map(statement => statement.split(' ')[0])).toEqual(['select', 'insert'])
     expect(withDocuments.keys).toEqual(without.keys)
   })

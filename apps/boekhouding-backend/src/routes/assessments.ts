@@ -5,7 +5,7 @@ import { eq, and, desc, asc, count, sql } from 'drizzle-orm'
 import { requireAuth } from '../middleware/auth.js'
 import { requireAssessmentAccess } from '../middleware/assessmentAccess.js'
 import type { ProjectRole } from '../middleware/projectAccess.js'
-import { writeDocument } from '../documents/documentService.js'
+import { saveThroughDocument, writeDocument } from '../documents/documentService.js'
 import { rebuildState, ReplayTooLong } from '../utils/rebuildState.js'
 import { RebuildAbandoned, RebuildQueueFull, RebuildsBusy } from '../utils/rebuildTurns.js'
 import { stateUrn, versionHash } from '../utils/versionHash.js'
@@ -39,7 +39,10 @@ const REBUILD_RETRY_AFTER_SECONDS = 10
 // reader goes out without a version number.
 const MAY_CLOSE_VERSION: ProjectRole = 'viewer'
 
-export async function assessmentRoutes(app: FastifyInstance, { documentsEnabled }: { documentsEnabled: boolean }) {
+export async function assessmentRoutes(
+  app: FastifyInstance,
+  { documentsEnabled, documentLeads }: { documentsEnabled: boolean; documentLeads: boolean },
+) {
   app.setSchemaErrorFormatter(dutchSchemaErrorFormatter)
 
   app.addHook('preHandler', requireAuth)
@@ -211,12 +214,18 @@ export async function assessmentRoutes(app: FastifyInstance, { documentsEnabled 
     }
 
     const write: ContentWrite = { assessmentId, userId, revision: expectedVersion, name, changeDescription, forceNewVersion }
+    const bytes = Number(request.headers['content-length'])
     try {
+      if (documentLeads) {
+        const saved = await db.transaction(tx => saveThroughDocument(tx, write, cleanState, { bytes, log: request.log }))
+        if (saved === null) return assessment
+        app.live.assessmentChanged(assessmentId, saved.currentVersion)
+        return saved
+      }
+
       // Against the state read above (no extra query needed). The revision is
       // checked again when this is stored.
-      const change = compareContent(assessment.cachedState, cleanState, {
-        assessmentId, userId, bytes: Number(request.headers['content-length']), log: request.log,
-      })
+      const change = compareContent(assessment.cachedState, cleanState, { assessmentId, userId, bytes, log: request.log })
 
       // No content changes: update cachedState only (saves UI-state like
       // navigation position without creating a new version). No version bump.

@@ -15,13 +15,13 @@ npx tsc --noEmit                                 # type-check (vanuit deze map)
 Tests draaien tegen een echte Postgres. Zet `TEST_DATABASE_URL`, of laat de default
 (`postgresql://parassessment:parassessment@localhost:5432/parassessment_test`) staan.
 
-Er zijn twee projecten in `vitest.config.ts`. `backend` draait alle tests. `documents`
-draait de tests over opslaan nog eens met `DOCUMENTS_ENABLED=true`, en controleert na elke
-test dat elk document gelijk is aan wat er voor zijn assessment is opgeslagen. Een nieuw
-testbestand over opslaan zet je daar in de lijst. Een test die met opzet een document laat
-achterlopen, staat bij naam in `test/documentsSetup.ts`. Eén project draaien:
-`vitest run --project backend`. De hele suite met documenten aan draait met
-`DOCUMENTS_ENABLED=true pnpm test`.
+Er zijn drie projecten in `vitest.config.ts`. `backend` draait alle tests. `documents`
+draait de tests over opslaan nog eens met `DOCUMENTS_ENABLED=true`, en `document-leads` met
+ook `DOCUMENT_LEADS=true`. Die twee controleren na elke test dat elk document gelijk is aan
+wat er voor zijn assessment is opgeslagen. Een nieuw testbestand over opslaan zet je in de
+lijst `SAVES`. Een test die met opzet een document laat achterlopen, staat bij naam in
+`test/documentsSetup.ts`. Eén project draaien: `vitest run --project backend`. De hele
+suite met documenten aan draait met `DOCUMENTS_ENABLED=true pnpm test`.
 
 ## Omgevingsvariabelen
 
@@ -46,6 +46,7 @@ achterlopen, staat bij naam in `test/documentsSetup.ts`. Eén project draaien:
 | `VERSION_IDLE_MINUTES` | `15` | Minuten zonder opslag waarna een versie sluit. Geclampt op `[1, 1440]` (zie onder) |
 | `VERSION_MAX_MINUTES` | `60` | Minuten na het openen waarna een versie sluit, ook als er nog gewerkt wordt. Nooit lager dan `VERSION_IDLE_MINUTES`, hoogstens `1440` |
 | `DOCUMENTS_ENABLED` | `false` | Schrijf bij elke opslag ook het document van het assessment (zie [Het document van een assessment](#het-document-van-een-assessment)). Alleen `true` zet het aan |
+| `DOCUMENT_LEADS` | `false` | Sla op wat dat document bevat (zie [Het document leidend](#het-document-leidend)). Werkt alleen samen met `DOCUMENTS_ENABLED`. Alleen `true` zet het aan |
 | `LIVE_ENABLED` | `false` | Zet de live-verbinding op `/api/v1/live` aan. Alleen de letterlijke waarde `true` telt (zie onder) |
 | `LIVE_AUTH_TIMEOUT` | `10` | Seconden waarbinnen een nieuwe live-verbinding moet zijn ingelogd. Geclampt op `[1, 60]` |
 | `LIVE_PING_INTERVAL` | `25` | Seconden tussen twee websocket-pings. Wie er een onbeantwoord laat, wordt bij de volgende verbroken. Geclampt op `[1, 30]` |
@@ -538,11 +539,12 @@ uitrol.
 ## Het document van een assessment
 
 Voor tegelijk werken in één invulhulp krijgt een assessment naast zijn JSON
-(`cached_state`) een Yjs-document. `cached_state` blijft leidend. Het document is er een
-afgeleide van: dezelfde antwoorden, rijen en voltooide secties, in de indeling van
+(`cached_state`) een Yjs-document. `cached_state` blijft leidend, tenzij
+[het document dat is](#het-document-leidend). Het document is er een afgeleide van:
+dezelfde antwoorden, rijen en voltooide secties, in de indeling van
 [`packages/assessment-sync`](../../packages/assessment-sync/README.md). Namen en
 tijdstempels staan er niet in, behalve wat een meegenomen pre-scan-antwoord zelf draagt.
-Nog niets leest een document.
+Browsers krijgen het nog niet.
 
 **Aan- en uitzetten.** Met `DOCUMENTS_ENABLED=true` schrijft elke opslag van antwoorden ook
 het document, in dezelfde transactie. Ook een opslag die geen antwoord wijzigt: het
@@ -583,9 +585,9 @@ Er is één rij per assessment, in `assessment_documents`. Ze verdwijnt met het 
 Migratie 0007 voegt `lineage` en `seq` toe en herschrijft daarvoor de hele tabel. Rol haar
 uit terwijl documenten uit staan of er nog weinig zijn.
 
-**Schrijven.** `writeDocument` (`src/documents/documentService.ts`) is de enige code die
-een document schrijft. De aanroeper houdt de rij-lock op het assessment vast en geeft de
-state mee die hij opslaat. Bestaat er nog geen document, dan ontstaat het daar. Bestaande
+**Schrijven.** Alleen `src/documents/documentService.ts` schrijft een document. De
+aanroeper van `writeDocument` houdt de rij-lock op het assessment vast en geeft de state mee
+die hij opslaat. Bestaat er nog geen document, dan ontstaat het daar. Bestaande
 assessments worden dus niet vooraf omgezet. Anders komt alleen het verschil in het
 bestaande document. Liep dat achter, dan haalt het zo alles in één keer in.
 
@@ -602,6 +604,10 @@ is, hoe klein of groot die ook is. Met gewoon bewerken kom je daar niet aan. Eé
 nagespeeld: na 1000 sessies van samen 14.709 bewerkingen in een DPIA van 235 kB, waarin
 316 rijen bijkwamen en 290 verdwenen, waren het er 1304. Alle 312 rijen van die DPIA
 weghalen geeft er 1416.
+
+Een leidend document wordt niet herbouwd om wat het onthoudt. De query hierboven, die
+documenten leegmaakt, maakt het weer klein: de eerstvolgende opslag vult het met alleen wat
+er nog is.
 
 **Een client-id.** De server schrijft altijd onder `generation` als client-id van Yjs. Met
 één client-id voor alle opslagen blijft het document klein. Een nieuw id per herbouw
@@ -659,7 +665,7 @@ In de log staan deze regels, altijd met `assessmentId` en nooit met inhoud:
 
 | Regel | Niveau | Betekenis |
 |---|---|---|
-| `Document: was behind the stored state` | `info` | Het document liep `behind` revisies achter: er is opgeslagen zonder document, of het was leeggemaakt. Nu is het weer bij, tenzij er `Document: not written` op volgt |
+| `Document: was behind the stored state` | `info` | Het document liep `behind` revisies achter: er is opgeslagen zonder document, of het was leeggemaakt. Nu is het weer bij, tenzij er `Document: not written` op volgt. Bij een leidend document kan `behind` ook 0 zijn: de revisie klopte en de inhoud niet |
 | `Document: rebuilt` | `warn` | Herbouwd, met `reason` en de nieuwe `generation`. Bij `urn` hoort dat zo: de invulhulp ging naar een andere versie van de vragenlijst. Bij `layout` ook, na een release met een nieuwe indeling. `outgrown` kan voorkomen als er heel veel rijen zijn bijgekomen en weer weggehaald. `undecodable`, `pending` en `malformed` horen niet voor te komen |
 | `Document: not written` | `warn` | Opgeslagen zonder document, met de naam van de fout in `error`. Een document dat er al was, is nu leeg. Hoort niet voor te komen |
 | `Document: edits outside the reported changes` | `warn` | De versiegeschiedenis kreeg `count` wijzigingen in velden die in het document niet veranderden. Hoort niet voor te komen: straks bepaalt het document welke velden de server vergelijkt |
@@ -689,6 +695,57 @@ een afbeelding staat met haar volle grootte ook in het document.
 Boven op de inhoud blijft er 5 tot 7 bytes per opslag achter. Alleen een herbouw ruimt die
 op, en deze bytes zijn daar geen aanleiding voor. `test/documents/documentCodec.test.ts`
 bewaakt de groei per opslag.
+
+Is het document leidend, dan kost dit werk iets meer dan twee keer zoveel. Eén keer gemeten
+op een state van 75 kB, met een paar getypte tekens per opslag: 1,5 ms tegen 0,6 ms.
+
+### Het document leidend
+
+Met `DOCUMENT_LEADS=true` loopt elke schrijfactie op de antwoorden door het document. Onder
+de rij-lock op het assessment legt de server eerst `cached_state` over het document en dan
+de state uit het verzoek. Wat het document dan bevat, wordt de nieuwe `cached_state`, in
+dezelfde transactie als het document zelf. De versiegeschiedenis en de hash komen uit het
+verschil tussen die twee.
+
+| Schrijfactie | Met een leidend document |
+|---|---|
+| Opslaan, ook zonder gewijzigd antwoord | Door het document (`saveThroughDocument`) |
+| Een versie herstellen, of een nieuwe versie met `newVersion` | Hetzelfde: het is een gewone opslag van een hele state |
+| Een assessment aanmaken: leeg, uit een import of uit een pre-scan | Het document ontstaat meteen, in één transactie met het assessment en versie 1 (`createThroughDocument`) |
+| Hernoemen, een versie sluiten of beschrijven | Raakt de antwoorden en het document niet |
+| De seed-scripts | Schrijven alleen `cached_state`. De eerstvolgende opslag haalt het document bij |
+
+Elk antwoord houdt de tijd en de naam die de browser meestuurde. De vorm van `cached_state`
+ligt wel vast: rijen op nummer, voltooide secties op volgorde en elk één keer, en geen lege
+lijsten of groepen zonder rijen. Voor de hash maakt dat niets uit. Een browser ziet er geen
+verschil in, want die leest een lege lijst en geen lijst als hetzelfde.
+
+Wie de vlag omzet, merkt twee verschillen:
+
+- Een opslag die alleen een lege lijst toevoegt of weghaalt, geeft geen revisie, geen
+  wijziging in de geschiedenis en geen versie. Zonder de vlag wel.
+- Staat er een half teken in een tekst (één helft van een surrogaatpaar), dan komt daar het
+  vervangteken U+FFFD te staan en slaagt de opslag. Zonder de vlag wordt die geweigerd.
+
+Kan geen document de state aan, bijvoorbeeld door meer dan 2000 open antwoorden, dan slaat
+de server de state op zoals ze kwam en maakt hij het document leeg.
+
+**Volgorde.** Zet `DOCUMENT_LEADS` aan als `DOCUMENTS_ENABLED` op alle pods aan staat. Zonder
+`DOCUMENTS_ENABLED` doet de vlag niets. Uitzetten gaat andersom: eerst `DOCUMENT_LEADS`, dan
+eventueel `DOCUMENTS_ENABLED`. Het kan allemaal op elk moment en er hoeft niets te worden
+omgezet, want `cached_state` is na elke schrijfactie volledig.
+
+**Oudere pods ernaast.** Tijdens een uitrol of het omzetten van de vlag schrijven oude en
+nieuwe pods door elkaar. Er gaat geen opslag verloren:
+
+- Een pod zonder documenten schrijft alleen `cached_state`. Het document loopt dan achter
+  tot de eerstvolgende opslag via een pod met documenten.
+- Een pod met documenten zonder deze vlag schrijft ze allebei, vanuit de state van het
+  verzoek. Die kan een document nog wel herbouwen om wat het onthoudt.
+- Een pod van een release zonder de kolommen `lineage` en `seq` laat die staan, ook als hij
+  een document herbouwt. Zolang niets documenten uitdeelt, kan dat geen kwaad. Voordat een
+  release dat wel doet, moet zo'n pod weg zijn en krijgt elk document één keer een nieuwe
+  `lineage`, met de query voor een teruggezette back-up.
 
 ## Schalen en de connectie-limiet
 

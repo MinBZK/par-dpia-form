@@ -1,12 +1,14 @@
 // Two servers on one database, as during a rolling deploy and with more than
 // one pod. A server without documents stands for a pod that has them turned
-// off, or that runs the release before them.
+// off, or that runs the release before them. Runs once more with the document
+// in the lead on one server and not on the other, see vitest.config.ts.
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { asc, eq, sql } from 'drizzle-orm'
 import type { FastifyInstance } from 'fastify'
 import postgres from 'postgres'
 import * as Y from 'yjs'
 import { buildApp } from '../../src/app.js'
+import { config } from '../../src/config.js'
 import { db } from '../../src/db/connection.js'
 import { assessmentDocuments, assessmentEdits, assessmentVersions } from '../../src/db/schema.js'
 import { rebuildState } from '../../src/utils/rebuildState.js'
@@ -25,7 +27,7 @@ let projectId: string
 
 beforeAll(async () => {
   on = await buildApp({ logger: false, documentsEnabled: true })
-  alsoOn = await buildApp({ logger: false, documentsEnabled: true })
+  alsoOn = await buildApp({ logger: false, documentsEnabled: true, documentLeads: false })
   off = await buildApp({ logger: false, documentsEnabled: false })
   await Promise.all([on.ready(), alsoOn.ready(), off.ready()])
 })
@@ -210,10 +212,11 @@ describe('a server without documents next to one that writes them', () => {
   }
 
   // behind: what the log says at each save that finds the document behind. A
-  // save that changes no answer does not raise the revision.
+  // save that changes no answer does not raise the revision, and only a
+  // document in the lead is held next to the stored state itself.
   it.each([
-    ['starts', () => [on, off], [1, 1, 1]],
-    ['comes second', () => [off, on], [1, 1]],
+    ['starts', () => [on, off], config.documentLeads ? [1, 0, 1, 1] : [1, 1, 1]],
+    ['comes second', () => [off, on], config.documentLeads ? [1, 1, 0] : [1, 1]],
     ['takes one save in three', () => [off, off, on], [1, 1]],
   ])('the document catches up at every save of a server that writes them, when that one %s', async (_name, servers, behind) => {
     const id = await newAssessment()

@@ -1,11 +1,12 @@
 import { eq, sql } from 'drizzle-orm'
 import type { FastifyBaseLogger } from 'fastify'
 import { LAYOUT_VERSION, type DocChanges } from '@overheid-assessment/sync'
-import { assessmentDocuments } from '../db/schema.js'
+import { assessmentDocuments, assessmentInstances } from '../db/schema.js'
+import { compareContent, lockRevision, replaceState, storeContent, type ContentWrite } from '../utils/contentWrite.js'
 import type { EditRecord } from '../utils/diffStates.js'
 import type { Transaction } from '../utils/versionClosing.js'
 import { stateUrn } from '../utils/versionHash.js'
-import { emptied, syncState, type StoredDocument, type SyncOutcome } from './documentCodec.js'
+import { emptied, leadState, syncState, type StoredDocument, type SyncOutcome } from './documentCodec.js'
 import { countEditsOutside } from './touchedFields.js'
 
 interface DocumentWrite {
@@ -57,6 +58,61 @@ export async function writeDocument(tx: Transaction, write: DocumentWrite): Prom
   const changes = 'changes' in outcome && !isBehind ? outcome.changes : undefined
   await storeDocument(tx, { stored, outcome, isBehind, changes }, write)
   return outcome
+}
+
+/**
+ * Saves a state through the document of the assessment. What is stored is what
+ * the document holds then, and as it is when no document can take it. Null when
+ * its content is that of the stored state, and the revision stays as it is.
+ */
+export async function saveThroughDocument(
+  tx: Transaction,
+  write: ContentWrite,
+  state: unknown,
+  // bytes: the size of the request, NaN when it is not known.
+  { bytes, log }: { bytes: number; log: FastifyBaseLogger },
+) {
+  const { assessmentId, userId, revision: lockedRevision, forceNewVersion } = write
+  await lockRevision(tx, write)
+  // Not in the statement that takes the lock, see writeDocument.
+  const [{ current, document }] = await tx
+    .select({ current: assessmentInstances.cachedState, document: STORED_COLUMNS })
+    .from(assessmentInstances)
+    .leftJoin(assessmentDocuments, eq(assessmentDocuments.assessmentInstanceId, assessmentInstances.id))
+    .where(eq(assessmentInstances.id, assessmentId))
+  const stored = document ?? undefined
+
+  const { outcome, before, after, heldCurrent, wasBehind } = leadState(stored, current, state)
+  const change = compareContent(before, after, { assessmentId, userId, bytes, log })
+  const keepsRevision = change.sameContent && !forceNewVersion
+  await storeDocument(tx, {
+    stored,
+    outcome,
+    isBehind: wasBehind || stored?.revision !== lockedRevision,
+    changes: 'changes' in outcome && heldCurrent ? outcome.changes : undefined,
+  }, {
+    assessmentId, state: after, edits: change.edits, lockedRevision, revision: keepsRevision ? lockedRevision : lockedRevision + 1, log,
+  })
+
+  if (!keepsRevision) return storeContent(tx, write, change)
+  await replaceState(tx, write, after)
+  return null
+}
+
+/** Makes the document of a new assessment, and the assessment with what that document holds. */
+export async function createThroughDocument<Created extends { id: string; currentVersion: number }>(
+  tx: Transaction,
+  state: unknown,
+  create: (state: unknown) => Promise<Created>,
+  log: DocumentWrite['log'],
+): Promise<Created> {
+  const { outcome, after } = leadState(undefined, null, state)
+  const created = await create(after)
+  const { id: assessmentId, currentVersion } = created
+  await storeDocument(tx, { outcome, isBehind: false }, {
+    assessmentId, state: after, edits: [], lockedRevision: currentVersion, revision: currentVersion, log,
+  })
+  return created
 }
 
 // The only code that writes a document.
