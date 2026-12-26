@@ -6,9 +6,11 @@ import {
   InvalidStateError,
   LAYOUT_VERSION,
   MalformedDocError,
+  stateFromDoc,
   type AssessmentState,
   type DocChanges,
 } from '@overheid-assessment/sync'
+import { validateState } from '../utils/validateState.js'
 import { stateUrn } from '../utils/versionHash.js'
 import { isTextFor } from './textTasks.js'
 
@@ -23,7 +25,7 @@ export const MAX_GENERATION = 65_535
 export const MAX_OPEN_TEXTS = 2_000
 
 // A document that keeps more than this of rows and answers that are gone is
-// built anew.
+// built anew, unless it leads.
 export const MAX_REMOVED = 4_000
 
 export interface StoredDocument {
@@ -47,7 +49,18 @@ export type SyncOutcome =
   // The name of the error and not its message, which can repeat a key of the state.
   | { kind: 'skipped'; error: string }
 
-type Built = { generation: number; state: Uint8Array } | { error: string }
+// A document on its way from the stored bytes to the next ones.
+interface OpenDocument {
+  generation: number
+  /** Undefined when there is none to go on with: none is stored, or its bytes are of no use. */
+  doc?: Y.Doc
+  /** Why this is not the stored document. */
+  reason?: RebuildReason
+  /** The stored bytes, for as long as they hold what the document holds. */
+  bytes?: Uint8Array
+}
+
+type LaidDocument = OpenDocument & { doc: Y.Doc; changes?: DocChanges }
 
 // Makes the document hold the state. Throws when the document cannot take it,
 // or holds anything outside the layout then.
@@ -59,6 +72,14 @@ function write(doc: Y.Doc, state: unknown): { writes: number; transaction: Y.Tra
   const problems = checkDoc(doc)
   if (problems.length > 0) throw new MalformedDocError(problems)
   return written
+}
+
+function open(stored: StoredDocument | undefined): OpenDocument {
+  if (stored === undefined) return { generation: 0 }
+  const { generation, state } = stored
+  if (generation > MAX_GENERATION) return { generation }
+  const doc = load(stored)
+  return typeof doc === 'string' ? { generation, reason: doc } : { generation, doc, bytes: state }
 }
 
 function load(stored: StoredDocument): Y.Doc | RebuildReason {
@@ -90,18 +111,6 @@ function countRemoved(doc: Y.Doc): number {
   return count
 }
 
-function build(state: unknown, generation: number): Built {
-  if (generation > MAX_GENERATION) return { error: 'GenerationLimit' }
-  const doc = new Y.Doc()
-  doc.clientID = generation
-  try {
-    write(doc, state)
-  } catch (error) {
-    return { error: (error as Error).name }
-  }
-  return { generation, state: Y.encodeStateAsUpdate(doc) }
-}
-
 function countOpenTexts(state: unknown): number {
   const { answers } = (state ?? {}) as { answers?: Record<string, unknown> }
   const isText = isTextFor(stateUrn(state))
@@ -119,33 +128,17 @@ function countOpenTexts(state: unknown): number {
   return count
 }
 
-/**
- * The document that holds this state: the stored one with the difference
- * written into it, or a new one when there is none or it cannot take the
- * state. Never throws. A state that a new document refuses too, or that holds
- * more than MAX_OPEN_TEXTS, is skipped.
- */
-export function syncState(stored: StoredDocument | undefined, next: unknown): SyncOutcome {
-  if (countOpenTexts(next) > MAX_OPEN_TEXTS) return { kind: 'skipped', error: 'OpenTextLimit' }
-  if (stored === undefined) {
-    const built = build(next, 1)
-    return 'error' in built ? { kind: 'skipped', ...built } : { kind: 'created', ...built }
-  }
-  if (stored.generation > MAX_GENERATION) return { kind: 'skipped', error: 'GenerationLimit' }
-
-  let reason: RebuildReason
-  const doc = load(stored)
-  if (typeof doc === 'string') {
-    reason = doc
-  } else {
+// Makes the document hold the state, or a new one of the next generation when
+// it cannot. An error means that no document can, and leaves this one as it was
+// unless it was malformed already.
+function lay(open: OpenDocument, state: unknown, maxRemoved: number): LaidDocument | { error: string } {
+  if (countOpenTexts(state) > MAX_OPEN_TEXTS) return { error: 'OpenTextLimit' }
+  let { generation, doc, reason, bytes } = open
+  if (doc !== undefined) {
     try {
-      const { generation } = stored
-      const { writes, transaction } = write(doc, next)
-      if (countRemoved(doc) <= MAX_REMOVED) {
-        const changes = changesOf(transaction)
-        return writes === 0
-          ? { kind: 'unchanged', generation, state: stored.state, changes }
-          : { kind: 'updated', generation, state: Y.encodeStateAsUpdate(doc), changes }
+      const { writes, transaction } = write(doc, state)
+      if (countRemoved(doc) <= maxRemoved) {
+        return { generation, doc, reason, bytes: writes === 0 ? bytes : undefined, changes: changesOf(transaction) }
       }
       reason = 'outgrown'
     } catch (error) {
@@ -153,8 +146,72 @@ export function syncState(stored: StoredDocument | undefined, next: unknown): Sy
     }
   }
 
-  const built = build(next, stored.generation + 1)
-  return 'error' in built ? { kind: 'skipped', ...built } : { kind: 'rebuilt', reason, ...built }
+  generation++
+  if (generation > MAX_GENERATION) return { error: 'GenerationLimit' }
+  doc = new Y.Doc()
+  doc.clientID = generation
+  try {
+    write(doc, state)
+  } catch (error) {
+    return { error: (error as Error).name }
+  }
+  return { generation, doc, reason }
+}
+
+function outcomeOf(stored: StoredDocument | undefined, laid: LaidDocument | { error: string }): SyncOutcome {
+  if ('error' in laid) return { kind: 'skipped', ...laid }
+  const { generation, doc, reason, bytes, changes } = laid
+  const state = bytes ?? Y.encodeStateAsUpdate(doc)
+  if (stored === undefined) return { kind: 'created', generation, state }
+  if (reason !== undefined) return { kind: 'rebuilt', generation, state, reason }
+  return { kind: bytes ? 'unchanged' : 'updated', generation, state, changes: changes! }
+}
+
+/**
+ * The document that holds this state: the stored one with the difference
+ * written into it, or a new one when there is none or it cannot take the
+ * state. Never throws. A state that a new document refuses too, or that holds
+ * more than MAX_OPEN_TEXTS, is skipped.
+ */
+export function syncState(stored: StoredDocument | undefined, next: unknown): SyncOutcome {
+  return outcomeOf(stored, lay(open(stored), next, MAX_REMOVED))
+}
+
+/**
+ * What a write through the document gives: the state that is stored now and the
+ * one to store, both as the document holds them. For a state that is skipped
+ * they are as they came.
+ */
+export interface LedState {
+  outcome: SyncOutcome
+  before: unknown
+  after: unknown
+  /** Whether the document held the stored state, or was made to. */
+  heldCurrent: boolean
+  /** Whether that took a change of the stored document. */
+  wasBehind: boolean
+}
+
+/**
+ * Lays the next state over the document and reads back what the document holds
+ * then, which is the state to store. The stored state goes over it first: a
+ * server that does not write the document can have stored that one. Never
+ * throws, and skips a state as syncState does.
+ */
+export function leadState(stored: StoredDocument | undefined, current: unknown, next: unknown): LedState {
+  const opened = open(stored)
+  const caughtUp = lay(opened, current, Infinity)
+  const heldCurrent = !('error' in caughtUp)
+  const wasBehind = stored !== undefined && !(heldCurrent && caughtUp.bytes)
+  // Read before the next state goes into the same document.
+  const before = heldCurrent ? stateFromDoc(caughtUp.doc, { previous: current as AssessmentState }) : current
+
+  const laid = lay(heldCurrent ? caughtUp : opened, next, Infinity)
+  const after = 'error' in laid ? next : stateFromDoc(laid.doc, { previous: next as AssessmentState })
+  const outcome = outcomeOf(stored, 'error' in laid || validateState(after).valid ? laid : { error: 'InvalidDerivedState' })
+  return outcome.kind === 'skipped'
+    ? { outcome, before: current, after: next, heldCurrent, wasBehind }
+    : { outcome, before, after, heldCurrent, wasBehind }
 }
 
 const EMPTY = Y.encodeStateAsUpdate(new Y.Doc())

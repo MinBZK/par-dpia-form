@@ -1,4 +1,4 @@
-import { pgTable, uuid, text, timestamp, integer, jsonb, uniqueIndex, index, primaryKey, pgEnum, customType } from 'drizzle-orm/pg-core'
+import { pgTable, uuid, text, timestamp, integer, bigint, jsonb, uniqueIndex, index, primaryKey, pgEnum, customType } from 'drizzle-orm/pg-core'
 
 // drizzle-orm has no bytea column of its own. The driver reads and writes it.
 const bytea = customType<{ data: Uint8Array }>({ dataType: () => 'bytea' })
@@ -69,6 +69,11 @@ export const assessmentDocuments = pgTable('assessment_documents', {
   revision: integer('revision').notNull(),
   // Y.encodeStateAsUpdate of the whole document.
   state: bytea('state').notNull(),
+  // Which series of bytes this is: a new one each time the document is built
+  // anew or emptied. A generation can start over, a lineage cannot.
+  lineage: uuid('lineage').notNull().defaultRandom(),
+  // One higher each time the bytes change.
+  seq: bigint('seq', { mode: 'number' }).notNull().default(0),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 })

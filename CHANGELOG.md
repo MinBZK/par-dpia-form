@@ -326,6 +326,8 @@ build) staan kort onder "Onder de motorkap".
   De backend heeft het pakket nu aan boord, gebruikt er de grenzen voor sleutels
   en rijnummers van en kan zo'n document per assessment bijhouden. Dat laatste
   staat standaard uit (`DOCUMENTS_ENABLED`) en verandert niets aan het invullen.
+* De backend kan opslaan via zo'n document: de opgeslagen antwoorden komen dan uit
+  het document. Ook dat staat standaard uit (`DOCUMENT_LEADS`).
 * Voor het live samenwerken staat de verbinding met de server klaar: wie
   inlogt en een rol in het project heeft, ziet daarover wie er nog meer in
   een assessment aan het werk is. Ze staat standaard uit, dus je merkt er nog

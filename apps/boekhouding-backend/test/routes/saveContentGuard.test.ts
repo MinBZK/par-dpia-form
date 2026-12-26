@@ -6,12 +6,14 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vites
 import type { FastifyInstance } from 'fastify'
 import { eq } from 'drizzle-orm'
 import { buildApp } from '../../src/app.js'
+import { config } from '../../src/config.js'
 import { db } from '../../src/db/connection.js'
 import { assessmentEdits, assessmentInstances, assessmentVersions } from '../../src/db/schema.js'
 import { versionHash } from '../../src/utils/versionHash.js'
 import { getJwks } from '../helpers/testContext.js'
 import { truncateAll } from '../helpers/testDb.js'
 import { createUser, createProject, addMember, createAssessment, type SeededUser } from '../helpers/fixtures.js'
+import { storedForm } from '../helpers/storedForm.js'
 
 let app: FastifyInstance
 const jwks = getJwks()
@@ -257,8 +259,11 @@ describe('the check of a save against its edits', () => {
     const res = await put(sam, assessmentId, emptyGroup, 1)
 
     expect(res.statusCode).toBe(200)
-    expect((await stored(assessmentId)).cachedState).toEqual(emptyGroup)
-    expect(await editsOf(assessmentId)).toContainEqual({ fieldId: `${URN}?=task_id=2.1`, editType: 'answer_change', newValue: [] })
+    expect((await stored(assessmentId)).cachedState).toEqual(storedForm(emptyGroup))
+    // A document has no place for a group without rows, so with the document
+    // in the lead there is nothing to record of it.
+    const ofGroup = (await editsOf(assessmentId)).filter(edit => edit.fieldId === `${URN}?=task_id=2.1`)
+    expect(ofGroup).toEqual(config.documentLeads ? [] : [{ fieldId: `${URN}?=task_id=2.1`, editType: 'answer_change', newValue: [] }])
     expect(warn).not.toHaveBeenCalled()
   })
 

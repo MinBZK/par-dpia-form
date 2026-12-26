@@ -3,6 +3,7 @@ import * as Y from 'yjs'
 import { applyStateToDoc, LAYOUT_VERSION, OUTPUT_SCHEMA_URL, stateFromDoc } from '@overheid-assessment/sync'
 import {
   emptied,
+  leadState,
   MAX_GENERATION,
   MAX_OPEN_TEXTS,
   MAX_REMOVED,
@@ -351,5 +352,106 @@ describe('a stored document that is emptied', () => {
     // The one before it can still be filled.
     expect(syncState(emptied({ ...last, generation: MAX_GENERATION - 1 }), start))
       .toMatchObject({ kind: 'updated', generation: MAX_GENERATION })
+  })
+})
+
+describe('a document in the lead', () => {
+  const kept = { '2.1': [{ _index: 0, '2.1.1': answer('E-mailadres'), '2.3': answer('Toelichting') }] }
+  const next = stateOf({ ...kept, '1.1': answer('Een beter voorstel.', { lastEditedBy: 'Noor' }) })
+  const legacy = { prescan: {}, dpia: { answers: {} } }
+
+  it('of a new assessment gives the state it was made for', () => {
+    const led = leadState(undefined, null, start)
+    expect(led).toMatchObject({ outcome: { kind: 'created', generation: 1 }, before: null, heldCurrent: false, wasBehind: false })
+    expect(led.after).toEqual(start)
+  })
+
+  it('goes on from the stored one, and gives what it held and what it holds', () => {
+    const led = leadState(create(start), start, next)
+    expect(led).toMatchObject({ outcome: { kind: 'updated', generation: 1 }, heldCurrent: true, wasBehind: false })
+    expect([led.before, led.after]).toEqual([start, next])
+    expect((led.outcome as Extract<SyncOutcome, { kind: 'updated' }>).changes.answers).toEqual(new Set(['1.1']))
+  })
+
+  it('gives the bytes it had for a state that it holds', () => {
+    const stored = create(start)
+    const later = stateOf({ ...start.answers, '1.1': answer('Een voorstel.', { lastEditedAt: '2026-02-02T00:00:00.000Z' }) })
+    const led = leadState(stored, start, later)
+    expect(led.outcome).toMatchObject({ kind: 'unchanged', generation: 1 })
+    expect(held(led.outcome).state).toBe(stored.state)
+    expect(led.after).toEqual(later)
+  })
+
+  it('gives back no empty lists, and rows and completed sections in order', () => {
+    const { after } = leadState(undefined, null, stateOf(
+      { '2.1': [{ _index: 3 }, { _index: 0 }], '7.2': [] },
+      { metadata: { ...start.metadata, completedTasks: ['12', '2', '2'] }, _prescanAnswers: {} },
+    ))
+    expect(after).toEqual({
+      ...stateOf({ '2.1': [{ _index: 0 }, { _index: 3 }] }),
+      metadata: { ...start.metadata, completedTasks: ['2', '12'] },
+    })
+    expect(Object.keys(after as object)).not.toContain('_prescanAnswers')
+  })
+
+  it('takes in what was stored without it first, and counts only the rest as the change', () => {
+    const current = stateOf({ ...start.answers, '3.1': answer('ja') })
+    const led = leadState(create(start), current, { ...current, answers: { ...current.answers, '1.1': next.answers['1.1'] } })
+    expect(led).toMatchObject({ outcome: { kind: 'updated', generation: 1 }, before: current, heldCurrent: true, wasBehind: true })
+    expect((led.outcome as Extract<SyncOutcome, { kind: 'updated' }>).changes.answers).toEqual(new Set(['1.1']))
+  })
+
+  it('takes in a state that goes back to what the document holds, without a change of its content', () => {
+    const led = leadState(create(start), next, start)
+    expect(led).toMatchObject({ outcome: { kind: 'updated', generation: 1 }, before: next, after: start, wasBehind: true })
+  })
+
+  it.each([
+    ['the stored state', (urn: string) => [stateOf(kept, {}, urn), stateOf(start.answers, {}, urn)]],
+    ['the next state', (urn: string) => [start, stateOf(start.answers, {}, urn)]],
+  ])('is built anew when %s is for another version of the questionnaire', (_name, states) => {
+    const [current, following] = states('urn:nl:dpia:4.0')
+    const led = leadState(create(start), current, following)
+    expect(led).toMatchObject({ outcome: { kind: 'rebuilt', reason: 'urn', generation: 2 }, before: current, after: following })
+    expect(clientsOf(held(led.outcome).state)).toEqual([2])
+  })
+
+  it('is built anew when its bytes cannot be read', () => {
+    const led = leadState({ ...create(start), state: new Uint8Array() }, start, next)
+    expect(led).toMatchObject({ outcome: { kind: 'rebuilt', reason: 'undecodable', generation: 2 }, before: start, after: next, wasBehind: true })
+  })
+
+  it('is not built anew for what it keeps of rows that are gone', () => {
+    const rows = (first: number) => stateOf({ '2.1': Array.from({ length: MAX_REMOVED }, (_, n) => ({ _index: first + n })) })
+    let stored = create(rows(0))
+    let current = rows(0)
+    for (const following of [rows(MAX_REMOVED), stateOf({}), start]) {
+      stored = asStored(held(leadState(stored, current, following).outcome))
+      current = following
+    }
+    expect(stored.generation).toBe(1)
+    // The same bytes in a document that follows are.
+    expect(syncState(stored, next)).toMatchObject({ kind: 'rebuilt', reason: 'outgrown' })
+  })
+
+  it.each([
+    ['from before the format', legacy],
+    ['with too many open texts', stateOf(Object.fromEntries(Array.from({ length: MAX_OPEN_TEXTS + 1 }, (_, n) => [`4[${n}]`, answer('')])))],
+  ])('takes the next state over a stored one %s, which is compared as it is', (_name, current) => {
+    const led = leadState(emptied(create(start)), current, next)
+    expect(led).toMatchObject({ outcome: { kind: 'updated', generation: 2 }, heldCurrent: false, wasBehind: true, after: next })
+    expect(led.before).toBe(current)
+  })
+
+  it.each([
+    ['holds too many open texts', 'OpenTextLimit', stateOf(Object.fromEntries(Array.from({ length: MAX_OPEN_TEXTS + 1 }, (_, n) => [`4[${n}]`, answer('')])))],
+    ['is from before the format', 'InvalidStateError', legacy],
+    ['would come back without what the format asks for', 'InvalidDerivedState', stateOf({}, { metadata: { urn: URN } })],
+  ])('leaves a state alone that %s', (_name, error, refused) => {
+    const current = { ...start, _prescanAnswers: {} }
+    const led = leadState(create(start), current, refused)
+    expect(led.outcome).toEqual({ kind: 'skipped', error })
+    expect(led.before).toBe(current)
+    expect(led.after).toBe(refused)
   })
 })

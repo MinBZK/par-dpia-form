@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify'
 import { db } from '../db/connection.js'
 import { projects, projectMembers, assessmentInstances, assessmentVersions, assessmentEdits } from '../db/schema.js'
 import { eq, and, asc, desc, count, sql } from 'drizzle-orm'
+import { createThroughDocument } from '../documents/documentService.js'
 import { requireAuth } from '../middleware/auth.js'
 import { requireProjectAccess } from '../middleware/projectAccess.js'
 import { hasOnlyAllowedImages } from '../utils/imageValidator.js'
@@ -18,7 +19,7 @@ import { stateUrn, versionHash } from '../utils/versionHash.js'
 
 const LIST_PAGE = { defaultSize: 100, maxSize: 500 }
 
-export async function projectRoutes(app: FastifyInstance) {
+export async function projectRoutes(app: FastifyInstance, { documentLeads }: { documentLeads: boolean }) {
   app.setSchemaErrorFormatter(dutchSchemaErrorFormatter)
 
   // All project routes require auth
@@ -308,32 +309,39 @@ export async function projectRoutes(app: FastifyInstance) {
       finalName = existing.length === 0 ? baseLabel : `${baseLabel} ${existing.length + 1}`
     }
 
-    const [assessment] = await db
-      .insert(assessmentInstances)
-      .values({ projectId, name: finalName, assessmentType, createdBy: userId, cachedState: initialState })
-      .returning(assessmentColumns)
+    const create = async (executor: Pick<typeof db, 'insert'>, cachedState: unknown) => {
+      const [assessment] = await executor
+        .insert(assessmentInstances)
+        .values({ projectId, name: finalName, assessmentType, createdBy: userId, cachedState })
+        .returning(assessmentColumns)
 
-    // Create initial version checkpoint. No save ever goes into version 1, so
-    // it is closed from the start, with the hash of the state it begins with.
-    const [initialVersion] = await db.insert(assessmentVersions).values({
-      assessmentInstanceId: assessment.id,
-      version: 1,
-      createdBy: userId,
-      closedAt: sql`now()`,
-      contentHash: versionHash(initialState),
-      contentUrn: stateUrn(initialState),
-    }).returning()
+      // Create initial version checkpoint. No save ever goes into version 1, so
+      // it is closed from the start, with the hash of the state it begins with.
+      const [initialVersion] = await executor.insert(assessmentVersions).values({
+        assessmentInstanceId: assessment.id,
+        version: 1,
+        createdBy: userId,
+        closedAt: sql`now()`,
+        contentHash: versionHash(cachedState),
+        contentUrn: stateUrn(cachedState),
+      }).returning()
 
-    // Record initial_state edit so state can be rebuilt from edits alone
-    await db.insert(assessmentEdits).values({
-      assessmentVersionId: initialVersion.id,
-      fieldId: '__initial__',
-      editType: 'initial_state',
-      oldValue: null,
-      newValue: initialState,
-      editedBy: userId,
-    })
+      // Record initial_state edit so state can be rebuilt from edits alone
+      await executor.insert(assessmentEdits).values({
+        assessmentVersionId: initialVersion.id,
+        fieldId: '__initial__',
+        editType: 'initial_state',
+        oldValue: null,
+        newValue: cachedState,
+        editedBy: userId,
+      })
 
-    return reply.status(201).send({ ...assessment, latestVersion: initialVersion.version })
+      return { ...assessment, latestVersion: initialVersion.version }
+    }
+
+    const created = documentLeads
+      ? await db.transaction(tx => createThroughDocument(tx, initialState, state => create(tx, state), request.log))
+      : await create(db, initialState)
+    return reply.status(201).send(created)
   })
 }

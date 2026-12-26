@@ -10,6 +10,7 @@ import { assessmentInstances } from '../../src/db/schema.js'
 import { getJwks } from '../helpers/testContext.js'
 import { truncateAll } from '../helpers/testDb.js'
 import { createUser, createProject, addMember, createAssessment } from '../helpers/fixtures.js'
+import { storedForm } from '../helpers/storedForm.js'
 
 const SCHEMA_URL = 'https://github.com/MinBZK/par-dpia-form/blob/main/schemas/assessment-output.v2.schema.json'
 const EDITED_AT = '2026-01-01T00:00:00.000Z'
@@ -121,7 +122,7 @@ describe.each(routes)('$route', ({ send, accepted }) => {
 
     const fits = stateWith(parts(keyOf(128)))
     expect((await send(fits)).statusCode).toBe(accepted)
-    expect(await storedStates()).toContainEqual(fits)
+    expect(await storedStates()).toContainEqual(storedForm(fits))
   })
 
   it.each(indexPlaces)('takes number 999999 for %s and refuses 1000000', async (_place, parts) => {
@@ -132,7 +133,7 @@ describe.each(routes)('$route', ({ send, accepted }) => {
 
     const fits = stateWith(parts(999_999))
     expect((await send(fits)).statusCode).toBe(accepted)
-    expect(await storedStates()).toContainEqual(fits)
+    expect(await storedStates()).toContainEqual(storedForm(fits))
   })
 
   it('takes a state without completed tasks and without pre-scan answers', async () => {

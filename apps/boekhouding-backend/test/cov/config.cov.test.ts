@@ -27,6 +27,7 @@ const ENV_KEYS = [
   'VERSION_MAX_MINUTES',
   'OIDC_ALLOW_INSECURE_JWKS',
   'DOCUMENTS_ENABLED',
+  'DOCUMENT_LEADS',
   'LIVE_ENABLED',
   'LIVE_AUTH_TIMEOUT',
   'LIVE_PING_INTERVAL',
@@ -134,15 +135,18 @@ describe('config — OIDC URL derivation', () => {
   })
 })
 
-describe('config - DOCUMENTS_ENABLED', () => {
+describe.each([
+  ['DOCUMENTS_ENABLED', 'documentsEnabled'],
+  ['DOCUMENT_LEADS', 'documentLeads'],
+] as const)('config - %s', (name, flag) => {
   it('is off by default and on for the literal value true only', async () => {
-    expect((await loadConfig()).documentsEnabled).toBe(false)
+    expect((await loadConfig())[flag]).toBe(false)
     for (const value of ['1', 'TRUE', 'yes', 'false', '', ' true']) {
-      process.env.DOCUMENTS_ENABLED = value
-      expect((await loadConfig()).documentsEnabled, value).toBe(false)
+      process.env[name] = value
+      expect((await loadConfig())[flag], value).toBe(false)
     }
-    process.env.DOCUMENTS_ENABLED = 'true'
-    expect((await loadConfig()).documentsEnabled).toBe(true)
+    process.env[name] = 'true'
+    expect((await loadConfig())[flag]).toBe(true)
   })
 })
 

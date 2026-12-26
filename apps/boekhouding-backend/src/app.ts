@@ -39,6 +39,8 @@ export interface BuildAppOptions {
   exposeApiDocs?: boolean
   /** Write the document of an assessment on every save. Defaults to config.documentsEnabled. */
   documentsEnabled?: boolean
+  /** Store what that document holds. Needs documentsEnabled. Defaults to config.documentLeads. */
+  documentLeads?: boolean
   /** Fastify trustProxy value (proxy CIDR or named range). Defaults to config.trustProxy. */
   trustProxy?: string | boolean
   /**
@@ -51,6 +53,8 @@ export interface BuildAppOptions {
 export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyInstance> {
   const exposeApiDocs = options.exposeApiDocs ?? config.exposeApiDocs
   const { enabled: liveEnabled = config.live.enabled, ...liveOverrides } = options.live ?? {}
+  const documentsEnabled = options.documentsEnabled ?? config.documentsEnabled
+  const documentLeads = documentsEnabled && (options.documentLeads ?? config.documentLeads)
   const trustProxy = options.trustProxy ?? config.trustProxy
   const app = Fastify({
     logger: options.logger ?? true,
@@ -253,12 +257,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     isShuttingDown: () => shuttingDown,
   }))
 
-  await app.register(projectRoutes, { prefix: '/api/v1/projects' })
+  await app.register(projectRoutes, { prefix: '/api/v1/projects', documentLeads })
   await app.register(memberRoutes, { prefix: '/api/v1/projects' })
-  await app.register(assessmentRoutes, {
-    prefix: '/api/v1/assessments',
-    documentsEnabled: options.documentsEnabled ?? config.documentsEnabled,
-  })
+  await app.register(assessmentRoutes, { prefix: '/api/v1/assessments', documentsEnabled, documentLeads })
   await app.register(commentRoutes, { prefix: '/api/v1/assessments' })
   await app.register(syncRoutes, { prefix: '/api/v1/assessments' })
 
