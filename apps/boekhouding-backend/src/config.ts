@@ -52,6 +52,9 @@ export const config = {
   port: parseInt(process.env.PORT || '3000', 10),
   host: process.env.HOST || '0.0.0.0',
   exposeApiDocs: process.env.EXPOSE_API_DOCS === 'true',
+  // Whether a save also writes the document of the assessment, see
+  // src/documents/documentService.ts. Only the literal "true" turns it on.
+  documentsEnabled: process.env.DOCUMENTS_ENABLED === 'true',
   trustProxy: parseTrustProxy(),
   databaseUrl: process.env.DATABASE_SERVER_FULL || 'postgresql://parassessment:parassessment@localhost:5432/parassessment',
   // Postgres connection pool. The RIG shared Postgres caps each project DB user

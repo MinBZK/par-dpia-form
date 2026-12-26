@@ -27,6 +27,8 @@ export interface BuildAppOptions {
   logger?: boolean
   /** Expose Swagger UI + /api/openapi.json. Defaults to config.exposeApiDocs. */
   exposeApiDocs?: boolean
+  /** Write the document of an assessment on every save. Defaults to config.documentsEnabled. */
+  documentsEnabled?: boolean
   /** Fastify trustProxy value (proxy CIDR or named range). Defaults to config.trustProxy. */
   trustProxy?: string | boolean
 }
@@ -205,7 +207,10 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
 
   await app.register(projectRoutes, { prefix: '/api/v1/projects' })
   await app.register(memberRoutes, { prefix: '/api/v1/projects' })
-  await app.register(assessmentRoutes, { prefix: '/api/v1/assessments' })
+  await app.register(assessmentRoutes, {
+    prefix: '/api/v1/assessments',
+    documentsEnabled: options.documentsEnabled ?? config.documentsEnabled,
+  })
   await app.register(commentRoutes, { prefix: '/api/v1/assessments' })
   await app.register(syncRoutes, { prefix: '/api/v1/assessments' })
 

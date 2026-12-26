@@ -1,0 +1,141 @@
+import * as Y from 'yjs'
+import { assertAnswerAddress, instanceAddress, isTaskId } from './address.js'
+import type { ParsedAnswerAddress } from './address.js'
+import { InvalidAddressError } from './errors.js'
+import { docJson, jsonEqual, toWellFormed } from './json.js'
+import { heldAddresses, parseEntry, rootsOf, TEXT_PREFIX, textLength } from './layout.js'
+import { diffText } from './text.js'
+import type { Json } from './types.js'
+
+function clearText(doc: Y.Doc, address: string): boolean {
+  const length = textLength(doc, address)
+  if (length === 0) return false
+  doc.getText(TEXT_PREFIX + address).delete(0, length)
+  return true
+}
+
+function store(doc: Y.Doc, address: string, same: boolean, entry: { [tag: string]: Json }): boolean {
+  const cleared = clearText(doc, address)
+  if (same) return cleared
+  rootsOf(doc).answers.set(address, entry)
+  return true
+}
+
+export function putValue(doc: Y.Doc, address: string, next: Json): boolean {
+  const entry = parseEntry(address, rootsOf(doc).answers.get(address))
+  return store(doc, address, entry?.kind === 'value' && jsonEqual(entry.value, next), { v: next })
+}
+
+export function putRaw(doc: Y.Doc, address: string, next: Json): boolean {
+  const entry = parseEntry(address, rootsOf(doc).answers.get(address))
+  return store(doc, address, entry?.kind === 'raw' && jsonEqual(entry.raw, next), { r: next })
+}
+
+export function putText(doc: Y.Doc, address: string, next: string): boolean {
+  const { answers } = rootsOf(doc)
+  const stored = answers.get(address)
+  const entry = parseEntry(address, stored)
+  const isText = entry?.kind === 'text' || textLength(doc, address) > 0
+  const isEmpty = stored === undefined || (entry?.kind === 'value' && (entry.value === null || entry.value === ''))
+  if (!isText && !isEmpty && next !== '') {
+    // A value that holds content stays last-writer-wins. Two replicas that both
+    // turned it into text would each insert the same content.
+    return store(doc, address, entry?.kind === 'value' && entry.value === next, { v: next })
+  }
+  if (entry?.kind !== 'text') answers.set(address, { t: 1 })
+  const text = doc.getText(TEXT_PREFIX + address)
+  const changes = diffText(text.toString(), next)
+  // Last change first: the offsets refer to the text before any change.
+  for (const change of changes.reverse()) {
+    if (change.to > change.from) text.delete(change.from, change.to - change.from)
+    if (change.insert !== '') text.insert(change.from, change.insert)
+  }
+  return entry?.kind !== 'text' || changes.length > 0
+}
+
+export function dropAnswer(doc: Y.Doc, address: string): boolean {
+  const { answers } = rootsOf(doc)
+  const cleared = clearText(doc, address)
+  if (!answers.has(address)) return cleared
+  answers.delete(address)
+  return true
+}
+
+export function addInstance(doc: Y.Doc, group: string, index: number): boolean {
+  const marker = instanceAddress(group, index)
+  const { instances } = rootsOf(doc)
+  if (instances.has(marker)) return false
+  instances.set(marker, true)
+  return true
+}
+
+// An answer under a row without a marker is an orphan, which the server
+// removes. So a write makes sure the row is there, as far as this document
+// knows. Not for a row's own answer (`7.1[0]`): the same address is a loose
+// answer in a state rebuilt from the edits, and a marker would make its key a group.
+function markRow(doc: Y.Doc, where: ParsedAnswerAddress): boolean {
+  return where.group !== undefined && addInstance(doc, where.group, where.index)
+}
+
+/**
+ * Write an answer as one last-writer-wins value. An answer under a row
+ * (`2.1[3]/2.1.2`) gets the row's marker with it when this document has none.
+ * Each function below returns false when the document already held what was asked.
+ */
+export function setValue(doc: Y.Doc, address: string, value: Json): boolean {
+  const where = assertAnswerAddress(address)
+  const next = docJson(value)
+  return doc.transact(() => {
+    const marked = markRow(doc, where)
+    return putValue(doc, address, next) || marked
+  })
+}
+
+/**
+ * Write an answer as text that merges per character, with the row's marker
+ * like `setValue`. An answer that holds a value with content keeps that kind
+ * and is overwritten as a whole, unless the new text is empty: then there is
+ * nothing to copy and it becomes text.
+ */
+export function setText(doc: Y.Doc, address: string, text: string): boolean {
+  const where = assertAnswerAddress(address)
+  const next = toWellFormed(text)
+  return doc.transact(() => {
+    const marked = markRow(doc, where)
+    return putText(doc, address, next) || marked
+  })
+}
+
+export function removeAnswer(doc: Y.Doc, address: string): boolean {
+  assertAnswerAddress(address)
+  return doc.transact(() => dropAnswer(doc, address))
+}
+
+/**
+ * Remove a row with every answer that belongs to it: the answers under it, and
+ * the answer at the row's own address. That last one is how the state holds a
+ * repeatable question without sub-questions.
+ */
+export function removeInstance(doc: Y.Doc, group: string, index: number): boolean {
+  const marker = instanceAddress(group, index)
+  return doc.transact(() => {
+    const { instances } = rootsOf(doc)
+    let changed = instances.has(marker)
+    instances.delete(marker)
+    for (const address of heldAddresses(doc)) {
+      if (address !== marker && !address.startsWith(`${marker}/`)) continue
+      dropAnswer(doc, address)
+      changed = true
+    }
+    return changed
+  })
+}
+
+export function setCompleted(doc: Y.Doc, taskId: string, completed: boolean): boolean {
+  if (!isTaskId(taskId)) throw new InvalidAddressError(`"${taskId}" is not a task id`)
+  const map = rootsOf(doc).completed
+  if (map.has(taskId) === completed) return false
+  if (completed) map.set(taskId, true)
+  else map.delete(taskId)
+  return true
+}

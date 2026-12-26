@@ -633,6 +633,10 @@ ipaddr.js@2.5.0 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
+isomorphic.js@0.2.5 [license(s): MIT]
+├── package.json:  MIT
+└── license files: MIT
+
 jexl@2.3.0 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
@@ -660,6 +664,10 @@ json-schema-traverse@1.0.0 [license(s): MIT]
 keycloak-js@26.2.5 [license(s): Apache-2.0]
 ├── package.json:  Apache-2.0
 └── license files: Apache-2.0
+
+lib0@0.2.121 [license(s): MIT]
+├── package.json:  MIT
+└── license files: MIT
 
 light-my-request@6.6.0 [license(s): BSD-3-Clause]
 ├── package.json:  BSD-3-Clause
@@ -1004,5 +1012,9 @@ xmldoc@2.0.3 [license(s): MIT]
 yaml@2.9.0 [license(s): ISC]
 ├── package.json:  ISC
 └── license files: ISC
+
+yjs@13.6.33 [license(s): MIT]
+├── package.json:  MIT
+└── license files: MIT
 
 LICENSES: (MIT AND Zlib), (MPL-2.0 OR Apache-2.0), Apache-2.0, BSD-2-Clause, BSD-3-Clause, BlueOak-1.0.0, EUPL-1.2, ISC, MIT, MPL-2.0, Unlicense

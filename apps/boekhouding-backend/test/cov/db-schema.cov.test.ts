@@ -7,6 +7,7 @@ import {
   projects,
   projectMembers,
   assessmentInstances,
+  assessmentDocuments,
   assessmentVersions,
   assessmentEdits,
   comments,
@@ -102,6 +103,22 @@ describe('db/schema assessmentInstances table', () => {
     expect(projectFk!.table).toBe(projects)
     expect(projectFk!.onDelete).toBe('cascade')
     expect(createdByFk!.table).toBe(users)
+  })
+})
+
+describe('db/schema assessmentDocuments table', () => {
+  it('has the assessment as its key and goes with it', () => {
+    const config = getTableConfig(assessmentDocuments)
+    expect(config.name).toBe('assessment_documents')
+    expect(config.columns.filter((c) => c.primary).map((c) => c.name)).toEqual(['assessment_instance_id'])
+    expect(config.foreignKeys).toHaveLength(1)
+    expect(config.foreignKeys[0].onDelete).toBe('cascade')
+    expect(config.foreignKeys[0].reference().foreignTable).toBe(assessmentInstances)
+  })
+
+  it('stores the document as bytes', () => {
+    const config = getTableConfig(assessmentDocuments)
+    expect(config.columns.find((c) => c.name === 'state')?.getSQLType()).toBe('bytea')
   })
 })
 

@@ -1,4 +1,7 @@
-import { pgTable, uuid, text, timestamp, integer, jsonb, uniqueIndex, index, primaryKey, pgEnum } from 'drizzle-orm/pg-core'
+import { pgTable, uuid, text, timestamp, integer, jsonb, uniqueIndex, index, primaryKey, pgEnum, customType } from 'drizzle-orm/pg-core'
+
+// drizzle-orm has no bytea column of its own. The driver reads and writes it.
+const bytea = customType<{ data: Uint8Array }>({ dataType: () => 'bytea' })
 
 export const projectRoleEnum = pgEnum('project_role', ['owner', 'editor', 'commenter', 'viewer'])
 
@@ -48,6 +51,27 @@ export const assessmentInstances = pgTable('assessment_instances', {
   // Supports GET /projects/:id/assessments and cascade-delete when project is removed.
   index('assessment_instances_project_idx').on(table.projectId),
 ])
+
+// The Yjs document of an assessment: a copy of cached_state in the form that
+// live collaboration works on. Written by src/documents/documentService.ts and
+// by nothing else. A table of its own, so that a query for an assessment does
+// not bring it along.
+export const assessmentDocuments = pgTable('assessment_documents', {
+  assessmentInstanceId: uuid('assessment_instance_id').primaryKey().references(() => assessmentInstances.id, { onDelete: 'cascade' }),
+  // One higher each time the document is built anew or emptied. Also the Yjs
+  // client id the server writes under, see documentCodec.
+  generation: integer('generation').notNull().default(1),
+  // LAYOUT_VERSION of assessment-sync that the document was built with.
+  layout: integer('layout').notNull(),
+  // The current_version this content belongs to. Any other number than that of
+  // the assessment means the document is behind. The same number does not prove
+  // that it is up to date: not every save raises current_version.
+  revision: integer('revision').notNull(),
+  // Y.encodeStateAsUpdate of the whole document.
+  state: bytea('state').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+})
 
 export const assessmentVersions = pgTable('assessment_versions', {
   id: uuid('id').primaryKey().defaultRandom(),

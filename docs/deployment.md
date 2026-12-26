@@ -100,6 +100,7 @@ De frontend fetcht `/config.json` bij het laden. Dit bestand en `/.well-known/se
 | `SHUTDOWN_DELAY`       | `5` (s)                      | Wachttijd na SIGTERM voordat de server sluit, zodat Kubernetes de pod uit de service-endpoints haalt terwijl `/api/health` al 503 geeft. Moet ruim onder `terminationGracePeriodSeconds` (default 30s) blijven. |
 | `VERSION_IDLE_MINUTES` | `15` (min)                   | Na zoveel minuten zonder opslag sluit een versie in de versiegeschiedenis. De eerstvolgende opslag opent een nieuwe. Geclampt op `[1, 1440]`. Default is correct. |
 | `VERSION_MAX_MINUTES`  | `60` (min)                   | Zo lang na het openen sluit een versie, ook als er nog gewerkt wordt. Nooit lager dan `VERSION_IDLE_MINUTES`, hoogstens `1440`. Default is correct. |
+| `DOCUMENTS_ENABLED`    | uit                          | Zet op `true` om bij elke opslag ook het document voor tegelijk werken bij te houden. Nog niets leest dat document. Uitzetten kan op elk moment, zie de README van de backend. |
 
 ### Connectiebudget (RIG-Postgres 20-cap)
 
