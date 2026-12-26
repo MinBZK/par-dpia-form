@@ -8,7 +8,7 @@ import * as fc from 'fast-check'
  * No old word begins and ends like a typed one either: "burger" with "burgers"
  * pasted over it looks the same as "burger" with an "s" typed behind it.
  */
-const OLD = ['persoon', 'gegevens', 'worden', 'opslag', 'recht', 'inzage', 'eist', 'nodig', 'leeftijd', 'school']
+export const OLD = ['persoon', 'gegevens', 'worden', 'opslag', 'recht', 'inzage', 'eist', 'nodig', 'leeftijd', 'school']
 const TYPED: readonly (readonly string[])[] = [
   ['betrokkene', 'bewaartermijn', 'afgesproken', 'overheid', 'verwerker', 'noodzakelijk', 'inwoner', 'grondslag'],
   ['burgers', 'medewerker', 'toestemming', 'verwijderd', 'organisatie', 'onderzoek', 'aanvraag', 'beperkt'],
@@ -89,15 +89,15 @@ export class Typist {
    * The text after an edit, and where the caret stands. What anybody typed
    * before is never taken out or split. Text over several lines, and text that
    * comes in the place of other text, does not stand against a word: the two
-   * would be one new word, which can stand there twice.
+   * would be one new word, which can stand there twice. With `betweenWords`
+   * nothing is typed inside a word: without a caret "sburgerschool" can be
+   * "burgers" behind the "s", or "sburger" in front of it.
    */
-  edit(text: string, { from, size, words, gap, end }: Edit): { text: string; caret: number } {
+  edit(text: string, { from, size, words, gap, end }: Edit, betweenWords = false): { text: string; caret: number } {
     let start = Math.round((from / 999) * text.length)
+    if (size > 0 || betweenWords) while (isInWord(text, start)) start--
     let stop = Math.min(text.length, start + size)
-    if (stop > start) {
-      while (isInWord(text, start)) start--
-      while (isInWord(text, stop)) stop++
-    }
+    if (stop > start) while (isInWord(text, stop)) stop++
     for (const { index, 0: word } of text.matchAll(TYPED_WORD)) {
       if (index < start && start < index + word.length) start = index + word.length
       if (index >= start && index < stop) stop = index

@@ -2,9 +2,11 @@ import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import * as Y from 'yjs'
 import { diffTextAt } from '../src/diff.js'
+import { rebaseText } from '../src/rebase.js'
+import { repetitive } from './helpers/arbitraries.js'
 import { holds } from './helpers/property.js'
 import { exchange, replicaOf } from './helpers/replicas.js'
-import { Typist, betweenItems, edit, keptWords, numbered, oldText, timesIn } from './helpers/typist.js'
+import { OLD, Typist, betweenItems, edit, keptWords, numbered, oldText, timesIn } from './helpers/typist.js'
 
 /** Write an edit into the text of a document. */
 function write(doc: Y.Doc, after: string, caret: number): void {
@@ -91,5 +93,63 @@ describe.each([[[2, 3]], [[3, 2]]] as [[number, number]][])('two people in one t
         expect(anna.getText().toString()).toBe(text)
       }),
       10,
+    ))
+})
+
+describe('rebaseText (T3)', () => {
+  const edits = fc.array(edit, { maxLength: 4 })
+
+  it('holds every word either side typed whole and once, and loses no other word', () =>
+    holds(
+      fc.property(oldText, edits, edits, (base, minesteps, theirsteps) => {
+        const [me, them] = [new Typist(0), new Typist(1)]
+        const mine = minesteps.reduce((text, one) => me.edit(text, one, true).text, base)
+        const theirs = theirsteps.reduce((text, one) => them.edit(text, one, true).text, base)
+        const result = rebaseText(base, mine, theirs)
+        for (const word of [...me.typed, ...them.typed]) {
+          expect({ word, times: timesIn(result, word) }).toEqual({ word, times: 1 })
+        }
+        for (const word of keptWords(base, mine, theirs)) {
+          expect({ word, times: timesIn(result, word) }).not.toEqual({ word, times: 0 })
+        }
+      }),
+      30,
+    ))
+
+  const grown = fc.record({
+    old: fc.shuffledSubarray(OLD, { minLength: 1 }),
+    at: fc.nat(),
+    behind: fc.boolean(),
+    grow: fc.constantFrom(
+      (word: string) => `${word}lijk`,
+      (word: string) => `on${word}`,
+    ),
+    from: fc.nat(),
+    size: fc.nat(),
+    instead: fc.constantFrom<string[]>([], ['burgers']),
+  })
+
+  it('keeps a new word whole that begins or ends like the word beside it', () =>
+    holds(
+      fc.property(grown, ({ old, at, behind, grow, from, size, instead }) => {
+        const place = at % old.length
+        const word = grow(old[place] as string)
+        const mine = old.toSpliced(place + Number(behind), 0, word)
+        const theirs = old.toSpliced(from % old.length, size % (old.length + 1), ...instead)
+        const result = rebaseText(old.join(' '), mine.join(' '), theirs.join(' '))
+        expect({ word, times: timesIn(result, word) }).toEqual({ word, times: 1 })
+      }),
+      10,
+    ))
+
+  it('gives well-formed text for any three', () =>
+    holds(
+      fc.property(repetitive, repetitive, repetitive, (base, mine, theirs) => {
+        const result = rebaseText(base, mine, theirs)
+        expect(result.isWellFormed()).toBe(true)
+        if (mine === base) expect(result).toBe(theirs)
+        if (theirs === base || theirs === mine) expect(result).toBe(mine)
+      }),
+      30,
     ))
 })

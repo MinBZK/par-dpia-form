@@ -54,6 +54,7 @@ describe('the public interface', () => {
       'parseInstanceAddress',
       'rawText',
       'readAnswer',
+      'rebaseText',
       'removeAnswer',
       'removeInstance',
       'setCompleted',
