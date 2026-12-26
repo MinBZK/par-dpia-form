@@ -7,6 +7,7 @@ import {
   Form,
   useTaskStore,
   useAnswerStore,
+  useCalculationStore,
   useSchemaStore,
   useNotification,
   PERSISTENCE_KEY,
@@ -27,6 +28,7 @@ provide(PERSISTENCE_KEY, persistence)
 
 const taskStore = useTaskStore()
 const answerStore = useAnswerStore()
+const calculationStore = useCalculationStore()
 const schemaStore = useSchemaStore()
 
 const currentView = ref<ViewState>(ViewState.Landing)
@@ -97,14 +99,20 @@ const goByType: Record<FormType, () => void> = {
   [FormType.DPIA]: () => navigationFunctions.goToDPIA(),
   [FormType.IAMA]: () => navigationFunctions.goToIAMA!(),
 }
+// The answers outlive the form in the store. The form itself resets the rest of
+// its state when it opens.
 const startFresh = (type: FormType) => {
   persistence.clearSavedState(type)
+  answerStore.answers[type] = {}
   goByType[type]()
 }
 
 // Wiping every namespace at once, for someone leaving a shared computer.
 const clearAll = () => {
   ;[FormType.PRE_SCAN, FormType.DPIA, FormType.IAMA].forEach((type) => persistence.clearSavedState(type))
+  taskStore.reset()
+  answerStore.reset()
+  calculationStore.reset()
   refreshCachedTypes()
 }
 

@@ -270,6 +270,12 @@ build) staan kort onder "Onder de motorkap".
 
 * De versiegeschiedenis toont een tekst die op een datum lijkt altijd als
   gewone tekst, ook als er HTML-code in staat.
+### Opgelost
+
+* Koos je in het standalone formulier (zonder account) voor "Start nieuwe ..."
+  of "Wis alle opgeslagen gegevens", dan kwamen je oude antwoorden terug in het
+  formulier zolang je de pagina niet opnieuw laadde. Nu zijn ze meteen weg, ook
+  voor wie na jou op een gedeelde computer verdergaat.
 
 ### Onder de motorkap
 
