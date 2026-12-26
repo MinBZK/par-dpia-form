@@ -1,4 +1,5 @@
 import type { InjectionKey, Ref } from 'vue'
+import type { AnswerValue } from './stores/answers'
 
 // True when the current user may read but not answer: the inputs are inert, the
 // text around them (including the term tooltips) stays interactive.
@@ -22,3 +23,6 @@ export interface FieldPresence {
 }
 
 export const FIELD_PRESENCE_KEY: InjectionKey<FieldPresence> = Symbol('fieldPresence')
+// Stores an answer the user gives. Provided where such an answer also removes
+// the answers it hides, the answer store takes it otherwise.
+export const ANSWER_QUESTION_KEY: InjectionKey<(instanceId: string, value: AnswerValue) => void> = Symbol('answerQuestion')

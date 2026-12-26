@@ -30,6 +30,9 @@ export interface PersistenceProvider {
    *  Null when no file is to be written at all, because the form is no longer
    *  the one the export was asked for. */
   prepareExport?(format: ExportFormat): Promise<PreparedExport | null>
+  /** True where a version history keeps what is removed. An answer that hides
+   *  other questions then removes their answers. */
+  removesHiddenAnswers?: boolean
 }
 
 export const PERSISTENCE_KEY = Symbol('persistence') as InjectionKey<PersistenceProvider>

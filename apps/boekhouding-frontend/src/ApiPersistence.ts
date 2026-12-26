@@ -18,6 +18,8 @@ import {
   hasInstanceMapping,
   hasValue,
   type FlatTask,
+  shownWith,
+  type Answer,
   type GroupedAnswerValue,
   type VersionStamp,
 } from '@overheid-assessment/core'
@@ -42,17 +44,23 @@ interface PendingChange {
 }
 // As the session keeps it: a large answer may have been kept without its base.
 type KeptEdit = Omit<PendingChange, 'base'> & { base?: unknown }
+type Answers = Record<string, Answer>
+interface KeptEdits {
+  entries: [string, KeptEdit][]
+  // The answers that this user saw because of these edits, for startMerge.
+  behind?: Answers
+}
 
 // The edits that the session kept, or null when they are not this person's or not
 // readable to the last one. Kept edits are sent as this user's own, and a list
 // that is put back in part leaves edits in the form that nothing sends.
-function readKeptEdits(raw: string, userId: string | undefined): [string, KeptEdit][] | null {
+function readKeptEdits(raw: string, userId: string | undefined): KeptEdits | null {
   try {
     const stored = JSON.parse(raw)
     if (!userId || stored.userId !== userId) return null
     const readable = stored.entries.every((entry: unknown) =>
       Array.isArray(entry) && typeof entry[0] === 'string' && entry[1]?.key === entry[0] && 'value' in entry[1])
-    return readable ? stored.entries : null
+    return readable ? stored : null
   } catch {
     return null
   }
@@ -505,6 +513,7 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
 
     // Normalize server state (keeps grouped format for instance rebuild)
     const serverState = normalizeServerResponse(fresh.state)
+    const finishMerge = startMerge(serverState)
     // From here the baseline is what the server returned. Pending is then only
     // what this user changed, also when the save below fails or conflicts again.
     const adoptServerState = () => {
@@ -535,6 +544,7 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
       console.info('Auto-merging: no field overlap with server changes')
       adoptServerState()
       replayPendingChanges()
+      finishMerge()
 
       try {
         await sendState()
@@ -570,6 +580,7 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     resolveCallback = async (resolutions: Map<string, 'mine' | 'theirs'>) => {
       adoptServerState()
       replayPendingChanges(choicesOf(fields, resolutions))
+      finishMerge()
 
       conflictState.active = false
       // The list still names what this user gave up in the dialog.
@@ -693,6 +704,35 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
         const row = rowOfAnswer(key)
         if (row) setRow(row.groupId, row.index, true)
       }
+    }
+  }
+
+  // For every merge: called before it writes into the form, and what it returns
+  // after it. An answer that hides a question also removes what was filled in
+  // there. When that answer does not stand in the merged form, the removal does
+  // not either, and the value of the other side stays. A side that shows the
+  // question itself left it empty, and that counts.
+  function startMerge(
+    theirState: AssessmentState,
+    mine: Answers = { ...answerStore.answers[taskStore.activeNamespace] },
+  ): () => void {
+    const theirs = flattenForDiff(theirState).answers as Answers
+    return () => {
+      const form = answerStore.answers[taskStore.activeNamespace]
+      const shownToMe = shownWith(mine, taskStore)
+      const shownToThem = shownWith(theirs, taskStore)
+      // Again until nothing changes: a value that is back can show the next question.
+      let putBack: boolean
+      do {
+        putBack = false
+        const isShown = shownWith({ ...form }, taskStore)
+        for (const [id, answer] of Object.entries({ ...theirs, ...mine })) {
+          const leftEmpty = id in mine ? shownToThem : shownToMe
+          if (id in form || !isShown(id) || leftEmpty(id)) continue
+          form[id] = answer
+          putBack = true
+        }
+      } while (putBack)
     }
   }
 
@@ -977,8 +1017,10 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     }
     const backgroundSectionLabels = Array.from(backgroundSectionIds).map(getSectionLabel)
 
+    const finishMerge = startMerge(serverState)
     const backgroundChanges = backgroundFields.map(([fieldId, change]) => ({ fieldId, newValue: change.newValue }))
     applyFieldChanges(backgroundChanges)
+    finishMerge()
 
     // Sync version tracking even when changes are deferred — prevents re-triggering on the next poll.
     knownVersion.value = fresh.currentVersion
@@ -1058,6 +1100,7 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     if (!deferredServerState || deferredChanges.length === 0) return 'merged'
 
     updatePendingChanges()
+    const finishMerge = startMerge(deferredServerState)
 
     // A conflict is a field that both the user and the colleague changed to different values.
     const conflictKeys = new Set<string>()
@@ -1073,6 +1116,7 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     if (conflictKeys.size === 0) {
       applyFieldChanges(deferredChanges)
       replayPendingChanges()
+      finishMerge()
       knownVersion.value = deferredVersion
       knownUpdatedAt.value = deferredUpdatedAt
       applyToBaseline(deferredChanges)
@@ -1101,6 +1145,7 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
       // explicit 'mine' choices for conflicting fields.
       applyFieldChanges(deferredChanges)
       replayPendingChanges(choicesOf(fields, resolutions))
+      finishMerge()
 
       // A refused save can take the state of the server in behind the dialog.
       // The version is then past the one that was held back.
@@ -1127,7 +1172,9 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
   function applyDeferredOnNavigate() {
     if (deferredChanges.length === 0) return
     // Silently apply deferred changes — user navigated away from the section
+    const finishMerge = startMerge(deferredServerState!)
     applyFieldChanges(deferredChanges)
+    finishMerge()
     knownVersion.value = deferredVersion
     knownUpdatedAt.value = deferredUpdatedAt
     applyToBaseline(deferredChanges)
@@ -1395,18 +1442,29 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
       // Out first: where the new list does not fit, an older one must not pass for it.
       sessionStorage.removeItem(keptEditsKey)
       if (pendingChanges.size === 0) return
-      const keep = (entries: [string, KeptEdit][]) =>
-        sessionStorage.setItem(keptEditsKey, JSON.stringify({ userId: user.value?.id, entries }))
+      const keep = (kept: KeptEdits) =>
+        sessionStorage.setItem(keptEditsKey, JSON.stringify({ userId: user.value?.id, ...kept }))
       const entries = Array.from(pendingChanges.entries())
+      const behind = answersBehindPending()
       try {
-        keep(entries)
+        keep({ entries, ...(Object.keys(behind).length > 0 && { behind }) })
       } catch {
         // No room. Without the value it was typed over, a large answer is asked
         // about after the login, which beats keeping nothing at all.
-        keep(entries.map(([fieldId, { key, value, base }]) =>
-          [fieldId, JSON.stringify(base).length > LARGE_ANSWER_CHARS ? { key, value } : { key, value, base }]))
+        keep({ entries: entries.map(([fieldId, { key, value, base }]) =>
+          [fieldId, JSON.stringify(base).length > LARGE_ANSWER_CHARS ? { key, value } : { key, value, base }]) })
       }
     } catch { /* sessionStorage may be unavailable */ }
+  }
+
+  // The answers without an edit of their own that are shown because of one.
+  function answersBehindPending(): Answers {
+    const unedited = { ...lastSavedState!.answers } as Answers
+    for (const key of pendingChanges.keys()) delete unedited[key]
+    const edits = Array.from(pendingChanges, ([key, { value }]) => [key, value])
+    const isShown = shownWith({ ...unedited, ...Object.fromEntries(edits) }, taskStore)
+    const isShownAnyway = shownWith(unedited, taskStore)
+    return Object.fromEntries(Object.entries(unedited).filter(([id]) => isShown(id) && !isShownAnyway(id)))
   }
 
   function forgetKeptEdits() {
@@ -1424,16 +1482,16 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
       keptEditsWait = null
       const raw = sessionStorage.getItem(keptEditsKey)
       if (!raw) return
-      const entries = readKeptEdits(raw, user.value?.id)
+      const kept = readKeptEdits(raw, user.value?.id)
       // Without a version nothing can be saved, and the stores do not hold what the
       // server has. The edits show in the form, and the list waits for a state that
       // does load: only then can they be held against what a colleague did.
       if (knownVersion.value === undefined) {
         keptEditsWait = 'unread'
-        applyFieldChanges((entries ?? []).map(([fieldId, change]) => ({ fieldId, newValue: change.value })))
+        applyFieldChanges((kept?.entries ?? []).map(([fieldId, change]) => ({ fieldId, newValue: change.value })))
         return
       }
-      if (!entries) {
+      if (!kept) {
         forgetKeptEdits()
         return
       }
@@ -1451,11 +1509,14 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
       const heldBack = (fieldId: string) => deferredChanges.some(change => change.fieldId === fieldId)
       const fields: ConflictField[] = []
       const changes: FieldChange[] = []
+      const mine = { ...baseline.answers, ...kept.behind } as Record<string, unknown>
       let restored = false
-      for (const [fieldId, change] of entries) {
+      for (const [fieldId, change] of kept.entries) {
         // Shown on a page that did not load, the edit is what the form held when the
         // answers came: the user may have typed over it there, or emptied the field.
         const myValue = shown ? valueIn(shown, fieldId) : change.value
+        if (myValue === null) delete mine[fieldId]
+        else mine[fieldId] = myValue
         const theirValue = valueIn(baseline, fieldId)
         if (heldBack(fieldId) || valuesEqual(theirValue, change.base)) {
           changes.push({ fieldId, newValue: myValue })
@@ -1482,8 +1543,10 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
         // question open asks again. Nothing is sent before it, also not the edits
         // put back above.
         keptEditsWait = 'question'
+        const finishMerge = startMerge(baseline, mine as Answers)
         resolveCallback = (resolutions) => {
           applyFieldChanges(choicesOf(fields, resolutions))
+          finishMerge()
           conflictState.active = false
           keptEditsWait = null
           forgetKeptEdits()
@@ -1505,6 +1568,7 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
   }
 
   const persistence: PersistenceProvider = {
+    removesHiddenAnswers: true,
     saveAppState,
     loadAppState,
     applyAppState,

@@ -10,7 +10,7 @@ import ReferenceSuggestions from '../ReferenceSuggestions.vue'
 import ImageField from './ImageField.vue'
 import OpenTextToolbar from './OpenTextToolbar.vue'
 import { getPlainTextWithoutDefinitions } from '../../utils/stripHtml'
-import { CONTENT_READONLY_KEY, FIELD_PRESENCE_KEY, type PresentPerson } from '../../injectionKeys'
+import { ANSWER_QUESTION_KEY, CONTENT_READONLY_KEY, FIELD_PRESENCE_KEY, type PresentPerson } from '../../injectionKeys'
 import { computed, inject, ref, watch } from 'vue'
 import '@nldd/design-system/container'
 import '@nldd/design-system/text'
@@ -61,6 +61,7 @@ const focusListeners = presence
   : {}
 
 const answerStore = useAnswerStore()
+const answerQuestion = inject(ANSWER_QUESTION_KEY, answerStore.setAnswer)
 const taskStore = useTaskStore()
 const { getSourceOptions, getDependencySourceTaskId } = useTaskDependencies()
 const { getPrefillValueForTask } = useReferences()
@@ -222,7 +223,7 @@ const currentValue = computed(() => {
 // Every edit goes through here: a read-only role must not write, whatever
 // event still reaches a handler.
 function setAnswer(value: AnswerValue) {
-  if (!readonly.value) answerStore.setAnswer(props.instanceId, value)
+  if (!readonly.value) answerQuestion(props.instanceId, value)
 }
 
 function safeString(value: string | boolean | null): string {

@@ -1,5 +1,6 @@
 import { type FormType } from '../models/dpia'
-import { type AnswerValue } from '../stores/answers'
+import { type Answer, type AnswerValue } from '../stores/answers'
+import { buildInstanceId, parseInstanceId } from './instanceId'
 import { type FlatTask, type TaskInstance, type TaskStoreType } from '../stores/tasks'
 import { type AnswerStoreType } from '../stores/answers'
 
@@ -84,6 +85,23 @@ function conditionsHold(
   return true
 }
 
+/** The instance whose answer decides a condition on `conditionTaskId`, null when this row has none. */
+export function findConditionInstance(
+  conditionTaskId: string,
+  instanceId: string,
+  taskStore: TaskStoreType,
+  namespace: FormType,
+): TaskInstance | null {
+  const instances = taskStore.getTaskInstancesFromNamespace(namespace)
+  // Outside a repeatable the instance id is the task id. Such a question holds
+  // for every row, while findRelatedInstance only looks within one row.
+  if (instances[conditionTaskId]) return instances[conditionTaskId]
+  // That search goes through every instance, and a row nearly always has one index.
+  const sameIndex = instances[buildInstanceId(conditionTaskId, parseInstanceId(instanceId).index)]
+  if (sameIndex?.groupId === instances[instanceId].groupId) return sameIndex
+  return taskStore.findRelatedInstance(conditionTaskId, instanceId, namespace)
+}
+
 /**
  * The one rule for what counts: a question is shown when its own conditions hold
  * and every group around it is shown. The answer to a question that is not shown
@@ -97,14 +115,29 @@ export function shouldShowTask(
   answerStore: AnswerStoreType,
   namespace: FormType = taskStore.activeNamespace,
 ): boolean {
-  return isShown(taskId, instanceId, taskStore, answerStore, namespace, new Map())
+  const valueOf = (id: string) => answerStore.getAnswerFromNamespace(namespace, id)
+  return isShown(taskId, instanceId, taskStore, valueOf, namespace, new Map())
+}
+
+/**
+ * The same rule for a set of answers that stays as it is, which need not be the
+ * one in the store. Every question is judged once, however many are asked about.
+ */
+export function shownWith(
+  answers: Record<string, Answer>,
+  taskStore: TaskStoreType,
+): (instanceId: string) => boolean {
+  const valueOf = (id: string) => answers[id]?.value ?? null
+  const known = new Map<string, boolean>()
+  return (instanceId) =>
+    isShown(parseInstanceId(instanceId).taskId, instanceId, taskStore, valueOf, taskStore.activeNamespace, known)
 }
 
 function isShown(
   taskId: string,
   instanceId: string,
   taskStore: TaskStoreType,
-  answerStore: AnswerStoreType,
+  valueOf: (instanceId: string) => AnswerValue,
   namespace: FormType,
   known: Map<string, boolean>,
 ): boolean {
@@ -119,38 +152,15 @@ function isShown(
   known.set(instanceId, true)
 
   const isInstanceShown = (other: TaskInstance) =>
-    isShown(other.taskId, other.id, taskStore, answerStore, namespace, known)
+    isShown(other.taskId, other.id, taskStore, valueOf, namespace, known)
 
   const ownConditionsHold = conditionsHold(task, (conditionTaskId) => {
-    // Outside a repeatable the instance id is the task id. Such a question holds
-    // for every row, while findRelatedInstance only looks within one row.
-    const relatedInstance =
-      instances[conditionTaskId] ??
-      taskStore.findRelatedInstance(conditionTaskId, instanceId, namespace)
+    const relatedInstance = findConditionInstance(conditionTaskId, instanceId, taskStore, namespace)
     if (!relatedInstance) return undefined
-    return isInstanceShown(relatedInstance)
-      ? answerStore.getAnswerFromNamespace(namespace, relatedInstance.id)
-      : null
+    return isInstanceShown(relatedInstance) ? valueOf(relatedInstance.id) : null
   })
   const parent = instance.parentInstanceId && instances[instance.parentInstanceId]
   const shown = ownConditionsHold && (!parent || isInstanceShown(parent))
   known.set(instanceId, shown)
   return shown
-}
-
-/**
- * Whether the task's own conditions hold on the stored answers, shown or not.
- * Not a rule for what is shown: it decides when an answer that left the store
- * goes back in, and waiting for the questions around it would lose the answer.
- */
-export function storedConditionsHold(
-  taskId: string,
-  instanceId: string,
-  taskStore: TaskStoreType,
-  answerStore: AnswerStoreType,
-): boolean {
-  return conditionsHold(taskStore.taskById(taskId), (conditionTaskId) => {
-    const relatedInstance = taskStore.findRelatedInstance(conditionTaskId, instanceId)
-    return relatedInstance ? answerStore.getAnswer(relatedInstance.id) : undefined
-  })
 }
