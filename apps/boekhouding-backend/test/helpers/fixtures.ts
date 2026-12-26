@@ -9,6 +9,8 @@ import {
   projectMembers,
   assessmentInstances,
   assessmentVersions,
+  assessmentEdits,
+  assessmentEditAuthors,
 } from '../../src/db/schema.js'
 import type { ProjectRole } from '../../src/middleware/projectAccess.js'
 import { randomUUID } from 'node:crypto'
@@ -72,4 +74,23 @@ export async function rewindVersion(
       eq(assessmentVersions.assessmentInstanceId, assessmentId),
       eq(assessmentVersions.version, version),
     ))
+}
+
+// Lets seconds pass for the whole history of each of these assessments.
+export async function letTimePass(passed: Array<[assessmentId: string, seconds: number]>) {
+  const ages = sql`(values ${sql.join(passed.map(([id, seconds]) => sql`(${id}::uuid, make_interval(secs => ${seconds}))`), sql`, `)}) as age(assessment, passed)`
+  await db.transaction(async (tx) => {
+    await tx.execute(sql`
+      update ${assessmentEditAuthors} as part set joined_at = joined_at - age.passed
+      from ${assessmentEdits} edit, ${assessmentVersions} version, ${ages}
+      where part.assessment_edit_id = edit.id and edit.assessment_version_id = version.id and version.assessment_instance_id = age.assessment`)
+    await tx.execute(sql`
+      update ${assessmentEdits} as edit set edited_at = edited_at - age.passed, continued_at = continued_at - age.passed
+      from ${assessmentVersions} version, ${ages}
+      where edit.assessment_version_id = version.id and version.assessment_instance_id = age.assessment`)
+    await tx.execute(sql`
+      update ${assessmentVersions} as version set created_at = created_at - age.passed, updated_at = updated_at - age.passed
+      from ${ages}
+      where version.assessment_instance_id = age.assessment`)
+  })
 }

@@ -481,7 +481,7 @@ export async function assessmentRoutes(
   }>('/:assessmentId/versions/:version/edits', {
     schema: {
       tags: ['assessments'],
-      description: 'Veldwijzigingen van één versie (gepagineerd). Het totale aantal staat in de X-Total-Count response-header. Elke wijziging noemt in `authors` iedereen die eraan schreef, te beginnen met wie haar begon (`editedByName`). Wat iemand achter elkaar in één veld typt, is één wijziging: `oldValue` is de waarde van ervoor, `newValue` de laatste en `editedAt` het begin. Een antwoord leegmaken is altijd een eigen wijziging, met in `oldValue` wat er stond. Zolang de versie loopt, kan `newValue` daardoor nog veranderen.',
+      description: 'Veldwijzigingen van één versie (gepagineerd). Het totale aantal staat in de X-Total-Count response-header. Elke wijziging noemt in `authors` iedereen die eraan schreef, te beginnen met wie haar begon (`editedByName`). Wat iemand achter elkaar in één veld typt, is één wijziging, en wat meerdere leden met hooguit een minuut ertussen in hetzelfde open antwoord typen ook: `oldValue` is de waarde van ervoor, `newValue` de laatste en `editedAt` het begin. Een antwoord leegmaken is altijd een eigen wijziging, met in `oldValue` wat er stond. Typen meerdere leden samen, dan begint er ook een nieuwe als er anders ongemerkt meer dan 50 tekens, of meer dan de helft van de tekst, weg of verplaatst zouden zijn. Zolang de versie loopt, kunnen `newValue` en `authors` daardoor nog veranderen.',
       params: assessmentVersionParams,
       querystring: pageQuerySchema(EDITS_PAGE),
     },
@@ -769,7 +769,7 @@ export async function assessmentRoutes(
   }>('/:assessmentId/edits', {
     schema: {
       tags: ['assessments'],
-      description: 'Volledig wijzigingslogboek van een assessment (gepagineerd). Het totale aantal staat in de X-Total-Count response-header. Elke wijziging noemt in `authors` iedereen die eraan schreef, te beginnen met wie haar begon (`editedBy`). Wat iemand achter elkaar in één veld typt, is één wijziging: `oldValue` is de waarde van ervoor, `newValue` de laatste en `editedAt` het begin. Een antwoord leegmaken is altijd een eigen wijziging, met in `oldValue` wat er stond. Zolang de versie loopt, kan `newValue` daardoor nog veranderen.',
+      description: 'Volledig wijzigingslogboek van een assessment (gepagineerd). Het totale aantal staat in de X-Total-Count response-header. Elke wijziging noemt in `authors` iedereen die eraan schreef, te beginnen met wie haar begon (`editedBy`). Wat iemand achter elkaar in één veld typt, is één wijziging, en wat meerdere leden met hooguit een minuut ertussen in hetzelfde open antwoord typen ook: `oldValue` is de waarde van ervoor, `newValue` de laatste en `editedAt` het begin. Een antwoord leegmaken is altijd een eigen wijziging, met in `oldValue` wat er stond. Typen meerdere leden samen, dan begint er ook een nieuwe als er anders ongemerkt meer dan 50 tekens, of meer dan de helft van de tekst, weg of verplaatst zouden zijn. Zolang de versie loopt, kunnen `newValue` en `authors` daardoor nog veranderen. `continuedAt` is de laatste wijziging in een open antwoord, en null als niemand anders in die regel verder kan. `removedSinceJoined` telt de tekens die uit de tekst verdwenen of van plaats veranderden sinds er een tweede lid bijkwam, en is null zolang één lid hem schrijft.',
       params: assessmentParams,
       querystring: pageQuerySchema(EDITS_PAGE),
     },

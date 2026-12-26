@@ -8,7 +8,7 @@ import { db } from '../../src/db/connection.js'
 import { assessmentEdits, assessmentVersions } from '../../src/db/schema.js'
 import { getJwks } from '../helpers/testContext.js'
 import { truncateAll } from '../helpers/testDb.js'
-import { addMember, createProject, createUser, type SeededUser } from '../helpers/fixtures.js'
+import { addMember, createProject, createUser, letTimePass, type SeededUser } from '../helpers/fixtures.js'
 
 const jwks = getJwks()
 
@@ -95,8 +95,9 @@ async function save(user: SeededUser, answers: Record<string, unknown>, { pod = 
 }
 
 const edits = (version: number) => call(sam, 'GET', `/assessments/${assessmentId}/versions/${version}/edits`)
+const firstName = (name: string) => name.split(' ')[0]
 const changes = async (version: number) => (await edits(version)).json().map((edit: any) =>
-  [edit.editedByName.split(' ')[0], edit.oldValue?.value ?? null, edit.newValue?.value ?? null])
+  [edit.authors.map((author: any) => firstName(author.displayName)).join(' + '), edit.oldValue?.value ?? null, edit.newValue?.value ?? null])
 
 async function rebuildsToItsHash(version: number) {
   const { stateMatchesHash } = (await call(sam, 'GET', `/assessments/${assessmentId}/versions/${version}?checkState=true`)).json()
@@ -145,6 +146,51 @@ describe('typing in one answer', () => {
     const [version] = (await call(sam, 'GET', `/assessments/${assessmentId}/versions`)).json()
     expect(version.authorNames).toEqual(['Sam van der Berg', 'Noor Dijkstra'])
     expect((await call(sam, 'POST', `/assessments/${assessmentId}/versions/_close`)).json().version).toBe(2)
+    expect(await rebuildsToItsHash(2)).toBe(true)
+  })
+})
+
+// 2.3 is an open question.
+describe('two people in one open question', () => {
+  const type = (user: SeededUser, value: string, pod = app) => save(user, { '0.1': answer('x'), '2.3': answer(value) }, { pod })
+
+  it('are one change in the history that names both, from the save that opens the version', async () => {
+    await type(sam, 'a')
+    await type(noor, 'ab', otherPod)
+    await type(sam, 'abc', otherPod)
+    await type(noor, 'abcd')
+
+    const [edit, ...more] = (await edits(2)).json()
+    expect(more).toEqual([])
+    expect(edit).toMatchObject({
+      oldValue: null, newValue: answer('abcd'), editedBy: sam.id, editedByName: 'Sam van der Berg',
+      authors: [{ userId: sam.id, displayName: 'Sam van der Berg' }, { userId: noor.id, displayName: 'Noor Dijkstra' }],
+    })
+    const [version] = (await call(sam, 'GET', `/assessments/${assessmentId}/versions`)).json()
+    expect(version.authorNames).toEqual(['Sam van der Berg', 'Noor Dijkstra'])
+    await call(sam, 'POST', `/assessments/${assessmentId}/versions/_close`)
+    expect(await rebuildsToItsHash(2)).toBe(true)
+  })
+
+  it('keep a change each when more than a minute lies in between', async () => {
+    await type(sam, 'a')
+    await type(sam, 'ab')
+    await letTimePass([[assessmentId, 61]])
+    await type(noor, 'abc')
+
+    expect(await changes(2)).toEqual([['Sam', null, 'ab'], ['Noor', 'ab', 'abc']])
+  })
+
+  it('go on in a history to which a pod of the previous release adds a row for every edit', async () => {
+    await type(sam, 'a')
+    await type(noor, 'ab')
+    await type(noor, 'abc', previousPod)
+    await type(noor, 'abcd', previousPod)
+    await type(sam, 'abcde')
+    await type(noor, 'abcdef')
+
+    expect(await changes(2)).toEqual([['Sam + Noor', null, 'ab'], ['Noor', 'ab', 'abc'], ['Noor', 'abc', 'abcd'], ['Sam + Noor', 'abcd', 'abcdef']])
+    await call(sam, 'POST', `/assessments/${assessmentId}/versions/_close`)
     expect(await rebuildsToItsHash(2)).toBe(true)
   })
 })
