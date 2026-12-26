@@ -1,4 +1,6 @@
 import type { AssessmentState, GroupedAnswerValue, IndexedGroupElement } from '../models/assessmentState'
+import { FormType } from '../models/dpia'
+import { useSchemaStore } from '../stores/schemas'
 import type { FlatTask, TaskStoreType } from '../stores/tasks'
 import type { Answer, AnswerStoreType } from '../stores/answers'
 import { buildInstanceId, parseInstanceId } from '../stores/tasks'
@@ -18,6 +20,8 @@ export function applyStateToStores(
   taskStore: TaskStoreType,
   answerStore: AnswerStoreType,
 ): void {
+  if (state._prescanAnswers) applyPreScan(state._prescanAnswers, taskStore, answerStore)
+
   const ns = taskStore.activeNamespace
 
   // Apply completedTasks. An id the server would refuse is left out, or every
@@ -170,4 +174,19 @@ export function rebuildRepeatableInstances(
       taskStore.removeRepeatableTaskInstance(defaultInstanceId)
     }
   }
+}
+
+/** Put a pre-scan next to the open DPIA, where the references of its questions look. */
+function applyPreScan(
+  answers: Record<string, GroupedAnswerValue>,
+  taskStore: TaskStoreType,
+  answerStore: AnswerStoreType,
+): void {
+  const open = taskStore.activeNamespace
+  taskStore.setActiveNamespace(FormType.PRE_SCAN)
+  answerStore.setActiveNamespace(FormType.PRE_SCAN)
+  taskStore.init(useSchemaStore().getSchema(FormType.PRE_SCAN)!.tasks, true)
+  applyStateToStores({ metadata: { createdAt: '' }, answers }, taskStore, answerStore)
+  taskStore.setActiveNamespace(open)
+  answerStore.setActiveNamespace(open)
 }

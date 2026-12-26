@@ -45,4 +45,6 @@ export interface AssessmentState {
     versionHash?: string
   }
   answers: Record<string, GroupedAnswerValue>
+  /** The answers of the pre-scan a DPIA was started from. Not in an export. */
+  _prescanAnswers?: Record<string, GroupedAnswerValue>
 }

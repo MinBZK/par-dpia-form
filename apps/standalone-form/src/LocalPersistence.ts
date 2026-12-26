@@ -20,6 +20,7 @@ interface LoadedState {
   metadata?: { urn?: string; createdAt?: string; completedTasks?: string[] }
   answers?: Record<string, GroupedAnswerValue | Record<string, GroupedAnswerValue>>
   taskState?: Record<string, { completedRootTaskIds?: string[] }>
+  _prescanAnswers?: AssessmentState['_prescanAnswers']
 }
 
 /** Persistence provider with standalone-only extras for the landing page. */
@@ -27,7 +28,12 @@ export interface LocalPersistence extends PersistenceProvider {
   /** Whether a non-empty saved state exists for the given assessment type. */
   hasSavedState(namespace: FormType): boolean
   saveStatus: Readonly<Ref<SaveStatus>>
+  /** Take the pre-scan a DPIA was started from out of the stores, to make room
+   *  for the user's own. The DPIA brings it back from storage when it opens. */
+  dropPreScanOfDpia(): void
 }
+
+const hasKeys = (record?: object): boolean => Object.keys(record ?? {}).length > 0
 
 function getStorageKey(namespace: string): string {
   return `app_state_${namespace}`
@@ -50,6 +56,10 @@ export function createLocalPersistence(): LocalPersistence {
     state: failedForms.has(taskStore.activeNamespace) ? 'unsaved' : 'savedInBrowser',
   }))
 
+  // The pre-scan the DPIA was started from. It is kept with the DPIA, because
+  // the browser can hold another pre-scan of its own.
+  let preScanOfDpia: AssessmentState['_prescanAnswers']
+
   function saveAppState(): void {
     const ns = taskStore.activeNamespace
     try {
@@ -71,6 +81,7 @@ export function createLocalPersistence(): LocalPersistence {
         answers: Object.keys(flatTasks).length > 0
           ? groupAnswers(flatAnswers, flatTasks, taskStore.taskInstances[ns])
           : flatAnswers,
+        ...(ns === FormType.DPIA && preScanOfDpia && { _prescanAnswers: preScanOfDpia }),
       }
 
       localStorage.setItem(getStorageKey(ns), JSON.stringify(state))
@@ -128,9 +139,10 @@ export function createLocalPersistence(): LocalPersistence {
           ...(completedTasks.length > 0 && { completedTasks }),
         },
         answers: resolvedAnswers,
+        ...(migrated._prescanAnswers && { _prescanAnswers: migrated._prescanAnswers }),
       }
 
-      if (Object.keys(state.answers).length > 0) {
+      if (hasKeys(state.answers) || hasKeys(state._prescanAnswers)) {
         // The form puts this in place of what the stores hold, so the screen
         // and storage agree again. Without it the stores keep what was typed.
         failedForms.delete(ns)
@@ -143,6 +155,7 @@ export function createLocalPersistence(): LocalPersistence {
   }
 
   function applyAppState(state: AssessmentState): void {
+    if (taskStore.activeNamespace === FormType.DPIA) preScanOfDpia = state._prescanAnswers
     applyStateToStores(state, taskStore, answerStore)
   }
 
@@ -150,14 +163,20 @@ export function createLocalPersistence(): LocalPersistence {
     try {
       const data = localStorage.getItem(getStorageKey(namespace))
       if (!data) return false
-      const parsed = JSON.parse(data) as { answers?: Record<string, unknown> }
+      const parsed = JSON.parse(data) as { answers?: Record<string, unknown>; _prescanAnswers?: object }
       const answers = parsed.answers ?? {}
       // Old caches namespace their answers; current format stores them flat.
       const scoped = (answers[namespace] as Record<string, unknown> | undefined) ?? answers
-      return Object.keys(scoped).length > 0
+      return hasKeys(scoped) || hasKeys(parsed._prescanAnswers)
     } catch {
       return false
     }
+  }
+
+  function dropPreScanOfDpia(): void {
+    if (!preScanOfDpia) return
+    preScanOfDpia = undefined
+    answerStore.answers[FormType.PRE_SCAN] = {}
   }
 
   function clearSavedState(namespace?: FormType): void {
@@ -165,6 +184,7 @@ export function createLocalPersistence(): LocalPersistence {
     localStorage.removeItem(getStorageKey(ns))
     localStorage.removeItem(getUiStorageKey(ns))
     failedForms.delete(ns)
+    if (ns === FormType.DPIA) dropPreScanOfDpia()
   }
 
   function setupWatchers(): void {
@@ -207,6 +227,7 @@ export function createLocalPersistence(): LocalPersistence {
     loadAppState,
     applyAppState,
     hasSavedState,
+    dropPreScanOfDpia,
     clearSavedState,
     setupWatchers,
     restoreUiState,

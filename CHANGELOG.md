@@ -218,6 +218,14 @@ build) staan kort onder "Onder de motorkap".
   verwijderen" en "Versie herstellen" ontbraken de knoppen helemaal, in
   andere dialogen soms de tweede knop, zoals "Annuleer" als je bij het
   starten van een DPIA voor importeren kiest.
+* Maak je in de DPIA een antwoord leeg dat uit de pre-scan was overgenomen, dan
+  blijft het leeg. Eerst leek het veld leeg, maar stond het antwoord uit de
+  pre-scan nog in de opgeslagen gegevens en in de export.
+* Upload je een pre-scan op de startpagina van de DPIA, dan neemt de DPIA de
+  antwoorden weer over, ook als je later in dezelfde browser verdergaat. Eerst
+  kwamen ze ongezien in de DPIA terecht en stonden stappen op afgerond die je
+  nog moest invullen. De startpagina van de pre-scan weigert nu een DPIA, en de
+  samenwerkomgeving leest ook oudere pre-scan- en IAMA-bestanden in.
 
 ### Beveiliging
 
@@ -243,11 +251,6 @@ build) staan kort onder "Onder de motorkap".
   staat nog standaard uit.
 * De versiegeschiedenis toont een tekst die op een datum lijkt altijd als
   gewone tekst, ook als er HTML-code in staat.
-### Opgelost
-
-* Maak je in de DPIA een antwoord leeg dat uit de pre-scan was overgenomen, dan
-  blijft het leeg. Eerst leek het veld leeg, maar stond het antwoord uit de
-  pre-scan nog in de opgeslagen gegevens en in de export.
 
 ### Onder de motorkap
 

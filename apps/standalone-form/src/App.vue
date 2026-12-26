@@ -80,6 +80,7 @@ const navigationFunctions: NavigationFunctions = {
     navigateTo(ViewState.DPIA)
   },
   goToPreScanDPIA: () => {
+    persistence.dropPreScanOfDpia()
     taskStore.setActiveNamespace(FormType.PRE_SCAN)
     answerStore.setActiveNamespace(FormType.PRE_SCAN)
     taskStore.isInitialized[FormType.PRE_SCAN] = false
