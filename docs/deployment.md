@@ -165,7 +165,7 @@ conflict is opgelost.
 |----------------------------|----------------------------------------|-------------------------------------------------------------------|
 | `test.yaml`                | Push naar `main`, elke PR              | Type-checks, tests en coverage (100%-drempel)                     |
 | `pre-commit.yaml`          | Push naar `main`, elke PR              | Linting via pre-commit                                            |
-| `pr-images.yaml`           | Elke PR naar `main`                    | Bouwt en scant beide images; publiceert naar GHCR en zet een preview op ZAD (kloon van `acceptatie`) alleen bij het label `preview` |
+| `pr-images.yaml`           | Elke PR naar `main` of `feature/**`    | Bouwt en scant beide images; publiceert naar GHCR en zet een preview op ZAD (kloon van `acceptatie`) alleen bij het label `preview` |
 | `deploy-acceptatie.yaml`   | Push naar `main`                       | Bouwt images → GHCR en werkt ZAD-deployment `acceptatie` bij      |
 | `tag-release.yaml`         | Handmatig (Run workflow, versie als invoer) | Draait álle release-guards en zet de tag **pas** als ze slagen; pusht de tag en start `release.yaml` |
 | `release.yaml`             | CalVer-tag                             | Valideert tag, maakt GitHub-release met changelog-notes, **start daarna `deploy-productie`**, en hangt het standalone formulier (offline single-file) als release-asset aan |

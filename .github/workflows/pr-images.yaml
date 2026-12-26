@@ -1,14 +1,15 @@
 name: PR images
 
-# Every pull request builds and scans both images, including bot and fork ones.
-# Publishing to GHCR and deploying a preview happen on top of that same build
-# and only when the `preview` label is present, so anything that reaches the
-# registry has passed the scan.
+# Every pull request to main or to a feature branch builds and scans both
+# images, including bot and fork ones. Publishing to GHCR and deploying a
+# preview happen on top of that same build and only when the `preview` label is
+# present, so anything that reaches the registry has passed the scan.
 
 on:
   pull_request:
     branches:
       - main
+      - 'feature/**'
     types:
       - opened
       - reopened
