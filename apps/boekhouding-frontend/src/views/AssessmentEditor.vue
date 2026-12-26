@@ -22,7 +22,20 @@ import {
 } from '@overheid-assessment/core'
 import { assessments as assessmentsApi, type AssessmentInstance } from '../api'
 import { createApiPersistence } from '../ApiPersistence'
+// The form in core draws presence with the avatar, the group, the badge and
+// the cell, and leaves registering them to the host that switches it on.
+import '@nldd/design-system/avatar'
+import '@nldd/design-system/avatar-group'
+import '@nldd/design-system/badge'
+import '@nldd/design-system/cell'
 import '@nldd/design-system/button'
+import '@nldd/design-system/list'
+import '@nldd/design-system/list-item'
+import '@nldd/design-system/spacer-cell'
+import '@nldd/design-system/text'
+import '@nldd/design-system/text-cell'
+import '@nldd/design-system/container'
+import '@nldd/design-system/top-title-bar'
 import '@nldd/design-system/page'
 import '@nldd/design-system/simple-section'
 import '@nldd/design-system/text-field'
@@ -43,6 +56,8 @@ import { usePageTitle } from '../composables/usePageTitle'
 import { useFieldCommentIndicators } from '../composables/useFieldCommentIndicators'
 import { pendingAnchor, useCommentAnchors } from '../composables/useCommentAnchors'
 import { clearCommentDrafts } from '../commentDrafts'
+import { useLivePresence } from '../live/useLivePresence'
+import { summarizeNames } from '../live/presence'
 
 const props = defineProps<{
   assessmentId: string
@@ -67,6 +82,18 @@ const formContainerRef = ref<HTMLElement | null>(null)
 const canComment = computed(() =>
   assessment.value?.role === 'commenter' || assessment.value?.role === 'editor' || assessment.value?.role === 'owner',
 )
+
+const live = useLivePresence(props.assessmentId, isReadonly)
+const { people: colleagues, presentInRootTasks, announcement: presenceAnnouncement } = live
+const colleagueNames = computed(() => summarizeNames(colleagues.value.map((person) => person.name)))
+// The control that names them stays while the reader is in it or has its list
+// open: going with the last colleague, it would take the focus along.
+const colleaguesFocused = ref(false)
+const colleaguesListOpen = ref(false)
+// Leaving the window is not leaving the control: the focus is there on return.
+function onColleaguesFocusOut() {
+  colleaguesFocused.value = !document.hasFocus()
+}
 
 // Root task ids that have unresolved comments, so the table of contents can
 // flag them.
@@ -386,6 +413,7 @@ onMounted(async () => {
     // Now that knownVersion is populated, it's safe to enable the remote-change watcher
     syncReady.value = true
     collaborationStore.startPolling()
+    void live.connect()
   } catch (e: any) {
     error.value = e.message
   } finally {
@@ -579,7 +607,9 @@ const confirmDelete = async () => {
           :showFileActions="false"
           :autoStart="true"
           :commentedRootTaskIds="commentedRootTaskIds"
+          :presentInRootTasks="live.enabled ? presentInRootTasks : undefined"
           :headingLevel="2"
+          @started="live.formStarted"
         >
           <template #header="{ tocCollapsed, tocOpen, toggleToc }">
           <!-- The toolbar is the one thing at the end of the title line; its
@@ -639,6 +669,49 @@ const confirmDelete = async () => {
             </nldd-button-group>
           </div>
           <nldd-spacer size="16"></nldd-spacer>
+
+          <!-- Who else has this assessment open. The row keeps its place
+               while live samenwerken is on, with or without colleagues: one
+               who arrives cannot move the field you are typing in. Names as
+               text, and the whole list behind the button: an avatar gives its
+               name to a mouse only. -->
+          <template v-if="live.enabled">
+            <!-- min-height: what the button takes, in rem because the button
+                 grows with the text size. -->
+            <nldd-container min-height="2.125rem" vertical-alignment="center" horizontal-alignment="left">
+              <nldd-button v-if="colleagues.length > 0 || colleaguesFocused || colleaguesListOpen"
+                appearance="neutral-transparent" size="sm"
+                start-icon="person-2" single-line max-width="100%" popup-type="dialog"
+                :text="`Ook aanwezig: ${colleagueNames || 'niemand'}`"
+                @focusin="colleaguesFocused = true" @focusout="onColleaguesFocusOut">
+                <!-- Built as the list behind the "+N" of an avatar group, so
+                     the two read as one thing. -->
+                <nldd-popover slot="popup" accessible-label="Ook aanwezig"
+                  @open="colleaguesListOpen = true" @close="colleaguesListOpen = false">
+                  <nldd-page landmarks="region" sticky-header>
+                    <nldd-top-title-bar slot="header" text="Ook aanwezig" heading-level="2"
+                      dismiss-text="Sluit"></nldd-top-title-bar>
+                    <nldd-container padding-inline="16" padding-block="8">
+                      <nldd-text v-if="colleagues.length === 0"><p>Er is nu niemand anders aanwezig.</p></nldd-text>
+                      <nldd-list v-else dividers="never">
+                        <nldd-list-item v-for="person in colleagues" :key="person.id" size="sm">
+                          <nldd-cell width="fit-content">
+                            <nldd-avatar size="32" decorative :name.attr="person.name"></nldd-avatar>
+                          </nldd-cell>
+                          <nldd-spacer-cell size="8"></nldd-spacer-cell>
+                          <!-- In the slot: the attribute would read ** in a
+                               name as bold. -->
+                          <nldd-text-cell width="full"><p>{{ person.name }}</p></nldd-text-cell>
+                        </nldd-list-item>
+                      </nldd-list>
+                    </nldd-container>
+                  </nldd-page>
+                </nldd-popover>
+              </nldd-button>
+            </nldd-container>
+            <nldd-spacer size="16"></nldd-spacer>
+          </template>
+          <p v-if="live.enabled" class="sr-only" role="status" aria-live="polite">{{ presenceAnnouncement }}</p>
 
           <template v-if="assessment.role === 'viewer' || assessment.role === 'commenter'">
             <nldd-banner

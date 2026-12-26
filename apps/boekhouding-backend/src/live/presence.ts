@@ -16,8 +16,9 @@ export interface PresenceUser {
 
 /**
  * Which person a Yjs client id belongs to, for one document, from first use
- * until the document closes. A connection that goes does not release its id:
- * the tab reconnects with the same id, and nobody else may take it meanwhile.
+ * until the document closes. A connection that goes does not release its id,
+ * so nobody else can take it meanwhile. A tab of the frontend comes back under
+ * a new id.
  */
 export interface PresenceRegistry {
   owners: Map<number, string>

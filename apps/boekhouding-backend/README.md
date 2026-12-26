@@ -259,11 +259,13 @@ Tegen een projectlid dat het erom doet, beschermt dat niet helemaal. Een client-
 openbaar (het staat in elk aanwezigheidsbericht) en de client kiest het zelf. Is niemand
 meer met een assessment verbonden, dan laadt Hocuspocus het document uit en is de server
 vergeten wie welk id had. Een lid kan dan als eerste verbinden en het id van een collega
-gebruiken. Het tabblad van die collega komt terug met hetzelfde id, en wat het stuurt
-valt weg zolang de ander verbonden blijft: de collega is uit beeld. Zich voor die
-collega uitgeven kan niet, want `user` schrijft de server. De server kan dit niet in
-zijn eentje voorkomen. De maatregel hoort in de frontend: een nieuw client-id bij elke
-verbinding.
+gebruiken. Komt het tabblad van die collega terug met hetzelfde id, dan valt weg wat het
+stuurt zolang de ander verbonden blijft: de collega is uit beeld. Zich voor die collega
+uitgeven kan niet, want `user` schrijft de server. De server kan dit niet in zijn eentje
+voorkomen. De maatregel zit in de frontend: een tabblad neemt bij elke verbinding een
+nieuw client-id, dus een id dat iemand eerder zag is niets meer waard. Krijgt een
+tabblad onder zijn eigen id een toestand met een `user` erin, dan is het id van een
+ander en verbindt het opnieuw onder een nieuw id.
 
 Een verbinding mag 50 aanwezigheidsberichten per 10 seconden sturen. Een browser stuurt
 er hooguit 34: zijn positie hooguit eens per 300 milliseconden, en elke 15 seconden een
@@ -284,6 +286,15 @@ dat assessment verbonden is, en dat zijn alleen mensen met een rol in het projec
 - Hocuspocus sluit zelf een verbinding waarvan het 60 seconden niets hoorde, met code
   `4408` en de reden "Connection Timeout". Een pong telt als teken van leven, dus bij
   een client die antwoordt gebeurt dat niet.
+
+Valt een verbinding weg zonder dat ze gesloten wordt, dan blijft haar laatste toestand
+staan tot iemand merkt dat ze dood is. Komt hetzelfde tabblad intussen terug op een
+nieuwe verbinding, dan heeft het een nieuw client-id, en zien collega's die persoon een
+tijd op twee plekken: waar hij was en waar hij nu is. Gemeten met twee echte gebruikers
+in de browser: van 3,7 tot 31,9 seconden na het wegvallen. Het houdt op als de browser
+van de collega de oude toestand opruimt, omdat hij er 30 seconden niets over hoorde. De
+frontend doet hier niets aan: hij telt een persoon één keer in de lijst onder de titel,
+maar toont elke plek van elk tabblad.
 
 ### Grenzen
 
