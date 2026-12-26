@@ -107,9 +107,24 @@ export const assessmentEdits = pgTable('assessment_edits', {
   newValue: jsonb('new_value'),
   editedBy: uuid('edited_by').notNull().references(() => users.id),
   editedAt: timestamp('edited_at', { withTimezone: true }).notNull().defaultNow(),
+  // The last change in a row that a colleague can go on in, see writeEdits.
+  // Null on every other row.
+  continuedAt: timestamp('continued_at', { withTimezone: true }),
+  // The characters that went from the text since someone else joined in the row.
+  // Null while one person writes it.
+  removedSinceJoined: integer('removed_since_joined'),
 }, (table) => [
   // Supports version history lookups and state rebuild. Without this, every history query does a full table scan.
   index('assessment_edits_version_idx').on(table.assessmentVersionId),
+])
+
+// Who went on in an edit that someone else began (edited_by), and since when.
+export const assessmentEditAuthors = pgTable('assessment_edit_authors', {
+  assessmentEditId: uuid('assessment_edit_id').notNull().references(() => assessmentEdits.id, { onDelete: 'cascade' }),
+  userId: uuid('user_id').notNull().references(() => users.id),
+  joinedAt: timestamp('joined_at', { withTimezone: true }).notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.assessmentEditId, table.userId] }),
 ])
 
 export const comments = pgTable('comments', {

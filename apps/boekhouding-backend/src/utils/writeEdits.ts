@@ -1,18 +1,67 @@
 import { eq, sql } from 'drizzle-orm'
 import type { db } from '../db/connection.js'
-import { assessmentEdits } from '../db/schema.js'
+import { assessmentEditAuthors, assessmentEdits } from '../db/schema.js'
+import { isTextFor } from '../documents/textTasks.js'
 import type { EditRecord } from './diffStates.js'
+import { parseFieldUrn, parseInstanceId } from './fieldId.js'
+import { removedCharacters } from './removedCharacters.js'
 import { isEmpty } from './versionHash.js'
 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0]
-type Run = { id: string; editedBy: string }
+type Run = {
+  id: string
+  editedBy: string
+  // What went from the text since someone else joined, null until then.
+  removed: number | null
+  // Whether anyone can go on in it now.
+  open: boolean
+}
 
 // The edits that can run on. Every other type adds, removes or moves a row.
 const RUNNING_TYPES = ['answer_change', 'section_complete']
 
-// Whether the edit leaves its answer without content, taken away or cleared.
-function empties({ editType, newValue }: EditRecord): boolean {
-  return editType === 'answer_change' && isEmpty((newValue as { value?: unknown } | null)?.value)
+// Two people type together when no more than this lies between their changes.
+const TOGETHER_SECONDS = 60
+
+// The characters that may go from the text of a row of several people, which is
+// never more than half of the text. What went is in no row, and neither is who
+// removed it.
+const MAX_REMOVED = 50
+
+// What one save compares closely, in characters. Nobody types more than this.
+const MAX_COMPARED = 100_000
+
+// On the clock of the database, and later than the lock of the assessment:
+// now() is the start of the transaction, which can have waited for that lock.
+const WRITTEN_AT = sql`statement_timestamp()`
+
+const valueOf = (answer: unknown): unknown => (answer as { value?: unknown } | null)?.value
+
+// Whether an answer says nothing. White space does not either, though it counts
+// for the hash of a version.
+function isBlank(answer: unknown): boolean {
+  const value = valueOf(answer)
+  return isEmpty(typeof value === 'string' ? value.trim() : value)
+}
+
+// Whether the edit takes away or clears an answer that said something.
+function empties({ editType, oldValue, newValue }: EditRecord): boolean {
+  return editType === 'answer_change' && isBlank(newValue) && !isBlank(oldValue)
+}
+
+// The text that can go from an answer. The API takes any value for an open
+// question.
+function textOf(answer: unknown): string {
+  if (isBlank(answer)) return ''
+  const value = valueOf(answer)
+  return typeof value === 'string' ? value : JSON.stringify(value)
+}
+
+// Whether a colleague can go on in a row that begins with this edit.
+function takesCompany(edit: EditRecord): boolean {
+  if (edit.editType !== 'answer_change' || empties(edit)) return false
+  const [urn] = edit.fieldId.split('?=')
+  return isTextFor(urn)(parseInstanceId(parseFieldUrn(edit.fieldId)?.key ?? '').taskId)
 }
 
 /**
@@ -29,21 +78,59 @@ function empties({ editType, newValue }: EditRecord): boolean {
  * run began, so nothing that decides where an answer goes, or whether it
  * stays, may lie between that time and the edit.
  *
+ * In an answer to an open question people type together: someone else goes on
+ * with a run within TOGETHER_SECONDS of its last change. The row then names
+ * both. A run of several people ends when that time passes without a change,
+ * also for who made the last one. Until then the row names everyone who wrote
+ * in it, also when only one of them still types.
+ *
+ * It also ends when text would go without a trace. What is removed counts from
+ * the first edit of the second person on, that one included. The edit that
+ * brings it above MAX_REMOVED, or above half of the text before that edit,
+ * starts a row of its author, with that text as the old value.
+ *
  * An edit that empties an answer always starts a run: its old value is what
- * was in the field, which the version history can give back.
+ * was in the field, which the version history can give back. Nobody else goes
+ * on with that run, so that it says who emptied the answer.
  *
  * The caller holds the row lock of the assessment.
  */
 export async function writeEdits(tx: Transaction, versionId: string, edits: EditRecord[]): Promise<void> {
   if (edits.length === 0) return
   const runs = await openRuns(tx, versionId, edits)
+  let compared = 0
+  const goesOnWith = (edit: EditRecord): Run | undefined => {
+    const run = empties(edit) ? undefined : runs.get(edit.fieldId)
+    if (!run || (run.editedBy === edit.editedBy && run.removed === null)) return run
+    if (!run.open) return undefined
+    const [before, after] = [textOf(edit.oldValue), textOf(edit.newValue)]
+    compared += before.length + after.length
+    const removed = (run.removed ?? 0) + removedCharacters(before, after, compared > MAX_COMPARED)
+    return removed > Math.min(MAX_REMOVED, before.length / 2) ? undefined : { ...run, removed }
+  }
+  const writes = edits.map(edit => ({ edit, run: goesOnWith(edit) }))
   await tx
     .insert(assessmentEdits)
-    .values(edits.map((edit) => {
-      const run = empties(edit) ? undefined : runs.get(edit.fieldId)
-      return { ...edit, id: run?.editedBy === edit.editedBy ? run.id : undefined, assessmentVersionId: versionId }
-    }))
-    .onConflictDoUpdate({ target: assessmentEdits.id, set: { newValue: sql`excluded.new_value` } })
+    .values(writes.map(({ edit, run }) => ({
+      ...edit,
+      id: run?.id,
+      assessmentVersionId: versionId,
+      continuedAt: takesCompany(edit) ? WRITTEN_AT : null,
+      removedSinceJoined: run?.removed,
+    })))
+    .onConflictDoUpdate({
+      target: assessmentEdits.id,
+      set: {
+        newValue: sql`excluded.new_value`,
+        // A row that nobody else can go on in stays that way.
+        continuedAt: sql`case when ${assessmentEdits.continuedAt} is not null then excluded.continued_at end`,
+        removedSinceJoined: sql`excluded.removed_since_joined`,
+      },
+    })
+
+  const joined = writes.flatMap(({ edit, run }) =>
+    run && run.editedBy !== edit.editedBy ? [{ assessmentEditId: run.id, userId: edit.editedBy, joinedAt: WRITTEN_AT }] : [])
+  if (joined.length > 0) await tx.insert(assessmentEditAuthors).values(joined).onConflictDoNothing()
 }
 
 // The rows of the version that an edit of this save may go on with, by field.
@@ -60,6 +147,8 @@ async function openRuns(tx: Transaction, versionId: string, edits: EditRecord[])
       id: assessmentEdits.id,
       fieldId: assessmentEdits.fieldId,
       editedBy: assessmentEdits.editedBy,
+      continuedAt: assessmentEdits.continuedAt,
+      removed: assessmentEdits.removedSinceJoined,
       // Both windows take in the rows of the same time, which are those of the
       // same save.
       ofFieldSince: sql<number>`count(*) over (partition by ${assessmentEdits.fieldId} order by ${assessmentEdits.editedAt} desc)`.as('of_field_since'),
@@ -72,7 +161,13 @@ async function openRuns(tx: Transaction, versionId: string, edits: EditRecord[])
     .as('of_version')
 
   const open = await tx
-    .select({ id: rows.id, fieldId: rows.fieldId, editedBy: rows.editedBy })
+    .select({
+      id: rows.id,
+      fieldId: rows.fieldId,
+      editedBy: rows.editedBy,
+      removed: rows.removed,
+      open: sql<boolean>`coalesce(${rows.continuedAt} >= ${WRITTEN_AT} - make_interval(secs => ${TOGETHER_SECONDS}), false)`,
+    })
     .from(rows)
     .where(sql`${rows.ofFieldSince} = 1 and not ${rows.ended}`)
   return new Map(open.map(row => [row.fieldId, row]))

@@ -24,6 +24,7 @@ export async function runMigrations(databaseUrl: string): Promise<void> {
 // but CASCADE handles that. Single TRUNCATE with CASCADE is fastest.
 const TABLES = [
   'comments',
+  'assessment_edit_authors',
   'assessment_edits',
   'assessment_versions',
   'assessment_documents',

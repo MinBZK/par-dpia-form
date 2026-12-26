@@ -4,7 +4,7 @@
 import { and, desc, eq, sql } from 'drizzle-orm'
 import type { FastifyBaseLogger } from 'fastify'
 import type { db } from '../db/connection.js'
-import { assessmentEdits, assessmentInstances, assessmentVersions } from '../db/schema.js'
+import { assessmentInstances, assessmentVersions } from '../db/schema.js'
 import { assessmentColumns } from './assessmentColumns.js'
 import { canonicalJson } from './canonicalJson.js'
 import { diffStates, type EditRecord } from './diffStates.js'
@@ -231,11 +231,7 @@ export async function storeContent(
     changeDescription,
   }).returning()
 
-  if (edits.length > 0) {
-    await tx.insert(assessmentEdits).values(
-      edits.map(edit => ({ ...edit, assessmentVersionId: versionRow.id })),
-    )
-  }
+  await writeEdits(tx, versionRow.id, edits)
 
   return { ...saved, latestVersion: versionRow.version }
 }

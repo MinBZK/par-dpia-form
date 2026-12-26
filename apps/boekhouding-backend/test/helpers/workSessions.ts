@@ -15,6 +15,9 @@ export type Shape = {
   plainOrRows: string[]
   // Whether the editor makes states of this shape.
   fromTheEditor: boolean
+  // Whether everyone types in the same answer, with pauses in between. No
+  // character comes twice in the texts of such a session.
+  together?: boolean
 }
 
 export const SHAPES: Record<string, Shape> = {
@@ -44,6 +47,17 @@ export const SHAPES: Record<string, Shape> = {
     plainOrRows: ['2.1'],
     fromTheEditor: false,
   },
+  // Open questions, on their own and in rows, and beside them 0.1, 10.1.1.1
+  // and the sections, which are none.
+  'a form that people type in together': {
+    plain: ['0.1', '2.3', '3.2'],
+    groups: { '5.1': ['5.1.1'], '10.1': [], '10.1.1': ['10.1.1.1', '10.1.1.5'] },
+    loose: [],
+    parentOf: { '10.1.1': '10.1' },
+    plainOrRows: [],
+    fromTheEditor: true,
+    together: true,
+  },
 }
 
 export const URNS = ['urn:nl:dpia:3.0', 'urn:nl:dpia:3.1']
@@ -52,6 +66,8 @@ export type Save = {
   by: number
   // Whether it opens a version, which closes the one before it.
   opens: boolean
+  // The seconds since the save before it.
+  after: number
   state: any
 }
 
@@ -68,28 +84,58 @@ export function workSession(shape: Shape, seedStart: number, saves: number, auth
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296
   }
   const pick = <T>(options: T[]): T => options[Math.floor(random() * options.length)]
-  const answer = () => ({ value: pick(['a', 'b', 'c', 'd', '', null]), lastEditedAt: '2026-01-01T00:00:00Z' })
+  const { chance, typing } = shape.together
+    ? { chance: { turn: 0.6, stay: 0.95, clear: 0.08 }, typing: 100 }
+    : { chance: { turn: 0.3, stay: 0.6, clear: 0.15 }, typing: 6 }
+
+  let typed = 0
+  const fresh = (most: number) =>
+    String.fromCharCode(...Array.from({ length: 1 + Math.floor(random() * most) }, () => 0x4e00 + typed++))
+  // One change, or two with more in between than one word.
+  const retyped = (text: string) => {
+    const [from, to] = [random(), random()].map(part => Math.floor(part * (text.length + 1))).sort((a, b) => a - b)
+    return pick([
+      () => text + fresh(20),
+      () => text.slice(0, from) + fresh(10) + text.slice(from),
+      () => fresh(5) + text + fresh(5),
+      () => text.slice(0, from) + text.slice(Math.min(to, from + 20)),
+      () => text.slice(0, from) + fresh(10) + text.slice(Math.min(to, from + 40)),
+      () => (text.length > 40 ? text.slice(3, -3) : text) + fresh(5),
+      () => text.slice(0, from) + text.slice(to),
+      () => text.slice(0, from) + fresh(60) + text.slice(to),
+      // What moves is shorter than what it moves past.
+      () => (from < 12 ? text : text.slice(from, Math.min(to, 2 * from)) + text.slice(0, from) + text.slice(Math.min(to, 2 * from))),
+    ])()
+  }
+  const answer = (before?: { value: string }) => ({
+    value: shape.together ? (before?.value ? retyped(before.value) : fresh(120)) : pick(['a', 'b', 'c', 'd', '', null]),
+    lastEditedAt: '2026-01-01T00:00:00Z',
+  })
 
   // The answer each person last changed: typing goes on in the same one.
   const typesIn = new Map<number, string>()
 
-  const change = (state: any, by: number) => {
+  // The answers that a save already changed are in busy.
+  const change = (state: any, by: number, busy = new Set<string>()) => {
     const { answers, metadata } = state
     const groups = Object.keys(shape.groups)
     const rowsOf = (key: string): any[] => (Array.isArray(answers[key]) ? answers[key] : [])
     const group = pick(groups)
     const rows = rowsOf(group)
     const steps: Array<[number, () => void]> = [
-      [6, () => {
+      [typing, () => {
         const cells: Array<[string, any, string]> = [...shape.plain, ...shape.loose].map(key => [key, answers, key])
         for (const key of groups) {
           for (const row of rowsOf(key)) shape.groups[key].forEach(child => cells.push([`${key} ${row._index} ${child}`, row, child]))
         }
-        const same = cells.find(([place]) => place === typesIn.get(by))
-        const [place, holder, key] = same && random() < 0.6 ? same : pick(cells)
-        typesIn.set(by, place)
-        if (random() < 0.15) delete holder[key]
-        else holder[key] = answer()
+        const typist = shape.together ? 0 : by
+        const free = cells.filter(([place]) => !busy.has(place))
+        const same = free.find(([place]) => place === typesIn.get(typist))
+        const [place, holder, key] = same && random() < chance.stay ? same : pick(free)
+        if (busy.size === 0) typesIn.set(typist, place)
+        if (shape.together) busy.add(place)
+        if (random() < chance.clear) delete holder[key]
+        else holder[key] = answer(holder[key])
       }],
       [2.5, () => {
         const free = [0, 1, 2].filter(index => !rows.some(row => row._index === index))
@@ -139,10 +185,14 @@ export function workSession(shape: Shape, seedStart: number, saves: number, auth
   const made: Save[] = []
   while (made.length < saves) {
     state = clone(state)
-    if (random() < 0.3) by = Math.floor(random() * authors)
-    for (let step = pick([1, 1, 1, 2, 3]); step > 0; step--) change(state, by)
+    if (random() < chance.turn) by = Math.floor(random() * authors)
+    const busy = new Set<string>()
+    for (let step = pick([1, 1, 1, 2, 3]); step > 0; step--) change(state, by, busy)
     state = stored(state)
-    made.push({ by, opens: made.length === 0 || random() < 0.06, state })
+    // Not close to the 60 seconds that count for people who type together: what
+    // a save itself takes is added to it.
+    const after = shape.together ? pick([1, 1, 1, 1, 5, 5, 20, 20, 45, 45, 61, 300]) : 0
+    made.push({ by, opens: made.length === 0 || random() < 0.06, after, state })
   }
   return { start: stored(start), saves: made }
 }

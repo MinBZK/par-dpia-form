@@ -139,14 +139,18 @@ vastgelegd bij de volgende opslag of de volgende export. `running` is een moment
 Tussen het ophalen van de lijst en de volgende opslag kan een grens verstrijken.
 
 **Wie eraan werkte.** De auteurs van een versie zijn degene die haar opende en iedereen
-van wie er een wijziging in staat (`assessment_edits.edited_by`). De versielijst geeft
-hun namen als `authorNames`, met de opener vooraan. `GET /versions/:version/edits` geeft
-per wijziging `editedByName`. De namen komen bij het opvragen uit `users.display_name`
-en worden niet naar de geschiedenis gekopieerd.
+die er een wijziging in begon (`assessment_edits.edited_by`) of in die van een ander
+verderging (`assessment_edit_authors`). De versielijst geeft hun namen als `authorNames`,
+met de opener vooraan en de rest in de volgorde waarin ze erbij kwamen.
+`GET /versions/:version/edits` geeft per wijziging `authors`: het id en de naam van
+iedereen die eraan schreef, ook in die volgorde. `editedBy` en `editedByName` zijn degene
+die haar begon. De namen komen bij het opvragen uit `users.display_name` en worden niet
+naar de geschiedenis gekopieerd.
 
 Schrijven twee leden binnen dezelfde versie na elkaar in hetzelfde veld, dan toont het
-overzicht alleen de waarde van vóór de versie en de laatste waarde. De tussenstap staat
-nog in `assessment_edits`, maar is in het scherm niet te zien en niet terug te zetten.
+overzicht alleen de waarde van vóór de versie en de laatste waarde. Hebben ze elk een
+eigen regel, dan staat de tussenstap nog in `assessment_edits`. In het scherm is die niet
+te zien en niet terug te zetten.
 
 **Eén regel per bewerking.** Typt iemand door in één veld, dan is dat één regel in
 `assessment_edits`, hoe vaak de editor tussendoor ook opslaat. `old_value` is de waarde
@@ -154,7 +158,7 @@ van vóór het typen, `new_value` de laatste waarde en `edited_at` het moment wa
 typen begon. Elke volgende opslag vervangt alleen `new_value`. Na elk van deze momenten
 krijgt de volgende wijziging een eigen regel:
 
-- Een ander wijzigt hetzelfde veld.
+- Een ander wijzigt hetzelfde veld, tenzij ze samen typen (zie hieronder).
 - Er komt een rij bij, of er gaat er een weg of verhuist er een, in welke groep en door
   wie dan ook. De eerste rij van een groep heeft geen eigen regel en telt niet mee, net
   als een vraag die van een antwoord in rijen verandert of andersom.
@@ -162,9 +166,47 @@ krijgt de volgende wijziging een eigen regel:
 - Er begint een nieuwe versie. Een herstel opent er altijd een.
 
 Maakt iemand een antwoord leeg, dan is dat altijd een eigen regel, met in `old_value` wat
-er stond. Een tekst die in dezelfde versie is getypt en weggehaald, blijft zo in de
-geschiedenis. Wat niet bewaard blijft, zijn de waarden tussen het begin en het eind van
-één bewerking.
+er stond. Een antwoord met alleen spaties of regeleinden telt hier als leeg. Een tekst die
+in dezelfde versie is getypt en weggehaald, blijft zo in de geschiedenis. Wat niet bewaard
+blijft, zijn de waarden tussen het begin en het eind van één bewerking.
+
+**Samen typen is één regel.** Wijzigt een ander een antwoord op een open vraag binnen 60
+seconden na de laatste wijziging, dan gaat die verder in dezelfde regel.
+`assessment_edit_authors` krijgt dan een rij met wie erbij kwam en wanneer. `edited_by`,
+`edited_at` en `old_value` blijven die van het begin. Dit geldt:
+
+- alleen voor open tekst. Welke vragen dat zijn, staat in `src/documents/textTasks.ts`.
+  Bij elk ander antwoord en bij een voltooide sectie houdt ieder een eigen regel.
+- niet voor een regel die begon met het leegmaken van een antwoord. Die houdt één auteur,
+  ook als die persoon er daarna in doortypt. Zo blijft te zien wie het leegmaakte.
+
+Een regel van meerdere mensen eindigt na 60 seconden zonder wijziging, voor iedereen. Wie
+daarna verder typt, krijgt een eigen regel. Zolang elke wijziging binnen een minuut op de
+vorige volgt, van wie die ook is, noemt de regel iedereen die erin schreef. Een collega die
+één komma zette, staat dus ook bij wat een ander daarna aan één stuk door typt. Een regel
+van één persoon kent de grens van 60 seconden niet.
+
+Uit een regel van meerdere mensen kan maar een klein stuk tekst verdwijnen zonder dat het
+in de geschiedenis staat: hooguit 50 tekens, en nooit meer dan de helft van de tekst van
+vóór de wijziging. Gaat een wijziging daar overheen, dan krijgt die een eigen regel, met in
+`old_value` de tekst van ervoor en in `edited_by` wie hem deed. Een ander kan daar weer in
+verder. Maakt een collega van "Nee" dus "Ja", dan is dat een eigen regel. Een paar woorden
+uit een langere tekst kunnen wel verdwijnen. Zo wordt er geteld:
+
+- `removed_since_joined` houdt de stand bij over alle opslagen. Ook wie een alinea teken
+  voor teken weghaalt, komt dus over de grens.
+- De telling begint bij de eerste wijziging van wie erbij komt, en die telt mee. Wat
+  iemand daarvoor uit een regel van alleen zichzelf haalde, telt niet.
+- Wat blijft staan, telt alleen als dat in dezelfde volgorde is. Tekst verplaatsen is dus
+  ook weghalen.
+- `removedCharacters` in `src/utils/removedCharacters.ts` telt soms te veel en nooit te
+  weinig. Het telt bijvoorbeeld ook wat tussen twee wijzigingen in dezelfde opslag blijft
+  staan, als dat minder dan 12 tekens is of vaker in de tekst voorkomt. Dat kost hooguit
+  een regel extra.
+
+`continued_at` is de laatste wijziging in een regel waarin een ander verder kan, en is
+leeg bij elke andere regel. PostgreSQL schrijft dat tijdstip terwijl het assessment
+vergrendeld is, en meet de 60 seconden er ook zelf tegen.
 
 Het naspelen zet de laatste waarde op het moment waarop de bewerking begon. Daarom mag er
 niets tussen liggen dat bepaalt waar een antwoord terechtkomt of dat het blijft staan. De
@@ -173,9 +215,16 @@ regel meer, en er hoeft niet te worden uitgezocht welke groepen elkaar raken.
 `writeEdits` in `src/utils/writeEdits.ts` past dit toe, terwijl de opslag het assessment
 vergrendeld houdt.
 
-Bestaande regels voegt de server niet samen, en een pod van de vorige release schrijft
-tijdens een uitrol nog een regel per opslag. Een geschiedenis waarin beide soorten door
-elkaar staan, bouwt dezelfde inhoud op.
+Bestaande regels voegt de server niet samen. Tijdens een uitrol schrijft een pod van een
+eerdere release zijn eigen regels, zonder `continued_at`. In zo'n regel gaat een ander niet
+verder. Een geschiedenis waarin beide soorten door elkaar staan, bouwt dezelfde inhoud op,
+met dezelfde hash en dezelfde namen.
+
+Komt de uitrol van een release die al één regel per bewerking schrijft, maar nog niet een
+van meerdere mensen, dan geldt er iets extra's. Zo'n pod gaat verder in elke regel die zijn
+gebruiker begon, ook als er inmiddels een collega in schreef, en telt niet wat er
+verdwijnt. Tijdens die uitrol kan een tekst van een collega dus uit de geschiedenis
+wegblijven. Een nog eerdere release schrijft een regel per opslag en heeft dit niet.
 
 **Wie het laatst wijzigde.** `assessment_instances.last_modified_by` wordt gezet in
 dezelfde `UPDATE` die de revisieteller ophoogt. `/sync` leidt daar `lastModifiedBySelf`

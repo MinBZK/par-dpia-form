@@ -54,6 +54,7 @@ describe('API docs exposure', () => {
 
     expect(spec.paths['/api/v1/assessments/{assessmentId}/versions'].get.description).toContain('`authorNames`')
     expect(spec.paths['/api/v1/assessments/{assessmentId}/versions/{version}/edits'].get.description).toContain('`editedByName`')
+    expect(spec.paths['/api/v1/assessments/{assessmentId}/versions/{version}/edits'].get.description).toContain('`authors`')
     expect(sync.properties.lastModifiedBySelf.description).toContain('last save that changed content')
     expect(Object.keys(sync.properties).sort()).toEqual(['commentCount', 'lastModifiedBySelf', 'latestVersion', 'updatedAt', 'version'])
   })
