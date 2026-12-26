@@ -63,7 +63,8 @@ build) staan kort onder "Onder de motorkap".
   elk gewijzigd antwoord wie het wijzigde. Werk je met meerdere mensen in
   dezelfde versie aan hetzelfde antwoord, dan zie je in de geschiedenis het
   antwoord van vóór die versie en het laatste antwoord. Wat er tussendoor
-  stond, zie je niet.
+  stond, zie je niet. Typen jullie samen aan één tekst, met hooguit een minuut
+  ertussen, dan zie je daar ook niet wie welk deel schreef.
 * Je ziet tijdens het invullen of je antwoorden zijn opgeslagen. Boven de
   vragen staat een regel met de opslagstatus. In de samenwerkomgeving staat
   er "Opgeslagen", met het tijdstip erbij zodra er sinds het openen iets is
@@ -309,8 +310,12 @@ build) staan kort onder "Onder de motorkap".
   (standaard 15) en `VERSION_MAX_MINUTES` (standaard 60). De database meet die
   tijd zelf, zodat een afwijkende klok op de server geen invloed heeft.
 * Typ je door in één veld, dan legt de server dat vast als één wijziging in
-  plaats van één per automatische opslag. Haal je een antwoord weg, dan blijft
-  vastgelegd wat er stond. De versiegeschiedenis toont hetzelfde als eerst.
+  plaats van één per automatische opslag. Typen meerdere mensen samen aan één
+  tekst, dan is dat ook één wijziging, met al hun namen. Haal je een antwoord
+  weg, dan blijft vastgelegd wat er stond. Dat geldt ook als iemand een flink
+  deel weghaalt uit een tekst waaraan jullie samen typen, of een kort antwoord
+  van een ander in één keer vervangt. De versiegeschiedenis toont dezelfde
+  antwoorden als eerst, nu met alle namen erbij.
 * Een controle in CI zorgt dat de knoppen van een dialoog zichtbaar blijven.
 * De tests en builds in CI draaien nu op dezelfde Node-versie (26) als
   productie. Een controle voorkomt dat die twee weer uit elkaar lopen.
