@@ -21,6 +21,7 @@ import { exportToJson } from '../utils/jsonExport'
 import { exportToMarkdown } from '../utils/markdownExport'
 import { exportToPdf } from '../utils/pdfExport'
 import { rebuildRepeatableInstances } from '../utils/applyState'
+import { namespaceFromUrn } from '../utils/importDetect'
 import { PERSISTENCE_KEY } from '../persistence'
 import { CONTENT_READONLY_KEY, HEADING_LEVEL_KEY } from '../injectionKeys'
 import * as t from 'io-ts'
@@ -222,11 +223,15 @@ const handleExport = async (format: 'pdf' | 'json' | 'markdown') => {
 
 const handleStart = (fileData?: AssessmentState) => {
   if (fileData) {
-    // Apply state for all namespaces
-    persistence.applyAppState(fileData)
+    // A pre-scan does not answer the DPIA: the questions of the DPIA refer to it.
+    const state: AssessmentState =
+      props.namespace === FormType.DPIA && namespaceFromUrn(fileData.metadata.urn) === FormType.PRE_SCAN
+        ? { metadata: { createdAt: fileData.metadata.createdAt }, answers: {}, _prescanAnswers: fileData.answers }
+        : fileData
+    persistence.applyAppState(state)
 
     // Rebuild repeatable instances from answer keys/grouped arrays and sync dependencies
-    rebuildRepeatableInstances(taskStore, answerStore, fileData.answers)
+    rebuildRepeatableInstances(taskStore, answerStore, state.answers)
     syncInstances.value()
   }
   // Start the form regardless
