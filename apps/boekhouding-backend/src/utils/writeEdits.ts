@@ -20,6 +20,9 @@ type Run = {
 // The edits that can run on. Every other type adds, removes or moves a row.
 const RUNNING_TYPES = ['answer_change', 'section_complete']
 
+// Within the number of values that one statement takes.
+const ROWS_PER_STATEMENT = 5_000
+
 // Two people type together when no more than this lies between their changes.
 const TOGETHER_SECONDS = 60
 
@@ -113,29 +116,32 @@ export async function writeEdits(tx: Transaction, versionId: string, edits: Edit
   const writes = edits.map(edit => ({ edit, run: goesOnWith(edit) }))
   const time = await timeAfter(tx, versionId)
   const editedAt = sql`${time}::timestamptz`
-  await tx
-    .insert(assessmentEdits)
-    .values(writes.map(({ edit, run }) => ({
-      ...edit,
-      id: run?.id,
-      assessmentVersionId: versionId,
-      editedAt,
-      continuedAt: takesCompany(edit) ? WRITTEN_AT : null,
-      removedSinceJoined: run?.removed,
-    })))
-    .onConflictDoUpdate({
-      target: assessmentEdits.id,
-      set: {
-        newValue: sql`excluded.new_value`,
-        // A row that nobody else can go on in stays that way.
-        continuedAt: sql`case when ${assessmentEdits.continuedAt} is not null then excluded.continued_at end`,
-        removedSinceJoined: sql`excluded.removed_since_joined`,
-      },
-    })
+  for (let from = 0; from < writes.length; from += ROWS_PER_STATEMENT) {
+    const block = writes.slice(from, from + ROWS_PER_STATEMENT)
+    await tx
+      .insert(assessmentEdits)
+      .values(block.map(({ edit, run }) => ({
+        ...edit,
+        id: run?.id,
+        assessmentVersionId: versionId,
+        editedAt,
+        continuedAt: takesCompany(edit) ? WRITTEN_AT : null,
+        removedSinceJoined: run?.removed,
+      })))
+      .onConflictDoUpdate({
+        target: assessmentEdits.id,
+        set: {
+          newValue: sql`excluded.new_value`,
+          // A row that nobody else can go on in stays that way.
+          continuedAt: sql`case when ${assessmentEdits.continuedAt} is not null then excluded.continued_at end`,
+          removedSinceJoined: sql`excluded.removed_since_joined`,
+        },
+      })
 
-  const joined = writes.flatMap(({ edit, run }) =>
-    run && run.editedBy !== edit.editedBy ? [{ assessmentEditId: run.id, userId: edit.editedBy, joinedAt: editedAt }] : [])
-  if (joined.length > 0) await tx.insert(assessmentEditAuthors).values(joined).onConflictDoNothing()
+    const joined = block.flatMap(({ edit, run }) =>
+      run && run.editedBy !== edit.editedBy ? [{ assessmentEditId: run.id, userId: edit.editedBy, joinedAt: editedAt }] : [])
+    if (joined.length > 0) await tx.insert(assessmentEditAuthors).values(joined).onConflictDoNothing()
+  }
   return time
 }
 

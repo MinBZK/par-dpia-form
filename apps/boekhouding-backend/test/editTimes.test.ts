@@ -1,9 +1,9 @@
 // The time of an edit says when it was stored, so that a rebuild replays the
 // edits of a version in the order in which they were.
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
-import { asc, eq, sql } from 'drizzle-orm'
+import { asc, count, eq, sql } from 'drizzle-orm'
 import { db } from '../src/db/connection.js'
-import { assessmentEdits, assessmentInstances, assessmentVersions } from '../src/db/schema.js'
+import { assessmentEditAuthors, assessmentEdits, assessmentInstances, assessmentVersions } from '../src/db/schema.js'
 import { compareContent, lockRevision, storeContent } from '../src/utils/contentWrite.js'
 import { rebuildState } from '../src/utils/rebuildState.js'
 import { editAuthors, versionAuthorNames } from '../src/utils/versionAuthors.js'
@@ -60,6 +60,20 @@ async function expectInOrder(values: string[]) {
   expect(new Set(edits.map(({ at }) => at)).size).toBe(values.length)
   expect(versionHash(await rebuildState(assessmentId, 2))).toBe(versionHash(stateOf({ '0.1': answer(values.at(-1)) })))
 }
+
+it('the edits of a save have one time, also when it has a lot of them', async () => {
+  const state = (value: string) => stateOf({
+    '2.1': Array.from({ length: 4_000 }, (_, _index) => ({ _index, ...Object.fromEntries([1, 2, 3, 4].map(n => [`2.1.${n}`, answer(value)])) })),
+  })
+  await db.update(assessmentInstances).set({ cachedState: state('eerst') })
+  await db.transaction(async (tx) => {
+    const write = { assessmentId, userId: sam.id, revision: 1 }
+    await storeContent(tx, write, compareContent(state('eerst'), state('dan'), { ...write, bytes: NaN, log }))
+  })
+  const edits = await editsOf(2)
+  expect(edits).toHaveLength(16_000)
+  expect(new Set(edits.map(({ at }) => at)).size).toBe(1)
+})
 
 describe('the edits of a version have the order in which they were stored', () => {
   it('when one transaction stores the work of several people', async () => {
@@ -124,6 +138,26 @@ describe('people who type in one text', () => {
       await store(tx, sam, 'Wij leggen vast wie er belt', TEXT)
     })
     expect(await together()).toEqual([{ value: 'Wij leggen vast wie er belt', names: ['Sam', 'Noor'], joinedLater: true, ofVersion: ['Sam', 'Noor'] }])
+  })
+
+  it('are both named in every row of a save with a lot of them', async () => {
+    const rows = 22_000
+    const state = (value: string) => stateOf({ '5.1': Array.from({ length: rows }, (_, _index) => ({ _index, '5.1.1': answer(value) })) })
+    const values = ['Wij leggen', 'Wij leggen vast', 'Wij leggen vast wie']
+    await db.update(assessmentInstances).set({ cachedState: state(values[0]) })
+    await db.transaction(async (tx) => {
+      for (const [n, { id: userId }] of [sam, noor].entries()) {
+        const change = compareContent(state(values[n]), state(values[n + 1]), { assessmentId, userId, bytes: NaN, log })
+        await storeContent(tx, { assessmentId, userId, revision: n + 1 }, change)
+      }
+    })
+    const held = await db
+      .select({ value: sql`${assessmentEdits.newValue} ->> 'value'`, began: assessmentEdits.editedBy, joined: assessmentEditAuthors.userId, count: count() })
+      .from(assessmentEdits)
+      .leftJoin(assessmentEditAuthors, eq(assessmentEditAuthors.assessmentEditId, assessmentEdits.id))
+      .where(eq(assessmentEdits.editType, 'answer_change'))
+      .groupBy(sql`1`, assessmentEdits.editedBy, assessmentEditAuthors.userId)
+    expect(held).toEqual([{ value: values[2], began: sam.id, joined: noor.id, count: rows }])
   })
 
   // Noor comes first by name, so her place shows that her time is the later one.
