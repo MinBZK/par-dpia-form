@@ -16,6 +16,7 @@ import { users } from '../db/schema.js'
 import { findAssessmentAccess } from '../middleware/assessmentAccess.js'
 import { verifyAccessToken } from '../middleware/auth.js'
 import type { ProjectRole } from '../middleware/projectAccess.js'
+import { failureKind } from './failureKind.js'
 import { createRateCounter } from './limits.js'
 import {
   createPresenceRegistry,
@@ -193,21 +194,6 @@ interface LiveContext {
 // Hocuspocus hands this to every hook. It carries nothing of the upgrade
 // request, so no hook can come to trust a header.
 const HOCUSPOCUS_REQUEST = new Request(`http://localhost${LIVE_PATH}`)
-
-// The error itself never goes to the log: a failed query (DrizzleQueryError)
-// repeats its parameters, here the token subject, in its message, its stack
-// and its own fields, and the database error under it can quote a value too.
-// Class names and a code say what kind of failure it was.
-function failureKind(err: unknown) {
-  if (!(err instanceof Error)) return { error: typeof err }
-  const cause = err.cause instanceof Error ? err.cause : undefined
-  const { code } = (cause ?? err) as { code?: unknown }
-  return {
-    error: err.constructor.name,
-    cause: cause?.constructor.name,
-    code: typeof code === 'string' ? code : undefined,
-  }
-}
 
 // Every Hocuspocus frame starts with the document it is for and its type.
 function readHeader(frame: Uint8Array): { name: string; type: number; rest: HocuspocusFrame } | undefined {
