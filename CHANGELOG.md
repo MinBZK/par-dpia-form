@@ -232,6 +232,9 @@ build) staan kort onder "Onder de motorkap".
   De backend heeft het pakket nu aan boord, gebruikt er de grenzen voor sleutels
   en rijnummers van en kan zo'n document per assessment bijhouden. Dat laatste
   staat standaard uit (`DOCUMENTS_ENABLED`) en verandert niets aan het invullen.
+* `packages/assessment-sync` kan nu bijhouden wat iemand in een open tekstveld
+  typt, ook als een collega tegelijk in hetzelfde veld typt. De formulieren
+  gebruiken dit nog niet.
 
 ## [2026.12.18]
 

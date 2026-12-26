@@ -24,8 +24,11 @@ Wel:
 - een nieuwe state over een bestaand document leggen met zo min mogelijk
   schrijfacties (`applyStateToDoc`), voor een REST-write of een herstelde
   versie terwijl anderen verbonden zijn
-- losse velden schrijven (`setValue`, `setText`, `removeAnswer`,
-  `addInstance`, `removeInstance`, `setCompleted`)
+- losse velden schrijven (`setValue`, `setText`, `removeAnswer`, `addInstance`,
+  `removeInstance`, `setCompleted`)
+- een invoerveld en een tekst gelijk houden terwijl anderen erin typen
+  (`typeInText`, `changesForEditor`), zie
+  [Wat iemand in het invoerveld typt](#wat-iemand-in-het-invoerveld-typt)
 - zeggen welke adressen een transactie raakte (`changesOf`)
 - zeggen of een document zich aan de indeling houdt (`checkDoc`) en welke
   antwoorden zonder rij zijn achtergebleven (`orphansOf`)
@@ -260,13 +263,108 @@ Drie dingen om te weten:
   terug wat het nog niet liet zien (S14 hieronder). Zie
   [Wat de koppeling met het formulier moet regelen](#wat-de-koppeling-met-het-formulier-moet-regelen).
 - **Eén vervangen stuk.** Een wijziging op drie plekken tegelijk vervangt alles
-  tussen de eerste en de laatste plek (S10). Dat is een grens van `diffText`,
-  niet van de indeling: een fijner verschil in het werk aan het invoerveld
-  haalt haar weg.
+  tussen de eerste en de laatste plek (S10). Voor een invoerveld is er een
+  fijner verschil, zie hieronder.
 - **Surrogaatparen blijven heel, emoji niet altijd.** Geen wijziging begint of
   eindigt midden in een surrogaatpaar. Een emoji uit meerdere codepunten (een
   gezin, een huidskleur) kan wel in tweeën gaan, en twee mensen die er
   tegelijk aan zitten kunnen er dus een ander teken van maken.
+
+### Wat iemand in het invoerveld typt
+
+Een invoerveld meldt na een toetsaanslag de hele tekst. Een `setText` daarmee
+draait terug wat een collega intussen schreef. Daarom gaat een bewerking per
+positie:
+
+```ts
+let raw = rawText(doc, adres)                              // wat er is opgeslagen
+veld.value = viewOf(raw)                                   // wat het veld toont
+
+// iemand typte: de waarde en de cursor van het veld
+doc.transact(() => typeInText(doc, adres, waarde, veld.getSelection().end), veld)
+
+// de tekst veranderde, door een collega of door dit veld zelf
+answerText(doc, adres).observe((event, transaction) => {
+  const nu = rawText(doc, adres)
+  if (transaction.origin !== veld) veld.applyChanges(changesForEditor(raw, nu, event.delta))
+  raw = nu
+})
+```
+
+`typeInText` vergelijkt met wat er op dat moment in het document staat, dus er
+is geen oude tekst om te bewaren. De cursor is het einde van de selectie, ook
+als er iets geselecteerd staat.
+
+Een antwoord dat als waarde is bewaard, geeft geen event van een `Y.Text`. Wie
+alleen naar `answerText` luistert, mist daar elke wijziging. Kijk dan met
+`changesOf` of het adres is geraakt en geef `changesForEditor` een lege delta
+(`[]`): het vergelijkt dan zelf.
+
+**Het veld toont een weergave van de tekst.** `nldd-text-editor` maakt van
+`\r\n` en `\r` een `\n` en haalt U+2060 weg. De opgeslagen tekst houdt wat ze
+had, want een antwoord openen mag niets schrijven. `viewOf` geeft de weergave.
+Typen verandert alleen wat er getypt is. Er is één uitzondering. Komt een
+nieuwe `\n` direct achter een losse `\r` te staan, dan zouden die twee samen
+één regeleinde worden. De tekst wordt dan opgeslagen zoals het veld haar toont.
+
+Een halve emoji kan een veld wel tonen, maar het document niet bewaren: die
+wordt een vervangteken. Wijkt `viewOf(rawText(doc, adres))` na het schrijven af
+van de waarde van het veld, geef het veld dan het verschil terug
+(`changesForEditor(waarde, rawText(doc, adres), [])`).
+
+**Wat er als wijziging telt.** Van een hele tekst is niet altijd te zien wat
+iemand erin deed. Dit zijn de regels:
+
+- Eén stuk erbij of eraf bij de cursor is precies dat. Tussen gelijke tekens
+  (lege regels, "aa") zegt de cursor waar het was. Met `setText` komt wat een
+  collega ertussen typt soms aan de verkeerde kant terecht (S19).
+- Al het andere gaat per woord. Cijfers en leestekens tellen los. Een nieuw
+  woord dat letters deelt met het oude, is een nieuw woord. Het blijft dus heel
+  als een collega het oude weghaalt (S23).
+- Blijft er tussen twee wijzigingen een stukje staan dat niet langer is dan die
+  wijzigingen zelf, dan hoort het erbij. "Nee, dat is niet nodig" over "Ja, want
+  de wet eist het" is één wijziging, ook al staan er in allebei een komma en
+  spaties.
+- Een nieuw punt in een genummerde lijst verandert de nummers en laat de punten
+  staan (S18, S21, S22), ook met lege regels ertussen. Tekens om regels of
+  woorden heen (een lijst maken, vet) laten staan wat ertussen staat (S10).
+
+Waar het mis kan gaan:
+
+- **Dezelfde woorden in de oude en de nieuwe tekst.** Plakt iemand "De termijn is
+  vijf jaar." over "De grondslag is een wet.", dan telt "De" als blijven staan.
+  Haalt een collega tegelijk de oude zin weg, dan gaat dat woord mee. Hetzelfde
+  geldt voor de punt achter een zin, en voor een stuk midden in de zin dat langer
+  is dan de wijziging ernaast. Over "Wij bewaren gegevens niet langer dan nodig."
+  komt "Het team bewaart dossiers niet langer dan vijf jaar." Haalt een collega de
+  oude zin weg, dan staat er "Het team bewaart dossiers vijf jaar".
+- **Een woord dat het oude bevat, of begint en eindigt als het oude.** "burgers"
+  plakken over "burger" is niet te onderscheiden van een "s" typen, en "heeft"
+  over "het" niet van "ef" typen in "het".
+- **Hetzelfde punt meermaals in een lijst.** Dan is niet te zien welk punt nieuw
+  is, en kan het typwerk van een collega bij het buurpunt terechtkomen.
+- **Een zeer grote wijziging.** Het vergelijken heeft een grens van drie miljoen
+  stappen voor alles samen (`MAX_DIFF_STEPS` in `src/diff.ts`), genoeg voor
+  enkele honderden andere woorden. Is de hele wijziging te veel, dan gaat het
+  eerst per regel en dan per woord binnen de regels die verschillen. Is een regel
+  dan nog te veel, dan is die als geheel één wijziging. Verbeterde een collega
+  tegelijk een woord in die regel, dan staat het oude woord er weer en zijn
+  verbetering los ervoor of erachter. Andere regels merken er niets van. Eén stuk
+  erbij of eraf heeft geen grens, dus een lange tekst plakken gaat goed. In een
+  genummerde lijst verandert dat ook de nummers. Daar gaat het goed tot enkele
+  honderden punten, hoe lang die ook zijn.
+- **Een accent of teken in opbouw.** Voegt een collega iets toe binnen twee
+  tekens van de plek waar iemand net een accent (´ en dan e) of een teken van
+  een andere taal samenstelt, dan kan het losse accent blijven staan. Dat zit in
+  het veld en de browser, niet in dit pakket.
+
+**`rebaseText(basis, mijn, hun)`** voegt twee teksten samen die uit dezelfde
+basis komen, als het document dat dat kon er niet meer is. Het vergelijkt met
+dezelfde regels, zonder cursor. Elk woord dat een van beiden toevoegde, staat
+heel in het resultaat. Een woord van de basis is alleen weg als een van beiden
+het weghaalde. Staat dezelfde nieuwe tekst al in allebei, dan staat ze er daarna
+dubbel, tenzij de twee helemaal gelijk zijn. Dat geldt ook voor een woord van de
+basis tussen twee woorden die allebei vervingen.
 
 ## Wat niet in het document staat
 
@@ -341,6 +439,7 @@ stateFromDoc(doc, { previous?, urn?, stamp? }?): AssessmentState
 // losse velden, elk geeft false als het document al zo was
 setValue(doc, adres, waarde): boolean                      // zet ook de marker van de rij
 setText(doc, adres, tekst): boolean                        // idem
+typeInText(doc, adres, waarde, cursor): boolean            // idem, wat een invoerveld toont na een bewerking
 removeAnswer(doc, adres): boolean
 addInstance(doc, groep, index): boolean
 removeInstance(doc, groep, index): boolean
@@ -348,7 +447,8 @@ setCompleted(doc, taakId, voltooid): boolean
 
 // lezen
 readAnswer(doc, adres): { kind: 'text' | 'value', value } | { kind: 'raw', raw } | undefined
-answerText(doc, adres): Y.Text                             // om een invoerveld aan te koppelen
+answerText(doc, adres): Y.Text                             // geeft geen event voor een antwoord dat een waarde is
+rawText(doc, adres): string                                // de tekst zoals ze is opgeslagen
 changesOf(transaction): { answers, instances, completed, meta, prescan, foreign }
 checkDoc(doc, urn?): { kind, where }[]                     // met urn: ook een andere urn is een probleem
 orphansOf(doc): string[]
@@ -362,6 +462,11 @@ taskIdOf(adres): string
 MAX_KEY_LENGTH, MAX_INDEX_DIGITS                           // 128 en 6
 
 diffText(oud, nieuw): { from, to, insert }[]
+
+// tussen een invoerveld en een tekst
+viewOf(tekst): string                                      // wat het veld toont
+changesForEditor(voor, na, delta): { from, to, insert }[]  // voor applyChanges van het veld
+rebaseText(basis, mijn, hun): string
 ```
 
 Fouten:
@@ -584,12 +689,12 @@ geheugen van een tweede document, en na een weigering het opnieuw laden ervan
 Ook dit is nog niet gebouwd. De regels volgen uit wat de tests laten zien.
 
 1. **Eerst binnenkomende wijzigingen tonen, dan pas een eigen wijziging
-   schrijven.** `setText` maakt de tekst gelijk aan wat het krijgt. Staat in
-   het document "A B C", toont het invoerveld nog "A C" en typt iemand "!",
-   dan wordt het "A C!" en is de "B" van de collega weg (S14). Een schrijfactie
-   op positie, die dat niet heeft, komt met het werk aan het invoerveld.
-2. **Rijen zoals het formulier ze toont.** `setValue` en `setText` zetten de
-   marker voor een veld onder een rij zelf. Wie rechtstreeks in
+   schrijven.** Een invoerveld toont op elk moment `viewOf(rawText(doc, adres))`.
+   Loopt het veld achter, dan haalt `typeInText` weg wat het veld nog niet liet
+   zien: staat in het document "A B C", toont het veld nog "A C" en typt iemand
+   "!", dan wordt het "A C!" en is de "B" van de collega weg (S14).
+2. **Rijen zoals het formulier ze toont.** `setValue`, `setText` en `typeInText`
+   zetten de marker voor een veld onder een rij zelf. Wie rechtstreeks in
    `answerText(doc, adres)` schrijft, gaat langs de schrijvers heen en roept
    dus eerst `addInstance` aan.
 3. **Een herhaalbare vraag zonder deelvragen** (`7.1`) krijgt haar markers
@@ -616,8 +721,10 @@ de hoogste client-id.
 | S14 | Het invoerveld van Anna heeft een wijziging van Bram nog niet getoond en schrijft met `setText` | Brams wijziging is teruggedraaid: "A C!" in plaats van "A B C!" |
 | S10 | Anna maakt van drie regels een lijst (een wijziging op drie plekken). Bram typt tegelijk " en postcode" achter de tweede regel | " en postcode- Naam\n- Adres\n- Telefoon": Brams woorden blijven, maar staan vooraan. Haalt Bram tegelijk een regel weg, dan staat die er weer |
 
-S14 en S10 horen bij het werk aan het invoerveld: zie
-[`setText` en `diffText`](#settext-en-difftext). S13 is "wie het laatst
+S14 en S10 gelden voor `setText`. Een invoerveld dat bij is en met `typeInText`
+schrijft, heeft ze niet: zie
+[Wat iemand in het invoerveld typt](#wat-iemand-in-het-invoerveld-typt) en S10
+en S18 onder [Wat goed gaat](#wat-goed-gaat). S13 is "wie het laatst
 schrijft, wint" waarbij leegmaken ook schrijven is. Het valt hier op omdat
 iemands antwoord verdwijnt zonder dat er iets voor in de plaats komt.
 
@@ -660,6 +767,13 @@ er staat. C lost alleen S4 op en is naast A of B niet nodig.
 | | Twee mensen beginnen tegelijk aan hetzelfde lege antwoord | "Anna typt dit.Bram typt dat." |
 | | Twee mensen typen elk het eerste antwoord in de eerste rij van een groep | Eén rij 0 met beide antwoorden en een marker, geen wezen |
 | S7 | Anna maakt twee woorden vet terwijl Bram er een woord tussen zet of uit haalt | "Dit is een \*\*belangrijk nieuw woord\*\* in de zin." en "Dit is een \*\*woord\*\* in de zin." |
+| S10 | Anna maakt in het invoerveld van drie regels een lijst. Bram typt tegelijk " en postcode" achter de tweede regel | "- Naam\n- Adres en postcode\n- Telefoon" |
+| S18 | Anna zet een nieuw punt in een genummerde lijst, waardoor de nummers erna opschuiven. Bram typt tegelijk in een later punt | "1. een\n2. \n3. twee en meer\n4. drie" |
+| S19 | Anna drukt op Enter achter "A", boven een lege regel. Bram typt tegelijk op die lege regel | "A\n\nx\nB" |
+| S20 | Twee mensen typen in een tekst met Windows-regeleinden | De regeleinden blijven zoals ze waren |
+| S21 | Anna zet een nieuw punt achter "1. een". Bram typt tegelijk "de " vóór "twee" in het punt eronder, of " en meer" achter "een" | "1. een\n2. \n3. de twee\n4. drie" en "1. een en meer\n2. \n3. twee\n4. drie" |
+| S22 | Twee mensen voegen tegelijk een punt toe aan een genummerde lijst | Beide punten staan er: "1. een\n2. \n3. twee\n4. \n4. drie". Een nummer dat allebei veranderden staat er dubbel ("55. vier"). Het veld nummert de lijst goed bij de eerstvolgende bewerking |
+| S23 | Anna plakt een zin over een oude zin. Bram haalt de oude zin tegelijk weg, of vervangt haar ook | Annas woorden blijven heel, en die van Bram ook: "Een betrokkeneburger mag dit." |
 | S2 | Anna verwijdert rij 1 terwijl Bram in de toelichting typt | De rij komt terug met alleen " als zij daarom vragen". `orphansOf` noemt `2.1[1]/2.1.t` |
 | S3 | Anna verwijdert rij 1 terwijl Bram een kort veld wijzigt | De rij komt terug met alleen "Burgers". `orphansOf` noemt het veld |
 | S11 | Anna verwijdert actiepunt 1 (een herhaalbare vraag zonder deelvragen) terwijl Bram erin typt | ", met een aanvulling" blijft als antwoord `1.actiepunten.tekst[1]` zonder rij. Het formulier toont het niet. `orphansOf` noemt het |
@@ -721,7 +835,17 @@ bewaakt deze getallen:
 - dat `applyStateToDoc` alleen schrijft wat verschilt
 - dat replica's op hetzelfde document uitkomen in welke volgorde updates ook
   binnenkomen, en dat de schrijvers geen wees onder een rij achterlaten
-- de uitkomsten S1 tot en met S17
+- de uitkomsten S1 tot en met S23, S21 tot en met S23 voor beide volgordes van
+  de client-id's
+- dat een invoerveld na elke stap de weergave van zijn tekst toont, ook met een
+  collega in dezelfde tekst, en dat openen niets schrijft
+  (`test/textProperties.test.ts`)
+- dat elk woord dat iemand typt heel en één keer in het resultaat staat, ook
+  als een collega tegelijk de tekst eromheen weghaalt of vervangt, en dat
+  `rebaseText` hetzelfde doet (`test/typedWords.test.ts`). De test weet zelf wat
+  er is getypt. Hij laat de gevallen weg die hierboven onder "Waar het mis kan
+  gaan" staan
+- dat het vergelijken onder zijn grens blijft (`test/diffWork.test.ts`)
 - de kosten uit `test/size.test.ts`
 - dat de adressen dezelfde veld-id's geven als de backend en dezelfde patronen
   gebruiken als het schema, en dat geen verschil van `diffStates` buiten de
@@ -763,7 +887,7 @@ bewaakt deze getallen:
   uitvoert bestaat nog niet
 - de regels onder
   [Wat de koppeling met het formulier moet regelen](#wat-de-koppeling-met-het-formulier-moet-regelen),
-  en een invoerveld koppelen via `answerText` en `setText`
+  en een echt invoerveld koppelen. De tests gebruiken een nagemaakt veld
 - het pakket gebruiken vanuit de frontends
 - het gedrag achter een websocket-server: of die garbage collection aan laat,
   en hoe groot een bericht mag zijn
@@ -789,6 +913,8 @@ De tests hebben geen database en geen browser nodig.
 - `test/properties.test.ts` controleert de regels op gegenereerde states,
   bewerkingen en documenten waar buiten het pakket om in geschreven is
   (fast-check).
+- `test/textProperties.test.ts` doet dat voor tekst: het verschil bij de cursor,
+  de weergave in het invoerveld en `rebaseText`.
 - `test/updates.test.ts` legt vast wat een met de hand gemaakte update doet en
   wat het pakket daarvan ziet.
 - `test/size.test.ts` bewaakt de kosten.
