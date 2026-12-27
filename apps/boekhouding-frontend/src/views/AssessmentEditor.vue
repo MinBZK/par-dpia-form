@@ -22,7 +22,8 @@ import {
   type PreparedExport,
 } from '@overheid-assessment/core'
 import { assessments as assessmentsApi, type AssessmentInstance } from '../api'
-import { createApiPersistence, type ExportVersion } from '../ApiPersistence'
+import { createApiPersistence } from '../ApiPersistence'
+import type { ExportVersion } from '../exportVersion'
 // The form in core draws presence with the avatar, the group, the badge and
 // the cell, and leaves registering them to the host that switches it on.
 import '@nldd/design-system/avatar'

@@ -13,20 +13,19 @@ import {
   migrateStateV1toV2,
   getPlainTextWithoutDefinitions,
   applyStateToStores,
-  groupAnswers,
   flattenGroupedAnswers,
   parseInstanceId,
   buildInstanceId,
   hasInstanceMapping,
-  hasValue,
   type FlatTask,
   shownWith,
   type Answer,
   type GroupedAnswerValue,
-  type VersionStamp,
 } from '@overheid-assessment/core'
-import { assessments, ApiError, SessionExpiredError, type ClosedVersion } from './api'
+import { assessments, ApiError, SessionExpiredError } from './api'
 import { useAuth } from './composables/useAuth'
+import { useEditorStores } from './editorStores'
+import { EXPORT_ROUNDS, findVersion, type ExportVersion } from './exportVersion'
 import { computeFieldDiff } from './utils/fieldDiff'
 import { escapeHtml, stripHtml } from './utils/html'
 import { PENDING_STORAGE_PREFIX, UI_STORAGE_PREFIX } from './storageKeys'
@@ -68,27 +67,11 @@ function readKeptEdits(raw: string, userId: string | undefined): KeptEdits | nul
   }
 }
 
-// A colleague who keeps saving could hold an export up for as long as they type.
-const EXPORT_ROUNDS = 3
-
-// The version an export names, or why it names none: this tab holds work the
-// server does not have, the server did not answer or answered with an error, a
-// change of a colleague is not in the form, or not all of it shows before a
-// reload, or no version holds what the file will hold.
-export type ExportVersion =
-  | { stamp: VersionStamp }
-  | { reason: 'unsaved' | 'unanswered' | 'failed' | 'behind' | 'reload' | 'none' }
-
 export interface ConflictState {
   active: boolean
   fields: ConflictField[]
   resolve: (resolutions: Map<string, 'mine' | 'theirs'>) => void
 }
-
-// The stores are shared by every editor in the tab. The editor that loaded last
-// owns them, and an editor that is not the owner must not save: the stores then
-// hold another assessment's answers, and its own version number still passes.
-const storeOwners = new WeakMap<object, string>()
 
 export function createApiPersistence(assessmentId: string, namespace?: FormType) {
   const answerStore = useAnswerStore()
@@ -96,8 +79,19 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
   const { syncInstances } = useTaskDependencies()
   const { user, sessionExpired } = useAuth()
   const keptEditsKey = PENDING_STORAGE_PREFIX + assessmentId
-  const claimStores = () => storeOwners.set(answerStore, assessmentId)
-  const ownsStores = () => (storeOwners.get(answerStore) ?? assessmentId) === assessmentId
+  const {
+    claimStores,
+    ownsStores,
+    editedNamespace,
+    pinNamespace,
+    definedTasks,
+    parentOf,
+    buildMetadata,
+    buildApiState,
+    hasAnswerWithoutRow,
+    saveUiState,
+    restoreUiState,
+  } = useEditorStores(assessmentId, namespace)
 
   let debounceTimer: ReturnType<typeof setTimeout> | null = null
   // Whether the debounce still has to run. debounceTimer cannot tell: it keeps
@@ -145,7 +139,6 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
   // Until that ends the list is not replaced or removed.
   let keptEditsWait: 'unread' | 'question' | null = null
   let instancesDirty = false
-  let pinnedNamespace: FormType | null = namespace ?? null
 
   let resolveCallback: ((resolutions: Map<string, 'mine' | 'theirs'>) => void) | null = null
 
@@ -156,14 +149,6 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
       resolveCallback?.(resolutions)
     },
   })
-
-  function definedTasks(): Record<string, FlatTask> {
-    return taskStore.flatTasks[pinnedNamespace || taskStore.activeNamespace] || {}
-  }
-
-  function parentOf(task: FlatTask | undefined): FlatTask | undefined {
-    return definedTasks()[task?.parentId ?? '']
-  }
 
   // A group whose rows stand on their own. The rows of a mapped group follow
   // another group, and a nested group comes with its parent row.
@@ -234,65 +219,11 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
 
   // Build current state as flat answers and row markers (for internal diff)
   function buildState(): AssessmentState {
-    const ns = pinnedNamespace || taskStore.activeNamespace
-    const completedTasks = Array.from(taskStore.completedRootTaskIds[ns])
-      .sort((a, b) => parseInt(a) - parseInt(b))
+    const ns = editedNamespace()
     return {
-      metadata: {
-        createdAt: new Date().toISOString(),
-        urn: useSchemaStore().getUrn(ns),
-        ...(completedTasks.length > 0 && { completedTasks }),
-      },
+      metadata: buildMetadata(),
       answers: { ...answerStore.answers[ns], ...rowMarkers(rowsInStore(ns)) } as AssessmentState['answers'],
     }
-  }
-
-  // Build state with grouped answers for API persistence
-  function buildApiState(): Record<string, unknown> {
-    const ns = pinnedNamespace || taskStore.activeNamespace
-    const state = { ...buildState(), answers: { ...answerStore.answers[ns] } }
-    const flatTasks = taskStore.flatTasks[ns] || {}
-    const apiState: Record<string, unknown> = {
-      $schema: OUTPUT_SCHEMA_URL,
-      metadata: state.metadata,
-      answers: Object.keys(flatTasks).length > 0
-        ? groupAnswers(state.answers as Record<string, any>, flatTasks, taskStore.taskInstances[ns])
-        : state.answers,
-    }
-
-    // Preserve pre-scan answers in a separate field so usePreScanReferences
-    // can cross-reference them after reload.
-    if (ns === FormType.DPIA) {
-      const prescanAnswers = answerStore.answers[FormType.PRE_SCAN]
-      if (prescanAnswers && Object.keys(prescanAnswers).length > 0) {
-        apiState._prescanAnswers = prescanAnswers
-      }
-    }
-
-    return apiState
-  }
-
-  function saveUiState() {
-    try {
-      const ns = pinnedNamespace || taskStore.activeNamespace
-      // Don't overwrite saved section during store reset / initialization
-      if (!taskStore.isInitialized[ns]) return
-      localStorage.setItem(UI_STORAGE_PREFIX + assessmentId, JSON.stringify({
-        currentRootTaskId: taskStore.currentRootTaskId[ns],
-      }))
-    } catch { /* localStorage may be unavailable */ }
-  }
-
-  function restoreUiState() {
-    try {
-      const raw = localStorage.getItem(UI_STORAGE_PREFIX + assessmentId)
-      if (!raw) return
-      const uiState = JSON.parse(raw)
-      if (uiState.currentRootTaskId) {
-        const ns = pinnedNamespace || taskStore.activeNamespace
-        taskStore.currentRootTaskId[ns] = uiState.currentRootTaskId
-      }
-    } catch { /* ignore parse errors */ }
   }
 
   // The baseline mirrors what the server holds. Merging a colleague's change has to
@@ -347,7 +278,7 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
       // Guard: don't save if the active namespace has changed (e.g., prescan
       // references temporarily switch namespace). Prevents overwriting data
       // with empty state from a different namespace.
-      if (pinnedNamespace && taskStore.activeNamespace !== pinnedNamespace) {
+      if (taskStore.activeNamespace !== editedNamespace()) {
         return
       }
 
@@ -936,7 +867,7 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
   }
 
   function getRootTaskForField(fieldId: string): string | null {
-    const ns = (pinnedNamespace || taskStore.activeNamespace) as FormType
+    const ns = editedNamespace()
     const flatTasks = taskStore.flatTasks[ns]
     if (!flatTasks) return null
 
@@ -955,7 +886,7 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
   }
 
   function getSectionLabel(rootTaskId: string): string {
-    const ns = (pinnedNamespace || taskStore.activeNamespace) as FormType
+    const ns = editedNamespace()
     const task = taskStore.getTaskByIdFromNamespace(ns, rootTaskId)
     if (task?.task) {
       const plain = getPlainTextWithoutDefinitions(task.task)
@@ -1240,20 +1171,6 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     return saveInProgress || instancesDirty || pendingChanges.size > 0
   }
 
-  // The files walk the rows, so they lack an answer in a row that is not here,
-  // and a load builds that row. A colleague's answer can come without its row:
-  // in a row inside another row, or in one that this user removed.
-  function hasAnswerWithoutRow(): boolean {
-    const ns = taskStore.activeNamespace
-    return Object.entries(answerStore.answers[ns]).some(([key, answer]) => {
-      const { taskId, index } = parseInstanceId(key)
-      const task = definedTasks()[taskId]
-      const group = task?.repeatable ? task : parentOf(task)
-      return index !== undefined && !!group?.repeatable && !hasInstanceMapping(group)
-        && !taskStore.taskInstances[ns][key] && hasValue(answer.value)
-    })
-  }
-
   // An export may name a version only when the file will hold what that
   // version holds. The caller reads the stores right after this resolves.
   // `signal` aborts when the caller stopped waiting: from then on nothing of a
@@ -1303,29 +1220,22 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
       const baseline = lastSavedState
       const revision = knownVersion.value
       const synced = inStep && inStep.revision === revision ? inStep.by : null
-      let closed: ClosedVersion
-      try {
-        closed = await assessments.closeVersion(assessmentId, synced === 'save' ? undefined : buildApiState())
-      } catch (error) {
-        // fetch() rejects with a TypeError when no answer came at all.
-        return { reason: error instanceof TypeError ? 'unanswered' : 'failed' }
-      }
-      if (stopped()) break
-      if (isUnsettled()) {
-        why = 'unsaved'
-      } else if (closed.currentVersion > knownVersion.value! || deferredChanges.length > 0) {
-        why = 'behind'
-      } else if (closed.currentVersion !== revision || lastSavedState !== baseline) {
+      const found = await findVersion(assessmentId, synced === 'save' ? undefined : buildApiState(), (closed) => {
+        if (stopped()) return 'stopped'
+        if (isUnsettled()) return 'unsaved'
+        if (closed.currentVersion > knownVersion.value! || deferredChanges.length > 0) return 'behind'
         // A save or a poll came through while the call was out.
-        why = 'failed'
-      } else if (closed.version !== null) {
-        return { stamp: { version: closed.version, versionHash: closed.contentHash } }
-      } else {
+        if (closed.currentVersion !== revision || lastSavedState !== baseline) return 'failed'
+        return null
+      })
+      if (!('overtaken' in found)) {
         // What differs is a colleague's, in something that does not come over
         // here, or it is how the content was stored before this tab loaded it.
         // A save stores it as this tab shows it, and a reload changes nothing.
-        return { reason: closed.stateMatches === false && !synced ? 'reload' : 'none' }
+        return synced && 'reason' in found && found.reason === 'reload' ? { reason: 'none' } : found
       }
+      if (found.overtaken === 'stopped') break
+      why = found.overtaken
     }
     return { reason: why }
   }
@@ -1356,9 +1266,7 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
       // Pin the namespace at first load — all subsequent saves, UI state,
       // and state builds will use this namespace regardless of temporary
       // switches (e.g., prescan reference initialization).
-      if (!pinnedNamespace) {
-        pinnedNamespace = taskStore.activeNamespace
-      }
+      pinNamespace(editedNamespace())
 
       const form = await assessments.get(assessmentId)
       knownVersion.value = form.currentVersion
@@ -1626,7 +1534,7 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     restoreUiState,
     snapshotBaseline: () => {
       claimStores()
-      pinnedNamespace = taskStore.activeNamespace
+      pinNamespace(taskStore.activeNamespace)
       lastSavedState = JSON.parse(JSON.stringify(buildState()))
       inStep = { by: 'load', revision: knownVersion.value }
       instancesDirty = false

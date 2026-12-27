@@ -36,7 +36,7 @@ export function closeEditors() {
 export type EditorTab = Awaited<ReturnType<typeof openEditor>>
 
 // The stores of a form, and how a load fills them.
-function storesOf(form: FormType) {
+export function storesOf(form: FormType) {
   const pinia = createPinia()
   setActivePinia(pinia)
   const schemaStore = useSchemaStore()
