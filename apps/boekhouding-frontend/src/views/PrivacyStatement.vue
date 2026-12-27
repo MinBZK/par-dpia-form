@@ -3,8 +3,11 @@ import '@nldd/design-system/container'
 import '@nldd/design-system/simple-section'
 import '@nldd/design-system/rich-text'
 import '@nldd/design-system/title'
+import { getConfig } from '../config'
 import { useBackLink } from '../composables/useBackLink'
 import { previousPage } from '../router'
+
+const { liveTyping } = getConfig()
 
 // Name where the reader goes back to, rather than a bare "Terug".
 useBackLink().set(previousPage.value ?? { text: 'Startpagina', to: '/' })
@@ -61,6 +64,12 @@ useBackLink().set(previousPage.value ?? { text: 'Startpagina', to: '/' })
       Staat live samenwerken aan, dan zien de leden van het project die hetzelfde assessment op
       dat moment open hebben je naam en waar je in het assessment bent, zolang jij het open hebt.
       Deze aanwezigheid wordt niet opgeslagen en niet gelogd.
+      <template v-if="liveTyping">Wat je typt, kunnen zij dan ook meteen zien. De leden van het
+      project kunnen nagaan wie welk deel van een tekst typte.</template>
+    </p>
+    <p>
+      Wat je invult en nog niet is opgeslagen, bewaart je browser in het tabblad waarin je werkt.
+      Het verdwijnt als je dat tabblad sluit of uitlogt.
     </p>
     <p>
       De applicatie biedt op dit moment geen zelfbedieningsfunctie voor het verwijderen van accounts.

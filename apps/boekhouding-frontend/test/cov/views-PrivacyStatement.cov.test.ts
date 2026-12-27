@@ -1,8 +1,11 @@
 /**
  * @vitest-environment jsdom
  */
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect, afterEach, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
+
+const config = vi.hoisted(() => ({ liveTyping: false }))
+vi.mock('../../src/config', () => ({ getConfig: () => config }))
 
 import PrivacyStatement from '../../src/views/PrivacyStatement.vue'
 import { useBackLink } from '../../src/composables/useBackLink'
@@ -63,6 +66,11 @@ describe('PrivacyStatement', () => {
       expect(text).toContain('Staat live samenwerken aan, dan zien de leden van het project die hetzelfde assessment op dat moment open hebben je naam en waar je in het assessment bent')
       expect(text.match(/niet opgeslagen/g)).toHaveLength(1)
       expect(text).toContain('Deze aanwezigheid wordt niet opgeslagen en niet gelogd.')
+    })
+
+    it.each([true, false])('says that they see what you type only where they do: %s', (liveTyping) => {
+      config.liveTyping = liveTyping
+      expect(mount(PrivacyStatement).text().includes('Wat je typt, kunnen zij dan ook meteen zien.')).toBe(liveTyping)
     })
   })
 })

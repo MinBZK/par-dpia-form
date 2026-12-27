@@ -252,6 +252,16 @@ build) staan kort onder "Onder de motorkap".
   iets heeft gewijzigd, met de knop "Bijwerken". Het antwoord staat pas in
   het veld als je daarop klikt. Ook dit hoort bij het live samenwerken en
   staat nog standaard uit.
+* Je kunt met collega's tegelijk in hetzelfde assessment typen, ook in
+  hetzelfde tekstveld. Wat een ander typt of kiest, staat meteen op je scherm.
+  Valt de verbinding weg, dan typ je door en komt het later samen. Wijzigde een
+  ander intussen dezelfde tekst, dan staat er een markering bij om hem na te
+  lopen. In een kort veld blijft van twee mensen die tegelijk typen één tekst
+  staan. Wat niet kon worden opgeslagen, vind je in de lijst "Niet-opgeslagen
+  antwoorden". Daar kun je het kopiëren. Sluit je een assessment voordat alles
+  is opgeslagen, dan zegt Invulhulpen op de andere pagina's welk assessment dat
+  is. Voor je uitlogt of het tabblad sluit, krijg je een vraag als er nog iets
+  niet is opgeslagen. Ook dit staat nog standaard uit.
 * De versiegeschiedenis toont een tekst die op een datum lijkt altijd als
   gewone tekst, ook als er HTML-code in staat.
 
@@ -336,33 +346,29 @@ build) staan kort onder "Onder de motorkap".
 * De backend kan opslaan via zo'n document: de opgeslagen antwoorden komen dan uit
   het document. Ook dat staat standaard uit (`DOCUMENT_LEADS`).
 * Waar dat aan staat, kan een browser het document ophalen en daarna alleen nog
-  wat er veranderde (`/api/v1/assessments/{id}/document`). Het formulier doet
-  dat nog niet.
+  wat er veranderde (`/api/v1/assessments/{id}/document`).
 * Een browser kan daar ook wijzigingen in het document zelf opslaan, zodat wat
   twee mensen tegelijk in één antwoord typen allebei blijft staan. Een nieuwe
   rij krijgt haar nummer van de server, en wat uit een andere vraag wordt
-  overgenomen komt er één keer in. Ook dat gebruikt het formulier nog niet.
+  overgenomen komt er één keer in.
 * Voor het live samenwerken staat de verbinding met de server klaar: wie
   inlogt en een rol in het project heeft, ziet daarover wie er nog meer in
   een assessment aan het werk is. Ze staat standaard uit, dus je merkt er nog
   niets van.
 * Over die verbinding kan ook gaan wat iemand typt: collega's in hetzelfde
   assessment krijgen het meteen, en de server slaat het ongeveer elke seconde
-  op. Dat werkt alleen als ook `DOCUMENT_LEADS` aan staat, en het formulier
-  gebruikt het nog niet.
+  op. Dat werkt alleen als ook `DOCUMENT_LEADS` aan staat.
 * Voor tegelijk typen heeft het formulier aansluitpunten gekregen. Een app kan
   daarmee tekst, vooringevulde antwoorden, nieuwe rijen en verborgen antwoorden
-  zelf bijhouden. Nog geen app doet dat, dus er verandert niets.
+  zelf bijhouden.
 * `packages/assessment-sync` kan nu bijhouden wat iemand in een open tekstveld
-  typt, ook als een collega tegelijk in hetzelfde veld typt. De formulieren
-  gebruiken dit nog niet.
+  typt, ook als een collega tegelijk in hetzelfde veld typt.
 * `packages/assessment-sync` kan nu ook het werk in een tabblad met de server
   uitwisselen, per verzoek of over een open verbinding, en bewaren wat nog niet
-  is opgeslagen. Ook dit gebruiken de formulieren nog niet.
-* Het formulier kan een invulhulp via zo'n document opslaan. Wat een collega
-  typt of kiest, staat dan meteen op je scherm, ook als jullie samen in
-  hetzelfde tekstveld typen. Dat staat standaard uit (`LIVE_TYPING`), dus je
-  merkt er nog niets van.
+  is opgeslagen.
+* Het formulier van de samenwerkomgeving kan via zo'n document opslaan, en
+  gebruikt daarvoor de onderdelen hierboven. Dat staat standaard uit
+  (`LIVE_TYPING`).
 
 ## [2026.12.18]
 
