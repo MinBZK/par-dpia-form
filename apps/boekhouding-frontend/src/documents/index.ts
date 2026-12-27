@@ -2,6 +2,7 @@ import { useAuth } from '../composables/useAuth'
 import { getConfig } from '../config'
 import { DOCUMENT_STORAGE_PREFIX, PENDING_STORAGE_PREFIX } from '../storageKeys'
 import type { DocPersistence, DocumentOptions as Options, NoDocument } from './docPersistence'
+import { assessmentIn } from './storage'
 
 export type { DocPersistence, NoDocument }
 export type DocumentOptions = Omit<Options, 'userId'>
@@ -39,4 +40,25 @@ export async function openDocument(options: DocumentOptions): Promise<OpenedForm
   if (isForThisForm && reason === null) return { persistence }
   persistence.close()
   return { persistence: null, reason, handOver: persistence.handOver }
+}
+
+/**
+ * The server refuses the assessment itself. Nothing can store what an earlier
+ * page of this tab kept of it, so that goes on the list. `prepare` gets
+ * the questions of the forms when there is something, and says whether to go on.
+ * Says whether there was something.
+ */
+export async function leaveKeptWork(
+  options: Omit<DocumentOptions, 'form' | 'loaded' | 'mayWrite'>,
+  refused: 'forbidden' | 'deleted',
+  prepare: () => Promise<boolean>,
+): Promise<boolean> {
+  const userId = useAuth().user.value?.id
+  const held = sessionStorage.getItem(`${DOCUMENT_STORAGE_PREFIX}${userId}:${options.assessmentId}`)
+  if (userId === undefined || held === null) return false
+  const { leaveKept } = await import('./docPersistence')
+  if (!await prepare()) return false
+  const { form, name } = assessmentIn(held)
+  leaveKept({ ...options, userId, form, loaded: { name } }, refused)
+  return true
 }

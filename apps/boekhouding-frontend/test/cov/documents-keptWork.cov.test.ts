@@ -1,3 +1,4 @@
+import type { FormType } from '@overheid-assessment/core'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 const account = vi.hoisted(() => ({ id: 'sam' }))
@@ -19,7 +20,7 @@ async function load(id = 'sam') {
   const { holdKeptWork, useKeptWork } = await import('../../src/documents/keptWork')
   const { createStorage } = await import('../../src/documents/storage')
   const { hasUnsavedForm } = await import('../../src/documents/inUse')
-  const storageOf = (assessmentId: string, userId = id) => createStorage(userId, { id: assessmentId, name: `Toets ${assessmentId}` })
+  const storageOf = (assessmentId: string, userId = id) => createStorage(userId, { id: assessmentId, name: `Toets ${assessmentId}`, form: 'dpia' as FormType })
   return { auth, holdKeptWork, useKeptWork, storageOf, hasUnsavedForm, works: useKeptWork().works }
 }
 const waiting = (assessmentId: string, isSending = false) => ({ assessmentId, assessmentName: `Toets ${assessmentId}`, isSending })

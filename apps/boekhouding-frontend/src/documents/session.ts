@@ -1,4 +1,5 @@
 import { effectScope, onScopeDispose, ref, shallowReadonly, shallowRef, watch } from 'vue'
+import type { FormType } from '@overheid-assessment/core'
 import {
   DocumentClient,
   type Clock,
@@ -19,6 +20,7 @@ export interface SessionOptions {
   assessmentId: string
   /** For the pages after this one, when something is not stored yet. */
   assessmentName: string
+  form: FormType
   userId: string
   live: DocumentConnection
   host: Pick<ClientHost, 'changed' | 'replaced' | 'check' | 'unplaced'> & {
@@ -61,7 +63,7 @@ const later = (run: () => void): Promise<void> =>
  * The document of one assessment in this page: its client, with everything the
  * page and the server tell it. One session is for one mounted form.
  */
-export function createDocumentSession({ assessmentId, assessmentName, userId, live, host }: SessionOptions) {
+export function createDocumentSession({ assessmentId, assessmentName, form, userId, live, host }: SessionOptions) {
   const status = shallowRef<ClientStatus>({ saved: true, failures: 0, kept: true, stopped: null })
   const savedAt = shallowRef<Date>()
   // The client reports its list first, and in the same go that nothing waits any more.
@@ -74,7 +76,7 @@ export function createDocumentSession({ assessmentId, assessmentName, userId, li
   }
 
   let receivedAt = -Infinity
-  const storage = createStorage(userId, { id: assessmentId, name: assessmentName })
+  const storage = createStorage(userId, { id: assessmentId, name: assessmentName, form })
   const letGo = holdKeptWork(assessmentId, storage)
   /** Whether the server took what was sent as the form went away. */
   const last: Promise<boolean>[] = []

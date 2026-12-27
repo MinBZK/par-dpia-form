@@ -21,9 +21,9 @@ import {
   type ExportFormat,
   type PreparedExport,
 } from '@overheid-assessment/core'
-import { assessments as assessmentsApi, type AssessmentInstance } from '../api'
+import { ApiError, assessments as assessmentsApi, type AssessmentInstance } from '../api'
 import { createApiPersistence } from '../ApiPersistence'
-import { openDocument, type DocPersistence } from '../documents'
+import { leaveKeptWork, openDocument, type DocPersistence } from '../documents'
 import type { ExportVersion } from '../exportVersion'
 // The form in core draws presence with the avatar, the group, the badge and
 // the cell, and leaves registering them to the host that switches it on.
@@ -299,7 +299,7 @@ const formPersistence = computed(() => ({
   },
 }))
 
-const { mayWrite, closed, refused: onForbidden } = useAssessmentAccess({
+const { mayWrite, closed, close, refused: onForbidden } = useAssessmentAccess({
   assessmentId: props.assessmentId,
   assessment,
   live,
@@ -311,10 +311,14 @@ const { mayWrite, closed, refused: onForbidden } = useAssessmentAccess({
     sharedDocument.value!.giveUp(isDeleted)
     collaborationStore.stopPolling()
     dismissSyncToast()
-    void nextTick(() => closedHeading.value?.focus())
   },
 })
 const closedHeading = ref<HTMLElement | null>(null)
+// The section has to draw it first.
+watch(closedHeading, async (heading) => {
+  await nextTick()
+  heading?.focus()
+})
 const isReadonly = computed(() => (sharedDocument.value ? !mayWrite.value : !canEdit.value))
 useLiveRefresh(live, computed(() => sync.value.knownVersion.value), () => sync.value.waitForSaveComplete())
 
@@ -579,6 +583,32 @@ const navigationFunctions: NavigationFunctions = {
   goToDPIA: () => {},
 }
 
+async function loadQuestions() {
+  if (schemaStore.isInitialized) return
+  const [preScanModule, dpiaModule, iamaModule] = await Promise.all([
+    import('../../../../sources/generated/PreScanDPIA.json'),
+    import('../../../../sources/generated/DPIA.json'),
+    import('../../../../sources/generated/IAMA.json'),
+  ])
+  schemaStore.init({ preScan: preScanModule.default, dpia: dpiaModule.default, iama: iamaModule.default })
+}
+
+/** Nobody can store what this tab kept of an assessment that this person does not get any more. */
+async function leaveWhatIsKept(e: unknown) {
+  const status = e instanceof ApiError ? e.status : undefined
+  if (status !== 403 && status !== 404) return
+  const isListed = await leaveKeptWork(
+    { assessmentId: props.assessmentId, live, tell: showSyncToast, onOtherAnswer, onForbidden },
+    status === 404 ? 'deleted' : 'forbidden',
+    async () => {
+      await loadQuestions()
+      // The stores can be of another form by then.
+      return !unmounted
+    },
+  ).catch((error) => console.error('Failed to list what this tab kept:', error))
+  if (isListed) close(status)
+}
+
 onMounted(async () => {
   try {
     // Reset stores to clear state from any previously opened assessment
@@ -593,14 +623,7 @@ onMounted(async () => {
     // The back target is only known once the assessment (and its projectId) loads.
     useBackLink().set({ text: 'Project', to: `/project/${assessment.value.projectId}` })
 
-    if (!schemaStore.isInitialized) {
-      const [preScanModule, dpiaModule, iamaModule] = await Promise.all([
-        import('../../../../sources/generated/PreScanDPIA.json'),
-        import('../../../../sources/generated/DPIA.json'),
-        import('../../../../sources/generated/IAMA.json'),
-      ])
-      schemaStore.init({ preScan: preScanModule.default, dpia: dpiaModule.default, iama: iamaModule.default })
-    }
+    await loadQuestions()
 
     const namespace = assessmentTypeMap[assessment.value.assessmentType] || FormType.DPIA
     taskStore.setActiveNamespace(namespace)
@@ -642,7 +665,8 @@ onMounted(async () => {
     collaborationStore.startPolling()
     void live.connect()
   } catch (e: any) {
-    error.value = e.message
+    if (!assessment.value) await leaveWhatIsKept(e)
+    if (!closed.value) error.value = e.message
   } finally {
     loading.value = false
   }

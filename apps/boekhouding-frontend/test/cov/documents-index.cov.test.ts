@@ -1,6 +1,6 @@
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FormType } from '@overheid-assessment/core'
-import { openDocument } from '../../src/documents'
+import { leaveKeptWork, openDocument } from '../../src/documents'
 import type { DocumentOptions } from '../../src/documents'
 import { DOCUMENT_STORAGE_PREFIX, PENDING_STORAGE_PREFIX } from '../../src/storageKeys'
 
@@ -9,7 +9,7 @@ vi.mock('../../src/config', () => ({ getConfig: () => config }))
 const auth = vi.hoisted(() => ({ user: { value: { id: 'sam' } as { id: string } | null } }))
 vi.mock('../../src/composables/useAuth', () => ({ useAuth: () => auth }))
 
-const loaded = { load: vi.fn(), create: vi.fn(), open: vi.fn(), close: vi.fn(), handOver: vi.fn() }
+const loaded = { load: vi.fn(), create: vi.fn(), open: vi.fn(), close: vi.fn(), handOver: vi.fn(), leaveKept: vi.fn() }
 
 let mayWrite = true
 const OPTIONS = { assessmentId: 'a1', form: FormType.IAMA, live: {}, loaded: {}, mayWrite: () => mayWrite } as unknown as DocumentOptions
@@ -23,9 +23,10 @@ beforeEach(() => {
   loaded.load.mockReset()
   loaded.open.mockReset().mockResolvedValue(null)
   loaded.close.mockReset()
+  loaded.leaveKept.mockReset()
   vi.doMock('../../src/documents/docPersistence', () => {
     loaded.load()
-    return { createDocPersistence: loaded.create.mockReturnValue({ open: loaded.open, close: loaded.close, handOver: loaded.handOver }) }
+    return { leaveKept: loaded.leaveKept, createDocPersistence: loaded.create.mockReturnValue({ open: loaded.open, close: loaded.close, handOver: loaded.handOver }) }
   })
 })
 afterEach(() => { vi.restoreAllMocks() })
@@ -87,4 +88,36 @@ it.each([
   expect(await openDocument(OPTIONS)).toEqual({ persistence: null, reason: null, handOver: loaded.handOver })
   expect(loaded.open).not.toHaveBeenCalled()
   expect(loaded.close).toHaveBeenCalledOnce()
+})
+
+describe('an assessment that the server refuses', () => {
+  const { form: _form, loaded: _loaded, mayWrite: _mayWrite, ...options } = OPTIONS
+  const prepare = vi.fn()
+  beforeEach(() => { prepare.mockReset().mockResolvedValue(true) })
+
+  it('leaves what an earlier page of the tab kept, with the questions of its form', async () => {
+    sessionStorage.setItem(KEPT, 'iama Mijn toets\n{}')
+    expect(await leaveKeptWork(options, 'deleted', prepare)).toBe(true)
+    expect(prepare).toHaveBeenCalledBefore(loaded.leaveKept)
+    expect(loaded.leaveKept).toHaveBeenCalledWith({ ...options, userId: 'sam', form: FormType.IAMA, loaded: { name: 'Mijn toets' } }, 'deleted')
+  })
+
+  it.each([
+    ['nothing was kept', () => {}],
+    ['it is of somebody else', () => { sessionStorage.setItem(`${DOCUMENT_STORAGE_PREFIX}noor:a1`, 'iama Toets\n{}') }],
+    ['nobody is logged in', () => { auth.user.value = null }],
+  ])('loads nothing when %s', async (_when, arrange) => {
+    arrange()
+    expect(await leaveKeptWork(options, 'forbidden', prepare)).toBe(false)
+    expect(prepare).not.toHaveBeenCalled()
+    expect(loaded.load).not.toHaveBeenCalled()
+  })
+
+  it('leaves the stores alone when the page is gone meanwhile', async () => {
+    sessionStorage.setItem(KEPT, 'iama Toets\n{}')
+    prepare.mockResolvedValue(false)
+    expect(await leaveKeptWork(options, 'forbidden', prepare)).toBe(false)
+    expect(loaded.leaveKept).not.toHaveBeenCalled()
+    expect(sessionStorage.getItem(KEPT)).not.toBeNull()
+  })
 })

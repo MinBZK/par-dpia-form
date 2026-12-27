@@ -283,7 +283,7 @@ describe('App.vue', () => {
     afterEach(() => { vi.useRealTimers() })
 
     it('is on the page, and logging out asks about it at once', async () => {
-      sessionStorage.setItem('document:sam:a1', 'Toets\nwerk')
+      sessionStorage.setItem('document:sam:a1', 'dpia Toets\nwerk')
       const wrapper = mountApp()
       await vi.waitFor(() => expect(wrapper.find('.kept-work-stub').exists()).toBe(true))
       await logOut(wrapper)
@@ -295,7 +295,7 @@ describe('App.vue', () => {
       const wrapper = mountApp()
       const { holdKeptWork } = await import('../../src/documents/keptWork')
       const { createStorage } = await import('../../src/documents/storage')
-      const storage = createStorage('sam', { id: 'a1', name: 'Toets' })
+      const storage = createStorage('sam', { id: 'a1', name: 'Toets', form: 'dpia' as any })
       const letGo = holdKeptWork('a1', storage)
       storage.write('werk')
       void letGo(new Promise((resolve) => { setTimeout(() => resolve(true), 500) }))

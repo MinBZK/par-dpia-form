@@ -91,6 +91,8 @@ export function useAssessmentAccess({ assessmentId, assessment, live, isPollFail
     mayWrite,
     /** Why this person has no access any more. */
     closed,
+    /** The server did not give the assessment in the first place, and this tab has work of it. */
+    close(status: 403 | 404): void { closed.value = CLOSED[status] },
     /** The server refused something that this person may do as far as the page knows. */
     refused(): void {
       isRefused.value = true

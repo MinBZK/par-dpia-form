@@ -3,7 +3,7 @@ import { setActivePinia } from 'pinia'
 import { FormType } from '@overheid-assessment/core'
 import type { KeptEntry } from '@overheid-assessment/sync'
 import { createApiPersistence } from '../../src/ApiPersistence'
-import { createDocPersistence } from '../../src/documents/docPersistence'
+import { createDocPersistence, leaveKept } from '../../src/documents/docPersistence'
 import { editsForOrdinarySave } from '../../src/documents/handOver'
 import { useLeftAnswers } from '../../src/documents/leftAnswers'
 import { DOCUMENT_STORAGE_PREFIX, PENDING_STORAGE_PREFIX } from '../../src/storageKeys'
@@ -156,6 +156,35 @@ describe('what a tab did not get into the document', () => {
     expect(save.saveStatus!.value.state).toBe('saved')
     expect(keptKeys()).toEqual([])
     expect(ordinary.puts).toBe(0)
+  })
+})
+
+describe('what a tab kept of an assessment that the server does not give any more', () => {
+  const refuse = async (refused: 'forbidden' | 'deleted', work: (tab: DocumentTab) => unknown) => {
+    network.server = server = new DocumentServer(dpiaState({ '3.1': [{ _index: 0, '3.1.1': answer('A') }, { _index: 1, '3.1.1': answer('B') }] }))
+    const tab = await open(DPIA)
+    await work(tab)
+    await pass(2_500)
+    tab.close()
+    storesOf(IAMA)
+    leaveKept({
+      assessmentId: SAM, userId: 'sam', form: DPIA, live: server.live(SAM), loaded: { name: 'Toets' },
+      tell: vi.fn(), onOtherAnswer: vi.fn(), onForbidden: vi.fn(),
+    }, refused)
+    await pass(10)
+    return useLeftAnswers().items.value
+  }
+
+  it.each([
+    ['forbidden', 'Je mocht dit assessment toen niet wijzigen.'],
+    ['deleted', 'Het assessment is verwijderd.'],
+  ] as const)('goes on the list, with its question and nothing about what is stored: %s', async (refused, why) => {
+    const items = await refuse(refused, (tab) => {
+      server.tab(SAM).isOnline = false
+      tab.set('3.1.1[1]', 'B en meer')
+    })
+    expect(items).toMatchObject([{ mine: 'B en meer', why, stored: null, assessmentName: 'Toets', question: expect.not.stringMatching(/^Vraag/) }])
+    expect(keptKeys()).toEqual([])
   })
 })
 

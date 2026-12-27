@@ -285,8 +285,8 @@ vi.mock('../../src/ApiPersistence', () => ({
 const { reloadPage } = vi.hoisted(() => ({ reloadPage: vi.fn() }))
 vi.mock('../../src/leavingPage', async (original) => ({ ...(await original<object>()), reloadPage }))
 
-const { openDocument } = vi.hoisted(() => ({ openDocument: vi.fn() }))
-vi.mock('../../src/documents', () => ({ openDocument }))
+const { leaveKeptWork, openDocument } = vi.hoisted(() => ({ leaveKeptWork: vi.fn(), openDocument: vi.fn() }))
+vi.mock('../../src/documents', () => ({ leaveKeptWork, openDocument }))
 
 vi.mock('../../src/stores/collaboration', () => ({
   useCollaborationStore: () => collaborationStore,
@@ -439,6 +439,7 @@ beforeEach(async () => {
   livePresence.connect.mockResolvedValue(undefined)
 
   openDocument.mockReset()
+  leaveKeptWork.mockReset().mockResolvedValue(false)
   reloadPage.mockReset()
   assessmentsApi.get.mockResolvedValue(makeAssessment())
   assessmentsApi.rename.mockResolvedValue(makeAssessment({ name: 'DPIA: Nieuw' }))
@@ -484,6 +485,48 @@ describe('AssessmentEditor — loading and error states', () => {
     expect(backBtn.attributes('text')).toBe('Terug naar project')
     await backBtn.trigger('click')
     expect(routerPush).toHaveBeenCalledWith('/projecten')
+    wrapper.unmount()
+  })
+
+  it.each([[403, 'forbidden'], [404, 'deleted']])('leaves what the tab kept when the server says %i', async (status, refused) => {
+    assessmentsApi.get.mockRejectedValueOnce(new ApiError('Geen toegang', status))
+    const wrapper = await mountEditor()
+    expect(leaveKeptWork).toHaveBeenCalledWith(expect.objectContaining({ assessmentId: 'a1' }), refused, expect.any(Function))
+    expect(wrapper.text()).toContain('Geen toegang')
+
+    const prepare = leaveKeptWork.mock.calls[0][2] as () => Promise<boolean>
+    expect(await prepare()).toBe(true)
+    expect(schemaStore.init).toHaveBeenCalledOnce()
+    wrapper.unmount()
+    expect(await prepare()).toBe(false)
+  })
+
+  it.each([
+    [403, 'Je hebt geen toegang meer tot dit assessment'],
+    [404, 'Dit assessment is er niet meer'],
+  ])('says what happened to an assessment that this tab has work of when the server says %i', async (status, title) => {
+    leaveKeptWork.mockResolvedValue(true)
+    assessmentsApi.get.mockRejectedValueOnce(new ApiError('Mag niet', status))
+    const wrapper = mount(AssessmentEditor, { props: { assessmentId: 'a1' }, global: { stubs }, attachTo: document.body })
+    await vi.waitFor(() => expect(document.activeElement!.textContent).toBe(title))
+    expect(wrapper.text()).not.toContain('Foutmelding')
+    await wrapper.find('nldd-button[text="Naar je projecten"]').trigger('click')
+    expect(routerPush).toHaveBeenCalledWith('/projecten')
+    wrapper.unmount()
+  })
+
+  it('keeps it in the tab when the server only does not answer, or when the list fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    assessmentsApi.get.mockRejectedValueOnce(new ApiError('Storing', 503))
+    const failed = await mountEditor()
+    expect(leaveKeptWork).not.toHaveBeenCalled()
+    failed.unmount()
+
+    leaveKeptWork.mockRejectedValue(new Error('a new version was deployed'))
+    assessmentsApi.get.mockRejectedValueOnce(new ApiError('Geen toegang', 403))
+    const wrapper = await mountEditor()
+    expect(wrapper.text()).toContain('Geen toegang')
+    expect(console.error).toHaveBeenCalledOnce()
     wrapper.unmount()
   })
 

@@ -4,6 +4,7 @@ import {
   applyStateToStores,
   parseInstanceId,
   useAnswerStore,
+  useSchemaStore,
   useTaskStore,
   type AssessmentState,
   type FormType,
@@ -103,6 +104,7 @@ export function createDocPersistence({ assessmentId, userId, form, live, loaded,
   const session = createDocumentSession({
     assessmentId,
     assessmentName: loaded.name,
+    form,
     userId,
     live,
     host: {
@@ -278,13 +280,13 @@ export function createDocPersistence({ assessmentId, userId, form, live, loaded,
    * into the document goes to that save, which looks for it next, or on the
    * list. Call it after `close`, once the form has its answers.
    */
-  function handOver(): void {
+  function handOver(refused: 'forbidden' | 'deleted' = 'forbidden'): void {
     hasQuestions = true
     const work = client.unsentWork()
     moveToList(waiting)
     session.forgetKept()
     if (!mayWrite()) {
-      leaveOut(work, 'forbidden')
+      leaveOut(work, refused)
       return
     }
     const { edits, left } = editsForOrdinarySave(work, form)
@@ -427,6 +429,21 @@ export function createDocPersistence({ assessmentId, userId, form, live, loaded,
     checked: checks.checked,
     hostWrites: host.hostWrites as HostWrites,
   }
+}
+
+/**
+ * The server does not give this person the assessment any more. What an earlier
+ * page of this tab kept goes on the list, with the questions of its form.
+ */
+export function leaveKept(options: Omit<DocumentOptions, 'mayWrite'>, refused: 'forbidden' | 'deleted'): void {
+  const taskStore = useTaskStore()
+  taskStore.setActiveNamespace(options.form)
+  taskStore.init(useSchemaStore().getSchema(options.form)!.tasks, true)
+  // Without the answers nothing can be said about what is stored.
+  taskStore.taskInstances[options.form] = {}
+  const persistence = createDocPersistence({ ...options, mayWrite: () => false })
+  persistence.close()
+  persistence.handOver(refused)
 }
 
 export type DocPersistence = ReturnType<typeof createDocPersistence>

@@ -3,7 +3,7 @@ import type { KeptStorage } from '@overheid-assessment/sync'
 import { useAuth } from '../composables/useAuth'
 import { DOCUMENT_STORAGE_PREFIX } from '../storageKeys'
 import { registerForm } from './inUse'
-import { nameIn } from './storage'
+import { assessmentIn } from './storage'
 
 /** An assessment that is not open, and of which this tab holds work that the server does not have. */
 export interface KeptWork {
@@ -27,7 +27,7 @@ function find(): KeptWork[] {
   const prefix = `${DOCUMENT_STORAGE_PREFIX}${owner}:`
   try {
     return Object.entries<string>(sessionStorage).filter(([key]) => key.startsWith(prefix))
-      .map(([key, held]) => ({ assessmentId: key.slice(prefix.length), assessmentName: nameIn(held) }))
+      .map(([key, held]) => ({ assessmentId: key.slice(prefix.length), assessmentName: assessmentIn(held).name }))
       .filter(({ assessmentId }) => !inForm.has(assessmentId))
       .map((work) => ({ ...work, isSending: sending.has(work.assessmentId) }))
   } catch {
