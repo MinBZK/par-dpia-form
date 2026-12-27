@@ -1,4 +1,4 @@
-import { effectScope, onScopeDispose, ref, shallowReadonly, shallowRef } from 'vue'
+import { effectScope, onScopeDispose, ref, shallowReadonly, shallowRef, watch } from 'vue'
 import {
   DocumentClient,
   type Clock,
@@ -18,7 +18,10 @@ export interface SessionOptions {
   assessmentId: string
   userId: string
   live: DocumentConnection
-  host: Pick<ClientHost, 'changed' | 'replaced' | 'check'>
+  host: Pick<ClientHost, 'changed' | 'replaced' | 'check'> & {
+    /** This page has what is stored now. */
+    heard: () => void
+  }
 }
 
 /** The server answered a request next to the exchange, and did not do it. */
@@ -75,6 +78,7 @@ export function createDocumentSession({ assessmentId, userId, live, host }: Sess
       // The client takes the answer in first.
       return later(() => {
         raise(reply.revision)
+        host.heard()
         for (const done of answered) done()
       })
     }).catch(() => {})
@@ -165,6 +169,26 @@ export function createDocumentSession({ assessmentId, userId, live, host }: Sess
     return answer
   }
 
+  /** Whether the server gets everything that is in this document. False when that does not go by itself. */
+  function becomesStored(aborted?: Promise<void>): Promise<boolean> {
+    const { failures: before } = status.value
+    if (before > 0) client.retry()
+    return new Promise((resolve) => {
+      const finish = (isStored: boolean) => {
+        stopWatching()
+        resolve(isStored)
+      }
+      const look = () => {
+        const { saved, failures, stopped } = status.value
+        if (saved) finish(true)
+        else if (stopped !== null || failures > before) finish(false)
+      }
+      const stopWatching = watch(status, look, { flush: 'sync' })
+      void aborted?.then(() => finish(false))
+      look()
+    })
+  }
+
   /** The form goes away. What is not stored is sent once more, and waits in the tab. */
   function close(): void {
     if (!scope.active) return
@@ -179,6 +203,7 @@ export function createDocumentSession({ assessmentId, userId, live, host }: Sess
     unplaced: shallowReadonly(unplaced),
     /** Whether the server has everything this person did, and has a place for all of it. */
     isSaved,
+    becomesStored,
     /** When the last of this person's work was stored, if this page saw that. */
     savedAt: shallowReadonly(savedAt),
     revision,

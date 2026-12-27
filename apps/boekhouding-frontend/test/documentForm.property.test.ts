@@ -5,11 +5,11 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FormType, taskIsOfTaskType, type FlatTask } from '@overheid-assessment/core'
-import { answerAddress, stateFromDoc } from '@overheid-assessment/sync'
+import { answerAddress, instanceAddress, orphansOf, parseAnswerAddress, stateFromDoc } from '@overheid-assessment/sync'
 import { questionnaireFor } from '../../boekhouding-backend/src/documents/questions'
 import { Rows } from '../../boekhouding-backend/src/documents/rows'
 import { rowOf } from '../../boekhouding-backend/src/documents/workingDocument'
-import { versionHash } from '../../boekhouding-backend/src/utils/versionHash'
+import { versionContent, versionHash } from '../../boekhouding-backend/src/utils/versionHash'
 import { assessments } from '../src/api'
 import { COMPOSITION_SETTLES_MS } from '../src/documents/bindEditor'
 import { closeTabs, openTab, stopTheClock, type DocumentTab } from './helpers/documentTab'
@@ -157,6 +157,16 @@ function hasAnswerInGoneRow({ doc, state }: DocumentServer): boolean {
   return addresses.map(rowOf).some((row) => row !== null && !rows.takesAnswers(row.group, row.index))
 }
 
+/** An answer of a row that went, to a question that is a row itself: it stands in the row around it, which stays. */
+function hasAnswerOfGoneRow({ doc, taskStore, form }: DocumentTab): boolean {
+  const rows = [...doc().getMap('instances').keys()]
+  return [...doc().getMap('answers').keys()].some((address) => {
+    const { key, group, index } = parseAnswerAddress(address)!
+    return group !== undefined && taskStore.flatTasks[form][key]?.repeatable
+      && !rows.includes(instanceAddress(key, index)) && rows.some((row) => row.startsWith(`${key}[`))
+  })
+}
+
 let server: DocumentServer
 beforeEach(() => {
   stopTheClock()
@@ -212,7 +222,8 @@ describe.each(FORMS)('two people in a $form', { timeout: 60_000 }, ({ form, stat
       const tab = random.of(tabs)
       steps.push(random.chance(0.3) ? interfere(server, tabs, random) : `${tab.id}: ${await act(tab, random)}`)
       await pass(random.of([0, 1, 120, 800, 3_000]))
-      tabs.forEach(check)
+      // What somebody wrote in a row that is being removed is out of the form before it is out of the document.
+      tabs.filter((tab) => orphansOf(tab.doc()).length === 0 && !hasAnswerOfGoneRow(tab)).forEach(check)
     }
 
     for (const tab of tabs) {
@@ -242,11 +253,13 @@ describe.each(FORMS)('two people in a $form', { timeout: 60_000 }, ({ form, stat
       expect(tab.persistence.unplaced.value.map(({ reason }) => reason).filter((reason) => !['gone', 'changed'].includes(reason))).toEqual([])
     }
     // An export names a version when that holds what the form shows.
+    let sent: unknown
     vi.spyOn(assessments, 'closeVersion').mockImplementation(async (_id, content) => {
+      sent = content
       const stateMatches = versionHash(content) === server.hash
       return { version: stateMatches ? 1 : null, contentHash: server.hash, currentVersion: server.revision, stateMatches }
     })
-    for (const tab of tabs) {
+    const exportOf = async (tab: DocumentTab) => {
       for (const { id } of tab.persistence.unplaced.value) tab.persistence.dismiss(id)
       const exported = tab.persistence.sync.versionForExport(new AbortController().signal, () => {})
       await pass(5_000)
@@ -254,12 +267,14 @@ describe.each(FORMS)('two people in a $form', { timeout: 60_000 }, ({ form, stat
       const hasNoVersion = 'reason' in found && found.reason === 'none' && hasAnswerInGoneRow(server)
       if (!hasNoVersion) expect(found).toEqual({ stamp: { version: 1, versionHash: server.hash } })
     }
+    for (const tab of tabs) await exportOf(tab)
     await settle()
     for (const tab of tabs) {
       check(tab)
       if (hasAnswerInGoneRow(server)) continue
-      expect(tab.contentOfStores()).toEqual(tab.contentOfDocument())
-      expect(versionHash(tab.state())).toBe(server.hash)
+      // Without the rows that the form shows by itself and that wait for somebody to write in them.
+      await exportOf(tab)
+      expect(versionContent(sent as object)).toEqual(tab.contentOfDocument())
     }
   })
 })

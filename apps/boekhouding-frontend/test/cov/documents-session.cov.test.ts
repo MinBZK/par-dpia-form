@@ -31,6 +31,7 @@ const host = {
   changed: vi.fn<(changes: DocChanges, origin: unknown) => void>(),
   replaced: vi.fn(),
   check: vi.fn(),
+  heard: vi.fn(),
 }
 
 function begin(id = MINE): DocumentSession {
@@ -370,6 +371,42 @@ describe('an answer that the server fills in', () => {
     server.answer(QUESTION, '')
     expect(await session.fill(wanted)).toBe(false)
     expect(textOf(session)).toBe('')
+  })
+})
+
+describe('whether everything gets stored', () => {
+  it('is so at once when there is nothing to store, and else when it is', async () => {
+    const session = await open()
+    expect(await session.becomesStored()).toBe(true)
+    setText(session.client.doc, QUESTION, 'Hallo')
+    await Promise.resolve()
+    const isStored = session.becomesStored()
+    await pass(10)
+    expect(await isStored).toBe(true)
+  })
+
+  it('is not so when sending fails, the client stops, or nobody waits for it', async () => {
+    const session = await open()
+    server.tab(MINE).isOnline = false
+    setText(session.client.doc, QUESTION, 'Hallo')
+    await Promise.resolve()
+    const failed = session.becomesStored()
+    await pass(10)
+    expect(await failed).toBe(false)
+
+    server.tab(MINE).isOnline = true
+    server.holdsBack = true
+    let abort = () => {}
+    const aborted = session.becomesStored(new Promise((resolve) => { abort = resolve }))
+    abort()
+    expect(await aborted).toBe(false)
+
+    server.holdsBack = false
+    server.problem = { status: 'refused', problem: 'session' }
+    const loggedOut = session.becomesStored()
+    while (server.carry());
+    await pass(10)
+    expect(await loggedOut).toBe(false)
   })
 })
 

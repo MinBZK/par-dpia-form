@@ -53,8 +53,9 @@ const contentOf = ({ taskStore, answerStore }: Stores, form: FormType) => ({
 
 export async function openTab(server: DocumentServer, id: string, form: FormType, wait: () => Promise<unknown> = nextTick) {
   const { pinia, taskStore, answerStore, syncInstances, fill } = storesOf(form)
+  const tell = vi.fn()
   const persistence = createDocPersistence({
-    assessmentId: id, userId: server.tab(id).user, form, live: server.live(id), loaded: { state: server.state },
+    assessmentId: id, userId: server.tab(id).user, form, live: server.live(id), loaded: { state: server.state }, tell,
   })
   const opening = persistence.open()
   await wait()
@@ -66,15 +67,18 @@ export async function openTab(server: DocumentServer, id: string, form: FormType
   persistence.snapshotBaseline()
   const scope = effectScope()
   const teardown = scope.run(() => {
-    // As the form does after every change: the rows that follow other rows.
-    watch([() => answerStore.answers, () => taskStore.taskInstances], () => syncInstances.value(), { deep: true })
+    // As the form does after every change: the rows that follow other rows come from the document.
+    const { isOwnChange } = persistence.hostWrites
+    watch([() => answerStore.answers, () => taskStore.taskInstances], () => syncInstances.value(!isOwnChange!()), { deep: true })
     return persistence.setupWatchers()
   })!
 
   const doc = () => persistence.doc
   const tab = {
-    id, form, persistence, taskStore, answerStore,
+    id, form, persistence, taskStore, answerStore, tell,
     doc,
+    /** What this tab has on the list of answers that are not stored. */
+    left: () => persistence.unplaced.value.map(({ entry }) => entry.kind === 'answer' && entry.mine && 'value' in entry.mine ? entry.mine.value : null),
     answers: () => answerStore.answers[form],
     valueOf: (key: string) => answerStore.answers[form][key]?.value,
     set: (key: string, value: any) => answerStore.setAnswer(key, value),
@@ -83,12 +87,12 @@ export async function openTab(server: DocumentServer, id: string, form: FormType
     groups: () => Object.values(taskStore.flatTasks[form]).filter((task) => task.repeatable && !hasInstanceMapping(task)),
     addRow: async (group: string, parent?: string) => {
       setActivePinia(pinia)
-      return persistence.addRow(group, parent)
+      return persistence.hostWrites.requestRow!(group, parent)
     },
     /** An editor for a question, as the form gives it. */
     edit: (instanceId: string, editor = new FakeEditor()) => {
       setActivePinia(pinia)
-      return { editor, release: persistence.bindText(editor.asElement, instanceId) }
+      return { editor, release: persistence.hostWrites.bindText!(editor.asElement, instanceId) }
     },
     removeRow: (row: string) => {
       answerStore.removeAnswerForInstances(collectDeletedInstances(row, taskStore))

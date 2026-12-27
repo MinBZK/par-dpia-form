@@ -56,7 +56,7 @@ export class DocumentServer {
   readonly refusals: string[] = []
   /** Requests per kind, in the order they arrived. */
   readonly requests: string[] = []
-  /** Answers every request with this one instead, or those of one kind. */
+  /** Answers every request with this one instead, or those of one kind. With `live` it refuses what comes over the live connection. */
   problem: ({ status: 'refused'; problem: any } | { status: 'busy'; afterMs: number }) & { kind?: string } | null = null
   /** Whether things stay on their way until `carry`. */
   holdsBack = false
@@ -197,6 +197,7 @@ export class DocumentServer {
     this.go(() => {
       try {
         if (lineage !== this.lineage) throw new DocumentRefusal('lineage')
+        if (this.problem?.kind === 'live') throw new DocumentRefusal((this.problem as { problem: RefusalReason }).problem, 'live')
         const before = this.seq
         const dropped = this.take(tab.user, fromBase64(update as string))
         this.go(() => tab.hear({ type: 'stored', n, ...(dropped.length > 0 && { dropped }) }))

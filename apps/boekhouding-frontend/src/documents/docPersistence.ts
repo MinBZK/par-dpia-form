@@ -1,5 +1,5 @@
 import { computed, nextTick, reactive, readonly, ref, shallowRef, watch } from 'vue'
-import { editFieldKey, stateFromDoc, type AssessmentState as DocState, type ReadOptions, type StopReason } from '@overheid-assessment/sync'
+import { editFieldKey, stateFromDoc, type AnswerRead, type AssessmentState as DocState, type ReadOptions, type StopReason } from '@overheid-assessment/sync'
 import {
   applyStateToStores,
   parseInstanceId,
@@ -7,6 +7,7 @@ import {
   useTaskStore,
   type AssessmentState,
   type FormType,
+  type HostWrites,
   type PersistenceProvider,
   type SaveStatus,
 } from '@overheid-assessment/core'
@@ -14,9 +15,9 @@ import type { ConflictState, createApiPersistence } from '../ApiPersistence'
 import { useEditorStores } from '../editorStores'
 import { EXPORT_ROUNDS, findVersion, type ExportVersion } from '../exportVersion'
 import { UI_STORAGE_PREFIX } from '../storageKeys'
-import { bindEditor } from './bindEditor'
 import type { MissingRow } from './formRows'
 import { createFormSync } from './formSync'
+import { createHostWrites } from './hostWrites'
 import type { DocumentConnection } from './road'
 import { createDocumentSession } from './session'
 
@@ -27,6 +28,8 @@ export interface DocumentOptions {
   live: DocumentConnection
   /** The assessment as it was loaded: what the document does not hold, such as when an answer was given. */
   loaded: { state?: unknown; updatedAt?: string }
+  /** Says something to the person about what they just did. */
+  tell: (message: string) => void
 }
 
 /** Why a form has to save the ordinary way: the server says so or does not answer, or the form cannot write in what is there. */
@@ -57,7 +60,7 @@ async function firstRowId({ group, parent }: MissingRow, attempt: number): Promi
  * writes in. Gives what `createApiPersistence` gives, and what a form that
  * uses the document needs next to that. `open` comes before everything else.
  */
-export function createDocPersistence({ assessmentId, userId, form, live, loaded }: DocumentOptions) {
+export function createDocPersistence({ assessmentId, userId, form, live, loaded, tell }: DocumentOptions) {
   const taskStore = useTaskStore()
   const stores = useEditorStores(assessmentId, form)
   /** The answers that were put together from two versions, and that nobody looked at since. */
@@ -81,6 +84,7 @@ export function createDocPersistence({ assessmentId, userId, form, live, loaded 
         formSync.replaced()
       },
       check: (addresses) => { toCheck.value = new Set([...toCheck.value, ...addresses.map(editFieldKey)]) },
+      heard: () => formSync.heard(),
     },
   })
   const { client, status, unplaced } = session
@@ -92,7 +96,19 @@ export function createDocPersistence({ assessmentId, userId, form, live, loaded 
     isOver: () => session.isOver,
     onMissingRows: (rows) => rows.forEach((row) => void requestFirstRow(row)),
     onUnfit: () => { isUnfit.value = true },
+    onRowGone,
   })
+
+  /** Somebody who goes on typing has one item on the list, with all of it. */
+  function onRowGone(instanceId: string, mine: AnswerRead): void {
+    const address = formSync.addressOf(instanceId)
+    const begun = unplaced.value.filter(({ entry }) => entry.kind === 'answer' && entry.address === address
+      && entry.mine?.kind === 'text' && mine.kind === 'text' && mine.value.startsWith(entry.mine.value))
+    client.setAside({ address, reason: 'changed', mine })
+    begun.forEach(({ id }) => client.dismiss(id))
+  }
+
+  const host = createHostWrites({ form, session, formSync, addRow, tell })
 
   /** Fetch the document. Null when it is there, or else why the form has to do without. */
   function open(): Promise<NoDocument | null> {
@@ -188,11 +204,13 @@ export function createDocPersistence({ assessmentId, userId, form, live, loaded 
 
   function close(): void {
     retries.forEach(clearTimeout)
+    host.stop()
     session.close()
   }
 
   const saveStatus = computed<SaveStatus>(() => {
-    const { saved, failures, stopped } = status.value
+    const { failures, stopped } = status.value
+    const saved = status.value.saved && !host.isBusy()
     if (stopped !== null || unplaced.value.length > 0 || (!saved && failures > 1)) return { state: 'unsaved' }
     return saved ? { state: 'saved', savedAt: session.savedAt.value } : { state: 'saving' }
   })
@@ -226,26 +244,6 @@ export function createDocPersistence({ assessmentId, userId, form, live, loaded 
 
   // ---- The version of an export
 
-  /** Whether the server gets everything that this page holds. False when that does not go by itself. */
-  function becomesSaved(aborted: Promise<void>): Promise<boolean> {
-    const { failures: before } = status.value
-    if (before > 0) client.retry()
-    return new Promise((resolve) => {
-      const finish = (isSaved: boolean) => {
-        stopWatching()
-        resolve(isSaved)
-      }
-      const look = () => {
-        const { failures, stopped } = status.value
-        if (session.isSaved()) finish(true)
-        else if (stopped !== null || unplaced.value.length > 0 || failures > before) finish(false)
-      }
-      const stopWatching = watch([status, unplaced], look, { flush: 'sync' })
-      void aborted.then(() => finish(false))
-      look()
-    })
-  }
-
   // An export may name a version only when the file will hold what that version
   // holds. Colleagues' changes show in the form at once, so there is none to
   // take over first, but one that comes in during the request is not in the version.
@@ -259,7 +257,7 @@ export function createDocPersistence({ assessmentId, userId, form, live, loaded 
       await nextTick()
       if (stopped()) break
       formSync.complete(why === 'behind')
-      if (!await becomesSaved(aborted)) return { reason: 'unsaved' }
+      if (!await session.becomesStored(aborted) || !session.isSaved()) return { reason: 'unsaved' }
 
       const asked = changeCount
       const found = await findVersion(assessmentId, formSync.withoutWaitingRows(stores.buildApiState()), ({ stateMatches, currentVersion }) => {
@@ -291,7 +289,7 @@ export function createDocPersistence({ assessmentId, userId, form, live, loaded 
     hasDeferredChanges: () => false,
     heldBackDropped: ref(0),
     saveFailing: computed(() => !status.value.saved && status.value.failures > 1),
-    hasUnsavedChanges: computed(() => !session.isSaved()),
+    hasUnsavedChanges: computed(() => !session.isSaved() || host.isBusy()),
     retrySaveNow: async () => client.retry(),
     versionForExport,
     ownsStores: stores.ownsStores,
@@ -314,9 +312,7 @@ export function createDocPersistence({ assessmentId, userId, form, live, loaded 
     checked(instanceId: string): void {
       toCheck.value = new Set([...toCheck.value].filter((other) => other !== instanceId))
     },
-    addRow,
-    /** Lets an editor write a text in the document itself, until the function it returns is called. */
-    bindText: (editor: Parameters<typeof bindEditor>[0], instanceId: string) => bindEditor(editor, instanceId, formSync),
+    hostWrites: host.hostWrites as HostWrites,
     /** What is not stored, for the ordinary save to take over. `discard` it after that. */
     unsentWork: () => client.unsentWork(),
     discard: session.discard,

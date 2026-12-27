@@ -444,6 +444,41 @@ describe('what a colleague does', () => {
   })
 })
 
+describe('an answer in a row that goes without it', () => {
+  it.each([
+    { form: DPIA, state: dpiaState({ '16.1': [{ _index: 0 }, { _index: 1, '16.1.1': answer('Een risico') }, { _index: 2 }] }), row: '16.1[1]', question: '16.1.1[1]' },
+    {
+      form: IAMA,
+      state: iamaState({ '1.actiepunten.tekst': [{ _index: 0 }, { _index: 2 }], '1.actiepunten.tekst[2]': answer('Een actie') }),
+      row: '1.actiepunten.tekst[2]', question: '1.actiepunten.tekst[2]',
+    },
+  ])('is out of the $form with its row, and back when the server leaves it there', async ({ form, state, row, question }) => {
+    serve(state)
+    const tab = await openTab(form)
+    server.connect(tab.id)
+    const { editor } = tab.edit(question)
+    const text = editor.value
+    server.write((doc) => { doc.getMap('instances').delete(row) })
+    await pass(1_000)
+    expect(tab.taskStore.getInstanceById(row)).toBeNull()
+    expect(tab.valueOf(question)).toBeUndefined()
+
+    editor.type(' erbij')
+    tab.set(question, 'Iets anders')
+    await pass(1_000)
+    expect(tab.valueOf(question)).toBeUndefined()
+    expect(tab.left()).toEqual([`${text} erbij`, 'Iets anders'])
+    expect(server.requests).not.toContain('write')
+
+    await pass(10_000)
+    server.write((doc) => setValue(doc, '1.1.2', 'Later'))
+    await pass(1_000)
+    expect(tab.valueOf(question)).toBe(text)
+    expect(editor.value).toBe(text)
+    expect(tab.shown()).toEqual(tab.loaded())
+  })
+})
+
 describe('a text that an editor writes in the document itself', () => {
   it('shows in the stores, and what the form writes there does not go over it', async () => {
     serve(iamaState({ '1.1.1': answer('Hallo') }))
