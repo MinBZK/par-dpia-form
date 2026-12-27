@@ -5,14 +5,26 @@ import { isJson, isPlainObject } from './json.js'
 import type { KeptStorage } from './protocol.js'
 import type { Unplaced } from './putBack.js'
 
+/** What a colleague did that was not stored yet, and since when this tab has it. */
+export interface Relay {
+  update: Uint8Array
+  since: number
+}
+
 /** Unsent work as it survives a reload. */
 export interface KeptWork {
   /** The document the updates belong to. */
   lineage: string
   /** The updates themselves, for a document of that lineage. None when there was no room for them. */
   updates: Uint8Array[]
+  /** What colleagues did and was not stored yet, as far as this page knew. The updates can build on it. */
+  relayed: Relay[]
+  /** Since when the server says that the updates build on something it does not have. Missing when it does not. */
+  aheadSince?: number
   /** The server refused the updates. They only tell what it holds already, behind an answer that got lost. */
   isRefused: boolean
+  /** When the last message over the road left, or 0. A server can still store it a while after that. */
+  sentAt: number
   /** What the updates changed, for a document of another lineage. */
   entries: KeptEntry[]
   /** What of the updates can hold words of others, see `putBack`. Missing when there is none. */
@@ -27,6 +39,8 @@ export interface Kept {
 }
 
 const FORMAT = 1
+/** An update that adds nothing. */
+export const NOTHING = Y.encodeStateAsUpdate(new Y.Doc())
 /** An answer of this many characters is kept without what stood there before, and gives way when the storage is full. */
 const LARGE = 100_000
 
@@ -79,7 +93,11 @@ export function writeKept(storage: KeptStorage, kept: Kept): { text: string; isW
   const write = (works: KeptWork[], unplaced: Unplaced[]): string | null => {
     const text = JSON.stringify({
       format: FORMAT,
-      works: works.map((work) => ({ ...work, updates: work.updates.map(toBase64) })),
+      works: works.map((work) => ({
+        ...work,
+        updates: work.updates.map(toBase64),
+        relayed: work.relayed.map(({ update, since }) => ({ update: toBase64(update), since })),
+      })),
       unplaced,
     })
     try {
@@ -94,7 +112,11 @@ export function writeKept(storage: KeptStorage, kept: Kept): { text: string; isW
 
   const most = reduced(kept.works, withoutLargeBase)
   const less = reduced(most, withoutLarge)
-  const least = less.map((work) => ({ ...work, updates: [] }))
+  // That there was something of colleagues still says what the entries can hold.
+  const least = less.map((work) => {
+    const relayed = work.relayed.slice(0, 1).map(({ since }) => ({ update: NOTHING, since }))
+    return { ...work, updates: [], relayed }
+  })
   const list = kept.unplaced.map(withoutLargeSurroundings)
   const named = list.map(withoutLargeWork)
   // The updates hold a large answer too, as long as the server did not refuse them. Not one that went with a row.
@@ -147,18 +169,34 @@ function isEntry(entry: unknown): entry is KeptEntry {
   return kind === 'left' || (kind === 'answer' && isHeld(base) && isHeld(mine))
 }
 
+/** A time that was kept. Not one that is still to come, and long ago when it is no time. */
+const timeOf = (time: unknown, now: number): number => (Number.isFinite(time) ? Math.min(time as number, now) : 0)
+
 const isStretch = (stretch: unknown): stretch is Stretch =>
   isPlainObject(stretch) &&
   typeof stretch.address === 'string' &&
   [stretch.client, stretch.from, stretch.to].every(Number.isSafeInteger)
 
-function readWork(work: Omit<KeptWork, 'updates'> & { updates: string[] }, now: number): KeptWork[] {
+type StoredRelay = Omit<Relay, 'update'> & { update: string }
+type StoredWork = Omit<KeptWork, 'updates' | 'relayed'> & { updates: string[]; relayed: StoredRelay[] }
+
+function readRelays(relays: readonly StoredRelay[], now: number): Relay[] {
+  const updates = Array.isArray(relays)
+    ? readUpdates(relays.map((relay: StoredRelay | null) => relay?.update ?? ''))
+    : []
+  return updates.map((update, at) => ({ update, since: timeOf(relays[at]?.since, now) }))
+}
+
+function readWork(work: StoredWork, now: number): KeptWork[] {
   try {
     // A time that is still to come: the clock was set back, and nobody knows how long this has waited.
     const entries = work.entries.filter(isEntry).map((entry) => (entry.since > now ? { ...entry, since: 0 } : entry))
-    const { mixed, ...rest } = work
+    const sentAt = timeOf(work.sentAt, now)
+    const { mixed, aheadSince, ...rest } = work
+    const ahead = aheadSince !== undefined && { aheadSince: timeOf(aheadSince, now) }
     const stretches = Array.isArray(mixed) ? mixed.filter(isStretch) : []
-    return [{ ...rest, updates: readUpdates(work.updates), entries, ...(stretches.length > 0 && { mixed: stretches }) }]
+    const [updates, relayed] = [readUpdates(work.updates), readRelays(work.relayed, now)]
+    return [{ ...rest, ...ahead, updates, relayed, sentAt, entries, ...(stretches.length > 0 && { mixed: stretches }) }]
   } catch {
     return []
   }

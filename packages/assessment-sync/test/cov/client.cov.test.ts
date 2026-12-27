@@ -270,6 +270,13 @@ describe('opening', () => {
 })
 
 describe('sending', () => {
+  it('knows that there was nothing before a text that is typed bit by bit', async () => {
+    const { page } = await Scene.open(['9.3'])
+    page.type('9.3', 0, 'n')
+    page.type('9.3', 1, 'ieuw')
+    expect(page.client.unsentWork()).toMatchObject([{ address: '9.3', base: null, mine: text('nieuw') }])
+  })
+
   it('sends the first change at once and the next ones together, at the pace of the server', async () => {
     const scene = await Scene.open()
     const { page, world } = scene
@@ -1780,6 +1787,23 @@ describe('the storage', () => {
     expect(page.storage.text).toBeNull()
   })
 
+  it('leaves a removal alone that comes after work the server has already', async () => {
+    const scene = await Scene.open()
+    const { page, world } = scene
+    page.type('9.1', 0, 'abc')
+    for (const last of page.end()) world.arrive(last)
+    scene.page = world.visit('sam', ['9.1'], page.storage)
+    await scene.answer()
+    scene.other((doc) => setValue(doc, '0.1', 'noor'))
+    scene.page.client.pull()
+    const pull = await scene.request()
+    removeInstance(scene.page.client.doc, '2.1', 1)
+    await world.deliver(pull)
+    expect(scene.page.client.unsentWork()).toMatchObject([{ kind: 'row' }])
+    await world.quiet()
+    expect(rowContent(world.server.doc, ROW)).toBeNull()
+  })
+
   it('keeps a removal that is younger than a request that arrives after all', async () => {
     const scene = await Scene.open()
     const { page, world } = scene
@@ -1818,6 +1842,7 @@ describe('the storage', () => {
           {
             lineage: 'lineage 1',
             updates: updates.map((bytes) => btoa(String.fromCharCode(...bytes))),
+            relayed: [],
             isRefused: false,
             entries: [entry],
           },
@@ -1836,12 +1861,48 @@ describe('the storage', () => {
     const left = { kind: 'left', address: '9.1', since: 1 }
     const kept = {
       format: 1,
-      works: [{ lineage: 'lineage 0', updates: [], isRefused: false, entries: [left] }],
+      works: [{ lineage: 'lineage 0', updates: [], relayed: [], isRefused: false, entries: [left] }],
     }
     const page = await world.page('sam', [], new TabStorage(JSON.stringify(kept)))
     const stored = text('Een tekst.')
     expect(page.list).toEqual([{ id: expect.any(Number), entry: left, reason: 'not-kept', stored }])
     expect(page.client.status).toEqual(SAVED)
+  })
+
+  it('is sent when the storage had room for its updates only, also when it is a value', async () => {
+    const scene = await Scene.open()
+    const { page, world } = scene
+    const long = 'a'.repeat(110_000)
+    page.storage.room = 200_000
+    setValue(page.client.doc, '0.1', long)
+    page.end()
+    expect(readKept(page.storage.text, Infinity).works[0]?.entries).toMatchObject([{ kind: 'left' }])
+    const next = await world.page('sam', [], page.storage)
+    expect(scene.held('0.1')).toEqual(value(long))
+    expect(next.list).toEqual([])
+  })
+
+  it('goes to the list when someone made a choice of the text', async () => {
+    const scene = await Scene.open()
+    const { page, world } = scene
+    const stored = { kind: 'value', value: ['gekozen'] }
+    page.type('9.1', 0, 'a')
+    await scene.refuse('update-refused')
+    scene.other((doc) => setValue(doc, '9.1', stored.value))
+    await world.quiet()
+    expect(page.list).toMatchObject([{ entry: { mine: text('aEen tekst.') }, reason: 'changed', stored }])
+  })
+
+  it('sends an answer that was too large to keep by itself when its update is there', async () => {
+    const long = 'x'.repeat(100_001)
+    const { page, world } = await Scene.open()
+    page.storage.room = 200_000
+    page.type('9.1', 0, long)
+    page.end()
+    expect(readKept(page.storage.text, Infinity).works[0]?.entries).toMatchObject([{ kind: 'left' }])
+    const next = await world.page('sam', ['9.1'], page.storage)
+    expect(next.list).toEqual([])
+    expect(world.server.text('9.1')).toBe(`${long}Een tekst.`)
   })
 
   it('hands over what was in a row that went in the meantime, whoever removed it', async () => {

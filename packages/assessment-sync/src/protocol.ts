@@ -58,10 +58,55 @@ export interface ExchangeAnswer extends StoredChange {
 }
 
 /**
+ * An update on the road: the server hands it on to colleagues at once and
+ * stores it a moment later. `n` comes back in the answer.
+ */
+export interface RoadMessage {
+  n: number
+  lineage: string
+  layout: number
+  update: Uint8Array
+}
+
+export type RoadEvent =
+  | { type: 'opened' }
+  | { type: 'closed' }
+  /**
+   * What a colleague did. It may not be stored yet. The client leaves out what
+   * it sent itself over an earlier connection.
+   */
+  | { type: 'update'; lineage: string; update: Uint8Array }
+  /** Message `n` is stored. `dropped` as in the answer to a request. */
+  | { type: 'stored'; n: number; dropped?: readonly string[] }
+  | { type: 'refused'; n: number; problem: Refusal }
+  /** Something that was handed on did not get stored. */
+  | { type: 'again' }
+
+/**
+ * A way next to the requests on which messages follow each other without
+ * waiting. Both directions keep the order. What gets lost with the road is sent
+ * once more, so a message that cannot leave is no error. A road belongs to one
+ * client, because the numbers start again with the next one.
+ *
+ * The server decodes and checks an update before it hands it on. The client
+ * does not rely on that: it leaves out what it cannot take in, and looks at
+ * what is stored.
+ */
+export interface Road {
+  /** An update of more bytes goes by request. */
+  readonly maxBytes: number
+  send(message: RoadMessage): void
+  /** Called once. */
+  listen(hear: (event: RoadEvent) => void): void
+}
+
+/**
  * How requests reach the server. A promise that rejects means: no answer, the
  * request may have arrived or not. So a transport needs a time limit of its own.
  */
 export interface Transport {
+  /** Not there when a host has requests only. */
+  readonly road?: Road
   open(): Promise<Reply<OpenedDocument, StopReason>>
   /**
    * `current`: there is nothing to pull. `last` is there for the requests a

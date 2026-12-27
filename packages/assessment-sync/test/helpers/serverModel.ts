@@ -37,9 +37,19 @@ export interface Sender {
   lookedAt: number
   /** The changes to a stored value it had heard of. */
   heard: ReadonlySet<StoredValue>
+  /** What was handed on to it. What that stored comes later. */
+  parts?: readonly { values: StoredValue[] }[]
 }
 
 const NOBODY: Sender = { sentAt: 0, lookedAt: 0, heard: new Set() }
+
+/** What a server tells everyone about a stored change. Without the change itself they have to ask. */
+export interface Told {
+  change: StoredChange | null
+  /** Who does not need to hear it. */
+  except: ReadonlySet<object | null>
+  values: StoredValue[]
+}
 
 /**
  * What the server does with an open, a pull and a write, without a database: it
@@ -61,7 +71,9 @@ export class ServerModel {
   readonly seen = new Set<string>()
   /** Every character that came in an answer of a row that is gone. */
   readonly dropped = new Set<string>()
-  readonly relayed: { change: StoredChange; from: object | null; values: StoredValue[] }[] = []
+  /** The rows that were gone from the stored document at some time. */
+  readonly goneRows = new Set<string>()
+  readonly relayed: Told[] = []
   private builds = 1
 
   constructor(state: AssessmentState) {
@@ -105,30 +117,48 @@ export class ServerModel {
       return { status: 'ok', lineage, seq: this.seq, update: Y.diffUpdate(this.bytes, vector) }
     }
 
-    const { structs, ds } = Y.decodeUpdate(update)
+    const problem = this.problemOf(user, update)
+    if (problem !== null) return refuse(problem)
+    // The sender goes on from something that is not here.
+    const { store } = this.doc
+    for (const [client, clock] of Y.decodeStateVector(vector)) {
+      if (clock > Y.getState(store, client)) return refuse('ahead')
+    }
+    const result = this.put(user, update, sender)
+    if (typeof result === 'string') return refuse(result)
+    const { change, values, dropped } = result
+    if (change !== null) this.relayed.push({ change, except: new Set([from]), values })
+    return { status: 'ok', lineage, seq: this.seq, update: Y.diffUpdate(this.bytes, vector), dropped }
+  }
+
+  /** What is wrong with an update of this person, as far as that shows without the stored document. */
+  problemOf(user: string, update: Uint8Array): Refusal | null {
+    const { structs } = Y.decodeUpdate(update)
     if (structs.some((struct) => struct instanceof Y.Skip)) this.gaps++
     const ids = new Set(structs.map((struct) => struct.id.client))
-    if (ids.size > 1 || structs.some((struct) => !(struct instanceof Y.Item))) return refuse('update-refused')
-    const doc = this.doc
+    if (ids.size > 1 || structs.some((struct) => !(struct instanceof Y.Item))) return 'update-refused'
     const [id] = ids
-    if (id !== undefined) {
-      if (id <= SERVER_IDS) return refuse('update-refused')
-      const owner = this.clients.get(id)
-      if (owner !== undefined && owner !== user) return refuse('client-id')
-    }
-    // The sender goes on from something that is not here.
-    for (const [client, clock] of Y.decodeStateVector(vector)) {
-      if (clock > Y.getState(doc.store, client)) return refuse('ahead')
-    }
+    if (id === undefined) return null
+    if (id <= SERVER_IDS) return 'update-refused'
+    return (this.clients.get(id) ?? user) === user ? null : 'client-id'
+  }
 
+  /** Store one update, or say why not. An update that builds on something that is not here is `ahead`. */
+  put(
+    user: string,
+    update: Uint8Array,
+    sender: Sender,
+  ): Refusal | { change: StoredChange | null; values: StoredValue[]; dropped: string[] } {
+    const { structs, ds } = Y.decodeUpdate(update)
+    const doc = this.doc
     const before = this.doc
     Y.applyUpdate(doc, update)
-    if (doc.store.pendingStructs !== null || doc.store.pendingDs !== null) return refuse('ahead')
-    if (id !== undefined) this.clients.set(id, user)
+    if (doc.store.pendingStructs !== null || doc.store.pendingDs !== null) return 'ahead'
     const dropped = this.dropRows(before, doc)
-    if (checkDoc(doc).length > 0) return refuse('update-refused')
-    if (structs.length > 0 || ds.clients.size > 0) this.store(before, doc, user, from, sender)
-    return { status: 'ok', lineage, seq: this.seq, update: Y.diffUpdate(this.bytes, vector), dropped }
+    if (checkDoc(doc).length > 0) return 'update-refused'
+    for (const { id } of structs) this.clients.set(id.client, user)
+    const isEmpty = structs.length === 0 && ds.clients.size === 0
+    return { ...(isEmpty ? { change: null, values: [] } : this.store(before, doc, user, sender)), dropped }
   }
 
   /** What the server or an ordinary save changes in the document itself. */
@@ -139,7 +169,7 @@ export class ServerModel {
       change(doc)
       for (const address of orphansOf(doc)) dropAnswer(doc, address)
     })
-    this.store(this.doc, doc, null, null, NOBODY)
+    this.relayed.push({ ...this.store(this.doc, doc, null, NOBODY), except: new Set() })
   }
 
   /** Build the document anew: the same content from another beginning. */
@@ -180,10 +210,16 @@ export class ServerModel {
     })
   }
 
-  private store(before: Y.Doc, after: Y.Doc, user: string | null, from: object | null, sender: Sender): void {
+  private store(
+    before: Y.Doc,
+    after: Y.Doc,
+    user: string | null,
+    sender: Sender,
+  ): { change: StoredChange; values: StoredValue[] } {
     const update = Y.encodeStateAsUpdate(after, Y.encodeStateVector(before))
     this.bytes = Y.encodeStateAsUpdate(after)
     this.seq++
+    for (const row of rootsOf(before).instances.keys()) if (!rootsOf(after).instances.has(row)) this.goneRows.add(row)
     for (const address of heldAddresses(after))
       for (const character of rawText(after, address)) this.seen.add(character)
     const values: StoredValue[] = []
@@ -197,6 +233,6 @@ export class ServerModel {
       values.push({ address, by: user, from: was, to: is, sender })
     }
     this.values.push(...values)
-    this.relayed.push({ change: { lineage: this.lineage, seq: this.seq, update }, from, values })
+    return { change: { lineage: this.lineage, seq: this.seq, update }, values }
   }
 }

@@ -23,7 +23,9 @@ const update = Y.encodeStateAsUpdate(docWith('ÿ\u0000é'))
 const work = (more: Partial<KeptWork> = {}): KeptWork => ({
   lineage: 'een',
   updates: [update],
+  relayed: [{ update, since: 2 }],
   isRefused: false,
+  sentAt: 4,
   entries: [entry('9.1', 'a', 'b'), { kind: 'completed', address: '2', since: 3, mine: true }],
   ...more,
 })
@@ -36,6 +38,9 @@ const LIST: readonly Unplaced[] = [
   { id: 10, entry: entry('2.1[1]/2.1.t', 'a', 'b'), reason: 'gone', stored: null },
   { id: 11, reason: 'hidden', by: '0.1', entry: entry('9.1', 'a', 'b'), stored: null },
 ]
+
+/** Instead of what colleagues did: it says that there was something. */
+const NO_UPDATE = Y.encodeStateAsUpdate(new Y.Doc())
 
 const NOW = 1_000
 
@@ -61,15 +66,24 @@ describe('kept work', () => {
 
   it('goes without updates that are damaged, and keeps the entries', () => {
     const whole = Buffer.from(update).toString('base64')
+    const relay = { update: whole, since: 2 }
     for (const updates of [['geen base64!'], [whole, 'AQEB'], [whole.slice(0, 4)], [5], 'x', null]) {
       const text = JSON.stringify({
         format: 1,
         works: [
-          { ...work(), updates },
-          { ...work(), updates: [whole] },
+          { ...work(), updates, relayed: [relay] },
+          {
+            ...work(),
+            updates: [whole],
+            relayed: Array.isArray(updates) ? updates.map((one) => ({ ...relay, update: one })) : updates,
+          },
         ],
       })
-      expect(readKept(text, NOW)).toEqual(kept([work({ updates: [] }), work()]))
+      expect(readKept(text, NOW)).toEqual(kept([work({ updates: [] }), work({ relayed: [] })]))
+    }
+    for (const relayed of [[null, relay], [5], [whole]]) {
+      const text = JSON.stringify({ format: 1, works: [{ ...work(), updates: [whole], relayed }] })
+      expect(readKept(text, NOW)).toEqual(kept([work({ relayed: [] })]))
     }
   })
 
@@ -109,19 +123,20 @@ describe('kept work', () => {
     ]
     const text1 = JSON.stringify({
       format: 1,
-      works: [{ ...work({ updates: [] }), entries: [...damaged, ...good] }],
+      works: [{ ...work({ updates: [], relayed: [] }), entries: [...damaged, ...good] }],
     })
-    expect(readKept(text1, NOW)).toEqual(kept([work({ updates: [], entries: good })]))
+    expect(readKept(text1, NOW)).toEqual(kept([work({ updates: [], relayed: [], entries: good })]))
   })
 
   it('goes without damaged notes on what can hold words of others, and keeps the work', () => {
     const good = { address: '9.1', client: 70_000, from: 0, to: 5 }
     const read = (mixed: unknown): Kept =>
-      readKept(JSON.stringify({ format: 1, works: [{ ...work({ updates: [] }), mixed }] }), NOW)
+      readKept(JSON.stringify({ format: 1, works: [{ ...work({ updates: [], relayed: [] }), mixed }] }), NOW)
     expect(read([null, { ...good, to: 'x' }, { ...good, address: 5 }, good])).toEqual(
-      kept([work({ updates: [], mixed: [good] })]),
+      kept([work({ updates: [], relayed: [], mixed: [good] })]),
     )
-    for (const mixed of [[], [null], 5, 'x', null]) expect(read(mixed)).toEqual(kept([work({ updates: [] })]))
+    for (const mixed of [[], [null], 5, 'x', null])
+      expect(read(mixed)).toEqual(kept([work({ updates: [], relayed: [] })]))
   })
 
   it('calls work old that says it was made later than now', () => {
@@ -130,6 +145,30 @@ describe('kept work', () => {
     writeKept(storage, kept([work({ entries: [one] })]))
     expect(readKept(storage.text, 5)).toEqual(kept([work({ entries: [one] })]))
     expect(readKept(storage.text, 4)).toEqual(kept([work({ entries: [{ ...one, since: 0 }] })]))
+  })
+
+  it('has sent nothing after now, and nothing at all when that time is damaged', () => {
+    const storage = new TabStorage()
+    writeKept(storage, kept([work({ sentAt: 7 })]))
+    expect(readKept(storage.text, 7)).toEqual(kept([work({ sentAt: 7 })]))
+    expect(readKept(storage.text, 6)).toMatchObject(kept([work({ sentAt: 6 })]))
+    for (const sentAt of [undefined, null, 'x']) {
+      const text = JSON.stringify({ format: 1, works: [{ ...work({ updates: [], relayed: [] }), sentAt }] })
+      expect(readKept(text, NOW)).toEqual(kept([work({ updates: [], relayed: [], sentAt: 0 })]))
+    }
+  })
+
+  it('keeps since when it waits for a colleague, and calls that long ago when the time is damaged', () => {
+    const storage = new TabStorage()
+    const waiting = (since: number): Kept => kept([work({ aheadSince: since, relayed: [{ update, since }] })])
+    writeKept(storage, waiting(7))
+    expect(readKept(storage.text, 7)).toEqual(waiting(7))
+    expect(readKept(storage.text, 6)).toEqual(waiting(6))
+    for (const since of [null, 'x']) {
+      const text = JSON.parse(storage.text as string) as { works: { aheadSince: unknown; relayed: object[] }[] }
+      for (const one of text.works) Object.assign(one, { aheadSince: since, relayed: [{ ...one.relayed[0], since }] })
+      expect(readKept(JSON.stringify(text), 7)).toEqual(waiting(0))
+    }
   })
 
   const long = 'x'.repeat(100_001)
@@ -161,7 +200,9 @@ describe('kept work', () => {
   it('gives up the updates after that: they are only for the same document', () => {
     const storage = new TabStorage(null, 50_000)
     expect(writeKept(storage, kept([work({ updates: [new Uint8Array(60_000)] })], [...LIST]))?.isWhole).toBe(true)
-    expect(readKept(storage.text, NOW)).toEqual(kept([work({ updates: [] })], [...LIST]))
+    expect(readKept(storage.text, NOW)).toEqual(
+      kept([work({ updates: [], relayed: [{ update: NO_UPDATE, since: 2 }] })], [...LIST]),
+    )
   })
 
   it('says so when nothing holds a large answer any more', () => {
@@ -218,7 +259,9 @@ describe('kept work', () => {
       const large: Unplaced = { ...item, id: 11, entry: entry('9.3', 'a', long) }
       expect(writeKept(storage, kept([work()], [...LIST, large]))).toEqual({ text: storage.text, isWhole: false })
       const left: Unplaced = { ...large, entry: { kind: 'left', address: '9.3', since: 5 }, reason: 'not-kept' }
-      expect(readKept(storage.text, NOW)).toEqual(kept([work({ updates: [] })], [...LIST, left]))
+      expect(readKept(storage.text, NOW)).toEqual(
+        kept([work({ updates: [], relayed: [{ update: NO_UPDATE, since: 2 }] })], [...LIST, left]),
+      )
     })
   })
 })
