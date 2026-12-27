@@ -224,6 +224,18 @@ describe('what the form is told', () => {
     expect(hasUnsavedForm()).toBe(false)
   })
 
+  it('puts what is not stored on the list as it closes, when the tab has no room to keep it', async () => {
+    serve(iamaState())
+    const { persistence, set, left } = await openTab(IAMA)
+    server.tab(MINE).isOnline = false
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('full') })
+    set('1.1.1', 'x')
+    await pass(3_000)
+    expect(left()).toEqual([])
+    persistence.close()
+    expect(left()).toMatchObject([{ address: '1.1.1', mine: 'x', why: 'Dit is nog niet bij de server aangekomen.' }])
+  })
+
   it('keeps for the pages after the form what stands at an answer on the list', async () => {
     serve(iamaState())
     const { persistence, set, left } = await openTab(IAMA)

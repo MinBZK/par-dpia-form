@@ -6,6 +6,7 @@ import { useAuth } from './composables/useAuth'
 import { useAnchorNav } from './composables/useAnchorNav'
 import { useBackLink } from './composables/useBackLink'
 import { becomesSaved } from './documents/inUse'
+import { useKeptWork } from './documents/keptWork'
 import { useLeftAnswers } from './documents/leftAnswers'
 import { leaveOnPurpose } from './leavingPage'
 import SessionExpiredDialog from './components/SessionExpiredDialog.vue'
@@ -47,17 +48,20 @@ const goBack = () => {
 // Loaded with the first form that can put something on the list: without a
 // connection it would come too late.
 const LeftAnswers = defineAsyncComponent(() => import('./components/LeftAnswers.vue'))
+const KeptWork = defineAsyncComponent(() => import('./components/KeptWork.vue'))
 const { items: leftAnswers, openForm } = useLeftAnswers()
+const { works: keptWork } = useKeptWork()
 const needsLeftAnswers = ref(false)
-watch(() => leftAnswers.value.length > 0 || openForm.value !== null, (needs) => {
+watch(() => leftAnswers.value.length + keptWork.value.length > 0 || openForm.value !== null, (needs) => {
   if (needs) needsLeftAnswers.value = true
 }, { immediate: true })
 
 const LogoutDialog = defineAsyncComponent(() => import('./components/LogoutDialog.vue'))
 const isAskingToLogout = ref(false)
 async function onLogout() {
-  // What is on the list stays there, however long this waits.
-  if (leftAnswers.value.length === 0 && await becomesSaved()) await logout()
+  // What is on the list stays there, and what is kept does while its assessment is closed, however long this waits.
+  const isWaitingInVain = leftAnswers.value.length > 0 || keptWork.value.some(({ isSending }) => !isSending)
+  if (!isWaitingInVain && await becomesSaved()) await logout()
   else isAskingToLogout.value = true
 }
 function logoutAnyway() {
@@ -98,6 +102,7 @@ const displayName = computed(() => user.value?.displayName || 'Account')
 
       <main id="main-content" ref="mainRef" tabindex="-1" class="app-main">
         <LeftAnswers v-if="needsLeftAnswers" @emptied="mainRef?.focus({ preventScroll: true })" />
+        <KeptWork v-if="needsLeftAnswers" />
         <router-view :key="$route.path" />
         <SessionExpiredDialog />
         <LogoutDialog v-if="needsLeftAnswers" :open="isAskingToLogout"

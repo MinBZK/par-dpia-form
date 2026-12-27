@@ -37,7 +37,7 @@ const host = {
 }
 
 function begin(id = MINE): DocumentSession {
-  const session = createDocumentSession({ assessmentId: id, userId: server.tab(id).user, live: server.live(id), host })
+  const session = createDocumentSession({ assessmentId: id, assessmentName: 'Toets', userId: server.tab(id).user, live: server.live(id), host })
   sessions.push(session)
   return session
 }
@@ -497,6 +497,40 @@ describe('a page that comes and goes', () => {
     await pass(10)
     expect(rawText(server.doc, QUESTION)).toBe('Hallo')
     expect(kept()).toBeNull()
+  })
+
+  it('leaves nothing for the next form once its last request stored everything', async () => {
+    const session = await open()
+    setText(session.client.doc, QUESTION, 'Hallo')
+    session.close()
+    expect(kept()).not.toBeNull()
+    await pass(1)
+    expect(rawText(server.doc, QUESTION)).toBe('Hallo')
+    expect(kept()).toBeNull()
+  })
+
+  it.each([
+    ['refused', () => { server.problem = { status: 'refused', problem: 'update-refused' } }],
+    ['lost', () => { server.tab(MINE).isOnline = false }],
+  ])('keeps its work when the last request is %s', async (_what, happens) => {
+    const session = await open()
+    happens()
+    setText(session.client.doc, QUESTION, 'Hallo')
+    session.close()
+    await pass(1)
+    expect(kept()).not.toBeNull()
+  })
+
+  it('keeps what the host did not take off its hands', async () => {
+    const session = await open()
+    server.problem = { status: 'refused', problem: 'forbidden' }
+    setText(session.client.doc, QUESTION, 'Hallo')
+    await pass(10)
+    server.problem = null
+    setText(session.client.doc, OTHER, 'Daarna')
+    session.close()
+    await pass(1)
+    expect(kept()).toContain(QUESTION)
   })
 
   it.each([{ isClosed: true }, { isClosed: false }])('forgets what another way to save took over, and not what has no place (closed: $isClosed)', async ({ isClosed }) => {

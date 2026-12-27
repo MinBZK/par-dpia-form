@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { reactive, ref } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 
@@ -54,6 +54,8 @@ vi.mock('../../src/components/LeftAnswers.vue', () => {
   loadLeftAnswers()
   return { __esModule: true, default: { emits: ['emptied'], template: '<div class="left-answers-stub" @click="$emit(\'emptied\')" />' } }
 })
+
+vi.mock('../../src/components/KeptWork.vue', () => ({ __esModule: true, default: { template: '<div class="kept-work-stub" />' } }))
 
 vi.mock('../../src/components/LogoutDialog.vue', () => ({
   __esModule: true,
@@ -268,6 +270,41 @@ describe('App.vue', () => {
       await wrapper.find('.logout-stub').trigger('dblclick')
       expect([logout.mock.calls.length, isHeld()]).toEqual([1, false])
       release()
+    })
+  })
+
+  describe('an assessment that is closed and has something left to store', () => {
+    const logOut = (wrapper: ReturnType<typeof mountApp>) => wrapper.find('nldd-menu-item[text="Uitloggen"]').trigger('select')
+    beforeEach(() => {
+      vi.useFakeTimers()
+      isAuthenticated.value = true
+      user.value = { id: 'sam', email: '', displayName: 'Sam' }
+    })
+    afterEach(() => { vi.useRealTimers() })
+
+    it('is on the page, and logging out asks about it at once', async () => {
+      sessionStorage.setItem('document:sam:a1', 'Toets\nwerk')
+      const wrapper = mountApp()
+      await vi.waitFor(() => expect(wrapper.find('.kept-work-stub').exists()).toBe(true))
+      await logOut(wrapper)
+      await vi.waitFor(() => expect(wrapper.find('.logout-stub').exists()).toBe(true))
+      expect(logout).not.toHaveBeenCalled()
+    })
+
+    it('gets the time for its last request', async () => {
+      const wrapper = mountApp()
+      const { holdKeptWork } = await import('../../src/documents/keptWork')
+      const { createStorage } = await import('../../src/documents/storage')
+      const storage = createStorage('sam', { id: 'a1', name: 'Toets' })
+      const letGo = holdKeptWork('a1', storage)
+      storage.write('werk')
+      void letGo(new Promise((resolve) => { setTimeout(() => resolve(true), 500) }))
+      await logOut(wrapper)
+      await vi.advanceTimersByTimeAsync(400)
+      expect(logout).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(300)
+      expect(logout).toHaveBeenCalledOnce()
+      expect(wrapper.find('.logout-stub').exists()).toBe(false)
     })
   })
 

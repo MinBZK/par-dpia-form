@@ -10,12 +10,15 @@ import {
 } from '@overheid-assessment/sync'
 import { registerForm } from './inUse'
 import { createInterruptions } from './interruptions'
+import { holdKeptWork, lookForKeptWork } from './keptWork'
 import { createRoad, isRoadOpen, type DocumentConnection } from './road'
 import { createStorage } from './storage'
 import { createTransport, type FillAnswer, type FillRequest, type RowAnswer, type RowRequest } from './transport'
 
 export interface SessionOptions {
   assessmentId: string
+  /** For the pages after this one, when something is not stored yet. */
+  assessmentName: string
   userId: string
   live: DocumentConnection
   host: Pick<ClientHost, 'changed' | 'replaced' | 'check' | 'unplaced'> & {
@@ -58,7 +61,7 @@ const later = (run: () => void): Promise<void> =>
  * The document of one assessment in this page: its client, with everything the
  * page and the server tell it. One session is for one mounted form.
  */
-export function createDocumentSession({ assessmentId, userId, live, host }: SessionOptions) {
+export function createDocumentSession({ assessmentId, assessmentName, userId, live, host }: SessionOptions) {
   const status = shallowRef<ClientStatus>({ saved: true, failures: 0, kept: true, stopped: null })
   const savedAt = shallowRef<Date>()
   // The client reports its list first, and in the same go that nothing waits any more.
@@ -71,6 +74,10 @@ export function createDocumentSession({ assessmentId, userId, live, host }: Sess
   }
 
   let receivedAt = -Infinity
+  const storage = createStorage(userId, { id: assessmentId, name: assessmentName })
+  const letGo = holdKeptWork(assessmentId, storage)
+  /** Whether the server took what was sent as the form went away. */
+  const last: Promise<boolean>[] = []
 
   const requests = createTransport(assessmentId)
   // Who asked for what is stored. A request that left before that does not count.
@@ -121,9 +128,14 @@ export function createDocumentSession({ assessmentId, userId, live, host }: Sess
         interruptions.opens()
         return opened
       })),
-      exchange: (request, last) => (last ? requests.exchange(request, last) : follow(requests.exchange(request))),
+      exchange(request, isLast) {
+        if (!isLast) return follow(requests.exchange(request))
+        const answer = requests.exchange(request, isLast)
+        last.push(answer.then((reply) => reply.status === 'ok' && !reply.dropped?.length, () => false))
+        return answer
+      },
     },
-    storage: createStorage(userId, assessmentId),
+    storage,
     clock,
     randomId,
     host: {
@@ -218,8 +230,11 @@ export function createDocumentSession({ assessmentId, userId, live, host }: Sess
   /** The form goes away. What is not stored is sent once more, and waits in the tab. */
   function close(): void {
     if (!scope.active) return
+    last.length = 0
     client.leave()
     scope.stop()
+    const isWhole = last.length > 0 && listed === 0
+    void letGo(Promise.all(last).then((answers) => isWhole && answers.every(Boolean)))
   }
   scope.run(() => onScopeDispose(registerForm({ isSaved, close })))
 
@@ -245,6 +260,13 @@ export function createDocumentSession({ assessmentId, userId, live, host }: Sess
       client.discard()
       // After `close` this client leaves the storage alone, and the next one would put the work back.
       if (!scope.active) new DocumentClient(options).discard()
+    },
+
+    /** The same, with the list that the client keeps. Only after `close`. */
+    forgetKept(): void {
+      this.discard()
+      storage.clear()
+      lookForKeptWork()
     },
 
     /** Wait for what the last signal announced, with a limit so that nobody waits on a connection that is gone. */

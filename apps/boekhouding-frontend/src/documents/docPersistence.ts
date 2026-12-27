@@ -25,7 +25,6 @@ import { registerForm } from './inUse'
 import { useLeftAnswers } from './leftAnswers'
 import type { DocumentConnection } from './road'
 import { createDocumentSession } from './session'
-import { createStorage } from './storage'
 
 export interface DocumentOptions {
   assessmentId: string
@@ -103,6 +102,7 @@ export function createDocPersistence({ assessmentId, userId, form, live, loaded,
 
   const session = createDocumentSession({
     assessmentId,
+    assessmentName: loaded.name,
     userId,
     live,
     host: {
@@ -282,9 +282,7 @@ export function createDocPersistence({ assessmentId, userId, form, live, loaded,
     hasQuestions = true
     const work = client.unsentWork()
     moveToList(waiting)
-    session.discard()
-    // The list of the document is in there too, and has moved.
-    createStorage(userId, assessmentId).clear()
+    session.forgetKept()
     if (!mayWrite()) {
       leaveOut(work, 'forbidden')
       return
@@ -307,6 +305,8 @@ export function createDocPersistence({ assessmentId, userId, form, live, loaded,
   function close(): void {
     formSync.stopTyping()
     window.removeEventListener('pagehide', formSync.stopTyping)
+    // The storage has no room, so after this form the text is nowhere else.
+    if (!status.value.kept) leaveOut(notStored(), 'unsent')
     retries.forEach(clearTimeout)
     host.stop()
     stopFollowing()
