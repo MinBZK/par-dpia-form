@@ -253,6 +253,36 @@ describe('a version rebuilt from the edits', () => {
   })
 })
 
+// The first row gets no edit when it comes. The answer to a question that is a
+// row itself is then the sign that it is there.
+describe('a version with rows that are answers', () => {
+  const POINT = '1.actiepunten.tekst'
+  const twoPoints = { [POINT]: [{ _index: 0 }, { _index: 1 }], [`${POINT}[0]`]: answer('Eerste'), [`${POINT}[1]`]: answer('Tweede') }
+  const twoPurposes = {
+    '5.1': [{ _index: 0, '5.1.1': answer('Eerste') }, { _index: 1, '5.1.1': answer('Tweede') }],
+    '5.1.1': [{ _index: 0 }, { _index: 1, '5.1': 0 }],
+  }
+  const rebuilt = async (assessmentId: string) => ((await rebuildState(assessmentId, await latestVersion(assessmentId))) as any).answers
+
+  it.each([['1.actiepunten.tekst', twoPoints], ['5.1.1', twoPurposes]])('names the first row too when there are more, for question %s', async (_question, answers) => {
+    const { sam, assessmentId } = await team()
+    await save(sam, assessmentId, answers)
+    expect(await rebuilt(assessmentId)).toEqual(answers)
+  })
+
+  it('does not name it as long as it is the only one, or once it is gone', async () => {
+    const { sam, assessmentId } = await team()
+    const first = { [`${POINT}[0]`]: answer('Eerste') }
+    await save(sam, assessmentId, first)
+    expect(await rebuilt(assessmentId)).toEqual(first)
+
+    await save(sam, assessmentId, twoPoints)
+    const second = { [POINT]: [{ _index: 1 }], [`${POINT}[1]`]: answer('Tweede') }
+    await save(sam, assessmentId, second)
+    expect(await rebuilt(assessmentId)).toEqual(second)
+  })
+})
+
 describe('restoring a version whose group has more rows', () => {
   it('records nothing when the content is what is stored already', async () => {
     const { sam, assessmentId } = await team()

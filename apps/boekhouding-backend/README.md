@@ -448,6 +448,11 @@ Onder de sleutel van een antwoord uit een rij (`2.1.1[1]`) kan ook een lijst met
 staan. Die rijen zijn dan een eigen groep. Een wijzigingsregel die de sleutel leegmaakt,
 haalt het antwoord weg en laat de rijen staan.
 
+Dat de eerste rij van een groep erbij komt, staat niet in de geschiedenis. Bij een
+herhaalbare vraag zonder subvragen (zoals `1.actiepunten.tekst` in de IAMA) is het
+antwoord zelf de rij. Zijn er meer rijen en is er een antwoord met nummer 0, dan zet het
+naspelen ook de eerste rij in de lijst.
+
 Geschiedenis van vóór deze release kan één antwoord in één opslag twee keer noemen: in de
 rij die erbij kwam, en als losse sleutel die leeg werd. Het naspelen herkent de regels
 van één opslag aan hun versie en hun tijdstip. Binnen één opslag haalt een sleutel die

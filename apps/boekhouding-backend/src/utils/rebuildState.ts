@@ -407,7 +407,13 @@ class Replay {
   }
 
   finish(): unknown {
-    for (const group of this.groups.values()) settle(group)
+    for (const group of this.groups.values()) {
+      // No edit says that a first row came. The answer to a question that is a
+      // row itself does.
+      const first = buildInstanceId(group.key, 0)
+      if (group.at.size > 0 && (Object.hasOwn(this.state.answers, first) || this.holders.has(first))) this.row(group, 0)
+      settle(group)
+    }
     return this.state
   }
 
