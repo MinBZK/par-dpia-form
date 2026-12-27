@@ -3,6 +3,7 @@ import {
   useAnswerStore,
   useTaskStore,
   useSchemaStore,
+  useTaskDependencies,
   FormType,
   OUTPUT_SCHEMA_URL,
   type PersistenceProvider,
@@ -13,6 +14,9 @@ import {
   groupAnswers,
   flattenGroupedAnswers,
   parseInstanceId,
+  buildInstanceId,
+  hasInstanceMapping,
+  type FlatTask,
   type GroupedAnswerValue,
 } from '@overheid-assessment/core'
 import { assessments, ApiError, SessionExpiredError } from './api'
@@ -23,6 +27,7 @@ import type { ConflictField } from './components/ConflictResolutionDialog.vue'
 
 const DEBOUNCE_MS = 500
 const RETRY_DELAYS_MS = [5_000, 15_000, 45_000]
+const ROW_PREFIX = 'row.'
 
 export interface ConflictState {
   active: boolean
@@ -38,6 +43,7 @@ const storeOwners = new WeakMap<object, string>()
 export function createApiPersistence(assessmentId: string, namespace?: FormType) {
   const answerStore = useAnswerStore()
   const taskStore = useTaskStore()
+  const { syncInstances } = useTaskDependencies()
   const claimStores = () => storeOwners.set(answerStore, assessmentId)
   const ownsStores = () => (storeOwners.get(answerStore) ?? assessmentId) === assessmentId
 
@@ -76,7 +82,49 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     },
   })
 
-  // Build current state as flat answers (for internal diff)
+  function definedTasks(): Record<string, FlatTask> {
+    return taskStore.flatTasks[pinnedNamespace || taskStore.activeNamespace] || {}
+  }
+
+  function parentOf(task: FlatTask | undefined): FlatTask | undefined {
+    return definedTasks()[task?.parentId ?? '']
+  }
+
+  // A group whose rows stand on their own. The rows of a mapped group follow
+  // another group, and a nested group comes with its parent row.
+  function isRowGroup(task: FlatTask | undefined): task is FlatTask {
+    if (!task?.repeatable || hasInstanceMapping(task)) return false
+    return !parentOf(task)?.repeatable
+  }
+
+  function rowOfAnswer(fieldId: string): { groupId: string; index: number } | null {
+    const { taskId, index } = parseInstanceId(fieldId)
+    if (index === undefined) return null
+    const task = definedTasks()[taskId]
+    const group = task?.repeatable ? task : parentOf(task)
+    return isRowGroup(group) ? { groupId: group.id, index } : null
+  }
+
+  // Rows as fields of the diff, so they merge along with the answers. A load
+  // gives every group a row 0, so only what differs from that is marked: another
+  // row that exists (true) and a row 0 that does not (false).
+  function rowMarkers(rows: { groupId: string; index: number }[]): Record<string, boolean> {
+    const markers: Record<string, boolean> = {}
+    const withRowZero = new Set(rows.filter(row => row.index === 0).map(row => row.groupId))
+    for (const { groupId, index } of rows) {
+      if (index !== 0) markers[ROW_PREFIX + buildInstanceId(groupId, index)] = true
+      if (!withRowZero.has(groupId)) markers[ROW_PREFIX + buildInstanceId(groupId, 0)] = false
+    }
+    return markers
+  }
+
+  function rowsInStore(ns: FormType) {
+    return Object.values(taskStore.taskInstances[ns])
+      .filter(instance => isRowGroup(definedTasks()[instance.taskId]))
+      .map(instance => ({ groupId: instance.taskId, index: parseInstanceId(instance.id).index! }))
+  }
+
+  // Build current state as flat answers and row markers (for internal diff)
   function buildState(): AssessmentState {
     const ns = pinnedNamespace || taskStore.activeNamespace
     const completedTasks = Array.from(taskStore.completedRootTaskIds[ns])
@@ -87,14 +135,14 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
         urn: useSchemaStore().getUrn(ns),
         ...(completedTasks.length > 0 && { completedTasks }),
       },
-      answers: answerStore.answers[ns] || {},
+      answers: { ...answerStore.answers[ns], ...rowMarkers(rowsInStore(ns)) } as AssessmentState['answers'],
     }
   }
 
   // Build state with grouped answers for API persistence
   function buildApiState(): Record<string, unknown> {
     const ns = pinnedNamespace || taskStore.activeNamespace
-    const state = buildState()
+    const state = { ...buildState(), answers: { ...answerStore.answers[ns] } }
     const flatTasks = taskStore.flatTasks[ns] || {}
     const apiState: Record<string, unknown> = {
       $schema: OUTPUT_SCHEMA_URL,
@@ -334,6 +382,7 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     if (conflictKeys.size === 0) {
       console.info('Auto-merging: no field overlap with server changes')
       applyAppState(serverState)
+      applyRowChanges(serverDiff)
       replayPendingChanges()
       knownVersion.value = fresh.currentVersion
 
@@ -376,14 +425,8 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
 
     resolveCallback = async (resolutions: Map<string, 'mine' | 'theirs'>) => {
       applyAppState(serverState)
-      replayPendingChanges(conflictKeys)
-
-      for (const [fieldId, choice] of resolutions) {
-        if (choice === 'mine') {
-          const pending = pendingChanges.get(fieldId)
-          if (pending) applyFieldChange(pending.key, pending.value)
-        }
-      }
+      applyRowChanges(serverDiff)
+      replayPendingChanges(fieldsGivenUp(conflictKeys, resolutions))
 
       knownVersion.value = fresh.currentVersion
       conflictState.active = false
@@ -417,10 +460,42 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
   }
 
   function replayPendingChanges(excludeKeys?: Set<string>) {
-    for (const [fieldId, change] of pendingChanges) {
-      if (excludeKeys?.has(fieldId)) continue
-      applyFieldChange(change.key, change.value)
+    applyFieldChanges(Array.from(pendingChanges.values())
+      .filter(change => !excludeKeys?.has(change.key))
+      .map(change => ({ fieldId: change.key, newValue: change.value })))
+  }
+
+  function fieldsGivenUp(conflictKeys: Set<string>, resolutions: Map<string, 'mine' | 'theirs'>): Set<string> {
+    return new Set([...conflictKeys].filter(key => resolutions.get(key) !== 'mine'))
+  }
+
+  // Rows go last: whether a removed row can go depends on the answers left in it.
+  function applyFieldChanges(changes: FieldChange[]) {
+    const isRow = (change: FieldChange) => change.fieldId.startsWith(ROW_PREFIX)
+    for (const change of changes.filter(change => !isRow(change))) applyFieldChange(change.fieldId, change.newValue)
+    for (const change of changes.filter(isRow)) applyFieldChange(change.fieldId, change.newValue)
+  }
+
+  function applyRowChanges(diff: Map<string, { newValue: unknown }>) {
+    applyFieldChanges(Array.from(diff, ([fieldId, { newValue }]) => ({ fieldId, newValue }))
+      .filter(change => change.fieldId.startsWith(ROW_PREFIX)))
+  }
+
+  function setRow(groupId: string, index: number, present: boolean) {
+    const ns = taskStore.activeNamespace
+    const instanceId = buildInstanceId(groupId, index)
+    if (present === !!taskStore.taskInstances[ns][instanceId]) return
+
+    const wasDirty = instancesDirty
+    if (present) {
+      taskStore.addRepeatableTaskInstance(groupId, parentOf(definedTasks()[groupId])?.id, index)
+    } else {
+      taskStore.removeRepeatableTaskInstance(instanceId)
     }
+    syncInstances.value()
+    // The watcher on the rows cannot tell a merged row from one added here, and
+    // a merged row is not this tab's to send.
+    if (!wasDirty) nextTick(() => { instancesDirty = false })
   }
 
   function applyFieldChange(key: string, value: unknown) {
@@ -432,12 +507,23 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
       } else {
         taskStore.completedRootTaskIds[ns]?.delete(taskId)
       }
+    } else if (key.startsWith(ROW_PREFIX)) {
+      const { taskId: groupId, index } = parseInstanceId(key.substring(ROW_PREFIX.length))
+      // Someone else's answer in a removed row keeps the row, or it would be
+      // saved without ever being shown.
+      const hasAnswers = Object.keys(answerStore.answers[ns]).some(answerKey => {
+        const row = rowOfAnswer(answerKey)
+        return row?.groupId === groupId && row.index === index
+      })
+      setRow(groupId, index!, hasAnswers || (value === null ? index === 0 : value === true))
     } else {
       if (!answerStore.answers[ns]) answerStore.answers[ns] = {}
       if (value === null) {
         delete answerStore.answers[ns][key]
       } else {
         answerStore.answers[ns][key] = value as any
+        const row = rowOfAnswer(key)
+        if (row) setRow(row.groupId, row.index, true)
       }
     }
   }
@@ -489,13 +575,28 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     }
   }
 
-  /** Flatten grouped answers to flat instance-keyed format for field-level diffing. */
+  /** Flatten grouped answers to flat instance-keyed format, with row markers, for field-level diffing. */
   function flattenForDiff(state: AssessmentState): AssessmentState {
     const answers = state.answers
     const hasGrouped = Object.values(answers).some(v => Array.isArray(v))
-    return hasGrouped
-      ? { ...state, answers: flattenGroupedAnswers(answers as Record<string, GroupedAnswerValue>) }
-      : state
+    const flat = hasGrouped
+      ? flattenGroupedAnswers(answers as Record<string, GroupedAnswerValue>)
+      : answers
+
+    const tasks = definedTasks()
+    const listed = Object.entries(answers).flatMap(([groupId, elements]) =>
+      Array.isArray(elements) && isRowGroup(tasks[groupId])
+        ? elements.map(element => ({ groupId, index: element._index }))
+        : [])
+    // A repeatable field keeps its answers outside its list of rows. Without a
+    // list a load gives it row 0, whatever index the answers have.
+    const answered = Object.keys(flat).flatMap(key => {
+      const row = rowOfAnswer(key)
+      if (!row) return []
+      const isField = tasks[row.groupId].childrenIds.length === 0
+      return isField && !Array.isArray(answers[row.groupId]) ? [row, { ...row, index: 0 }] : [row]
+    })
+    return { ...state, answers: { ...flat, ...rowMarkers([...listed, ...answered]) } as AssessmentState['answers'] }
   }
 
   function valuesEqual(a: unknown, b: unknown): boolean {
@@ -511,13 +612,16 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     return val
   }
 
+  // The task a diff key is about: an answer, a row or a section-complete toggle.
+  function taskIdOfField(fieldId: string): string {
+    if (fieldId.startsWith('completed.')) return fieldId.substring('completed.'.length)
+    return parseInstanceId(fieldId.startsWith(ROW_PREFIX) ? fieldId.substring(ROW_PREFIX.length) : fieldId).taskId
+  }
+
   function getFieldLabel(fieldId: string): string {
     // For section-complete toggles: use the section name as the label. The value (rendered as
     // "Voltooid"/"Niet voltooid" by formatConflictValue) already conveys what changed.
-    const taskId = fieldId.startsWith('completed.')
-      ? fieldId.substring('completed.'.length)
-      : parseInstanceId(fieldId).taskId
-
+    const taskId = taskIdOfField(fieldId)
     const task = taskStore.getTaskByIdFromNamespace(taskStore.activeNamespace, taskId)
 
     if (task?.task) {
@@ -581,8 +685,7 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
       return fieldId.substring('completed.'.length)
     }
 
-    const parsed = parseInstanceId(fieldId)
-    let taskId = parsed.taskId
+    let taskId = taskIdOfField(fieldId)
 
     // Walk up the parent chain to find the root task
     while (taskId && flatTasks[taskId]?.parentId !== null && flatTasks[taskId]?.parentId !== undefined) {
@@ -645,11 +748,29 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     const backgroundSectionIds = new Set<string>()
     const activeSectionFieldLabels: string[] = []
 
+    const rowKeyOf = (fieldId: string) => {
+      if (fieldId.startsWith(ROW_PREFIX)) return fieldId
+      const row = rowOfAnswer(fieldId)
+      return row && ROW_PREFIX + buildInstanceId(row.groupId, row.index)
+    }
+    const rowsWithAnswerChanges = new Set(Array.from(serverDiff.keys())
+      .filter(fieldId => !fieldId.startsWith(ROW_PREFIX)).map(rowKeyOf))
+    // A new row touches nothing the user is looking at. Holding it back would let
+    // a row added here take the same index, and the two would become one.
+    const isInNewRow = (fieldId: string) => {
+      const rowKey = rowKeyOf(fieldId)
+      return !!rowKey && serverDiff.get(rowKey)?.newValue === true
+        && !taskStore.getInstanceById(rowKey.substring(ROW_PREFIX.length))
+    }
+
     for (const [fieldId, change] of serverDiff) {
       const rootTask = getRootTaskForField(fieldId)
-      if (rootTask === activeSectionId) {
+      if (rootTask === activeSectionId && !isInNewRow(fieldId)) {
         activeSectionFields.push({ fieldId, newValue: change.newValue })
-        activeSectionFieldLabels.push(getFieldLabel(fieldId))
+        // A row and the answers in it are one change to the reader.
+        if (!fieldId.startsWith(ROW_PREFIX) || !rowsWithAnswerChanges.has(fieldId)) {
+          activeSectionFieldLabels.push(getFieldLabel(fieldId))
+        }
       } else {
         backgroundFields.push([fieldId, change])
         if (rootTask) backgroundSectionIds.add(rootTask)
@@ -657,14 +778,13 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     }
     const backgroundSectionLabels = Array.from(backgroundSectionIds).map(getSectionLabel)
 
-    for (const [fieldId, change] of backgroundFields) {
-      applyFieldChange(fieldId, change.newValue)
-    }
+    const backgroundChanges = backgroundFields.map(([fieldId, change]) => ({ fieldId, newValue: change.newValue }))
+    applyFieldChanges(backgroundChanges)
 
     // Sync version tracking even when changes are deferred — prevents re-triggering on the next poll.
     knownVersion.value = fresh.currentVersion
     knownUpdatedAt.value = fresh.updatedAt
-    applyToBaseline(backgroundFields.map(([fieldId, change]) => ({ fieldId, newValue: change.newValue })))
+    applyToBaseline(backgroundChanges)
 
     if (activeSectionFields.length > 0) {
       deferredServerState = serverState
@@ -721,9 +841,7 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     }
 
     if (conflictKeys.size === 0) {
-      for (const change of deferredChanges) {
-        applyFieldChange(change.fieldId, change.newValue)
-      }
+      applyFieldChanges(deferredChanges)
       replayPendingChanges()
       knownVersion.value = deferredVersion
       knownUpdatedAt.value = deferredUpdatedAt
@@ -751,17 +869,8 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     resolveCallback = async (resolutions: Map<string, 'mine' | 'theirs'>) => {
       // Start from the colleague's values, then overlay the user's non-conflicting changes and the user's
       // explicit 'mine' choices for conflicting fields.
-      for (const change of deferredChanges) {
-        applyFieldChange(change.fieldId, change.newValue)
-      }
-      replayPendingChanges(conflictKeys)
-
-      for (const [fieldId, choice] of resolutions) {
-        if (choice === 'mine') {
-          const pending = pendingChanges.get(fieldId)
-          if (pending) applyFieldChange(pending.key, pending.value)
-        }
-      }
+      applyFieldChanges(deferredChanges)
+      replayPendingChanges(fieldsGivenUp(conflictKeys, resolutions))
 
       knownVersion.value = deferredVersion
       knownUpdatedAt.value = deferredUpdatedAt
@@ -784,9 +893,7 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
   function applyDeferredOnNavigate() {
     if (deferredChanges.length === 0) return
     // Silently apply deferred changes — user navigated away from the section
-    for (const change of deferredChanges) {
-      applyFieldChange(change.fieldId, change.newValue)
-    }
+    applyFieldChanges(deferredChanges)
     knownVersion.value = deferredVersion
     knownUpdatedAt.value = deferredUpdatedAt
     applyToBaseline(deferredChanges)
@@ -937,9 +1044,7 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
       if (!raw) return
       sessionStorage.removeItem(PENDING_STORAGE_PREFIX + assessmentId)
       const entries: [string, { key: string; value: unknown }][] = JSON.parse(raw)
-      for (const [, change] of entries) {
-        applyFieldChange(change.key, change.value)
-      }
+      applyFieldChanges(entries.map(([, change]) => ({ fieldId: change.key, newValue: change.value })))
     } catch { /* ignore parse errors */ }
   }
 
