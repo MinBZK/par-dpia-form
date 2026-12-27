@@ -18,18 +18,22 @@
     "@fastify/compress": "^9.4.2",
     "@fastify/cors": "^11.4.3",
     "@fastify/helmet": "^13.2.1",
+    "@fastify/proxy-addr": "5.1.0",
     "@fastify/rate-limit": "^11.3.0",
     "@fastify/swagger": "^9.10.0",
     "@fastify/swagger-ui": "^6.1.5",
+    "@hocuspocus/server": "4.11.0",
     "ajv": "^8.18.0",
     "ajv-formats": "^3.0.1",
     "drizzle-orm": "^0.45.4",
     "fastify": "^5.12.10",
     "jose": "^6.3.1",
     "postgres": "^4.3.0",
-    "ws": "8.23.4"
+    "ws": "8.23.4",
+    "yjs": "13.6.33"
   },
   "devDependencies": {
+    "@hocuspocus/provider": "4.11.0",
     "@types/node": "^26.6.12",
     "@types/ws": "8.18.2",
     "@vitest/coverage-istanbul": "^5.1.2",

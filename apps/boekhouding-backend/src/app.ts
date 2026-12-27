@@ -10,8 +10,9 @@ import { verifyBearer } from './middleware/auth.js'
 import {
   attachLiveServer,
   isWebsocketUpgrade,
-  LIVE_CLOSE_GRACE_MS,
-  LIVE_MAX_LIFETIME_MS,
+  liveDisabled,
+  LIVE_TIMINGS,
+  type LiveNotifier,
   type LiveServerOptions,
 } from './live/liveServer.js'
 import { projectRoutes } from './routes/projects.js'
@@ -27,6 +28,8 @@ declare module 'fastify' {
   interface FastifyInstance {
     /** Flip the readiness probe to 503 ahead of a graceful shutdown. */
     beginShutdown: () => void
+    /** Where the routes report an access change. Does nothing while the live endpoint is off. */
+    live: LiveNotifier
   }
 }
 
@@ -46,6 +49,7 @@ export interface BuildAppOptions {
 export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyInstance> {
   const exposeApiDocs = options.exposeApiDocs ?? config.exposeApiDocs
   const { enabled: liveEnabled = config.live.enabled, ...liveOverrides } = options.live ?? {}
+  const trustProxy = options.trustProxy ?? config.trustProxy
   const app = Fastify({
     logger: options.logger ?? true,
     // Small by default so a new route cannot inherit a 25 MB parse budget by
@@ -53,7 +57,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     // themselves (STATE_BODY_LIMIT); everything else sends a handful of fields.
     bodyLimit: 64 * 1024,
     // Trust the proxy hop so req.ip is the real client (rate limiting); see config.ts.
-    trustProxy: options.trustProxy ?? config.trustProxy,
+    trustProxy,
     // Only with the live endpoint: without an 'upgrade' listener this option
     // would have Node destroy the socket of every websocket request.
     ...(liveEnabled && { http: { shouldUpgradeCallback: isWebsocketUpgrade } }),
@@ -219,12 +223,6 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     })
   })
 
-  await app.register(projectRoutes, { prefix: '/api/v1/projects' })
-  await app.register(memberRoutes, { prefix: '/api/v1/projects' })
-  await app.register(assessmentRoutes, { prefix: '/api/v1/assessments' })
-  await app.register(commentRoutes, { prefix: '/api/v1/assessments' })
-  await app.register(syncRoutes, { prefix: '/api/v1/assessments' })
-
   // Readiness: reports 503 once beginShutdown() has been called, so Kubernetes
   // stops routing new traffic here before the server actually closes.
   let shuttingDown = false
@@ -232,20 +230,32 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     shuttingDown = true
   })
 
-  if (liveEnabled) {
-    attachLiveServer(app, {
-      allowedOrigins: config.cors.origin,
-      authTimeoutMs: config.live.authTimeout * 1000,
-      heartbeatIntervalMs: config.live.heartbeatInterval * 1000,
-      maxMessageBytes: config.live.maxMessageBytes,
-      maxConnections: config.live.maxConnections,
-      maxLifetimeMs: LIVE_MAX_LIFETIME_MS,
-      closeGraceMs: LIVE_CLOSE_GRACE_MS,
-      ...liveOverrides,
-      apiVersion: API_VERSION,
-      isShuttingDown: () => shuttingDown,
-    })
-  }
+  // Before the routes: they report access changes to app.live.
+  app.decorate('live', !liveEnabled ? liveDisabled : attachLiveServer(app, {
+    allowedOrigins: config.cors.origin,
+    trustProxy,
+    authTimeoutMs: config.live.authTimeout * 1000,
+    pingIntervalMs: config.live.pingInterval * 1000,
+    heartbeatIntervalMs: config.live.heartbeatInterval * 1000,
+    maxMessageBytes: config.live.maxMessageBytes,
+    maxMessagesPerMinute: config.live.maxMessagesPerMinute,
+    maxConnections: config.live.maxConnections,
+    maxConnectionsPerUser: config.live.maxConnectionsPerUser,
+    maxConnectionsPerDocument: config.live.maxConnectionsPerDocument,
+    maxUnauthenticatedPerAddress: config.live.maxUnauthenticatedPerIp,
+    maxConnectsPerAddressPerMinute: config.live.maxConnectsPerIp,
+    maxLoginsPerUserPerMinute: config.live.maxLoginsPerUser,
+    ...LIVE_TIMINGS,
+    ...liveOverrides,
+    apiVersion: API_VERSION,
+    isShuttingDown: () => shuttingDown,
+  }))
+
+  await app.register(projectRoutes, { prefix: '/api/v1/projects' })
+  await app.register(memberRoutes, { prefix: '/api/v1/projects' })
+  await app.register(assessmentRoutes, { prefix: '/api/v1/assessments' })
+  await app.register(commentRoutes, { prefix: '/api/v1/assessments' })
+  await app.register(syncRoutes, { prefix: '/api/v1/assessments' })
 
   app.get('/api/health', { schema: { hide: true } }, async (_request, reply) => {
     if (shuttingDown) reply.status(503)

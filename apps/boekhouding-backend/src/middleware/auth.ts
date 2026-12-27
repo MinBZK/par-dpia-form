@@ -56,7 +56,7 @@ interface TokenPayload {
   exp?: number
 }
 
-type VerifiedToken = TokenPayload & { sub: string; email: string }
+type VerifiedToken = TokenPayload & { sub: string; email: string; exp: number }
 
 export type BearerResult =
   | { ok: true; payload: VerifiedToken }

@@ -60,6 +60,18 @@ Voor de beveiliging en het beheer van de dienst worden technische serverlogs vas
 
 Dit staat los van de inhoudelijke **auditlogging** van wijzigingen (de bewerkingsgeschiedenis in de `assessment_edits`-tabel), die hierboven onder "Verwerkte persoonsgegevens" valt.
 
+## Live-verbinding (aanwezigheid)
+
+Voor het live samenwerken kan de backend een websocket-verbinding aanbieden waarover projectleden zien wie er in een assessment aanwezig is en bij welke vraag. De verbinding staat achter een vlag die standaard uit staat, en staat op acceptatie en productie niet aan.
+
+- **Wat er wordt verwerkt:** de weergavenaam en het interne gebruikers-id van wie verbonden is, en de plek in het formulier waar die persoon is (invulhulp, sectie en vraag). Antwoorden gaan niet over deze verbinding.
+- **Waar het staat:** alleen in het werkgeheugen van de server, zolang de verbinding open is. Aanwezigheid wordt niet opgeslagen en niet gelogd.
+- **Wie het ziet:** wie op dat moment met hetzelfde assessment verbonden is. Verbinden kan alleen met een rol in het project.
+- **Grenzen:** voor de grenzen op het aantal verbindingen houdt de server het IP-adres en de gebruikersidentificatie uit het token tijdelijk in het geheugen bij, net als bij de rate limiting.
+- **Serverlogs:** elke verbinding die eindigt geeft één logregel met de sluitcode en de duur, zonder iets over de persoon. Weigert de server een verbinding om een grens per IP-adres, dan staat dat adres in de logregel, net als bij een gewoon verzoek.
+
+**Toegang die wordt ingetrokken.** Voor de REST-API werkt dat direct, omdat elk verzoek de database vraagt. Een open live-verbinding sluit direct als ze op dezelfde pod zit als het verzoek dat de toegang introk. Op een andere pod sluit ze bij de eerstvolgende controle, binnen vijf minuten.
+
 ## Ontvangers
 
 Persoonsgegevens worden niet gedeeld met derden en niet doorgegeven aan landen buiten de Europese Economische Ruimte (EER). De gegevens zijn uitsluitend toegankelijk voor:

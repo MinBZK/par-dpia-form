@@ -23,29 +23,17 @@ type AssessmentAuthRow = {
 
 type AssessmentWithState = AssessmentAuthRow & { cachedState: unknown }
 
-export async function requireAssessmentAccess(
+/**
+ * Who may see an assessment is decided here and nowhere else: the REST routes
+ * and the live websocket both ask this function. Returns nothing when the
+ * assessment does not exist, and a null role when it does but the user is no
+ * member of its project.
+ */
+export async function findAssessmentAccess(
   assessmentId: string,
   userId: string,
-  minimumRole: ProjectRole,
-  requestUrl: string,
-  reply: FastifyReply,
-): Promise<{ assessment: AssessmentAuthRow; role: ProjectRole } | null>
-export async function requireAssessmentAccess(
-  assessmentId: string,
-  userId: string,
-  minimumRole: ProjectRole,
-  requestUrl: string,
-  reply: FastifyReply,
-  options: { includeState: true },
-): Promise<{ assessment: AssessmentWithState; role: ProjectRole } | null>
-export async function requireAssessmentAccess(
-  assessmentId: string,
-  userId: string,
-  minimumRole: ProjectRole,
-  requestUrl: string,
-  reply: FastifyReply,
   options?: { includeState?: boolean },
-): Promise<{ assessment: AssessmentAuthRow | AssessmentWithState; role: ProjectRole } | null> {
+): Promise<{ assessment: AssessmentAuthRow | AssessmentWithState; role: ProjectRole | null } | undefined> {
   const baseCols = {
     id: assessmentInstances.id,
     projectId: assessmentInstances.projectId,
@@ -75,7 +63,38 @@ export async function requireAssessmentAccess(
     .where(eq(assessmentInstances.id, assessmentId))
     .limit(1)
 
-  if (!row) {
+  if (!row) return undefined
+
+  const { memberRole, ...assessment } = row
+  return { assessment, role: memberRole }
+}
+
+export async function requireAssessmentAccess(
+  assessmentId: string,
+  userId: string,
+  minimumRole: ProjectRole,
+  requestUrl: string,
+  reply: FastifyReply,
+): Promise<{ assessment: AssessmentAuthRow; role: ProjectRole } | null>
+export async function requireAssessmentAccess(
+  assessmentId: string,
+  userId: string,
+  minimumRole: ProjectRole,
+  requestUrl: string,
+  reply: FastifyReply,
+  options: { includeState: true },
+): Promise<{ assessment: AssessmentWithState; role: ProjectRole } | null>
+export async function requireAssessmentAccess(
+  assessmentId: string,
+  userId: string,
+  minimumRole: ProjectRole,
+  requestUrl: string,
+  reply: FastifyReply,
+  options?: { includeState?: boolean },
+): Promise<{ assessment: AssessmentAuthRow | AssessmentWithState; role: ProjectRole } | null> {
+  const access = await findAssessmentAccess(assessmentId, userId, options)
+
+  if (!access) {
     reply.status(404).type('application/problem+json').send({
       type: 'https://httpproblems.com/http-status/404',
       title: 'Niet gevonden',
@@ -86,17 +105,16 @@ export async function requireAssessmentAccess(
     return null
   }
 
-  if (!row.memberRole || roleHierarchy[row.memberRole] < roleHierarchy[minimumRole]) {
+  if (!access.role || roleHierarchy[access.role] < roleHierarchy[minimumRole]) {
     reply.status(403).type('application/problem+json').send({
       type: 'https://httpproblems.com/http-status/403',
       title: 'Geen toegang',
       status: 403,
-      detail: !row.memberRole ? 'Geen lid van dit project' : `De rol ${roleLabels[minimumRole]} is vereist`,
+      detail: !access.role ? 'Geen lid van dit project' : `De rol ${roleLabels[minimumRole]} is vereist`,
       instance: requestUrl,
     })
     return null
   }
 
-  const { memberRole, ...assessment } = row
-  return { assessment, role: memberRole }
+  return { assessment: access.assessment, role: access.role }
 }
