@@ -32,6 +32,13 @@ export interface OpenForm {
 let owner: string | undefined
 const items = shallowRef<readonly LeftAnswer[]>([])
 const openForm = shallowRef<OpenForm | null>(null)
+/** Whether the person looks at the list. */
+const isShown = shallowRef(false)
+/**
+ * What somebody else did to the question that the person was in, and what the
+ * version history still has of it. Null once it was read.
+ */
+const happened = shallowRef<{ text: string; inHistory: string | null } | null>(null)
 /** What the person is done with. Whoever could not keep it elsewhere offers it again. */
 const done = new Set<number>()
 
@@ -93,6 +100,8 @@ export function useLeftAnswers() {
   return {
     items: shallowReadonly(items),
     openForm: shallowReadonly(openForm),
+    isShown,
+    happened,
     storedNow,
     /** What the server does not have yet of the form that is open. */
     unsent: () => openForm.value?.unsent() ?? [],

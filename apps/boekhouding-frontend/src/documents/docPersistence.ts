@@ -93,6 +93,8 @@ export function createDocPersistence({ assessmentId, userId, form, live, loaded,
 
   /** Whoever hid a question can show it again, with the text that was in it. */
   function clearList(): void {
+    // Nothing goes from under the eyes of somebody who reads the list.
+    if (list.isShown.value) return
     list.items.value.filter(({ id }) => formSync.isBack(id)).forEach(({ id }) => list.remove(id))
   }
 

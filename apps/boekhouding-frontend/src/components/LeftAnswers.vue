@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { useNotification } from '@overheid-assessment/core'
 import '@nldd/design-system/banner'
 import '@nldd/design-system/button'
@@ -15,29 +16,64 @@ import LeftAnswerList from './LeftAnswerList.vue'
 /** `emptied`: what had the focus is gone with the last answer. */
 const emit = defineEmits<{ emptied: [] }>()
 
-const { items, remove } = useLeftAnswers()
-const isOpen = ref(false)
+const { items, isShown: isOpen, happened, openForm, remove } = useLeftAnswers()
+const router = useRouter()
 const listRef = ref<HTMLElement | null>(null)
-const notification = useNotification()
+/** Whether somebody still has to hear that something came on the list. */
+const isNew = ref(false)
+const notification = useNotification(clear)
 
 const howMany = computed(() =>
   items.value.length === 1 ? 'Er is 1 antwoord niet opgeslagen.' : `Er zijn ${items.value.length} antwoorden niet opgeslagen.`)
 
 watch(items, (now, before) => {
-  if (now.length === 0) notification.dismiss()
-  if (now.length <= before.length || isOpen.value) return
-  notification.show({
-    text: now.length === 1 ? 'Een antwoord is niet opgeslagen' : 'Er zijn antwoorden niet opgeslagen',
-    variant: 'warning',
-    duration: 0,
-    actions: [{ text: 'Bekijk', onClick: () => { isOpen.value = true } }],
-  })
+  if (now.length === 0) isNew.value = false
+  // One can take the place of another, and then there are no more than before.
+  else if (!isOpen.value && now.some(({ id }) => !before.some((item) => item.id === id))) isNew.value = true
 })
+
+const unsaved = computed(() => {
+  if (!isNew.value) return null
+  return items.value.length === 1 ? 'Een antwoord is niet opgeslagen' : 'Er zijn antwoorden niet opgeslagen'
+})
+
+// One notification for both: a second one lies on top of the first.
+watch([happened, unsaved], ([what, left]) => {
+  if (left !== null) {
+    notification.show({
+      text: what?.text ?? left,
+      supportingText: what === null ? undefined : `${left}.`,
+      variant: 'warning',
+      duration: 0,
+      actions: [{ text: 'Bekijk', onClick: () => { isOpen.value = true } }],
+    })
+  } else if (what !== null) {
+    notification.show({
+      text: what.text,
+      supportingText: what.inHistory ?? undefined,
+      variant: 'accent',
+      duration: 0,
+      actions: what.inHistory === null ? undefined : [{ text: 'Versiegeschiedenis', onClick: openHistory }],
+    })
+  } else {
+    notification.dismiss()
+  }
+})
+
+function openHistory() {
+  void router.push({ name: 'version-history', params: { assessmentId: openForm.value!.assessmentId } })
+}
+
+function clear() {
+  isNew.value = false
+  happened.value = null
+}
 
 // The list ends with the tab.
 onUnmounted(holdPage(() => items.value.length > 0))
+onUnmounted(() => { isOpen.value = false })
 
-watch(isOpen, (open) => { if (open) notification.dismiss() })
+watch(isOpen, (open) => { if (open) clear() })
 
 async function removeItem(id: number) {
   const at = items.value.findIndex((item) => item.id === id)

@@ -213,6 +213,7 @@ const { PERSISTENCE_KEY, HOST_WRITES_KEY } = vi.hoisted(() => ({
 }))
 
 vi.mock('@overheid-assessment/core', async () => ({
+  STEP_HEADING_ID: 'current-section-heading',
   // The real one: it raises notifications through the NLDD stub, into the body.
   useNotification: (await vi.importActual<typeof import('../../../../packages/assessment-core/src/composables/useNotification')>(
     '../../../../packages/assessment-core/src/composables/useNotification',
@@ -309,6 +310,7 @@ vi.mock('../../../../sources/generated/PreScanDPIA.json', () => ({
 }))
 
 import AssessmentEditor from '../../src/views/AssessmentEditor.vue'
+import { useLeftAnswers } from '../../src/documents/leftAnswers'
 
 const stubs = {
   ConflictResolutionDialog: {
@@ -2699,6 +2701,25 @@ describe('AssessmentEditor - saving in the document that everybody writes in', (
     })
   })
 
+  it.each([
+    ['says so when somebody else takes away the question that a person is in', true],
+    ['leaves that to a form of one person', false],
+  ])('%s', async (_what, isShared) => {
+    if (!isShared) openDocument.mockResolvedValue(null)
+    const wrapper = mount(AssessmentEditor, { props: { assessmentId: 'a1' }, global: { stubs }, attachTo: document.body })
+    await vi.waitFor(() => expect(wrapper.find('.assessment-editor__form').exists()).toBe(true))
+    await flushPromises()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const field = wrapper.get('.assessment-editor__form').element.appendChild(document.createElement('input'))
+    field.focus()
+    field.remove()
+    await Promise.resolve()
+    await vi.advanceTimersByTimeAsync(100)
+    vi.useRealTimers()
+    expect(useLeftAnswers().happened.value !== null).toBe(isShared)
+    wrapper.unmount()
+  })
+
   it('says without a connection that the tab has to stay open when the browser keeps nothing', async () => {
     const wrapper = await mountEditor()
     docSync.saveFailing.value = true
@@ -2759,6 +2780,29 @@ describe('AssessmentEditor - saving in the document that everybody writes in', (
     expect(wrapper.html()).toContain('Je hebt alleen leesrechten')
     expect(inBody('nldd-notification').html()).toContain('Je kunt dit assessment alleen nog lezen.')
     expect(persistence.reopen).toHaveBeenCalled()
+  })
+
+  it('takes a notice away that would lie on top of the list of answers', async () => {
+    const { isShown } = useLeftAnswers()
+    onTestFinished(() => { isShown.value = false })
+    const openList = async () => {
+      isShown.value = false
+      await nextTick()
+      isShown.value = true
+      await nextTick()
+    }
+    const wrapper = await mountEditor()
+    await openList()
+    assessmentsApi.get.mockResolvedValue(makeAssessment({ role: 'viewer' }))
+    livePresence.session.value = { role: 'viewer' }
+    await flushPromises()
+    expect(inBody('nldd-notification').exists()).toBe(true)
+    await openList()
+    expect(document.querySelector('nldd-notification')).toBeNull()
+    asked().tell('Net gebeurd')
+    await openList()
+    expect(document.querySelector('nldd-notification')).not.toBeNull()
+    wrapper.unmount()
   })
 
   it('closes for somebody who is no member any more, with the answers on the list', async () => {

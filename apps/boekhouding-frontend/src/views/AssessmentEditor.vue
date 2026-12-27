@@ -61,7 +61,9 @@ import { useFieldCommentIndicators } from '../composables/useFieldCommentIndicat
 import { pendingAnchor, useCommentAnchors } from '../composables/useCommentAnchors'
 import { useAssessmentAccess } from '../composables/useAssessmentAccess'
 import { useOtherAnswers } from '../composables/useOtherAnswers'
+import { useLostFocus } from '../composables/useLostFocus'
 import { useAnswersToCheck } from '../composables/useAnswersToCheck'
+import { useLeftAnswers } from '../documents/leftAnswers'
 import { clearCommentDrafts } from '../commentDrafts'
 import { holdPage, reloadPage } from '../leavingPage'
 import { useLivePresence } from '../live/useLivePresence'
@@ -204,6 +206,9 @@ interface SyncToast {
 let unmounted = false
 const syncToast = ref<SyncToast | null>(null)
 const syncNotification = useNotification(() => { syncToast.value = null })
+// A notice lies on top of the title of that list, and of what closes it.
+const { isShown: isListShown } = useLeftAnswers()
+watch(isListShown, (isShown) => { if (isShown && syncToast.value?.staysUp) dismissSyncToast() })
 
 function showSyncToast(message: string, action?: () => void, options: Omit<SyncToast, 'message' | 'action'> = {}) {
   syncToast.value = { message, action, ...options }
@@ -321,6 +326,12 @@ const { changed: onOtherAnswer, announcement: otherAnswerAnnouncement } = useOth
     taskIsOfTaskType(taskStore.taskById(parseInstanceId(instanceId).taskId), 'open_text'),
 })
 
+useLostFocus({
+  containerRef: formContainerRef,
+  isShared: () => sharedDocument.value !== undefined,
+  isReadonly: () => isReadonly.value,
+})
+
 const hasStarted = ref(false)
 function onStarted() {
   live.formStarted()
@@ -342,6 +353,7 @@ useAnswersToCheck({
   questionOf,
   stepOf: (instanceId) => getPlainTextWithoutDefinitions(
     taskStore.getTaskByIdFromNamespace(taskStore.activeNamespace, taskStore.getRootTaskId(instanceId))?.task ?? ''),
+  isCovered: isListShown,
   onChecked: (instanceId) => sharedDocument.value?.checked(instanceId),
 })
 

@@ -5,12 +5,18 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { nextTick, ref, shallowRef } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 
-const notification = vi.hoisted(() => ({ show: vi.fn(), dismiss: vi.fn() }))
-vi.mock('@overheid-assessment/core', () => ({ useNotification: () => notification }))
+const notification = vi.hoisted(() => ({ show: vi.fn(), dismiss: vi.fn(), byPerson: () => {} }))
+vi.mock('@overheid-assessment/core', () => ({
+  useNotification: (onDismiss: () => void) => {
+    notification.byPerson = onDismiss
+    return notification
+  },
+}))
 
 import { useAnswersToCheck } from '../../src/composables/useAnswersToCheck'
 
 const toCheck = shallowRef<ReadonlySet<string>>(new Set())
+const isCovered = ref(false)
 const container = ref<HTMLElement | null>(null)
 const onChecked = vi.fn((instanceId: string) => { toCheck.value = new Set([...toCheck.value].filter((id) => id !== instanceId)) })
 const lineOf = (instanceId: string) => document.getElementById(`line-${instanceId}`)
@@ -34,12 +40,13 @@ let wrapper: ReturnType<typeof mount>
 beforeEach(() => {
   vi.clearAllMocks()
   toCheck.value = new Set()
+  isCovered.value = false
   container.value = document.createElement('div')
   document.body.replaceChildren(container.value)
   wrapper = mount({
     template: '<i />',
     setup: () => useAnswersToCheck({
-      containerRef: container, toCheck, lineOf, onChecked,
+      containerRef: container, toCheck, lineOf, isCovered, onChecked,
       questionOf: (instanceId) => `Vraag ${instanceId}`, stepOf: (instanceId) => (instanceId === 'los' ? '' : `Stap ${instanceId[0]}`),
     }),
   })
@@ -97,6 +104,26 @@ it('goes when somebody says that the answer is right, and leaves the focus at th
   line.remove()
   late.click()
   expect(onChecked).toHaveBeenCalledTimes(2)
+})
+
+it('tells nothing on top of something that is open, and does it after that', async () => {
+  const cover = async (to: boolean) => {
+    isCovered.value = to
+    await nextTick()
+  }
+  await cover(true)
+  await mark('1.1')
+  expect(notification.show).not.toHaveBeenCalled()
+  await cover(false)
+  expect(notification.show).toHaveBeenCalledOnce()
+  await cover(true)
+  expect(notification.dismiss).toHaveBeenCalled()
+  await cover(false)
+  expect(notification.show).toHaveBeenCalledTimes(2)
+  notification.byPerson()
+  await cover(true)
+  await cover(false)
+  expect(notification.show).toHaveBeenCalledTimes(2)
 })
 
 it('leaves nothing behind', async () => {

@@ -13,6 +13,8 @@ export interface AnswersToCheckOptions {
   questionOf: (instanceId: string) => string
   /** The step that a question is in. */
   stepOf: (instanceId: string) => string
+  /** Whether something is open that a notice would come on top of. */
+  isCovered: Ref<boolean>
   /** Somebody says that the answer is right. */
   onChecked: (instanceId: string) => void
 }
@@ -21,11 +23,14 @@ export interface AnswersToCheckOptions {
  * Puts a mark under every answer on screen that needs a look, and tells once
  * where those are: the step of a question can be another one than on screen.
  */
-export function useAnswersToCheck({ containerRef, toCheck, lineOf, questionOf, stepOf, onChecked }: AnswersToCheckOptions) {
+export function useAnswersToCheck({ containerRef, toCheck, lineOf, questionOf, stepOf, isCovered, onChecked }: AnswersToCheckOptions) {
   const marks = new Map<string, HTMLElement>()
-  const notification = useNotification()
+  let untold: string[] = []
+  const notification = useNotification(() => { untold = [] })
 
   function tell(added: string[]): void {
+    untold = added
+    if (isCovered.value) return
     const steps = [...new Set(added.map(stepOf))].filter((step) => step !== '')
     notification.show({
       text: added.length === 1 ? 'Controleer een antwoord' : `Controleer ${added.length} antwoorden`,
@@ -84,8 +89,15 @@ export function useAnswersToCheck({ containerRef, toCheck, lineOf, questionOf, s
     place()
     const added = [...now].filter((instanceId) => !before.has(instanceId))
     if (added.length > 0) tell(added)
-    else if (now.size === 0) notification.dismiss()
+    else if (now.size === 0) {
+      untold = []
+      notification.dismiss()
+    }
   }, { flush: 'post' })
+  watch(isCovered, (isNow) => {
+    if (isNow) notification.dismiss()
+    else if (untold.length > 0) tell(untold)
+  })
   onUnmounted(() => {
     observer.disconnect()
     for (const mark of marks.values()) mark.remove()

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FormType } from '@overheid-assessment/core'
 import { removeInstance } from '@overheid-assessment/sync'
+import { useLeftAnswers } from '../../src/documents/leftAnswers'
 import { DocumentServer } from '../helpers/documentServer'
 import { closeTabs, openTab as open, stopTheClock, type DocumentTab } from '../helpers/documentTab'
 import { answer, dpiaState, iamaState } from '../helpers/editorTab'
@@ -360,7 +361,13 @@ describe('a question that a colleague hides under somebody who types in it', () 
     noor.set(ASKED, 'true')
     await pass(2_000)
     expect(left(sam)).toHaveLength(1)
+    const { isShown } = useLeftAnswers()
+    isShown.value = true
     noor.set(REASON, 'Zo. En dit typte Sam')
+    await pass(2_000)
+    expect(left(sam)).toHaveLength(1)
+    isShown.value = false
+    noor.set('1.1', 'Een ander antwoord')
     await pass(2_000)
     expect(left(sam)).toEqual([])
   })
