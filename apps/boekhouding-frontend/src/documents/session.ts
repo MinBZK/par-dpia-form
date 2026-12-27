@@ -5,18 +5,27 @@ import {
   type ClientHost,
   type ClientOptions,
   type ClientStatus,
+  type Refusal,
+  type Reply,
   type Unplaced,
 } from '@overheid-assessment/sync'
 import { registerForm } from './inUse'
 import { createRoad, type DocumentConnection } from './road'
 import { createStorage } from './storage'
-import { createTransport, type RowRequest } from './transport'
+import { createTransport, type FillAnswer, type FillRequest, type RowAnswer, type RowRequest } from './transport'
 
 export interface SessionOptions {
   assessmentId: string
   userId: string
   live: DocumentConnection
   host: Pick<ClientHost, 'changed' | 'replaced' | 'check'>
+}
+
+/** The server answered a request next to the exchange, and did not do it. */
+export class NotDoneError extends Error {
+  constructor(readonly reason: Refusal | 'busy') {
+    super(`The server did not do it: ${reason}`)
+  }
 }
 
 const clock: Clock = {
@@ -142,6 +151,20 @@ export function createDocumentSession({ assessmentId, userId, live, host }: Sess
 
   const isSaved = () => status.value.saved && unplaced.value.length === 0
 
+  /** What a request next to the exchange gave, with what it changed in the document. */
+  async function takeIn<Answer extends RowAnswer | FillAnswer>(asked: Promise<Reply<Answer>>): Promise<Answer> {
+    const answer = await asked
+    if (answer.status !== 'ok') {
+      // The client finds out what is the matter.
+      client.pull()
+      throw new NotDoneError(answer.status === 'busy' ? 'busy' : answer.problem)
+    }
+    client.receive(answer)
+    raise(answer.revision)
+    if (answer.unavailable) client.pull()
+    return answer
+  }
+
   /** The form goes away. What is not stored is sent once more, and waits in the tab. */
   function close(): void {
     if (!scope.active) return
@@ -183,16 +206,15 @@ export function createDocumentSession({ assessmentId, userId, live, host }: Sess
      * row or the one around it is gone. Rejects when the server did not say.
      */
     async addRow(row: RowRequest): Promise<number | null> {
-      const answer = await requests.addRow(client.position, row)
-      if (answer.status !== 'ok') {
-        // The client finds out what is the matter.
-        client.pull()
-        throw new Error(`The row was not added: ${answer.status === 'busy' ? 'busy' : answer.problem}`)
-      }
-      client.receive(answer)
-      raise(answer.revision)
-      if (answer.unavailable) client.pull()
-      return answer.index ?? null
+      return (await takeIn(requests.addRow(client.position, row))).index ?? null
+    },
+
+    /**
+     * Answer a question that was never answered. Says whether that is its answer
+     * now. Rejects when the server did not say.
+     */
+    async fill(request: FillRequest): Promise<boolean> {
+      return (await takeIn(requests.fill(client.position, request))).filled
     },
   }
 }

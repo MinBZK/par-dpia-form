@@ -10,16 +10,16 @@
  */
 import { ref } from 'vue'
 import * as Y from 'yjs'
-import { answerAddress, LAYOUT_VERSION, setText, setValue, stateFromDoc, type AssessmentState, type Json } from '@overheid-assessment/sync'
+import { answerAddress, LAYOUT_VERSION, readAnswer, setText, setValue, stateFromDoc, type AssessmentState, type Json } from '@overheid-assessment/sync'
 import { inspectUpdate } from '../../../boekhouding-backend/src/documents/browserUpdate'
 import { catchUp, syncState, type StoredDocument } from '../../../boekhouding-backend/src/documents/documentCodec'
 import { questionnaireFor } from '../../../boekhouding-backend/src/documents/questions'
 import { DocumentRefusal, type RefusalReason } from '../../../boekhouding-backend/src/documents/refusals'
-import { WorkingDocument } from '../../../boekhouding-backend/src/documents/workingDocument'
+import { rowOf, WorkingDocument } from '../../../boekhouding-backend/src/documents/workingDocument'
 import { stateUrn, versionHash } from '../../../boekhouding-backend/src/utils/versionHash'
 import { fromBase64 } from '../../src/documents/base64'
 import type { DocumentConnection } from '../../src/documents/road'
-import type { DocumentTransport, RowRequest } from '../../src/documents/transport'
+import type { DocumentTransport, FillRequest, RowRequest } from '../../src/documents/transport'
 import type { LiveSession, LiveSignal, LiveState } from '../../src/live/connection'
 
 const MAX_GENERATION = 0xffff
@@ -150,6 +150,11 @@ export class DocumentServer {
         const index = this.announce(() => this.addRow(row))
         return { ...changed, ...this.place, update: Y.diffUpdate(this.stored.state, vector), ...(index !== undefined && { index }) }
       }),
+      fill: ({ lineage, vector }, wanted) => this.request(id, 'fill', () => {
+        expect(lineage)
+        const filled = this.announce(() => this.fill(wanted))
+        return { ...changed, ...this.place, update: Y.diffUpdate(this.stored.state, vector), filled }
+      }),
     }
   }
 
@@ -256,6 +261,19 @@ export class DocumentServer {
       })
       this.issued.set(requestId, index)
       return index
+    })
+  }
+
+  private fill({ address, value }: FillRequest): boolean {
+    return this.change((document) => {
+      const kind = questionnaireFor(stateUrn(this.state))!.kindAt(address)
+      if (kind === undefined) throw new DocumentRefusal('update-refused', 'question')
+      const held = readAnswer(document.doc, address)
+      if (held !== undefined) return 'value' in held && held.value === value
+      const row = rowOf(address)
+      if (row !== null && !document.rows.takesAnswers(row.group, row.index)) return false
+      document.change((doc) => (kind === 'text' ? setText(doc, address, value) : setValue(doc, address, value)))
+      return true
     })
   }
 

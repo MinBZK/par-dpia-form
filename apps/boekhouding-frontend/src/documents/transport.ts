@@ -24,11 +24,19 @@ export interface RowRequest {
   parent?: number
 }
 
+export interface FillRequest {
+  address: string
+  value: string
+}
+
 /** `revision` is the one of the assessment with this content, as the polls and the live connection name it. */
 type WithRevision<Answer> = Answer & { revision?: number }
 
 /** Without an index the row is not there: the row around it is gone. */
 export type RowAnswer = WithRevision<ExchangeAnswer> & { index?: number }
+
+/** `filled` says whether the value stands there now, whoever put it there. */
+export type FillAnswer = WithRevision<ExchangeAnswer> & { filled: boolean }
 
 export interface DocumentTransport extends Transport {
   open(): Promise<Reply<WithRevision<OpenedDocument>, StopReason>>
@@ -37,6 +45,8 @@ export interface DocumentTransport extends Transport {
     last?: { keepalive: boolean },
   ): Promise<Reply<WithRevision<ExchangeAnswer>> | { status: 'current' }>
   addRow(position: Position, row: RowRequest): Promise<Reply<RowAnswer>>
+  /** Answers a question that was never answered. One that somebody emptied counts as answered. */
+  fill(position: Position, request: FillRequest): Promise<Reply<FillAnswer>>
 }
 
 const STOP_REASONS: StopReason[] = ['reload', 'document-unavailable', 'forbidden', 'session']
@@ -158,6 +168,21 @@ function changeIn({ lineage, seq, update, nextAfterMs, dropped, unavailable, ...
 
 /** How the client of a document reaches the server by request. */
 export function createTransport(assessmentId: string): DocumentTransport {
+  /** A request next to the exchange, of which the answer also brings what it changed. */
+  async function askNextTo<Answer>(
+    send: typeof documentApi.addRow,
+    { vector, ...position }: Position,
+    request: RowRequest | FillRequest,
+    read: (fields: Fields) => Answer,
+  ): Promise<Reply<WithRevision<ExchangeAnswer> & Answer>> {
+    const answer = await ask(
+      (signal) => send(assessmentId, { ...position, vector: toBase64(vector), ...request }, { signal }),
+      (fields) => ({ ...changeIn(fields), ...read(fields) }),
+    )
+    if (answer.status === 'current') throw new Error('The answer has no document')
+    return answer
+  }
+
   return {
     async open() {
       const answer = await ask((signal) => documentApi.open(assessmentId, { signal }), openedIn)
@@ -170,17 +195,9 @@ export function createTransport(assessmentId: string): DocumentTransport {
       vector: toBase64(vector),
       ...(update && { update: toBase64(update) }),
     }, { signal, ...last }), changeIn),
-    async addRow({ vector, ...position }, row) {
-      const answer = await ask((signal) => documentApi.addRow(assessmentId, {
-        ...position,
-        vector: toBase64(vector),
-        ...row,
-      }, { signal }), (fields): RowAnswer => ({
-        ...changeIn(fields),
-        ...(isCount(fields.index) && { index: fields.index }),
-      }))
-      if (answer.status === 'current') throw new Error('The answer has no row')
-      return answer
-    },
+    addRow: (position, row) => askNextTo(documentApi.addRow, position, row,
+      ({ index }) => (isCount(index) ? { index } : {})),
+    fill: (position, request) => askNextTo(documentApi.fill, position, request,
+      ({ filled }) => ({ filled: filled === true })),
   }
 }
