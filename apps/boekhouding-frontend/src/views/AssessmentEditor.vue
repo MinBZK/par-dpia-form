@@ -60,6 +60,7 @@ import { usePageTitle } from '../composables/usePageTitle'
 import { useFieldCommentIndicators } from '../composables/useFieldCommentIndicators'
 import { pendingAnchor, useCommentAnchors } from '../composables/useCommentAnchors'
 import { useOtherAnswers } from '../composables/useOtherAnswers'
+import { useAnswersToCheck } from '../composables/useAnswersToCheck'
 import { clearCommentDrafts } from '../commentDrafts'
 import { holdPage } from '../leavingPage'
 import { useLivePresence } from '../live/useLivePresence'
@@ -290,6 +291,30 @@ const { changed: onOtherAnswer, announcement: otherAnswerAnnouncement } = useOth
   questionOf,
   isText: (instanceId) =>
     taskIsOfTaskType(taskStore.taskById(parseInstanceId(instanceId).taskId), 'open_text'),
+})
+
+const hasStarted = ref(false)
+function onStarted() {
+  live.formStarted()
+  hasStarted.value = true
+}
+
+const NOTHING: ReadonlySet<string> = new Set()
+useAnswersToCheck({
+  containerRef: formContainerRef,
+  toCheck: computed(() => {
+    // Before the form has started no question has a name.
+    if (!hasStarted.value || !sharedDocument.value) return NOTHING
+    // A question that is hidden gets its mark once it shows again.
+    const shown = [...sharedDocument.value.toCheck.value]
+      .filter((instanceId) => shouldShowTask(parseInstanceId(instanceId).taskId, instanceId, taskStore, answerStore))
+    return shown.length > 0 ? new Set(shown) : NOTHING
+  }),
+  lineOf: (instanceId) => buttonFor(instanceId)?.closest('.form-field__footer, .comment-field-row'),
+  questionOf,
+  stepOf: (instanceId) => getPlainTextWithoutDefinitions(
+    taskStore.getTaskByIdFromNamespace(taskStore.activeNamespace, taskStore.getRootTaskId(instanceId))?.task ?? ''),
+  onChecked: (instanceId) => sharedDocument.value?.checked(instanceId),
 })
 
 async function openSharedDocument(loaded: AssessmentInstance, form: FormType) {
@@ -734,7 +759,7 @@ const confirmDelete = async () => {
           :commentedRootTaskIds="commentedRootTaskIds"
           :presentInRootTasks="live.enabled ? presentInRootTasks : undefined"
           :headingLevel="2"
-          @started="live.formStarted"
+          @started="onStarted"
         >
           <template #header="{ tocCollapsed, tocOpen, toggleToc, exportAs }">
           <!-- The toolbar is the one thing at the end of the title line; its

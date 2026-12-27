@@ -2533,10 +2533,13 @@ describe('AssessmentEditor - saving in the document that everybody writes in', (
     saveFailing: ref(false),
     hasUnsavedChanges: ref(false),
   }
+  const toCheck = ref<ReadonlySet<string>>(new Set())
   const persistence = {
     isUnfit: ref(false),
     conflictState: { active: false, fields: [], resolve: vi.fn() },
     sync: docSync,
+    toCheck,
+    checked: vi.fn(),
     saveAppState: vi.fn(),
     hostWrites: { bindText: vi.fn() },
     close: vi.fn(),
@@ -2655,6 +2658,41 @@ describe('AssessmentEditor - saving in the document that everybody writes in', (
     expect(wrapper.findAll('p[role="status"]').map((region) => region.text()))
       .toContain('Noor de Vries heeft het antwoord gewijzigd bij: Wat is het doel?')
     expect(livePresence.peopleAt).toHaveBeenCalledWith('2.1')
+  })
+
+  it('marks an answer to check once the form has started, until somebody says it is right', async () => {
+    toCheck.value = new Set(['2.1'])
+    // jsdom has no CSS.escape, which finds the question of a field.
+    vi.stubGlobal('CSS', { escape: (text: string) => text })
+    onTestFinished(() => {
+      toCheck.value = new Set()
+      vi.unstubAllGlobals()
+    })
+    taskStore.getRootTaskId.mockReturnValue('2')
+    const wrapper = await mountEditor()
+    const row = document.createElement('div')
+    row.className = 'form-field__footer'
+    row.append(document.createElement('nldd-button'))
+    wrapper.get('.assessment-editor__form').element.append(row)
+    buttonFor.mockReturnValue(row.firstElementChild)
+    expect(wrapper.find('.answer-to-check').exists()).toBe(false)
+
+    taskStore.getTaskByIdFromNamespace.mockReturnValue(undefined)
+    shouldShowTask.mockReturnValue(false)
+    wrapper.findComponent({ name: 'Form' }).vm.$emit('started')
+    await nextTick()
+    expect(wrapper.find('.answer-to-check').exists()).toBe(false)
+    shouldShowTask.mockReturnValue(true)
+    toCheck.value = new Set(['2.1'])
+    await nextTick()
+    expect(wrapper.get('.answer-to-check').element.nextElementSibling).toBe(row)
+    expect(inBody('nldd-notification').html()).toContain('Controleer een antwoord')
+    taskStore.getTaskByIdFromNamespace.mockReturnValue({ task: 'Persoonsgegevens' })
+    toCheck.value = new Set(['2.1', '2.2'])
+    await nextTick()
+    expect(inBody('nldd-notification').html()).toContain('Persoonsgegevens')
+    await wrapper.get('.answer-to-check nldd-button').trigger('click')
+    expect(persistence.checked).toHaveBeenCalledWith('2.1')
   })
 
   it('shows nothing at a question that is not on screen', async () => {

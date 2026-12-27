@@ -9,6 +9,7 @@ import {
   type Reply,
 } from '@overheid-assessment/sync'
 import { registerForm } from './inUse'
+import { createInterruptions } from './interruptions'
 import { createRoad, type DocumentConnection } from './road'
 import { createStorage } from './storage'
 import { createTransport, type FillAnswer, type FillRequest, type RowAnswer, type RowRequest } from './transport'
@@ -77,6 +78,7 @@ export function createDocumentSession({ assessmentId, userId, live, host }: Sess
       // The client takes the answer in first.
       return later(() => {
         raise(reply.revision)
+        interruptions.heard()
         host.heard()
         for (const done of answered) done()
       })
@@ -108,7 +110,10 @@ export function createDocumentSession({ assessmentId, userId, live, host }: Sess
 
   const options: ClientOptions = {
     transport: {
-      open: () => follow(requests.open()),
+      open: () => follow(requests.open().then((opened) => {
+        interruptions.opens()
+        return opened
+      })),
       exchange: (request, last) => (last ? requests.exchange(request, last) : follow(requests.exchange(request))),
     },
     storage: createStorage(userId, assessmentId),
@@ -116,6 +121,11 @@ export function createDocumentSession({ assessmentId, userId, live, host }: Sess
     randomId,
     host: {
       ...host,
+      replaced() {
+        host.replaced()
+        const texts = interruptions.putTogether()
+        if (texts.length > 0) host.check(texts)
+      },
       statusChanged: (now) => {
         if (now.saved && !status.value.saved && !isGivingUp) savedAt.value = new Date(clock.now())
         status.value = now
@@ -153,6 +163,12 @@ export function createDocumentSession({ assessmentId, userId, live, host }: Sess
 
     return new DocumentClient({ ...options, transport: { ...options.transport, road: createRoad(live) } })
   })!
+
+  const interruptions = scope.run(() => createInterruptions({
+    client,
+    isConnected: () => live.state.value === 'connected' && status.value.failures === 0,
+    now: clock.now,
+  }))!
 
   const isSaved = () => status.value.saved
 
@@ -201,6 +217,7 @@ export function createDocumentSession({ assessmentId, userId, live, host }: Sess
   return {
     client,
     status: shallowReadonly(status),
+    interruptions,
     /** Whether the server has everything in the document. */
     isSaved,
     becomesStored,

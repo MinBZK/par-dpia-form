@@ -54,6 +54,8 @@ export interface FormSyncOptions {
   onOtherAnswer: (instanceId: string) => void
   /** The person wrote this in a row that somebody else had just removed. */
   onRowGone: (instanceId: string, mine: AnswerRead) => void
+  /** The person gave a question another answer here. */
+  onOwnAnswer: (instanceId: string) => void
 }
 
 /** What the server did not store after this long, the client takes back. */
@@ -89,7 +91,7 @@ function isNearer(address: string, other: string): boolean {
  * directions and at once. The document has the last word: what it does not
  * take goes out of the stores again.
  */
-export function createFormSync({ client, stores, isOver, onMissingRows, onUnfit, onOtherAnswer, onRowGone }: FormSyncOptions) {
+export function createFormSync({ client, stores, isOver, onMissingRows, onUnfit, onOtherAnswer, onRowGone, onOwnAnswer }: FormSyncOptions) {
   const answerStore = useAnswerStore()
   const taskStore = useTaskStore()
   const { syncInstances } = useTaskDependencies()
@@ -444,6 +446,7 @@ export function createFormSync({ client, stores, isOver, onMissingRows, onUnfit,
         hasOtherRows ||= address.includes('[') && (before === undefined || after === undefined || hasValue(before) !== hasValue(after))
         const isOfOther = origin !== FORM && !editors.has(origin) && key in taskStore.taskInstances[form]
         if (isOfOther && after !== undefined && !sameValue(before, after)) onOtherAnswer(key)
+        else if (isEditing || editors.has(origin)) onOwnAnswer(key)
       })
       if (completed.size > 0) showCompleted()
       // What the form does itself can be half done here.

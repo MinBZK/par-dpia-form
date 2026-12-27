@@ -255,7 +255,7 @@ describe('what the form is told', () => {
     expect(conflictState.active).toBe(false)
   })
 
-  it('names the answers that were put together from two versions, until somebody looked', async () => {
+  it('names the answers that were put back in a document that was built anew, until somebody looked', async () => {
     serve(iamaState({ '1.1.1': answer('Een antwoord') }))
     const { persistence, set, valueOf } = await openTab(IAMA)
     server.tab(MINE).isOnline = false
@@ -264,10 +264,18 @@ describe('what the form is told', () => {
     server.rebuild(iamaState({ '1.1.1': answer('Nog een antwoord') }))
     server.tab(MINE).isOnline = true
     await persistence.sync.retrySaveNow()
-    await pass(20_000)
+    for (let waited = 0; waited < 20 && persistence.toCheck.value.size === 0; waited++) await pass(1_000)
     expect(valueOf('1.1.1')).toContain('van mij')
     expect([...persistence.toCheck.value]).toEqual(['1.1.1'])
-    persistence.checked('1.1.1')
+    set('1.1.1', 'Een antwoord van mij, en ik typ nog')
+    expect([...persistence.toCheck.value]).toEqual(['1.1.1'])
+    await pass(5_000)
+    set('1.1.2', 'Iets anders')
+    server.answer('1.1.1', 'Van Noor')
+    persistence.sync.handleRemoteChange('1')
+    await pass(1_000)
+    expect([...persistence.toCheck.value]).toEqual(['1.1.1'])
+    set('1.1.1', 'Zo klopt het')
     expect([...persistence.toCheck.value]).toEqual([])
   })
 
@@ -302,6 +310,127 @@ describe('what the form is told', () => {
     const { persistence, answers } = await openTab(IAMA)
     persistence.applyAppState(iamaState({ '1.1.1': answer('x') }) as any)
     expect(answers()['1.1.1'].value).toBe('x')
+  })
+})
+
+describe('two people who type in one long text while one of them has no connection', () => {
+  const NOOR = 'a2:noor'
+  const KEY = '1.1.1'
+  const marksOf = (tab: DocumentTab) => [...tab.persistence.toCheck.value]
+
+  async function together(isLive = true) {
+    serve(iamaState({ [KEY]: answer('Een zin.') }))
+    if (isLive) [MINE, NOOR].forEach((id) => server.connect(id))
+    return [await openTab(IAMA), await openTab(IAMA, NOOR)] as const
+  }
+  function lose(tab: DocumentTab): void {
+    server.tab(tab.id).isOnline = false
+    server.disconnect(tab.id)
+  }
+  function find(id: string, isLive = true): void {
+    server.tab(id).isOnline = true
+    if (isLive) server.connect(id)
+    window.dispatchEvent(new Event('online'))
+  }
+
+  it.each([true, false])('mark it for whoever was away for long (live: %s)', async (isLive) => {
+    const [sam, noor] = await together(isLive)
+    lose(sam)
+    // Just before the connection is back: what counts is how long it was gone.
+    noor.set(KEY, 'Een zin van Noor.')
+    noor.set('1.1.2', 'Ook van Noor')
+    await pass(isLive ? 12_000 : 1_000)
+    sam.set(KEY, 'Dit is een zin.')
+    await pass(isLive ? 500 : 12_000)
+    find(MINE, isLive)
+    await pass(10_000)
+    expect(sam.valueOf(KEY)).toContain('van Noor')
+    expect([marksOf(sam), marksOf(noor)]).toEqual([[KEY], []])
+    sam.persistence.checked(KEY)
+    if (!isLive) return
+    noor.set(KEY, `${noor.valueOf(KEY)} En door.`)
+    await pass(500)
+    sam.set(KEY, `${sam.valueOf(KEY)} En nog iets.`)
+    await pass(15_000)
+    noor.set(KEY, `${noor.valueOf(KEY)} Klaar.`)
+    await pass(1_000)
+    expect(sam.valueOf(KEY)).toContain('Klaar')
+    expect(marksOf(sam)).toEqual([])
+  })
+
+  it.each([
+    ['for a moment', 5_000, 'Een zin van Noor.', 'Dit is een zin.'],
+    ['and only one of them typed', 13_000, 'Een zin.', 'Dit is een zin.'],
+    ['and only the other typed', 13_000, 'Een zin van Noor.', 'Een zin.'],
+  ])('have no mark when it was gone %s', async (_, gone, ofNoor, ofSam) => {
+    const [sam, noor] = await together()
+    lose(sam)
+    sam.set(KEY, ofSam)
+    noor.set(KEY, ofNoor)
+    await pass(gone)
+    find(MINE)
+    await pass(10_000)
+    expect(sam.valueOf(KEY)).toBe(noor.valueOf(KEY))
+    expect([marksOf(sam), marksOf(noor)]).toEqual([[], []])
+  })
+
+  it('have none for a text that was on its way when the connection came back', async () => {
+    const [sam, noor] = await together()
+    lose(sam)
+    await pass(13_000)
+    server.holdsBack = true
+    find(MINE)
+    await pass(3_000)
+    sam.set(KEY, 'Dit is een zin.')
+    server.holdsBack = false
+    while (server.carry());
+    await pass(60_000)
+    noor.set(KEY, `${noor.valueOf(KEY)} Van Noor.`)
+    await pass(1_000)
+    expect(sam.valueOf(KEY)).toBe('Dit is een zin. Van Noor.')
+    expect(marksOf(sam)).toEqual([])
+  })
+
+  it('have none for a text that went with its row', async () => {
+    serve(dpiaState({ '3.1': [{ _index: 0 }, { _index: 1, '3.1.1': answer('B'), '3.1.2': answer('C') }] }))
+    const [sam, noor] = [await openTab(DPIA), await openTab(DPIA, NOOR)]
+    lose(sam)
+    for (const { id } of Object.values(sam.taskStore.taskInstances[DPIA])) if (id.startsWith('3.1.') && id.endsWith('[1]')) sam.set(id, 'Van Sam')
+    noor.removeRow('3.1[1]')
+    await pass(13_000)
+    find(MINE, false)
+    await pass(10_000)
+    expect(marksOf(sam)).toEqual([])
+  })
+
+  it.each([['Een zin van Noor.', [KEY]], ['Een zin.', []]])('mark it when the form opens again after that (%s)', async (ofNoor, marks) => {
+    const [sam, noor] = await together()
+    lose(sam)
+    sam.set(KEY, 'Dit is een zin.')
+    await pass(1_000)
+    sam.close()
+    noor.set(KEY, ofNoor)
+    await pass(12_000)
+    find(MINE)
+    const again = await openTab(IAMA)
+    await pass(5_000)
+    expect(again.valueOf(KEY)).toContain('Dit is')
+    expect(marksOf(again)).toEqual(marks)
+  })
+
+  it('mark it when the page comes back from another one', async () => {
+    const [sam, noor] = await together()
+    lose(sam)
+    sam.set(KEY, 'Dit is een zin.')
+    noor.set(KEY, 'Een zin van Noor.')
+    await pass(1_000)
+    window.dispatchEvent(new Event('pagehide'))
+    await pass(12_000)
+    find(MINE)
+    window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }))
+    await pass(10_000)
+    expect(sam.valueOf(KEY)).toContain('van Noor')
+    expect(marksOf(sam)).toEqual([KEY])
   })
 })
 

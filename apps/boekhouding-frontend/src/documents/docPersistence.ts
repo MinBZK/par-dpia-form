@@ -1,4 +1,4 @@
-import { computed, nextTick, reactive, readonly, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, reactive, readonly, ref, watch } from 'vue'
 import { editFieldKey, stateFromDoc, type AssessmentState as DocState, type KeptEntry, type ReadOptions, type StopReason, type Unplaced } from '@overheid-assessment/sync'
 import {
   applyStateToStores,
@@ -15,6 +15,7 @@ import type { ConflictState, createApiPersistence } from '../ApiPersistence'
 import { useEditorStores } from '../editorStores'
 import { EXPORT_ROUNDS, findVersion, type ExportVersion } from '../exportVersion'
 import { UI_STORAGE_PREFIX } from '../storageKeys'
+import { createChecks } from './checks'
 import { createDescriber } from './describeLeft'
 import type { MissingRow } from './formRows'
 import { createFormSync } from './formSync'
@@ -73,8 +74,7 @@ export function createDocPersistence({ assessmentId, userId, form, live, loaded,
   const leaveOut = (work: readonly KeptEntry[], reason: Unplaced['reason']) =>
     list.add(work.flatMap((entry) => describe({ id: crypto.getRandomValues(new Uint32Array(1))[0]!, entry, stored: null, reason })))
   const hasLeftAnswers = computed(() => list.items.value.some((item) => item.assessmentId === assessmentId))
-  /** The answers that were put together from two versions, and that nobody looked at since. */
-  const toCheck = shallowRef<ReadonlySet<string>>(new Set())
+  const checks = createChecks(userId, assessmentId)
   let whenOpen: (() => void) | undefined
   /** What came before the form had its questions, without which nothing can be said about it. */
   let waiting: readonly Unplaced[] = []
@@ -113,7 +113,7 @@ export function createDocPersistence({ assessmentId, userId, form, live, loaded,
       },
       check: (addresses) => {
         formSync.noteMixed(addresses)
-        toCheck.value = new Set([...toCheck.value, ...addresses.map(editFieldKey)])
+        checks.add(addresses.map(editFieldKey))
       },
       unplaced: (items) => {
         if (hasQuestions) moveToList(items)
@@ -131,8 +131,16 @@ export function createDocPersistence({ assessmentId, userId, form, live, loaded,
     isOver: () => session.isOver,
     onMissingRows: (rows) => rows.forEach((row) => void requestFirstRow(row)),
     onUnfit: () => { isUnfit.value = true },
-    onOtherAnswer: (instanceId) => { if (!host.isFilling(instanceId)) onOtherAnswer(instanceId) },
+    onOtherAnswer: (instanceId) => {
+      if (host.isFilling(instanceId)) return
+      if (session.interruptions.isPutTogether(formSync.addressOf(instanceId))) checks.add([instanceId])
+      onOtherAnswer(instanceId)
+    },
     onRowGone: (instanceId, mine) => leaveOut([{ kind: 'answer', address: formSync.addressOf(instanceId), since: Date.now(), mine }], 'gone'),
+    onOwnAnswer: (instanceId) => {
+      session.interruptions.edited(formSync.addressOf(instanceId))
+      checks.edited(instanceId)
+    },
   })
   const host = createHostWrites({ form, session, formSync, addRow, tell })
 
@@ -347,11 +355,8 @@ export function createDocPersistence({ assessmentId, userId, form, live, loaded,
     get doc() { return client.doc },
     status,
     isUnfit: readonly(isUnfit),
-    toCheck,
-    /** Somebody looked at this answer. */
-    checked(instanceId: string): void {
-      toCheck.value = new Set([...toCheck.value].filter((other) => other !== instanceId))
-    },
+    toCheck: checks.toCheck,
+    checked: checks.checked,
     hostWrites: host.hostWrites as HostWrites,
     /** What is not stored, for the ordinary save to take over. `discard` it after that. */
     unsentWork: () => client.unsentWork(),
