@@ -14,6 +14,7 @@ import { createDocPersistence } from '../../src/documents/docPersistence'
 import { useEditorStores } from '../../src/editorStores'
 import type { DocumentServer } from './documentServer'
 import { storesOf } from './editorTab'
+import { FakeEditor } from './fakeEditor'
 
 /** A clock that only the test moves. The digest answers at once too: the real one does when it is ready. */
 export function stopTheClock() {
@@ -83,6 +84,11 @@ export async function openTab(server: DocumentServer, id: string, form: FormType
     addRow: async (group: string, parent?: string) => {
       setActivePinia(pinia)
       return persistence.addRow(group, parent)
+    },
+    /** An editor for a question, as the form gives it. */
+    edit: (instanceId: string, editor = new FakeEditor()) => {
+      setActivePinia(pinia)
+      return { editor, release: persistence.bindText(editor.asElement, instanceId) }
     },
     removeRow: (row: string) => {
       answerStore.removeAnswerForInstances(collectDeletedInstances(row, taskStore))

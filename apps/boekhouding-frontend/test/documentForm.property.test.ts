@@ -11,6 +11,7 @@ import { Rows } from '../../boekhouding-backend/src/documents/rows'
 import { rowOf } from '../../boekhouding-backend/src/documents/workingDocument'
 import { versionHash } from '../../boekhouding-backend/src/utils/versionHash'
 import { assessments } from '../src/api'
+import { COMPOSITION_SETTLES_MS } from '../src/documents/bindEditor'
 import { closeTabs, openTab, stopTheClock, type DocumentTab } from './helpers/documentTab'
 import { DocumentServer } from './helpers/documentServer'
 import { answer, dpiaState, iamaState } from './helpers/editorTab'
@@ -45,6 +46,31 @@ function valueFor(task: FlatTask, random: Random): unknown {
   return random.of([null, '', random.of(WORDS), `${random.of(WORDS)} ${random.of(WORDS)}`, [random.of(WORDS), random.of(WORDS)], []])
 }
 
+/** The editor that somebody has open, and what is under way in it. */
+const open = new WeakMap<DocumentTab, { text: string; isComposing: boolean; followsFrom: number } & ReturnType<DocumentTab['edit']>>()
+
+/** Opens an editor, types in it, or puts a letter together. Colleagues do the same, and the editor goes on. */
+function write(tab: DocumentTab, texts: string[], random: Random): string {
+  const held = open.get(tab)
+  if (held === undefined || !texts.includes(held.text) || random.chance(0.2)) {
+    held?.release()
+    const text = random.of(texts)
+    open.set(tab, { text, isComposing: false, followsFrom: 0, ...tab.edit(text) })
+    return `opened ${text}`
+  }
+  const { editor, text } = held
+  if (random.chance(0.3)) {
+    held.isComposing = !held.isComposing
+    held.followsFrom = Date.now() + COMPOSITION_SETTLES_MS
+    editor.dispatchEvent(new Event(held.isComposing ? 'compositionstart' : 'compositionend'))
+    return `composes in ${text}: ${held.isComposing}`
+  }
+  const [at, word] = [random.below(editor.value.length + 1), random.of(WORDS)]
+  editor.type(word, at, random.chance(0.8) ? at : editor.value.length)
+  tab.set(text, 'past the editor')
+  return `typed ${JSON.stringify(word)} at ${at} in ${text}`
+}
+
 /** What a person does in a form. */
 async function act(tab: DocumentTab, random: Random): Promise<string> {
   const { taskStore, form } = tab
@@ -60,26 +86,8 @@ async function act(tab: DocumentTab, random: Random): Promise<string> {
     case 1:
       tab.set(id, isText ? random.of(WORDS) : valueFor(tasks[taskId], random))
       return `${id} = ${JSON.stringify(tab.valueOf(id))}`
-    case 2: {
-      const texts = questions.filter((question) => taskIsOfTaskType(tasks[question.taskId], 'open_text'))
-      const text = random.of(texts).id
-      const editor = { text: '' }
-      const show = (changes: { from: number; to: number; insert: string }[]) => {
-        for (const { from, to, insert } of [...changes].reverse()) {
-          editor.text = editor.text.slice(0, from) + insert + editor.text.slice(to)
-        }
-      }
-      const binding = tab.persistence.bindText(text, show)
-      editor.text = binding.text
-      const at = random.below(editor.text.length + 1)
-      const word = random.of(WORDS)
-      editor.text = editor.text.slice(0, at) + word + editor.text.slice(at)
-      binding.type(editor.text, at + word.length)
-      expect(editor.text).toBe(binding.text)
-      tab.set(text, 'past the editor')
-      binding.release()
-      return `typed ${JSON.stringify(word)} in ${text}`
-    }
+    case 2:
+      return write(tab, questions.filter((question) => taskIsOfTaskType(tasks[question.taskId], 'open_text')).map((text) => text.id), random)
     case 3: {
       const key = random.of(Object.keys(tab.answers()))
       if (key !== undefined) tab.answerStore.removeAnswer(key)
@@ -192,7 +200,13 @@ describe.each(FORMS)('two people in a $form', { timeout: 60_000 }, ({ form, stat
     ]
     if (seed % 2 === 0) tabs.forEach(({ id }) => server.connect(id))
     const steps: string[] = []
-    const check = (tab: DocumentTab) => expect(tab.shown(), [tab.id, ...steps].join('\n')).toEqual(tab.loaded())
+    const check = (tab: DocumentTab) => {
+      const told = [tab.id, ...steps].join('\n')
+      expect(tab.shown(), told).toEqual(tab.loaded())
+      const held = open.get(tab)
+      const isShown = held && tab.taskStore.getInstanceById(held.text) !== null
+      if (isShown && !held.isComposing && Date.now() >= held.followsFrom) expect(held.editor.value, told).toBe(tab.valueOf(held.text) ?? '')
+    }
 
     for (let step = 0; step < 60; step++) {
       const tab = random.of(tabs)
@@ -201,6 +215,11 @@ describe.each(FORMS)('two people in a $form', { timeout: 60_000 }, ({ form, stat
       tabs.forEach(check)
     }
 
+    for (const tab of tabs) {
+      const held = open.get(tab)
+      if (held?.isComposing) held.editor.dispatchEvent(new Event('compositionend'))
+      if (held) held.isComposing = false
+    }
     // Nothing is left on its way, and everybody asks for what the other did last.
     const settle = async () => {
       for (let round = 0; round < 3; round++) {

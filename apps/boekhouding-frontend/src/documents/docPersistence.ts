@@ -1,4 +1,4 @@
-import { computed, nextTick, reactive, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, reactive, readonly, ref, shallowRef, watch } from 'vue'
 import { editFieldKey, stateFromDoc, type AssessmentState as DocState, type ReadOptions, type StopReason } from '@overheid-assessment/sync'
 import {
   applyStateToStores,
@@ -14,6 +14,7 @@ import type { ConflictState, createApiPersistence } from '../ApiPersistence'
 import { useEditorStores } from '../editorStores'
 import { EXPORT_ROUNDS, findVersion, type ExportVersion } from '../exportVersion'
 import { UI_STORAGE_PREFIX } from '../storageKeys'
+import { bindEditor } from './bindEditor'
 import type { MissingRow } from './formRows'
 import { createFormSync } from './formSync'
 import type { DocumentConnection } from './road'
@@ -83,11 +84,14 @@ export function createDocPersistence({ assessmentId, userId, form, live, loaded 
     },
   })
   const { client, status, unplaced } = session
+  /** The answers were replaced by some that this form cannot show. A new one finds another way to save. */
+  const isUnfit = ref(false)
   const formSync = createFormSync({
     client,
     stores,
     isOver: () => session.isOver,
     onMissingRows: (rows) => rows.forEach((row) => void requestFirstRow(row)),
+    onUnfit: () => { isUnfit.value = true },
   })
 
   /** Fetch the document. Null when it is there, or else why the form has to do without. */
@@ -303,6 +307,7 @@ export function createDocPersistence({ assessmentId, userId, form, live, loaded 
     /** The document of this moment. Read it here each time: it can be replaced. */
     get doc() { return client.doc },
     status,
+    isUnfit: readonly(isUnfit),
     unplaced,
     toCheck,
     /** Somebody looked at this answer. */
@@ -310,7 +315,8 @@ export function createDocPersistence({ assessmentId, userId, form, live, loaded 
       toCheck.value = new Set([...toCheck.value].filter((other) => other !== instanceId))
     },
     addRow,
-    bindText: formSync.bindText,
+    /** Lets an editor write a text in the document itself, until the function it returns is called. */
+    bindText: (editor: Parameters<typeof bindEditor>[0], instanceId: string) => bindEditor(editor, instanceId, formSync),
     /** What is not stored, for the ordinary save to take over. `discard` it after that. */
     unsentWork: () => client.unsentWork(),
     discard: session.discard,
