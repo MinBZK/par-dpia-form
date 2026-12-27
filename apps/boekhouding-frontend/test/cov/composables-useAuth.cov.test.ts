@@ -346,6 +346,7 @@ describe('logout()', () => {
     localStorage.setItem('unrelated', 'keep-me')
     sessionStorage.setItem('pending:assessment-1', '[]')
     sessionStorage.setItem('pending:assessment-2', '[]')
+    sessionStorage.setItem('document:user-123:assessment-1', '{}')
     sessionStorage.setItem('auth:relogin', '{"userId":"user-123"}')
     sessionStorage.setItem('unrelated', 'keep-me-too')
 
@@ -359,6 +360,7 @@ describe('logout()', () => {
     expect(localStorage.getItem('comment-anchors')).toBeNull()
     expect(sessionStorage.getItem('pending:assessment-1')).toBeNull()
     expect(sessionStorage.getItem('pending:assessment-2')).toBeNull()
+    expect(sessionStorage.getItem('document:user-123:assessment-1')).toBeNull()
     expect(sessionStorage.getItem('auth:relogin')).toBeNull()
 
     expect(localStorage.getItem('unrelated')).toBe('keep-me')

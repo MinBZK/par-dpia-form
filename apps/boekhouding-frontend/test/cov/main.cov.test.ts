@@ -147,6 +147,7 @@ describe('main.ts bootstrap', () => {
       sessionStorage.setItem('auth:relogin', JSON.stringify({ userId: 'sam@example.com' }))
       sessionStorage.setItem('pending:project-1', 'data-1')
       sessionStorage.setItem('pending:project-2', 'data-2')
+      sessionStorage.setItem('document:sam@example.com:project-1', 'data-3')
       sessionStorage.setItem('keep:me', 'untouched')
       mockUser.value = { id: 'noor@example.com' }
 
@@ -155,6 +156,7 @@ describe('main.ts bootstrap', () => {
       expect(sessionStorage.getItem('auth:relogin')).toBeNull()
       expect(sessionStorage.getItem('pending:project-1')).toBeNull()
       expect(sessionStorage.getItem('pending:project-2')).toBeNull()
+      expect(sessionStorage.getItem('document:sam@example.com:project-1')).toBeNull()
       expect(sessionStorage.getItem('keep:me')).toBe('untouched')
       expect(hrefSetter).toHaveBeenCalledWith('/projecten')
     })

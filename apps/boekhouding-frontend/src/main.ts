@@ -4,7 +4,7 @@ import App from './App.vue'
 import { useSchemaStore, installTrustedTypesPolicy } from '@overheid-assessment/core'
 import { loadConfig } from './config'
 import { useAuth } from './composables/useAuth'
-import { PENDING_STORAGE_PREFIX, RELOGIN_STORAGE_KEY } from './storageKeys'
+import { isUnsentWork, RELOGIN_STORAGE_KEY } from './storageKeys'
 
 import '@nldd/design-system/styles'
 import './assets/app.css'
@@ -32,7 +32,7 @@ if (reloginRaw) {
     if (user.value && previousUserId && user.value.id !== previousUserId) {
       for (let i = sessionStorage.length - 1; i >= 0; i--) {
         const key = sessionStorage.key(i)
-        if (key?.startsWith(PENDING_STORAGE_PREFIX)) sessionStorage.removeItem(key)
+        if (key && isUnsentWork(key)) sessionStorage.removeItem(key)
       }
       window.location.href = '/projecten'
     }

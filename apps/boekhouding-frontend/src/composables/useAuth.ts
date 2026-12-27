@@ -3,8 +3,8 @@ import Keycloak from 'keycloak-js'
 import { getConfig } from '../config'
 import {
   COMMENT_ANCHORS_STORAGE_KEY,
+  isUnsentWork,
   KEYCLOAK_CALLBACK_PREFIX,
-  PENDING_STORAGE_PREFIX,
   RELOGIN_STORAGE_KEY,
   UI_STORAGE_PREFIX,
 } from '../storageKeys'
@@ -130,7 +130,7 @@ export function useAuth() {
       key.startsWith(UI_STORAGE_PREFIX) || key.startsWith(KEYCLOAK_CALLBACK_PREFIX)
       || key === COMMENT_ANCHORS_STORAGE_KEY)
     removeMatchingKeys(sessionStorage, key =>
-      key.startsWith(PENDING_STORAGE_PREFIX) || key === RELOGIN_STORAGE_KEY)
+      isUnsentWork(key) || key === RELOGIN_STORAGE_KEY)
   }
 
   return {
