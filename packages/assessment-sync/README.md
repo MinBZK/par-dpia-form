@@ -29,14 +29,20 @@ Wel:
 - een invoerveld en een tekst gelijk houden terwijl anderen erin typen
   (`typeInText`, `changesForEditor`), zie
   [Wat iemand in het invoerveld typt](#wat-iemand-in-het-invoerveld-typt)
+- de replica in een tabblad bijhouden en met de server uitwisselen
+  (`DocumentClient`), zie
+  [De uitwisseling met de server](#de-uitwisseling-met-de-server)
 - zeggen welke adressen een transactie raakte (`changesOf`)
 - zeggen of een document zich aan de indeling houdt (`checkDoc`) en welke
   antwoorden zonder rij zijn achtergebleven (`orphansOf`)
 
 Niet:
 
-- geen netwerk, geen opslag, geen autorisatie en geen aanwezigheid (wie kijkt
-  waar)
+- geen `fetch`, geen `sessionStorage` en geen klok. `DocumentClient` krijgt ze
+  van wie hem gebruikt
+- geen autorisatie en geen aanwezigheid (wie kijkt waar)
+- geen teksten voor de gebruiker. De client zegt wat er is gebeurd, de host
+  bepaalt wat iemand ziet
 - geen schema-validatie van waarden. Dat blijft bij de backend
   (`validateState`)
 - geen vraagdefinities. Of een antwoord open tekst is, zegt de aanroeper met
@@ -353,10 +359,12 @@ Waar het mis kan gaan:
   erbij of eraf heeft geen grens, dus een lange tekst plakken gaat goed. In een
   genummerde lijst verandert dat ook de nummers. Daar gaat het goed tot enkele
   honderden punten, hoe lang die ook zijn.
-- **Een accent of teken in opbouw.** Voegt een collega iets toe binnen twee
-  tekens van de plek waar iemand net een accent (´ en dan e) of een teken van
-  een andere taal samenstelt, dan kan het losse accent blijven staan. Dat zit in
-  het veld en de browser, niet in dit pakket.
+- **Een accent of teken in opbouw.** Stelt iemand net een accent (´ en dan e) of
+  een teken van een andere taal samen, en verandert het veld intussen iets in
+  dezelfde regel, ervoor of erna, dan kan het losse accent blijven staan. In een
+  andere regel gaat het goed. Dat zit in het veld en de browser, niet in dit
+  pakket. De host voorkomt het door wat een collega toevoegt pas te tonen als
+  het teken af is.
 
 **`rebaseText(basis, mijn, hun)`** voegt twee teksten samen die uit dezelfde
 basis komen, als het document dat dat kon er niet meer is. Het vergelijkt met
@@ -428,6 +436,211 @@ Een sleutel `__proto__` wordt geweigerd. Yjs decodeert objecten met een gewone
 toewijzing, waardoor zo'n sleutel op een andere replica een prototype wordt.
 Komt zo'n waarde toch binnen, dan meldt `checkDoc` haar als `entry`.
 
+## De uitwisseling met de server
+
+`DocumentClient` houdt in één tabblad de replica van één assessment bij. Hij
+haalt het document op, verstuurt wat iemand doet, neemt over wat anderen doen,
+en zet niet-opgeslagen werk terug als het opgeslagen document een ander blijkt.
+De klasse kent geen Vue, geen DOM en geen `fetch`. Wie hem gebruikt (hier: de
+host) geeft het transport, de opslag, de klok en een willekeurig getal mee, en
+bepaalt wat de gebruiker ziet.
+
+```ts
+const client = new DocumentClient({ transport, storage, clock, randomId, host })
+client.open()                                     // haalt het document op
+
+setValue(client.doc, adres, waarde)               // schrijven zoals altijd
+const tekst = client.bindText(adres, (wijzigingen) => veld.applyChanges(wijzigingen))
+veld.value = tekst.text
+tekst.type(waarde, cursor)                        // bij elke invoer
+tekst.release()                                   // als het veld verdwijnt
+```
+
+### Wat de client belooft
+
+1. **Elk getypt teken komt precies één keer in de opgeslagen tekst**, ook als
+   verzoeken of antwoorden verloren gaan, de pagina herlaadt of iemand twee
+   tabbladen heeft. De uitzonderingen staan onder
+   [Wat er mis kan gaan](#wat-er-mis-kan-gaan).
+2. **`status.saved` is pas waar als de server alles in het document heeft
+   bevestigd.** Daar horen de melding "Opgeslagen" en de export op te wachten.
+   Wat op de lijst van `unplaced` staat, hoort niet meer bij het document. Staat
+   daar iets op, dan is dus niet alles opgeslagen.
+3. **Eén verzoek tegelijk**, in het tempo dat de server noemt (`nextAfterMs`).
+   Komt er geen antwoord, dan probeert de client het na 5, na 15 en daarna
+   steeds na 45 seconden opnieuw. De tijd loopt in de client alleen vooruit,
+   dus een klok die teruggaat houdt niets op. Een wachttijd die geen zinnig getal
+   is, telt niet.
+4. **Niet-opgeslagen werk overleeft een herlaadbeurt.** Het ligt na twee
+   seconden in de opslag van het tabblad, en bij `keep` en `leave` meteen. De
+   volgende pagina stuurt dezelfde updates, dus de server herkent wat hij al
+   heeft. Laat de browser de opslag niet toe, dan werkt de client door zonder.
+5. **Een ander document kost geen werk.** Is het opnieuw gebouwd, of weigert de
+   server een update, dan haalt de client het document opnieuw op en zet hij het
+   werk terug. Tekst gaat door `rebaseText`. Een waarde of een rij gaat alleen
+   vanzelf terug als niemand anders haar intussen wijzigde. De host hoort welke
+   antwoorden zijn teruggezet, en van welke hij niet zeker weet of wat de
+   gebruiker weghaalde toch is opgeslagen (`check`). Weigert de server het werk
+   twee keer achter elkaar, dan gaat het naar `unplaced` en wacht de client tien
+   seconden met de volgende schrijfactie. Een opgeslagen schrijfactie zet die
+   telling terug, en een geweigerde vraag naar nieuws telt niet mee.
+6. **Een oude waarde vervangt geen nieuwere van een ander.** In Yjs wint bij
+   gelijktijdig werk het hoogste client-id, niet het laatste werk. Wachtte een
+   waarde of het verwijderen van een rij langer dan tien seconden, dan kijkt de
+   client eerst wat er is opgeslagen. Wijzigde iemand anders hetzelfde, dan
+   blijft dat staan en gaat het eigen werk naar `unplaced`. Blijft zo een rij
+   staan die de gebruiker verwijderde, dan staat ook op de lijst wat hij daar had
+   ingevuld en nog niet was opgeslagen. Weet de client dat niet zeker, dan
+   noemt `check` het antwoord. Wie daarna opnieuw kiest, heeft gezien wat er
+   stond, en die keuze telt gewoon.
+7. **Wat geen plek in het document heeft, komt op een lijst** (`unplaced`), met
+   de reden en met wat er op dat moment stond (`stored`). De client bewaart die
+   lijst bij het andere werk, dus ze overleeft een herlaadbeurt. Er gaat pas iets
+   af als de host `dismiss(id)` aanroept. Een fout in de host verandert daar niets
+   aan. De host kan er zelf iets bij zetten met `setAside`, en daar geldt
+   hetzelfde voor. Zolang het document niet open is, geeft `setAside` een fout.
+8. **Wat beschadigd binnenkomt, telt niet.** Een document, antwoord of
+   doorgegeven wijziging die niet te lezen is, laat de client liggen en hij
+   vraagt het opnieuw. Lukt het overnemen maar half, of past een wijziging
+   nergens op, dan haalt hij het document opnieuw op en zet hij het eigen werk
+   terug. Van bewaard werk vervalt alleen wat beschadigd is: zonder de updates
+   blijft over wat er per antwoord bewaard is.
+
+### Wat de host moet doen
+
+**Meegeven**
+
+- `transport`: `open()` haalt het document op en `exchange()` wisselt uit. Een
+  promise die faalt betekent: geen antwoord, misschien wel aangekomen. Het
+  transport heeft dus een eigen tijdslimiet en vertaalt elk antwoord volgens
+  [de tabel hieronder](#wat-een-antwoord-van-de-server-betekent). `last` hoort bij
+  de verzoeken van een pagina die weggaat. `last.keepalive` zegt of ze samen klein
+  genoeg zijn voor `keepalive`.
+- `storage`: één plek per tabblad, per persoon en per assessment, bijvoorbeeld
+  `sessionStorage` met beide in de sleutel. Zonder de persoon erft wie daarna in
+  hetzelfde tabblad inlogt het werk van een ander. Dat werk is ook de lijst van
+  `unplaced`. Lezen, schrijven en wissen mogen alle drie een fout geven.
+- `clock`: tijd sinds 1970, want een bewaard tijdstip wordt na een herlaadbeurt
+  vergeleken. De klok mag verzet worden.
+- `randomId`: elke keer een nieuw willekeurig geheel getal van 32 bits, uit
+  `crypto.getRandomValues`.
+
+**Aanroepen**
+
+| Wanneer | Wat |
+|---|---|
+| Bij de start, na opnieuw inloggen, en als een pagina terugkomt uit de geschiedenis van de browser (`pageshow` met `persisted`) | `open()` |
+| Als de pagina uit beeld gaat (`visibilitychange` naar `hidden`). Telefoons slaan `pagehide` vaak over | `keep()`, dat bewaart en geen verzoek doet |
+| Bij `pagehide`, en als iemand binnen de app naar een andere pagina gaat | `leave()`, dat bewaart en nog één keer verstuurt |
+| Bij uitloggen | `leave()`, en pas daarna de opslag wissen. Laat eerst zien wat niet is opgeslagen |
+| Bij een signaal dat er iets gewijzigd is, en af en toe op een timer | `pull()`. Terwijl het document wordt opgehaald mag het ook: de client vraagt daarna nog een keer wat er nieuw is |
+| Weer online, of de knop "Opnieuw proberen" | `retry()` |
+| De server geeft een opgeslagen wijziging door, of antwoordt op een los verzoek (een nieuwe rij) | `receive(wijziging)`. Zo'n los verzoek noemt `client.position` |
+| De host heeft iets van de gebruiker waar in het document geen plek voor is, omdat een ander de vraag al beantwoordde | `setAside({ address, reason: 'changed', mine })` |
+| Het antwoord van een ander verbergt een tekstvraag | `setAside({ address, reason: 'hidden', by })`, zonder `mine`. Wat dit tabblad in die tekst typte, gaat uit het document en komt op de lijst. De rest blijft staan, ook wat de client samen met woorden van een ander terugzette |
+| De gebruiker is klaar met iets van de lijst van `unplaced` | `dismiss(id)` |
+| Er is geen document en de gewone opslag neemt het over | `unsentWork()` en daarna `discard()`. De lijst van `unplaced` blijft |
+
+**Rekening mee houden**
+
+- Lees `client.doc` elke keer opnieuw. Na `replaced` is het een ander document
+  en moet alles wat ervan afgeleid is opnieuw gelezen worden. Een veld aan
+  `bindText` loopt vanzelf door.
+- Een `replaced` komt ook als een waarde moest wijken, dus gewoon tijdens het
+  invullen.
+- Verdwijnt een rij, haal haar velden dan in dezelfde taak weg. Wat iemand daar
+  nog in typt, heeft geen rij meer.
+- Een `input` van `nldd-text-editor` zonder `detail` is de gebeurtenis van de
+  browser zelf. Geef die niet door aan `type`.
+- Laat zien wat `check` noemt. Het zijn antwoorden om na te kijken: de client
+  zette ze samen uit twee versies, of er kan nog staan wat de gebruiker weghaalde.
+- **`unplaced` geeft steeds de hele lijst**: na `open()` als er iets op staat, en
+  bij elke verandering. Toon die lijst en houd er zelf geen bij. Elk onderdeel
+  heeft:
+  - `id`, voor `dismiss(id)`
+  - `entry`: het adres, wat de gebruiker had (`mine`) en sinds wanneer (`since`)
+  - `reason`. Bij `changed` wijzigde iemand anders hetzelfde, bij `gone` is de rij
+    of het antwoord weg, bij `not-kept` had de opslag geen ruimte en is alleen het
+    adres over. Bij `hidden` verbergt het antwoord van iemand anders de vraag, en
+    noemt `by` de vraag met dat antwoord. De andere redenen zijn weigeringen van
+    de server
+  - `stored`: wat er stond toen het op de lijst kwam. Het ontbreekt als het te
+    groot was om te bewaren. Wat er nu staat, geeft `readAnswer(client.doc, adres)`
+- `status.kept` is `false` als de opslag vol is of niet te gebruiken. Dan gaat
+  werk of een deel van de lijst verloren als de pagina weggaat, en hoort de
+  gebruiker dat te weten.
+- **Wis de opslag nooit zolang de client in gebruik is.** Een lege plek betekent
+  voor hem dat een andere pagina het werk heeft overgenomen, dus dan verdwijnt
+  het zonder melding. Na `leave()` schrijft hij er tot de volgende `open()` niets
+  meer in, ook niet als iemand verder typt of als `keep()` of `leave()` nog eens
+  wordt aangeroepen.
+- Na `status.stopped` gebeurt er niets meer tot `open()`. Na `session` is dat na
+  het inloggen, na `reload` met een nieuwe versie van de app. Na `forbidden`
+  staat het werk op de lijst van `unplaced`.
+
+#### Wat een antwoord van de server betekent
+
+De server noemt een vast woord in `reason`. Een antwoord zonder dat woord komt
+van iets anders: de inlog, een grens op het aantal verzoeken, of een tussenstap.
+
+| Antwoord | Wat het transport teruggeeft | Wat de client doet |
+|---|---|---|
+| 200 | `ok` met de inhoud | Gaat verder |
+| 204 | `current` | Niets, er is geen nieuws |
+| Een fout met een `reason` die in `Refusal` staat | `refused` met dat woord | Zie `Refusal` |
+| 400 of 422 zonder `reason` | `refused` met `update-refused` | Haalt het document opnieuw op en zet het werk terug. De tweede keer gaat het werk naar `unplaced` |
+| 401 | `refused` met `session` | Stopt en bewaart het werk |
+| 403 of 404 zonder `reason` | `refused` met `forbidden` | Stopt. Het werk gaat naar `unplaced` |
+| 413 zonder `reason` | `refused` met `too-large` | Zoals bij 400 |
+| 429 | `busy`, met `Retry-After` in milliseconden | Wacht zo lang als de server vraagt |
+| 5xx, geen antwoord binnen de tijdslimiet, of een antwoord dat niet te lezen is | De promise faalt | Probeert het later opnieuw |
+
+`open()` kent alleen de redenen om te stoppen (`StopReason`). Elke andere
+weigering is daar een promise die faalt.
+
+### Wat de server hiervoor moet doen
+
+- Een update bevat het client-id van één pagina, en dat kan een eerdere pagina
+  van dezelfde persoon zijn. Een id hoort dus bij een persoon, niet bij een
+  verbinding.
+- De vector van een verzoek noemt alleen wat de afzender weet dat opgeslagen is.
+  Eigen werk dat nog onderweg is staat er niet in.
+- **Bouwt een update op iets wat het document niet heeft, dan is het antwoord
+  `ahead`**, van wie het ontbrekende stuk ook is. Dat zegt niets over het werk
+  zelf. De server vergelijkt daarvoor de vector en de update met het document,
+  alleen bij een verzoek met een update. Een vraag naar nieuws krijgt altijd wat
+  er is. De client vraagt het na twee seconden nog eens, en begint na tien
+  seconden opnieuw met het eigen werk.
+- `nextAfterMs` en `afterMs` zijn hele milliseconden, hoogstens vijf minuten.
+- Haalt de server een antwoord weg omdat de rij er niet meer is, dan noemt hij
+  het adres in `dropped`. Anders merkt niemand dat die tekst weg is.
+- Een update die er al is, telt als opgeslagen.
+
+### Wat er mis kan gaan
+
+Een tekst die er dubbel staat, noemt `check` altijd.
+
+| Situatie | Uitkomst |
+|---|---|
+| Het document is opnieuw gebouwd en het antwoord op het laatste verzoek ging verloren | De client kan niet zien of zijn tekst al was opgeslagen. Ze kan er dubbel staan |
+| Een verzoek komt aan nadat de client het opgaf, en intussen schreef de client de tekst opnieuw: de server weigerde de herhaling, of een waarde ernaast moest wijken | De tekst kan er dubbel staan |
+| Twee tabbladen hebben hetzelfde werk (een tabblad is gedupliceerd) en schrijven het allebei opnieuw, om een van die twee redenen | De tekst staat er dubbel |
+| De opslag had alleen ruimte voor de antwoorden, het antwoord van de server ging verloren en een collega schreef in dezelfde tekst | Na een herlaadbeurt kan de tekst er dubbel staan |
+| Een pagina komt terug uit de geschiedenis van de browser nadat een volgende pagina haar werk opnieuw schreef, en er is meteen in getypt | Een woord waarin op twee plekken is getypt kan er dubbel staan |
+| De server weigert hetzelfde werk twee keer | Het gaat naar `unplaced` en verdwijnt uit het veld. `saved` wordt daarna weer waar. Een woord waarin de gebruiker op dat moment verder typt en een collega ook, kan er dubbel staan. Had de host in dat antwoord tekst apart gezet, dan kan die nog in het document staan en noemt `check` het antwoord |
+| Een tabblad is gedupliceerd, of een pagina komt terug uit de geschiedenis van de browser, en in de andere pagina is iets van de lijst van `unplaced` gehaald | Het kan op de lijst terugkomen. Verloren gaat er niets |
+| De pagina gaat weg terwijl een waarde te lang wachtte, of terwijl de client het document opnieuw ophaalt | Er gaat geen laatste verzoek uit. Het werk ligt in de opslag voor de volgende pagina van dit tabblad |
+| Een tabblad wordt voorgoed gesloten en het laatste verzoek komt niet aan | Dat werk is weg: de opslag hoort bij het tabblad |
+| Twee mensen wijzigen een waarde binnen tien seconden | Een van de twee blijft. Bij wie verliest springt het veld om |
+| Iemand typt in een rij, het antwoord daarop gaat verloren en hij verwijdert de rij meteen daarna | Duurt het langer dan tien seconden, dan ziet de client de eigen tekst voor die van een ander aan. De rij blijft staan en `unplaced` noemt haar |
+| De klok gaat terug terwijl een waarde wacht | De client telt te weinig tijd, dus de waarde kan zonder eerst te kijken over die van een ander gaan |
+| De host zet na een herlaadbeurt, of nadat het document opnieuw is gebouwd, apart wat dit tabblad typte | Tekst die daarvoor al was opgeslagen, telt niet meer als van dit tabblad en blijft in het document. Dat geldt ook voor tekst die de client samen met woorden van een ander terugzette |
+| De host zette tekst apart, en het document wordt opnieuw gebouwd voordat dat was opgeslagen | De tekst staat op de lijst en kan ook nog in het document staan. `check` noemt het antwoord |
+| De browser breekt een pagina af direct nadat de host in `changed` tekst apart zette | De lijst is bewaard en het weghalen niet. De tekst staat op de lijst en ook in het document |
+| De browser breekt een pagina af zonder `pagehide` | Wat in de laatste twee seconden is getypt en niet was opgeslagen, is weg |
+| De opslag is vol | Eerst vervallen de grote antwoorden, dan de updates, en als laatste de grote antwoorden op de lijst van `unplaced`. Is van een groot antwoord alleen het adres nog bewaard, dan is `status.kept` `false`. Gaat de pagina dan weg, dan is de tekst weg en noemt `unplaced` alleen het adres (`not-kept`). Staat het nog in de updates, dan gebeurt dat alleen als het document intussen opnieuw is gebouwd of de rij is verwijderd |
+| De opslag is niet te gebruiken, en de pagina herlaadt | Wat niet was opgeslagen en niet met het laatste verzoek meekwam, is weg. Dat geldt ook voor wat meekwam voor een rij die er niet meer is, en voor de lijst van `unplaced` |
+
 ## API
 
 ```ts
@@ -467,6 +680,17 @@ diffText(oud, nieuw): { from, to, insert }[]
 viewOf(tekst): string                                      // wat het veld toont
 changesForEditor(voor, na, delta): { from, to, insert }[]  // voor applyChanges van het veld
 rebaseText(basis, mijn, hun): string
+
+// de uitwisseling, zie het hoofdstuk hierboven
+new DocumentClient({ transport, storage, clock, randomId, host })
+client.open(), client.keep(), client.leave(), client.pull(), client.retry()
+client.receive(wijziging), client.discard(), client.dismiss(id)
+client.setAside({ address, reason, by?, mine? }, origin?)  // op de lijst, zonder mine de tekst van dit tabblad
+client.bindText(adres, toon): { text, type(waarde, cursor), release() }
+client.doc: Y.Doc                                          // een fout zolang er geen document is
+client.status: { saved, failures, kept, stopped }
+client.position: { lineage, layout, seq, vector }
+client.unsentWork(): KeptEntry[]
 ```
 
 Fouten:
@@ -573,9 +797,9 @@ De regels:
 De prijs: zolang geen browser een replica bewaart, is een herbouw goedkoop,
 want niemand merkt hem. Zodra browsers er een houden (een tabblad dat open
 blijft staan, later misschien opslag voor offline werk), kost elke herbouw
-elke browser een nieuwe start, en wat daar nog niet verstuurd was komt niet
-meer in het document. Wat er met dat werk gebeurt, is een keuze voor het werk
-aan de verbinding.
+elke browser een nieuwe start. Updates die daar nog niet verstuurd waren,
+passen niet op het nieuwe document. `DocumentClient` schrijft dat werk opnieuw,
+zie [De uitwisseling met de server](#de-uitwisseling-met-de-server).
 
 ### Geschiedenis schrijven
 
@@ -644,20 +868,20 @@ De regels:
    herstelt 2 van de 13 soorten problemen die we probeerden: een genest type
    op de plek van een antwoord, en een sleutel die antwoord en groep tegelijk
    is. De andere elf blijven staan.
-2. **Eén client-id hoort bij één verbinding.** Elke struct in een update draagt
-   de client-id van de verbinding die hem stuurt (`struct.id.client` in
-   `Y.decodeUpdate(update).structs`). Hoe een verbinding aan haar id komt, en
-   wie een id opnieuw mag gebruiken na een verbroken verbinding, hoort bij het
-   werk aan de server.
+2. **Eén client-id per update, en een id hoort bij één persoon.** Elke struct in
+   een update draagt hetzelfde client-id (`struct.id.client` in
+   `Y.decodeUpdate(update).structs`). Dat is het id van de pagina die de update
+   maakte. Na een herlaadbeurt stuurt een volgende pagina van dezelfde persoon
+   hem alsnog, dus een id hoort niet bij één verbinding.
 3. **Alleen items.** GC- en Skip-structs worden geweigerd. Deze indeling maakt
    ze nooit: een eigenschapstest bewaakt dat elke update van de schrijvers
    alleen items bevat, onder de eigen client-id. Een browser stuurt dus updates
    die een `Y.Doc` zelf maakte (het `update`-event of `encodeStateAsUpdate`).
    Samengevoegde updates met gaten (`Y.mergeUpdates`) bevatten Skip-structs.
 4. **Geen gat in de klok.** Een struct die begint voorbij de klok die de server
-   van die client kent (`Y.getState(doc.store, client)`), wordt geweigerd. Over
-   een websocket komen de updates van één verbinding op volgorde aan, dus een
-   gat is geen pech.
+   van die client kent (`Y.getState(doc.store, client)`), wordt niet toegepast.
+   Het antwoord is `ahead` en geen weigering van het werk: het ontbrekende stuk
+   kan verloren zijn of nog komen.
 5. **Geen verwijderbereik voorbij de bekende klok** van de client die het
    noemt (`Y.decodeUpdate(update).ds`), geteld na de structs van deze update.
 6. **Niets blijft wachten.** Na het toepassen op de schaduwkopie zijn
@@ -686,7 +910,8 @@ geheugen van een tweede document, en na een weigering het opnieuw laden ervan
 
 ## Wat de koppeling met het formulier moet regelen
 
-Ook dit is nog niet gebouwd. De regels volgen uit wat de tests laten zien.
+Nog geen formulier gebruikt dit. De regels volgen uit wat de tests laten zien.
+`bindText` van de client regelt de eerste voor een open tekstveld.
 
 1. **Eerst binnenkomende wijzigingen tonen, dan pas een eigen wijziging
    schrijven.** Een invoerveld toont op elk moment `viewOf(rawText(doc, adres))`.
@@ -846,6 +1071,14 @@ bewaakt deze getallen:
   er is getypt. Hij laat de gevallen weg die hierboven onder "Waar het mis kan
   gaan" staan
 - dat het vergelijken onder zijn grens blijft (`test/diffWork.test.ts`)
+- wat de client belooft, tegen een nagemaakte server en met een klok die alleen
+  loopt als de test dat zegt: verloren, late en beschadigde antwoorden,
+  herladen, een pagina die de browser afbreekt, twee tabbladen, een gedupliceerd
+  tabblad, een verlopen sessie, een computer die slaapt, een tabblad op de
+  achtergrond, een opslag zonder ruimte, een klok die verzet wordt en een document
+  dat opnieuw gebouwd wordt. Na elke stap klopt wat `saved` en `kept` zeggen,
+  en zit er in geen verzoek een gat (`test/exchange.test.ts` en
+  `test/putBackProperties.test.ts`)
 - de kosten uit `test/size.test.ts`
 - dat de adressen dezelfde veld-id's geven als de backend en dezelfde patronen
   gebruiken als het schema, en dat geen verschil van `diffStates` buiten de
@@ -888,7 +1121,8 @@ bewaakt deze getallen:
 - de regels onder
   [Wat de koppeling met het formulier moet regelen](#wat-de-koppeling-met-het-formulier-moet-regelen),
   en een echt invoerveld koppelen. De tests gebruiken een nagemaakt veld
-- het pakket gebruiken vanuit de frontends
+- het pakket gebruiken vanuit de frontends, en `DocumentClient` met een echt
+  transport, een echte opslag en een echte server
 - het gedrag achter een websocket-server: of die garbage collection aan laat,
   en hoe groot een bericht mag zijn
 - de drie uitwegen voor rijen. Geen van de drie is gebouwd
@@ -915,6 +1149,10 @@ De tests hebben geen database en geen browser nodig.
   (fast-check).
 - `test/textProperties.test.ts` doet dat voor tekst: het verschil bij de cursor,
   de weergave in het invoerveld en `rebaseText`.
+- `test/putBackProperties.test.ts` zet werk terug over een ander document.
+- `test/exchange.test.ts` speelt willekeurige stappen van een paar tabbladen na
+  en vergelijkt wat er getypt is met wat er opgeslagen staat. De nagemaakte
+  server, de klok en de tabbladen staan in `test/helpers/`.
 - `test/updates.test.ts` legt vast wat een met de hand gemaakte update doet en
   wat het pakket daarvan ziet.
 - `test/size.test.ts` bewaakt de kosten.

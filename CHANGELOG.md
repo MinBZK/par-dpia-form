@@ -235,6 +235,9 @@ build) staan kort onder "Onder de motorkap".
 * `packages/assessment-sync` kan nu bijhouden wat iemand in een open tekstveld
   typt, ook als een collega tegelijk in hetzelfde veld typt. De formulieren
   gebruiken dit nog niet.
+* `packages/assessment-sync` kan nu ook het werk in een tabblad met de server
+  uitwisselen en bewaren wat nog niet is opgeslagen. Ook dit gebruiken de
+  formulieren nog niet.
 
 ## [2026.12.18]
 
