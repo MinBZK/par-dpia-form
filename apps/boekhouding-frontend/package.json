@@ -16,6 +16,7 @@
     "@hocuspocus/provider": "4.11.0",
     "@nldd/design-system": "0.33.0",
     "@overheid-assessment/core": "workspace:*",
+    "@overheid-assessment/sync": "workspace:*",
     "keycloak-js": "^26.2.5",
     "pdfmake": "^0.3.16",
     "pinia": "^4.1.1",

@@ -22,6 +22,7 @@ ARG GIT_SHA=dev
 
 # Copy source
 COPY packages/assessment-core/ packages/assessment-core/
+COPY packages/assessment-sync/ packages/assessment-sync/
 COPY sources/generated/ sources/generated/
 COPY sources/assets/ sources/assets/
 COPY apps/standalone-form/ apps/standalone-form/

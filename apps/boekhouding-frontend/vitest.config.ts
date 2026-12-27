@@ -21,6 +21,12 @@ export default defineConfig({
           new URL('../../packages/assessment-core/src/index.ts', import.meta.url),
         ),
       },
+      {
+        find: '@overheid-assessment/sync',
+        replacement: fileURLToPath(
+          new URL('../../packages/assessment-sync/src/index.ts', import.meta.url),
+        ),
+      },
       // Keep NLDD custom elements unregistered in unit tests (jsdom): every
       // @nldd/design-system import resolves to an empty stub.
       {

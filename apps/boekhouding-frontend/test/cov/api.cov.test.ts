@@ -451,6 +451,31 @@ describe('assessments endpoints', () => {
   })
 })
 
+describe('documentApi endpoints', () => {
+  it.each([
+    ['open', '/api/v1/assessments/a1/document', undefined],
+    ['exchange', '/api/v1/assessments/a1/document/_sync', { seq: 4 }],
+    ['addRow', '/api/v1/assessments/a1/document/rows', { group: '2.1' }],
+  ] as const)('%s gives the response itself, whatever its status', async (call, path, body) => {
+    const answer = fetchResponse({ ok: false, status: 503 })
+    const f = vi.fn().mockResolvedValue(answer)
+    globalThis.fetch = f
+    const { signal } = new AbortController()
+
+    const response = call === 'open'
+      ? await api.documentApi.open('a1', { signal })
+      : await api.documentApi[call]('a1', body, { signal, keepalive: true })
+
+    expect(response).toBe(answer)
+    const [url, init] = f.mock.calls[0]
+    expect(url).toBe(path)
+    expect(init.signal).toBe(signal)
+    expect(init.method).toBe(body && 'POST')
+    expect(init.keepalive).toBe(body && true)
+    expect(init.body && JSON.parse(init.body)).toEqual(body)
+  })
+})
+
 describe('commentsApi endpoints', () => {
   it('list with since -> GET with encoded since query', async () => {
     const f = mockFetchOk({ comments: [], lastModifiedAt: null, currentUserId: 'u1' })
