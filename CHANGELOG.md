@@ -15,6 +15,13 @@ build) staan kort onder "Onder de motorkap".
 
 ## [Unreleased]
 
+### Beveiliging
+
+* De API weigert een assessment met een sleutel van meer dan 128 tekens of een
+  rijnummer hoger dan 999999, bij opslaan en bij aanmaken of importeren. Je
+  krijgt dan een 400 die zegt welke grens is overschreden. In Invulhulpen zelf
+  merk je hier niets van, want de formulieren blijven daar ver onder.
+
 ### Onder de motorkap
 
 * De tests en builds in CI draaien nu op dezelfde Node-versie (26) als
@@ -28,7 +35,8 @@ build) staan kort onder "Onder de motorkap".
 * Voorbereiding op tegelijk werken in één invulhulp: een nieuw intern pakket
   (`packages/assessment-sync`) vertaalt een assessment naar een document
   waarin wijzigingen van meerdere mensen per veld samenkomen, en weer terug.
-  Het pakket wordt nog nergens gebruikt, dus er verandert nu niets.
+  De backend heeft het pakket nu aan boord en gebruikt er alleen nog de
+  grenzen voor sleutels en rijnummers van.
 
 ## [2026.12.18]
 

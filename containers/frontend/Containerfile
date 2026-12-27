@@ -11,6 +11,7 @@ WORKDIR /app
 COPY pnpm-workspace.yaml package.json pnpm-lock.yaml* ./
 COPY packages/assessment-core/package.json packages/assessment-core/
 COPY apps/standalone-form/package.json apps/standalone-form/
+COPY packages/assessment-sync/package.json packages/assessment-sync/
 COPY apps/boekhouding-backend/package.json apps/boekhouding-backend/
 COPY apps/boekhouding-frontend/package.json apps/boekhouding-frontend/
 

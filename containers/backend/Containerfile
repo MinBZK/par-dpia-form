@@ -10,14 +10,18 @@ WORKDIR /app
 # Copy workspace config and package manifests
 COPY pnpm-workspace.yaml package.json pnpm-lock.yaml* ./
 COPY apps/boekhouding-backend/package.json apps/boekhouding-backend/
+COPY packages/assessment-sync/package.json packages/assessment-sync/
 
 # Install all dependencies (including devDependencies for build)
 RUN pnpm install --frozen-lockfile
 
 # Copy source
 COPY apps/boekhouding-backend/ apps/boekhouding-backend/
+COPY packages/assessment-sync/ packages/assessment-sync/
 
-# Compile TypeScript to JavaScript
+# Compile TypeScript to JavaScript. The package has to have its dist before
+# `pnpm deploy` copies it, and the backend's own tsc does not produce it.
+RUN pnpm --filter @overheid-assessment/sync build
 WORKDIR /app/apps/boekhouding-backend
 RUN npx tsc
 

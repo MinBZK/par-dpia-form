@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "tsx watch src/index.ts",
+    "dev": "tsx watch --conditions=@overheid-assessment/source src/index.ts",
     "build": "tsc",
     "start": "node dist/index.js",
     "db:generate": "drizzle-kit generate",
@@ -21,12 +21,14 @@
     "@fastify/rate-limit": "^11.3.0",
     "@fastify/swagger": "^9.10.0",
     "@fastify/swagger-ui": "^6.1.5",
+    "@overheid-assessment/sync": "workspace:*",
     "ajv": "^8.18.0",
     "ajv-formats": "^3.0.1",
     "drizzle-orm": "^0.45.4",
     "fastify": "^5.12.10",
     "jose": "^6.3.1",
-    "postgres": "^4.3.0"
+    "postgres": "^4.3.0",
+    "yjs": "13.6.33"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
