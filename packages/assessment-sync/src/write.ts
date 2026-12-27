@@ -1,11 +1,13 @@
 import * as Y from 'yjs'
 import { assertAnswerAddress, instanceAddress, isTaskId } from './address.js'
 import type { ParsedAnswerAddress } from './address.js'
+import { applyChanges } from './diff.js'
 import { InvalidAddressError } from './errors.js'
 import { docJson, jsonEqual, toWellFormed } from './json.js'
-import { heldAddresses, parseEntry, rootsOf, TEXT_PREFIX, textLength } from './layout.js'
+import { heldAddresses, parseEntry, rawText, rootsOf, TEXT_PREFIX, textLength } from './layout.js'
 import { diffText } from './text.js'
-import type { Json } from './types.js'
+import type { Json, TextChange } from './types.js'
+import { changesFromEditor } from './view.js'
 
 function clearText(doc: Y.Doc, address: string): boolean {
   const length = textLength(doc, address)
@@ -31,13 +33,28 @@ export function putRaw(doc: Y.Doc, address: string, next: Json): boolean {
   return store(doc, address, entry?.kind === 'raw' && jsonEqual(entry.raw, next), { r: next })
 }
 
-export function putText(doc: Y.Doc, address: string, next: string): boolean {
-  const { answers } = rootsOf(doc)
-  const stored = answers.get(address)
+/** Carry out changes that are in order and do not overlap. */
+export function changeText(text: Y.Text, changes: readonly TextChange[]): void {
+  // Last change first: the offsets refer to the text before any change.
+  for (const change of [...changes].reverse()) {
+    if (change.to > change.from) text.delete(change.from, change.to - change.from)
+    if (change.insert !== '') text.insert(change.from, change.insert)
+  }
+}
+
+// Whether an answer holds something that is not text and not empty.
+function holdsValue(doc: Y.Doc, address: string): boolean {
+  const stored = rootsOf(doc).answers.get(address)
   const entry = parseEntry(address, stored)
   const isText = entry?.kind === 'text' || textLength(doc, address) > 0
   const isEmpty = stored === undefined || (entry?.kind === 'value' && (entry.value === null || entry.value === ''))
-  if (!isText && !isEmpty && next !== '') {
+  return !isText && !isEmpty
+}
+
+export function putText(doc: Y.Doc, address: string, next: string): boolean {
+  const { answers } = rootsOf(doc)
+  const entry = parseEntry(address, answers.get(address))
+  if (next !== '' && holdsValue(doc, address)) {
     // A value that holds content stays last-writer-wins. Two replicas that both
     // turned it into text would each insert the same content.
     return store(doc, address, entry?.kind === 'value' && entry.value === next, { v: next })
@@ -45,11 +62,7 @@ export function putText(doc: Y.Doc, address: string, next: string): boolean {
   if (entry?.kind !== 'text') answers.set(address, { t: 1 })
   const text = doc.getText(TEXT_PREFIX + address)
   const changes = diffText(text.toString(), next)
-  // Last change first: the offsets refer to the text before any change.
-  for (const change of changes.reverse()) {
-    if (change.to > change.from) text.delete(change.from, change.to - change.from)
-    if (change.insert !== '') text.insert(change.from, change.insert)
-  }
+  changeText(text, changes)
   return entry?.kind !== 'text' || changes.length > 0
 }
 
@@ -104,6 +117,39 @@ export function setText(doc: Y.Doc, address: string, text: string): boolean {
     const marked = markRow(doc, where)
     return putText(doc, address, next) || marked
   })
+}
+
+/**
+ * Write what changed in an answer, by position in the text `rawText` gives.
+ * Unlike `setText` it touches nothing else, so what a colleague wrote in the
+ * meantime stays. The answer becomes text with its first character, and gets
+ * its row's marker. One that holds a value with content is overwritten as a
+ * whole, like in `setText`.
+ */
+export function editText(doc: Y.Doc, address: string, changes: readonly TextChange[]): boolean {
+  const where = assertAnswerAddress(address)
+  if (changes.length === 0) return false
+  const wellFormed = changes.map((change) => ({ ...change, insert: toWellFormed(change.insert) }))
+  doc.transact(() => {
+    markRow(doc, where)
+    if (holdsValue(doc, address)) {
+      putText(doc, address, applyChanges(rawText(doc, address), wellFormed))
+      return
+    }
+    const { answers } = rootsOf(doc)
+    if (parseEntry(address, answers.get(address))?.kind !== 'text') answers.set(address, { t: 1 })
+    changeText(doc.getText(TEXT_PREFIX + address), wellFormed)
+  })
+  return true
+}
+
+/**
+ * Write what a person made of an answer in an editor that shows what the
+ * document holds. `value` is the whole text of the editor after the edit,
+ * `caret` the end of its selection.
+ */
+export function typeInText(doc: Y.Doc, address: string, value: string, caret: number): boolean {
+  return editText(doc, address, changesFromEditor(rawText(doc, address), value, caret))
 }
 
 export function removeAnswer(doc: Y.Doc, address: string): boolean {

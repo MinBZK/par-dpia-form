@@ -4,7 +4,7 @@ import { checkDoc, orphansOf } from '../src/check.js'
 import { answerText, rootsOf } from '../src/layout.js'
 import { applyStateToDoc, stateFromDoc } from '../src/translate.js'
 import type { AssessmentState } from '../src/types.js'
-import { addInstance, removeAnswer, removeInstance, setText, setValue } from '../src/write.js'
+import { addInstance, removeAnswer, removeInstance, setText, setValue, typeInText } from '../src/write.js'
 import { exchange, replicaOf } from './helpers/replicas.js'
 import { answer, isText, stateOf, valuesOf } from './helpers/states.js'
 
@@ -16,7 +16,12 @@ const ANNA = 10
 const BRAM = 20
 const LATE = 30
 
-function start(state: AssessmentState): { server: Y.Doc; anna: Y.Doc; bram: Y.Doc } {
+interface Two {
+  anna: Y.Doc
+  bram: Y.Doc
+}
+
+function start(state: AssessmentState): Two & { server: Y.Doc } {
   const server = new Y.Doc()
   server.clientID = SERVER
   applyStateToDoc(server, state, { isText })
@@ -399,6 +404,99 @@ describe('open text merges per character', () => {
     setText(bram, '9.1', 'De verwerking is strikt noodzakelijk.')
     exchange(anna, bram)
     expect(deltas).toEqual([[{ retain: 17 }, { insert: 'strikt ' }]])
+  })
+})
+
+describe('an edit in the editor is written by position', () => {
+  const type = (doc: Y.Doc, value: string, caret: number): void => {
+    typeInText(doc, '9.1', value, caret)
+  }
+  /** Two edits at the same time, the carets as "|": the outcome when Anna's id is the lower one, and when Bram's is. */
+  const together = (text: string, annas: string, brams: string): unknown[] =>
+    ([(both) => both, ({ anna, bram }) => ({ anna: bram, bram: anna })] as ((both: Two) => Two)[]).map((order) => {
+      const { anna, bram } = order(start(stateOf({ '9.1': answer(text) })))
+      type(anna, annas.replace('|', ''), annas.indexOf('|'))
+      type(bram, brams.replace('|', ''), brams.indexOf('|'))
+      exchange(anna, bram)
+      return (outcome(anna, bram) as { '9.1': unknown })['9.1']
+    })
+
+  it('S10 as an editor reports it: the lines a colleague changes meanwhile stay as the colleague left them', () => {
+    const list = '- Naam\n- Adres\n- Telefoon'
+    const typed = start(stateOf({ '9.1': answer('Naam\nAdres\nTelefoon') }))
+    type(typed.anna, list, list.length)
+    type(typed.bram, 'Naam\nAdres en postcode\nTelefoon', 22)
+    exchange(typed.anna, typed.bram)
+    expect(outcome(typed.anna, typed.bram)).toEqual({ '9.1': '- Naam\n- Adres en postcode\n- Telefoon' })
+
+    const removed = start(stateOf({ '9.1': answer('Naam\nAdres\nTelefoon') }))
+    type(removed.anna, list, list.length)
+    type(removed.bram, 'Naam\nTelefoon', 5)
+    exchange(removed.anna, removed.bram)
+    // The mark Anna put before the line stays where the line was.
+    expect(outcome(removed.anna, removed.bram)).toEqual({ '9.1': '- Naam\n- - Telefoon' })
+  })
+
+  it('S18: a new item in a numbered list, while a colleague types in a later one', () => {
+    const { anna, bram } = start(stateOf({ '9.1': answer('1. een\n2. twee\n3. drie') }))
+    type(anna, '1. een\n2. \n3. twee\n4. drie', 10)
+    type(bram, '1. een\n2. twee en meer\n3. drie', 22)
+    exchange(anna, bram)
+    expect(outcome(anna, bram)).toEqual({ '9.1': '1. een\n2. \n3. twee en meer\n4. drie' })
+  })
+
+  it('S19: an empty line more, while a colleague types on the empty line below', () => {
+    const { anna, bram } = start(stateOf({ '9.1': answer('A\n\nB') }))
+    // Anna presses Enter behind "A", Bram types on the line between the two.
+    type(anna, 'A\n\n\nB', 2)
+    type(bram, 'A\nx\nB', 3)
+    exchange(anna, bram)
+    expect(outcome(anna, bram)).toEqual({ '9.1': 'A\n\nx\nB' })
+  })
+
+  it('S20: a text with Windows line breaks keeps them, also around what two people type', () => {
+    const { anna, bram } = start(stateOf({ '9.1': answer('een\r\ntwee\r\ndrie') }))
+    type(anna, 'een!\ntwee\ndrie', 4)
+    // Enter behind "twee".
+    type(bram, 'een\ntwee\n\ndrie', 9)
+    exchange(anna, bram)
+    expect(outcome(anna, bram)).toEqual({ '9.1': 'een!\r\ntwee\n\r\ndrie' })
+  })
+
+  const LIST = '1. een\n2. twee\n3. drie'
+  const ENTER = '1. een\n2. |\n3. twee\n4. drie'
+
+  it('S21: a new item in a numbered list, while a colleague types right before or behind it', () => {
+    const before = '1. een\n2. \n3. de twee\n4. drie'
+    expect(together(LIST, ENTER, '1. een\n2. de |twee\n3. drie')).toEqual([before, before])
+    const behind = '1. een en meer\n2. \n3. twee\n4. drie'
+    expect(together(LIST, ENTER, '1. een en meer|\n2. twee\n3. drie')).toEqual([behind, behind])
+  })
+
+  it('S22: two people add an item to one numbered list, and only the numbers can be double until the next edit', () => {
+    const both = '1. een\n2. \n3. twee\n4. \n4. drie'
+    const third = '1. een\n2. twee\n3. |\n4. drie'
+    expect(together(LIST, ENTER, third)).toEqual([both, both])
+    expect(together(`${LIST}\n4. vier`, `${ENTER}\n5. vier`, `${third}\n5. vier`)).toEqual([
+      `${both}\n55. vier`,
+      `${both}\n55. vier`,
+    ])
+    const same = '1. een\n2. \n3. \n3. twee\n44. drie'
+    expect(together(LIST, ENTER, ENTER)).toEqual([same, same])
+  })
+
+  it('S23: a text in the place of an old one stays whole when a colleague removes or replaces the old one', () => {
+    const old = 'Kop. De gegevens worden bewaard.'
+    const typed = 'Kop. Er is geen bewaartermijn afgesproken.|'
+    // The full stop stood there already, so it goes with the old sentence.
+    const removed = 'Kop. Er is geen bewaartermijn afgesproken'
+    expect(together(old, typed, 'Kop. |')).toEqual([removed, removed])
+    const added = 'Kop.  vijf jaarEr is geen bewaartermijn afgesproken.'
+    expect(together(old, typed, 'Kop. De gegevens worden vijf jaar| bewaard.')).toEqual([added, added])
+    expect(together('Een persoon mag dit.', 'Een betrokkene| mag dit.', 'Een burger| mag dit.')).toEqual([
+      'Een betrokkeneburger mag dit.',
+      'Een burgerbetrokkene mag dit.',
+    ])
   })
 })
 

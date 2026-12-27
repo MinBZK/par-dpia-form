@@ -37,7 +37,7 @@ export function rootsOf(doc: Y.Doc): Roots {
   }
 }
 
-/** The Y.Text of an open-text answer, to bind an editor to. */
+/** The Y.Text of an open-text answer, to listen to. It gives no event for an answer that is held as a value. */
 export function answerText(doc: Y.Doc, address: string): Y.Text {
   assertAnswerAddress(address)
   return doc.getText(TEXT_PREFIX + address)
@@ -99,4 +99,11 @@ export function readAnswer(doc: Y.Doc, address: string): AnswerRead | undefined 
   if (stored !== undefined && entry === null)
     throw new MalformedDocError([{ kind: 'entry', where: `${ROOT.answers}#${address}` }])
   return readEntry(doc, address, entry)
+}
+
+/** The text of an answer as it is stored. Empty for an answer that is not text. */
+export function rawText(doc: Y.Doc, address: string): string {
+  assertAnswerAddress(address)
+  const read = readEntry(doc, address, parseEntry(address, rootsOf(doc).answers.get(address)))
+  return read !== undefined && read.kind !== 'raw' && typeof read.value === 'string' ? read.value : ''
 }
