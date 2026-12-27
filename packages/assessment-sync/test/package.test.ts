@@ -30,6 +30,7 @@ describe('the public interface', () => {
   it('is this list', () => {
     expect(Object.keys(api).sort()).toEqual([
       'ANSWER_KEY_PATTERN',
+      'DocumentClient',
       'InvalidAddressError',
       'InvalidStateError',
       'LAYOUT_VERSION',
