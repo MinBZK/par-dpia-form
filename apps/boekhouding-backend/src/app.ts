@@ -19,6 +19,7 @@ import { projectRoutes } from './routes/projects.js'
 import { memberRoutes } from './routes/members.js'
 import { assessmentRoutes } from './routes/assessments.js'
 import { commentRoutes } from './routes/comments.js'
+import { documentRoutes } from './routes/documents.js'
 import { syncRoutes } from './routes/sync.js'
 import { securityTxt } from './utils/securityTxt.js'
 
@@ -117,6 +118,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         { name: 'assessments', description: 'Assessments beheren' },
         { name: 'projects', description: 'Projecten en leden beheren' },
         { name: 'sync', description: 'Collaboration sync signals voor polling clients' },
+        ...(documentLeads ? [{ name: 'documents', description: 'Met meer mensen in dezelfde antwoorden werken' }] : []),
       ],
       components: {
         securitySchemes: {
@@ -262,6 +264,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   await app.register(assessmentRoutes, { prefix: '/api/v1/assessments', documentsEnabled, documentLeads })
   await app.register(commentRoutes, { prefix: '/api/v1/assessments' })
   await app.register(syncRoutes, { prefix: '/api/v1/assessments' })
+  if (documentLeads) await app.register(documentRoutes, { prefix: '/api/v1/assessments' })
 
   app.get('/api/health', { schema: { hide: true } }, async (_request, reply) => {
     if (shuttingDown) reply.status(503)

@@ -9,7 +9,7 @@ import { stateUrn } from '../utils/versionHash.js'
 import { emptied, leadState, syncState, type StoredDocument, type SyncOutcome } from './documentCodec.js'
 import { countEditsOutside } from './touchedFields.js'
 
-interface DocumentWrite {
+export interface DocumentWrite {
   assessmentId: string
   /** The state that is being saved. */
   state: unknown
@@ -22,9 +22,22 @@ interface DocumentWrite {
   log: Pick<FastifyBaseLogger, 'info' | 'warn'>
 }
 
-type StoredRow = StoredDocument & { revision: number }
+/** What a browser has to name to go on with the document it holds. */
+export interface Position {
+  lineage: string
+  seq: number
+}
+
+type StoredRow = StoredDocument & Position & { revision: number }
+
+// The two that change together when a document is built anew. A server of an
+// older release leaves the column as it was and raises the generation only.
+export const LINEAGE = sql<string>`concat(${assessmentDocuments.lineage}, '.', ${assessmentDocuments.generation})`
+
+const POSITION_COLUMNS = { lineage: LINEAGE, seq: assessmentDocuments.seq }
 
 const STORED_COLUMNS = {
+  ...POSITION_COLUMNS,
   generation: assessmentDocuments.generation,
   layout: assessmentDocuments.layout,
   revision: assessmentDocuments.revision,
@@ -74,13 +87,7 @@ export async function saveThroughDocument(
 ) {
   const { assessmentId, userId, revision: lockedRevision, forceNewVersion } = write
   await lockRevision(tx, write)
-  // Not in the statement that takes the lock, see writeDocument.
-  const [{ current, document }] = await tx
-    .select({ current: assessmentInstances.cachedState, document: STORED_COLUMNS })
-    .from(assessmentInstances)
-    .leftJoin(assessmentDocuments, eq(assessmentDocuments.assessmentInstanceId, assessmentInstances.id))
-    .where(eq(assessmentInstances.id, assessmentId))
-  const stored = document ?? undefined
+  const { current, stored } = (await readStored(tx, assessmentId))!
 
   const { outcome, before, after, heldCurrent, wasBehind } = leadState(stored, current, state)
   const change = compareContent(before, after, { assessmentId, userId, bytes, log })
@@ -115,12 +122,29 @@ export async function createThroughDocument<Created extends { id: string; curren
   return created
 }
 
-// The only code that writes a document.
-async function storeDocument(
+// What is stored for an assessment, all at one moment. A caller that goes on to
+// write holds its lock, and has taken it in an earlier statement, see
+// writeDocument.
+export async function readStored(executor: Pick<Transaction, 'select'>, assessmentId: string) {
+  const [row] = await executor
+    .select({
+      current: assessmentInstances.cachedState,
+      revision: assessmentInstances.currentVersion,
+      document: STORED_COLUMNS,
+    })
+    .from(assessmentInstances)
+    .leftJoin(assessmentDocuments, eq(assessmentDocuments.assessmentInstanceId, assessmentInstances.id))
+    .where(eq(assessmentInstances.id, assessmentId))
+  return row && { current: row.current, revision: row.revision, stored: row.document ?? undefined }
+}
+
+// The only code that writes a document. Gives back where it is then, and
+// nothing for a state that no document holds.
+export async function storeDocument(
   tx: Transaction,
   { stored, outcome, isBehind, changes }: { stored?: StoredRow; outcome: SyncOutcome; isBehind: boolean; changes?: DocChanges },
   { assessmentId, state, edits, lockedRevision, revision, log }: DocumentWrite,
-): Promise<void> {
+): Promise<Position | undefined> {
   if (stored && isBehind) {
     log.info({ assessmentId, behind: lockedRevision - stored.revision }, 'Document: was behind the stored state')
   }
@@ -135,7 +159,7 @@ async function storeDocument(
         .set({ ...empty, ...NEW_LINEAGE, ...NEXT_SEQ, revision: Math.min(stored.revision, revision - 1), updatedAt: sql`now()` })
         .where(eq(assessmentDocuments.assessmentInstanceId, assessmentId))
     }
-    return
+    return undefined
   }
   if (outcome.kind === 'rebuilt') {
     log.warn({ assessmentId, reason: outcome.reason, generation: outcome.generation }, 'Document: rebuilt')
@@ -146,16 +170,17 @@ async function storeDocument(
   }
 
   const row = { generation: outcome.generation, layout: LAYOUT_VERSION, revision, state: outcome.state }
-  if (stored === undefined) {
-    await tx.insert(assessmentDocuments).values({ assessmentInstanceId: assessmentId, ...row })
-  } else if (outcome.kind !== 'unchanged' || stored.revision !== revision) {
-    await tx
-      .update(assessmentDocuments)
-      .set({
-        ...(outcome.kind === 'unchanged' ? { revision } : { ...row, ...NEXT_SEQ }),
-        ...(outcome.kind === 'rebuilt' && NEW_LINEAGE),
-        updatedAt: sql`now()`,
-      })
-      .where(eq(assessmentDocuments.assessmentInstanceId, assessmentId))
-  }
+  if (stored && outcome.kind === 'unchanged' && stored.revision === revision) return stored
+  const [position] = stored === undefined
+    ? await tx.insert(assessmentDocuments).values({ assessmentInstanceId: assessmentId, ...row }).returning(POSITION_COLUMNS)
+    : await tx
+        .update(assessmentDocuments)
+        .set({
+          ...(outcome.kind === 'unchanged' ? { revision } : { ...row, ...NEXT_SEQ }),
+          ...(outcome.kind === 'rebuilt' && NEW_LINEAGE),
+          updatedAt: sql`now()`,
+        })
+        .where(eq(assessmentDocuments.assessmentInstanceId, assessmentId))
+        .returning(POSITION_COLUMNS)
+  return position
 }
