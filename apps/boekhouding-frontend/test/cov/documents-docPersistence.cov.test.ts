@@ -1,7 +1,7 @@
 import { effectScope } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FormType } from '@overheid-assessment/core'
-import { removeInstance, setText } from '@overheid-assessment/sync'
+import { readAnswer, removeInstance, setText } from '@overheid-assessment/sync'
 import * as Y from 'yjs'
 import { versionHash } from '../../../boekhouding-backend/src/utils/versionHash'
 import { assessments } from '../../src/api'
@@ -303,6 +303,93 @@ describe('what the form is told', () => {
   })
 })
 
+describe('two people who answer the same question at the same moment', () => {
+  const NOOR = 'a2:noor'
+  const image = (title: string) => ({ data: 'data:image/png;base64,AAAA', title })
+
+  async function both(key: string, first: unknown, second: unknown) {
+    serve(dpiaState({ '2.1': [{ _index: 0, '2.1.1': answer('Eerst') }] }))
+    server.connect(MINE)
+    server.connect(NOOR)
+    const [sam, noor] = [await openTab(DPIA), await openTab(DPIA, NOOR)]
+    server.holdsBack = true
+    sam.set(key, first)
+    noor.set(key, second)
+    server.holdsBack = false
+    while (server.carry()) await pass(1)
+    await pass(2_000)
+    while (server.carry()) await pass(1)
+    expect(sam.valueOf(key)).toEqual(noor.valueOf(key))
+    // One list is for the whole test, so both tabs have it.
+    const left = useLeftAnswers().items.value.map(({ mine, why, assessmentId }) => ({ mine, why, assessmentId }))
+    return { left, held: sam.valueOf(key), sam, noor }
+  }
+  const WHY = 'Iemand anders heeft dit intussen ook gewijzigd. Die wijziging is blijven staan.'
+
+  it('keep the text that had to make way', async () => {
+    const { left, held } = await both('2.1.1[0]', 'Van Sam', 'Van Noor')
+    const isOfSam = held === 'Van Sam'
+    expect(left).toEqual([{ mine: isOfSam ? 'Van Noor' : 'Van Sam', why: WHY, assessmentId: isOfSam ? NOOR : MINE }])
+  })
+
+  it('keep what they typed with an image', async () => {
+    const { left, held } = await both('1.2.1[0]', image('Kaart van Sam'), image('Kaart van Noor'))
+    expect(left).toMatchObject([{ mine: (held as any).title === 'Kaart van Sam' ? 'Kaart van Noor' : 'Kaart van Sam' }])
+  })
+
+  it('have nothing on the list for a choice, an empty answer or the same answer', async () => {
+    expect((await both('2.1.4[0]', 'a', 'b')).left).toEqual([])
+    expect((await both('2.1.1[0]', '', '')).left).toEqual([])
+    expect((await both('2.1.1[0]', 'Zelfde', 'Zelfde')).left).toEqual([])
+  })
+
+  it.each([
+    [true, MINE], [true, NOOR], [false, MINE], [false, NOOR],
+  ])('are told when a choice became the one of somebody else (live: %s, stays: %s)', async (isLive, winner) => {
+    serve(dpiaState({ '15.1.1': answer('true') }))
+    if (isLive) for (const id of [MINE, NOOR]) server.connect(id)
+    const random = vi.spyOn(crypto, 'getRandomValues')
+    const openWith = (id: string) => {
+      random.mockImplementation((into) => {
+        (into as Uint32Array)[0] = id === winner ? 4_000_000_000 : 1_000_000
+        return into
+      })
+      return openTab(DPIA, id)
+    }
+    const [sam, noor] = [await openWith(MINE), await openWith(NOOR)]
+    random.mockRestore()
+
+    // Sam does not hear that Noor changes it and puts it back.
+    server.tab(MINE).isOnline = false
+    server.disconnect(MINE)
+    for (const value of ['false', 'true']) {
+      noor.set('15.1.1', value)
+      await pass(2_000)
+    }
+    sam.set('15.1.1', 'false')
+    server.tab(MINE).isOnline = true
+    window.dispatchEvent(new Event('online'))
+    if (isLive) server.connect(MINE)
+    await pass(5_000)
+    noor.persistence.sync.retrySaveNow()
+    await pass(1_000)
+    expect([sam, noor].map((tab) => tab.valueOf('15.1.1'))).toEqual(winner === MINE ? ['false', 'false'] : ['true', 'true'])
+    expect(sam.onOtherAnswer.mock.calls).toEqual(winner === MINE ? [] : [['15.1.1']])
+    expect(sam.left()).toEqual([])
+  })
+
+  it('have nothing on the list when one of them saw the other', async () => {
+    const { sam, noor } = await both('2.1.2[0]', '', '')
+    sam.set('2.1.1[0]', 'Van Sam')
+    await pass(2_000)
+    expect(noor.valueOf('2.1.1[0]')).toBe('Van Sam')
+    noor.set('2.1.1[0]', 'Van Sam, en Noor')
+    await pass(2_000)
+    expect(sam.valueOf('2.1.1[0]')).toBe('Van Sam, en Noor')
+    expect(useLeftAnswers().items.value).toEqual([])
+  })
+})
+
 describe('two people who type in one long text while one of them has no connection', () => {
   const NOOR = 'a2:noor'
   const KEY = '1.1.1'
@@ -421,6 +508,241 @@ describe('two people who type in one long text while one of them has no connecti
     await pass(10_000)
     expect(sam.valueOf(KEY)).toContain('van Noor')
     expect(marksOf(sam)).toEqual([KEY])
+  })
+})
+
+describe('two people who type in one short text', () => {
+  const NOOR = 'a2:noor'
+  const KEY = '2.1.1[0]'
+  const lists = () => useLeftAnswers().items.value.map(({ mine, assessmentId }) => [assessmentId, mine])
+
+  /** Of two values of the same moment the one of the highest number stays. */
+  async function together(winner = NOOR) {
+    serve(dpiaState({ '2.1': [{ _index: 0, '2.1.1': answer('') }] }))
+    server.connect(MINE)
+    server.connect(NOOR)
+    const tabs: DocumentTab[] = []
+    for (const id of [MINE, NOOR]) {
+      const random = vi.spyOn(crypto, 'getRandomValues').mockImplementation((into) => {
+        (into as Uint32Array)[0] = id === winner ? 4_000_000_000 : 1_000_000
+        return into
+      })
+      tabs.push(await openTab(DPIA, id))
+      random.mockRestore()
+    }
+    return tabs
+  }
+  /** Types behind what the field shows, like somebody at a keyboard. */
+  const type = async (tab: DocumentTab, text: string, ms = 100) => {
+    for (const letter of text) {
+      tab.set(KEY, `${tab.valueOf(KEY)}${letter}`)
+      await pass(ms)
+    }
+  }
+  const storedText = () => (readAnswer(server.doc, '2.1[0]/2.1.1') as { value: string }).value
+
+  it.each([MINE, NOOR])('each keep their own in the field, and then one of the two stands there, whole (%s)', async (winner) => {
+    const [sam, noor] = await together(winner)
+    for (let at = 0; at < 'Medewerkers van Sam'.length; at++) {
+      await type(sam, 'Medewerkers van Sam'.charAt(at), 40)
+      await type(noor, 'Burgers van Noor'.charAt(at), 60)
+    }
+    expect([sam.valueOf(KEY), noor.valueOf(KEY)]).toEqual(['Medewerkers van Sam', 'Burgers van Noor'])
+    expect(noor.persistence.sync.hasUnsavedChanges.value || sam.persistence.sync.hasUnsavedChanges.value).toBe(true)
+    await pass(3_000)
+    const held = storedText()
+    expect(['Medewerkers van Sam', 'Burgers van Noor']).toContain(held)
+    expect([sam.valueOf(KEY), noor.valueOf(KEY)]).toEqual([held, held])
+    expect(lists()).toEqual([held === 'Burgers van Noor' ? [MINE, 'Medewerkers van Sam'] : [NOOR, 'Burgers van Noor']])
+    expect(sam.persistence.saveStatus.value.state === 'saved' || noor.persistence.saveStatus.value.state === 'saved').toBe(true)
+  })
+
+  it('go on in their own text when the field shows the other one at a short pause', async () => {
+    const [sam, noor] = await together()
+    server.holdsBack = true
+    await type(sam, 'Van', 10)
+    await type(noor, 'Een', 10)
+    server.holdsBack = false
+    while (server.carry());
+    await pass(1_600)
+    expect([sam.valueOf(KEY), lists()]).toEqual(['Een', [[MINE, 'Van']]])
+    await type(sam, ' Sam')
+    expect(sam.valueOf(KEY)).toBe('Van Sam')
+    await pass(2_000)
+    expect([sam.valueOf(KEY), storedText(), lists()]).toEqual(['Een', 'Een', [[MINE, 'Van Sam']]])
+    await type(sam, ', en Sam')
+    await pass(2_000)
+    expect([storedText(), lists().length]).toEqual(['Een, en Sam', 1])
+  })
+
+  it('see what stands there as soon as they leave the field', async () => {
+    const [sam, noor] = await together()
+    await type(sam, 'Van Sam')
+    await pass(600)
+    await type(noor, ', en Noor', 50)
+    await pass(100)
+    expect(sam.valueOf(KEY)).toBe('Van Sam')
+    sam.persistence.leftField()
+    expect(sam.valueOf(KEY)).toBe('Van Sam, en Noor')
+    expect(sam.onOtherAnswer).toHaveBeenCalledWith(KEY)
+    expect(lists()).toEqual([])
+  })
+
+  it('have nothing on the list when they take turns', async () => {
+    const [sam, noor] = await together()
+    for (const [tab, text] of [[sam, 'Een'], [noor, ' twee'], [sam, ' drie'], [noor, ' vier']] as const) {
+      await type(tab, text)
+      await pass(1_500)
+    }
+    expect(storedText()).toBe('Een twee drie vier')
+    expect(lists()).toEqual([])
+  })
+
+  it.each([[2_000, MINE], [2_000, NOOR], [13_000, MINE], [13_000, NOOR]])('lose one text once when the connection was gone for %i ms (%s)', async (gone, winner) => {
+    const [sam, noor] = await together(winner)
+    server.tab(MINE).isOnline = false
+    server.disconnect(MINE)
+    await type(sam, 'Van Sam')
+    await pass(gone)
+    await type(noor, 'Van Noor')
+    await pass(1_600)
+    server.tab(MINE).isOnline = true
+    server.connect(MINE)
+    window.dispatchEvent(new Event('online'))
+    await pass(20_000)
+    expect(sam.valueOf(KEY)).toBe(storedText())
+    expect(lists()).toEqual([storedText() === 'Van Noor' ? [MINE, 'Van Sam'] : [NOOR, 'Van Noor']])
+  })
+
+  it('go on in their own text when the document comes back while they type', async () => {
+    const [sam, noor] = await together()
+    server.tab(MINE).isOnline = false
+    server.disconnect(MINE)
+    await type(sam, 'Van')
+    await type(noor, 'Van Noor')
+    for (const letter of ' Sam zelf, dat duurt') await type(sam, letter, 700)
+    server.tab(MINE).isOnline = true
+    server.connect(MINE)
+    window.dispatchEvent(new Event('online'))
+    await type(sam, ' even', 700)
+    expect(sam.valueOf(KEY)).toBe('Van Sam zelf, dat duurt even')
+    await pass(20_000)
+    expect(storedText()).toBe('Van Noor')
+    expect(lists()).toEqual([[MINE, 'Van Sam zelf, dat duurt even']])
+  })
+
+  /** Sam types on in a text that has to make way. */
+  async function whileSamIsBehind(tabs: DocumentTab[]) {
+    const [sam, noor] = tabs
+    server.holdsBack = true
+    sam.set(KEY, 'Van')
+    noor.set(KEY, 'Van Noor')
+    server.holdsBack = false
+    while (server.carry());
+    await pass(200)
+    expect([storedText(), sam.valueOf(KEY)]).toEqual(['Van Noor', 'Van'])
+    await type(sam, ' S')
+  }
+
+  it('have nothing on the list when both end with the same text', async () => {
+    const [sam, noor] = await together()
+    await whileSamIsBehind([sam, noor])
+    sam.set(KEY, 'Van Noor')
+    await pass(2_000)
+    expect([sam.valueOf(KEY), storedText(), lists()]).toEqual(['Van Noor', 'Van Noor', []])
+  })
+
+  it('keep the stored text when the form changes elsewhere while somebody types', async () => {
+    const [sam, noor] = await together()
+    await whileSamIsBehind([sam, noor])
+    sam.removeRow(`2.1[${await noor.addRow('2.1')}]`)
+    await sam.addRow('2.1')
+    await type(sam, 'am')
+    expect([sam.valueOf(KEY), storedText()]).toEqual(['Van Sam', 'Van Noor'])
+    await pass(2_000)
+    expect(lists()).toEqual([[MINE, 'Van Sam']])
+  })
+
+  it('find it on the list too when another page has the stores by then', async () => {
+    const [sam, noor] = await together()
+    await whileSamIsBehind([sam, noor])
+    sam.answerStore.answers[DPIA] = {}
+    sam.close()
+    expect(sam.answers()).toEqual({})
+    expect(lists()).toEqual([[MINE, 'Van S']])
+  })
+
+  it('begin anew in a field that was made empty just now', async () => {
+    const [sam, noor] = await together()
+    await type(noor, 'Van Noor')
+    await pass(2_000)
+    noor.answerStore.removeAnswer(KEY)
+    await pass(200)
+    expect(sam.valueOf(KEY)).toBeUndefined()
+    sam.set(KEY, 'Opnieuw')
+    await pass(2_000)
+    expect([noor.valueOf(KEY), storedText(), lists()]).toEqual(['Opnieuw', 'Opnieuw', []])
+  })
+
+  it('make nothing empty that they had not seen yet', async () => {
+    const [sam, noor] = await together()
+    noor.set(KEY, null)
+    await pass(2_000)
+    noor.set(KEY, 'Van Noor')
+    await pass(200)
+    sam.set(KEY, null)
+    await pass(2_000)
+    expect([sam.valueOf(KEY), storedText(), lists()]).toEqual(['Van Noor', 'Van Noor', []])
+    noor.set(KEY, null)
+    await pass(200)
+    sam.set(KEY, '!')
+    await pass(2_000)
+    expect([sam.valueOf(KEY), storedText(), lists()]).toEqual([null, null, [[MINE, expect.stringContaining('Van Noor')]]])
+  })
+
+  it('find the text on the list that was in a field of a form that closed', async () => {
+    const [sam, noor] = await together()
+    await type(noor, 'Van Noor')
+    await pass(2_000)
+    server.holdsBack = true
+    sam.set(KEY, 'Van Sam')
+    noor.set(KEY, 'Van Noor zelf')
+    server.holdsBack = false
+    while (server.carry());
+    await pass(1)
+    const [loser, mine] = storedText() === 'Van Sam' ? [noor, 'Van Noor zelf'] : [sam, 'Van Sam']
+    loser.set(KEY, `${mine}!`)
+    await pass(1)
+    window.dispatchEvent(new Event('pagehide'))
+    expect(lists()).toEqual([[loser.id, `${mine}!`]])
+    loser.close()
+    expect(lists()).toHaveLength(1)
+  })
+
+  it('lose what they typed in a row that somebody removes', async () => {
+    const [sam, noor] = await together()
+    const index = await (async () => {
+      const added = noor.addRow('2.1')
+      await pass(10)
+      return added
+    })()
+    const inRow = `2.1.1[${index}]`
+    noor.set(inRow, 'Van Noor')
+    await pass(2_000)
+    server.holdsBack = true
+    sam.set(inRow, 'Van Sam')
+    noor.set(inRow, 'Van Noor zelf')
+    server.holdsBack = false
+    while (server.carry());
+    await pass(1)
+    const isOfSam = (readAnswer(server.doc, `2.1[${index}]/2.1.1`) as { value: string }).value === 'Van Sam'
+    const [loser, other] = isOfSam ? [noor, sam] : [sam, noor]
+    loser.set(inRow, 'Nog meer')
+    other.removeRow(`2.1[${index}]`)
+    await pass(500)
+    expect(useLeftAnswers().items.value).toMatchObject([{
+      mine: 'Nog meer', assessmentId: loser.id, why: expect.stringContaining('intussen verwijderd'), question: expect.stringMatching(/\(rij 2\)$/),
+    }])
   })
 })
 

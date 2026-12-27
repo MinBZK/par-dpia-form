@@ -826,7 +826,7 @@ const confirmDelete = async () => {
   </nldd-simple-section>
 
   <template v-else-if="assessment">
-    <div ref="formContainerRef" class="assessment-editor__form">
+    <div ref="formContainerRef" class="assessment-editor__form" @focusout="sharedDocument?.leftField()">
       <FormSaving :persistence="formPersistence" :hostWrites="sharedDocument?.hostWrites">
         <Form
           :navigation="navigationFunctions"

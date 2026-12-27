@@ -2560,6 +2560,7 @@ describe('AssessmentEditor - saving in the document that everybody writes in', (
     hostWrites: { bindText: vi.fn() },
     reopen: vi.fn(),
     giveUp: vi.fn(),
+    leftField: vi.fn(),
     close: vi.fn(),
   }
   type Asked = { mayWrite: () => boolean; onForbidden: () => void; tell: (message: string) => void; onOtherAnswer: (id: string) => void }
@@ -2592,6 +2593,12 @@ describe('AssessmentEditor - saving in the document that everybody writes in', (
     await wrapper.get('nldd-button[text="Opnieuw laden"]').trigger('click')
     expect(reloadPage).toHaveBeenLastCalledWith(false)
     wrapper.unmount()
+  })
+
+  it('tells that document when somebody leaves a field', async () => {
+    const wrapper = await mountEditor()
+    wrapper.find('.assessment-editor__form').element.dispatchEvent(new FocusEvent('focusout'))
+    expect(persistence.leftField).toHaveBeenCalledOnce()
   })
 
   it.each(['owner', 'editor'])('gives the form of an %s that document, before it is on screen', async (role) => {

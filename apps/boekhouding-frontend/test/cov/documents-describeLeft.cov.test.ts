@@ -74,6 +74,12 @@ describe('something that is not stored, in words', () => {
     expect(item).toMatchObject({ mine: null, why: expect.stringMatching(/Voeg je afbeelding zo nodig opnieuw toe\.$/) })
   })
 
+  it('gives back what somebody typed with an image', () => {
+    const image = { data: 'data:image/png;base64,AAAA', title: 'Overzicht', description: '', source: 'Eigen werk' }
+    const [item] = start(DPIA, dpiaState()).describe(left(value('0', image)))
+    expect(item.mine).toBe('Overzicht\nEigen werk')
+  })
+
   it('has nothing to say about white space', () => {
     const { describe: tell } = start(IAMA, iamaState())
     expect(tell(left(text(TEXT, ' \n ')))).toEqual([])

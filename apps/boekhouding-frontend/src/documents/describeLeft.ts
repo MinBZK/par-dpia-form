@@ -98,10 +98,10 @@ export function createDescriber(form: FormType, assessment: { id: string; name: 
     // Nobody misses that, and on the list there is nothing to see.
     const isBlank = entry.mine !== null && 'value' in entry.mine && typeof entry.mine.value === 'string' && /^\s+$/.test(entry.mine.value)
     if (isBlank) return []
-    const isImage = entry.mine?.kind === 'value' && isImageValue(entry.mine.value)
-    const mine = isImage ? null : inWords(key, entry.mine)
-    const note = isImage ? ` ${IMAGE_GOES}` : ''
-    const left = { ...described, why: mine === null && !isImage ? `${EMPTIED} ${why}` : why + note, mine, stored: null }
+    const image = entry.mine?.kind === 'value' && isImageValue(entry.mine.value) ? entry.mine.value : null
+    const mine = image ? [image.title, image.description, image.source].filter(Boolean).join('\n') || null : inWords(key, entry.mine)
+    const note = image ? ` ${IMAGE_GOES}` : ''
+    const left = { ...described, why: mine === null && !image ? `${EMPTIED} ${why}` : why + note, mine, stored: null }
     return [{ ...left, stored: storedNow(left) }]
   }
 

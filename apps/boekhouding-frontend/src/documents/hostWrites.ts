@@ -42,6 +42,7 @@ export function createHostWrites({ form, session, formSync, addRow, leaveOut, ma
     return taskIsOfTaskType(taskStore.flatTasks[form][taskId], 'open_text')
   }
 
+  const valueHeld = (value: AnswerValue): AnswerRead => ({ kind: 'value', value: JSON.parse(JSON.stringify(value)) })
   const textWork = (instanceId: string, value: string): AnswerWork =>
     ({ kind: 'answer', address: formSync.addressOf(instanceId), since: Date.now(), mine: { kind: 'text', value } })
   /** Somebody else answered this question. */
@@ -121,8 +122,7 @@ export function createHostWrites({ form, session, formSync, addRow, leaveOut, ma
     const isText = isOpenText(instanceId) && typeof value === 'string' && value !== ''
     if (held) {
       if (!hasValue(value) || sameValue(held.value, value)) return
-      const mine = isText ? { kind: 'text' as const, value } : { kind: 'value' as const, value: JSON.parse(JSON.stringify(value)) }
-      setAside(instanceId, mine)
+      setAside(instanceId, isText ? { kind: 'text', value } : valueHeld(value))
     } else if (isText) {
       void bringBack(instanceId, value)
     } else {
@@ -164,6 +164,8 @@ export function createHostWrites({ form, session, formSync, addRow, leaveOut, ma
     hostWrites,
     /** Whether the server gives this question its answer, so that nobody else did. */
     isFilling: (instanceId: string) => filling.has(instanceId) || comingBack.has(instanceId),
+    /** An answer of this person had to make way for one that somebody else gave at the same moment. */
+    keepAside: (instanceId: string, mine: AnswerValue): void => setAside(instanceId, valueHeld(mine)),
     /** Whether something that somebody typed is only here for the moment. */
     isBusy: () => comingBack.size > 0,
     busyWith: (): AnswerWork[] => [...comingBack].map(([instanceId, value]) => textWork(instanceId, value)),

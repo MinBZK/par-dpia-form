@@ -1,7 +1,7 @@
 /**
  * Two people in the same form, who do anything in any order while the network
- * does what it likes. After every step a form shows what a load of its document
- * would show. At the end both hold what the server has.
+ * does what it likes. A form of which nobody is in a field shows what a load of
+ * its document would show. At the end both hold what the server has.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FormType, taskIsOfTaskType, type FlatTask } from '@overheid-assessment/core'
@@ -253,8 +253,12 @@ describe.each(FORMS)('two people in a $form', { timeout: 60_000 }, ({ form, stat
       const tab = random.of(tabs)
       steps.push(random.chance(0.3) ? interfere(server, tabs, random) : `${tab.id}: ${await act(tab, random)}`)
       await pass(random.of([0, 1, 120, 800, 3_000]))
-      // What somebody wrote in a row that is being removed is out of the form before it is out of the document.
-      tabs.filter((tab) => orphansOf(tab.doc()).length === 0 && !hasAnswerOfGoneRow(tab)).forEach(check)
+      // Who still types in a short text sees their own until they leave the field.
+      for (const tab of tabs.filter(() => random.chance(0.7))) {
+        tab.persistence.leftField()
+        // What somebody wrote in a row that is being removed is out of the form before it is out of the document.
+        if (orphansOf(tab.doc()).length === 0 && !hasAnswerOfGoneRow(tab)) check(tab)
+      }
     }
 
     for (const tab of tabs) {

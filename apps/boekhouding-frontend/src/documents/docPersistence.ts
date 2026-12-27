@@ -150,6 +150,7 @@ export function createDocPersistence({ assessmentId, userId, form, live, loaded,
       if (session.interruptions.isPutTogether(formSync.addressOf(instanceId))) checks.add([instanceId])
       onOtherAnswer(instanceId)
     },
+    onOvertaken: (instanceId, mine) => host.keepAside(instanceId, mine),
     onRowGone: (instanceId, mine) => leaveOut([{ kind: 'answer', address: formSync.addressOf(instanceId), since: Date.now(), mine }], 'gone'),
     onOwnAnswer: (instanceId) => {
       session.interruptions.edited(formSync.addressOf(instanceId))
@@ -250,8 +251,11 @@ export function createDocPersistence({ assessmentId, userId, form, live, loaded,
 
   // ---- What the form asks
 
-  // The document does not hold a text that is coming back.
-  const stopWaiting = registerForm({ isSaved: () => !host.isBusy(), close() {} })
+  /** Whether there is text that the document does not hold: it is coming back, or somebody still types it. */
+  const isBusy = () => host.isBusy() || formSync.isAhead()
+  const stopWaiting = registerForm({ isSaved: () => !isBusy(), close() {} })
+  // The page can go in the middle of a word.
+  window.addEventListener('pagehide', formSync.stopTyping)
   const stopFollowing = list.follow({
     assessmentId,
     storedNow,
@@ -262,6 +266,7 @@ export function createDocPersistence({ assessmentId, userId, form, live, loaded,
 
   /** The person has no access any more: what is not stored goes on the list, as nobody can store it later. */
   function giveUp(isDeleted = false): void {
+    formSync.stopTyping()
     leaveOut(notStored(), isDeleted ? 'deleted' : 'forbidden')
     session.discard()
     // The document only heard that this person has no access.
@@ -300,6 +305,8 @@ export function createDocPersistence({ assessmentId, userId, form, live, loaded,
   }
 
   function close(): void {
+    formSync.stopTyping()
+    window.removeEventListener('pagehide', formSync.stopTyping)
     retries.forEach(clearTimeout)
     host.stop()
     stopFollowing()
@@ -309,7 +316,7 @@ export function createDocPersistence({ assessmentId, userId, form, live, loaded,
 
   const saveStatus = computed<SaveStatus>(() => {
     const { failures, stopped } = status.value
-    const saved = status.value.saved && !host.isBusy()
+    const saved = status.value.saved && !isBusy()
     if (stopped !== null || hasLeftAnswers.value || (!saved && failures > 1)) return { state: 'unsaved' }
     return saved ? { state: 'saved', savedAt: session.savedAt.value } : { state: 'saving' }
   })
@@ -394,7 +401,7 @@ export function createDocPersistence({ assessmentId, userId, form, live, loaded,
     hasDeferredChanges: () => false,
     heldBackDropped: ref(0),
     saveFailing: computed(() => !status.value.saved && status.value.failures > 1),
-    hasUnsavedChanges: computed(() => !session.isSaved() || host.isBusy()),
+    hasUnsavedChanges: computed(() => !session.isSaved() || isBusy()),
     retrySaveNow: async () => client.retry(),
     versionForExport,
     ownsStores: stores.ownsStores,
@@ -410,6 +417,8 @@ export function createDocPersistence({ assessmentId, userId, form, live, loaded,
     giveUp,
     handOver,
     close,
+    /** Nobody is in a field of the form any more. */
+    leftField: formSync.stopTyping,
     /** The document of this moment. Read it here each time: it can be replaced. */
     get doc() { return client.doc },
     status,
