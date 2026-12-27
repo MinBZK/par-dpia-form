@@ -189,6 +189,22 @@ describe('rows of the form', () => {
     expect(server.requests).not.toContain('write')
   })
 
+  it('are stored with the first one as soon as there is another, so that their order stays', async () => {
+    serve(dpiaState({ '3.1': [{ _index: 0, '3.1.1': answer('A') }] }))
+    const tab = await openTab(DPIA)
+    tab.set('3.1.1[0]', 'B')
+    await pass(5_000)
+    expect(markers()).toEqual(['3.1[0]'])
+
+    const added = tab.addRow('3.1', '3')
+    await pass(5_000)
+    const index = await added
+    // Of a row that nobody asks for, only the form knows that it is there.
+    expect(markers()).toEqual(expect.arrayContaining(['6.1.1[0]', `6.1.1[${index}]`]))
+    expect(tab.loaded().rows).toEqual(tab.shown().rows)
+    expect(Object.keys(tab.loaded().rows)).toEqual(Object.keys(tab.shown().rows))
+  })
+
   it('stay for as long as an answer is in them', async () => {
     serve(dpiaState({ '3.1': [{ _index: 0, '3.1.1': answer('A') }, { _index: 1, '3.1.1': answer('B') }] }))
     const tab = await openTab(DPIA)

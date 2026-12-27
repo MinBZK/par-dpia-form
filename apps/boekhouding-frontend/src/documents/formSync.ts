@@ -401,12 +401,17 @@ export function createFormSync({ client, stores, isOver, onMissingRows }: FormSy
     write(() => {
       for (const marker of missingFrom(leftovers.splice(0), shownRows)) if (!inUse.has(marker)) removeRow(marker)
     })
+    const sizes = new Map<string, number>()
+    for (const { group } of [...shownRows.keys()].map((row) => parseInstanceAddress(row)!)) {
+      sizes.set(group, (sizes.get(group) ?? 0) + 1)
+    }
     write(() => {
       for (const [row, parent] of shownRows) {
         const { group, index } = parseInstanceAddress(row)!
         const around = groupAround(tasks(), tasks()[group])
         const parentIndex = around && parseInstanceId(parent!).index!
-        const isNeeded = index !== 0 && (hasInstanceMapping(tasks()[group]) || parentIndex === index)
+        // A form has the first row by itself as long as there is no other.
+        const isNeeded = (index !== 0 || sizes.get(group)! > 1) && (hasInstanceMapping(tasks()[group]) || parentIndex === index)
         if (doc.getMap('instances').has(row) || (isNeeded && rowsToBring(row).length === 0)) {
           addInstance(doc, group, index, around && { group: around.id, index: parentIndex! })
         }
