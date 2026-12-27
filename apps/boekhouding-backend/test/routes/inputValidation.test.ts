@@ -96,6 +96,22 @@ describe('path parameters must be UUIDs', () => {
     expectProblem400(res)
   })
 
+  it('rejects a UUID with the prefix of a URN, which Postgres does not read', async () => {
+    const { assessment, project, headers } = await seedOwner()
+    for (const url of [
+      `/api/v1/projects/urn:uuid:${project.id}`,
+      `/api/v1/assessments/urn:uuid:${assessment.id}`,
+    ]) {
+      expectProblem400(await app.inject({ method: 'GET', url, headers }))
+    }
+  })
+
+  it('takes a UUID in capitals, as Postgres does', async () => {
+    const { assessment, headers } = await seedOwner()
+    const res = await app.inject({ method: 'GET', url: `/api/v1/assessments/${assessment.id.toUpperCase()}`, headers })
+    expect(res.statusCode).toBe(200)
+  })
+
   it('rejects a non-numeric version instead of reaching parseInt NaN', async () => {
     const { assessment, headers } = await seedOwner()
     expectProblem400(await app.inject({
