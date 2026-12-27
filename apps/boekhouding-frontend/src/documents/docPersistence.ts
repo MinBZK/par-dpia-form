@@ -19,6 +19,7 @@ import { createDescriber } from './describeLeft'
 import type { MissingRow } from './formRows'
 import { createFormSync } from './formSync'
 import { createHostWrites } from './hostWrites'
+import { registerForm } from './inUse'
 import { useLeftAnswers } from './leftAnswers'
 import type { DocumentConnection } from './road'
 import { createDocumentSession } from './session'
@@ -227,12 +228,19 @@ export function createDocPersistence({ assessmentId, userId, form, live, loaded,
 
   // ---- What the form asks
 
-  const stopFollowing = list.follow({ assessmentId, storedNow })
+  // The document does not hold a text that is coming back.
+  const stopWaiting = registerForm({ isSaved: () => !host.isBusy(), close() {} })
+  const stopFollowing = list.follow({
+    assessmentId,
+    storedNow,
+    unsent: () => [...client.unsentWork(), ...host.busyWith()].flatMap((entry, at) => describe({ id: -1 - at, entry, stored: null, reason: 'unsent' })),
+  })
 
   function close(): void {
     retries.forEach(clearTimeout)
     host.stop()
     stopFollowing()
+    stopWaiting()
     session.close()
   }
 

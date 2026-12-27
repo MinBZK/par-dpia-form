@@ -44,6 +44,19 @@ it('is there while something is on the list, and tells when that begins', async 
   expect(notification.show).toHaveBeenLastCalledWith(expect.objectContaining({ text: 'Er zijn antwoorden niet opgeslagen' }))
 })
 
+it('has the browser ask before the tab closes, as long as something is on it', async () => {
+  const isHeld = () => {
+    const event = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(event)
+    return event.defaultPrevented
+  }
+  expect(isHeld()).toBe(false)
+  await add()
+  expect(isHeld()).toBe(true)
+  wrapper.unmount()
+  expect(isHeld()).toBe(false)
+})
+
 it('opens from the notification and from the banner, and closes', async () => {
   await add()
   expect(sheet().open).toBe(false)

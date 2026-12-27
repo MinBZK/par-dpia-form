@@ -9,15 +9,19 @@ import {
 } from '@overheid-assessment/core'
 import type { LeftAnswer } from './leftAnswers'
 
+/** What a person typed or chose and that is not in the document. With `unsent` it is on its way, or there was no answer. */
+export type LeftOut = Omit<Unplaced, 'reason'> & { reason: Unplaced['reason'] | 'unsent' }
+
 const NOT_TAKEN = 'De server kon dit niet opslaan.'
 export const WHY = {
+  unsent: 'Dit is nog niet bij de server aangekomen.',
   changed: 'Iemand anders heeft dit intussen ook gewijzigd. Die wijziging is blijven staan.',
   hidden: 'Een ander antwoord verbergt deze vraag nu.',
   gone: 'De rij of het antwoord waar dit bij hoorde, is intussen verwijderd.',
   forbidden: 'Je mocht dit assessment toen niet wijzigen.',
   'not-kept': 'Je browser had geen ruimte om je antwoord te bewaren. We weten alleen nog bij welke vraag het hoorde.',
   'too-large': 'Dit antwoord is te groot om op te slaan.',
-} satisfies Partial<Record<Unplaced['reason'], string>>
+} satisfies Partial<Record<LeftOut['reason'], string>>
 
 const IMAGE = 'Een afbeelding'
 const ROW_REMOVED = 'Je had deze rij verwijderd.'
@@ -71,7 +75,7 @@ export function createDescriber(form: FormType, assessment: { id: string; name: 
   }
 
   /** Nothing for a row that was added, for one that was never stored, or for the row that another one is in: the form does that by itself. */
-  function describe(item: Unplaced): LeftAnswer[] {
+  function describe(item: LeftOut): LeftAnswer[] {
     const { id, entry, reason, by } = item
     if (entry.kind === 'row' && (entry.mine || entry.base === null)) return []
     if (entry.kind === 'answer' && entry.mine?.kind === 'raw') return []
@@ -80,7 +84,7 @@ export function createDescriber(form: FormType, assessment: { id: string; name: 
     const described = { id, assessmentId, assessmentName, address: entry.address, question: questionOf(key) }
     // An answer that somebody else took away, with its row or not.
     const isGone = reason === 'changed' && entry.kind === 'answer' && item.stored === null
-    const because = (WHY as Partial<Record<Unplaced['reason'], string>>)[isGone ? 'gone' : reason] ?? NOT_TAKEN
+    const because = (WHY as Partial<Record<LeftOut['reason'], string>>)[isGone ? 'gone' : reason] ?? NOT_TAKEN
     const why = by === undefined ? because : `${because} Dat is het antwoord op: ${questionOf(by)}`
     if (entry.kind === 'left') return [{ ...described, why, mine: null, stored: null }]
     if (entry.kind !== 'answer') {

@@ -34,7 +34,7 @@ describe('answers that are not stored', () => {
   })
 
   it('shows what stands there now while the form is open', () => {
-    const stop = useLeftAnswers().follow({ assessmentId: 'a1', storedNow: () => 'Van Noor' })
+    const stop = useLeftAnswers().follow({ assessmentId: 'a1', storedNow: () => 'Van Noor', unsent: () => [] })
     const wrapper = mount(LeftAnswerList, { props: { items: [item(1)] } })
     expect(headings(wrapper)).toEqual(['Wat jij had', 'Wat er nu staat'])
     stop()

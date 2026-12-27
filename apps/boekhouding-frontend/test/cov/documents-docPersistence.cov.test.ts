@@ -5,6 +5,7 @@ import { removeInstance } from '@overheid-assessment/sync'
 import { versionHash } from '../../../boekhouding-backend/src/utils/versionHash'
 import { assessments } from '../../src/api'
 import { createDocPersistence } from '../../src/documents/docPersistence'
+import { closeForms, hasUnsavedForm } from '../../src/documents/inUse'
 import { useLeftAnswers } from '../../src/documents/leftAnswers'
 import { DOCUMENT_STORAGE_PREFIX, LEFT_ANSWERS_STORAGE_PREFIX, UI_STORAGE_PREFIX } from '../../src/storageKeys'
 import { DocumentServer } from '../helpers/documentServer'
@@ -202,6 +203,23 @@ describe('what the form is told', () => {
     await pass(60_000)
     setItem.mockRestore()
     expect(left()).toMatchObject([{ address: '1.1.1', question: expect.stringMatching(/^Wat is de aanleiding/) }])
+  })
+
+  it('names what is on its way for somebody who wants to leave', async () => {
+    serve(iamaState())
+    const { persistence, set } = await openTab(IAMA)
+    const { unsent } = useLeftAnswers()
+    expect(unsent()).toEqual([])
+    server.tab(MINE).isOnline = false
+    set('1.1.1', 'x')
+    await pass(1_000)
+    persistence.hostWrites.hiddenAnswers!.putBack('1.1.2', answer('Terug') as any)
+    expect(unsent()).toMatchObject([{ address: '1.1.1', mine: 'x', why: 'Dit is nog niet bij de server aangekomen.' }, { address: '1.1.2', mine: 'Terug' }])
+    expect(new Set(unsent().map(({ id }) => id)).size).toBe(2)
+    expect(hasUnsavedForm()).toBe(true)
+    closeForms()
+    persistence.close()
+    expect(hasUnsavedForm()).toBe(false)
   })
 
   it('keeps for the pages after the form what stands at an answer on the list', async () => {

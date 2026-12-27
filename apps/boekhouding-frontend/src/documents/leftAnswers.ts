@@ -19,10 +19,13 @@ export interface LeftAnswer {
   stored: string | null
 }
 
-/** A form that is open, and what it has now for something on the list. */
+/** A form that is open. */
 export interface OpenForm {
   assessmentId: string
+  /** What it has now for something on the list. */
   storedNow: (item: LeftAnswer) => string | null
+  /** What the server does not have yet. */
+  unsent: () => LeftAnswer[]
 }
 
 // One list for the whole tab: it stays when the form closes, and on the pages after it.
@@ -91,6 +94,8 @@ export function useLeftAnswers() {
     items: shallowReadonly(items),
     openForm: shallowReadonly(openForm),
     storedNow,
+    /** What the server does not have yet of the form that is open. */
+    unsent: () => openForm.value?.unsent() ?? [],
 
     /**
      * Says whether they also outlive this page. What is on the list already, or

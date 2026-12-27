@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import { useNotification } from '@overheid-assessment/core'
 import '@nldd/design-system/banner'
 import '@nldd/design-system/button'
@@ -9,6 +9,7 @@ import '@nldd/design-system/sheet'
 import '@nldd/design-system/simple-section'
 import '@nldd/design-system/top-title-bar'
 import { useLeftAnswers } from '../documents/leftAnswers'
+import { holdPage } from '../leavingPage'
 import LeftAnswerList from './LeftAnswerList.vue'
 
 /** `emptied`: what had the focus is gone with the last answer. */
@@ -32,6 +33,9 @@ watch(items, (now, before) => {
     actions: [{ text: 'Bekijk', onClick: () => { isOpen.value = true } }],
   })
 })
+
+// The list ends with the tab.
+onUnmounted(holdPage(() => items.value.length > 0))
 
 watch(isOpen, (open) => { if (open) notification.dismiss() })
 

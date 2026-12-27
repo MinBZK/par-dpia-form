@@ -5,7 +5,9 @@ import { AppBanner, ThemeMenuItems, useTheme } from '@overheid-assessment/core'
 import { useAuth } from './composables/useAuth'
 import { useAnchorNav } from './composables/useAnchorNav'
 import { useBackLink } from './composables/useBackLink'
+import { becomesSaved } from './documents/inUse'
 import { useLeftAnswers } from './documents/leftAnswers'
+import { leaveOnPurpose } from './leavingPage'
 import SessionExpiredDialog from './components/SessionExpiredDialog.vue'
 
 import '@nldd/design-system/shell'
@@ -51,6 +53,18 @@ watch(() => leftAnswers.value.length > 0 || openForm.value !== null, (needs) => 
   if (needs) needsLeftAnswers.value = true
 }, { immediate: true })
 
+const LogoutDialog = defineAsyncComponent(() => import('./components/LogoutDialog.vue'))
+const isAskingToLogout = ref(false)
+async function onLogout() {
+  // What is on the list stays there, however long this waits.
+  if (leftAnswers.value.length === 0 && await becomesSaved()) await logout()
+  else isAskingToLogout.value = true
+}
+function logoutAnyway() {
+  leaveOnPurpose()
+  void logout()
+}
+
 const onFooterNav = useAnchorNav()
 
 const homeUrl = computed(() => isAuthenticated.value ? '/projecten' : '/')
@@ -72,7 +86,7 @@ const displayName = computed(() => user.value?.displayName || 'Account')
                     <ThemeMenuItems />
                   </nldd-menu-group>
                   <nldd-menu-item text="Uitloggen" icon="logout"
-                    @select="logout()"></nldd-menu-item>
+                    @select="onLogout"></nldd-menu-item>
                 </nldd-menu>
               </nldd-menu-bar-item>
               <nldd-menu-bar-item v-else icon="login" text="Inloggen"
@@ -86,6 +100,8 @@ const displayName = computed(() => user.value?.displayName || 'Account')
         <LeftAnswers v-if="needsLeftAnswers" @emptied="mainRef?.focus({ preventScroll: true })" />
         <router-view :key="$route.path" />
         <SessionExpiredDialog />
+        <LogoutDialog v-if="needsLeftAnswers" :open="isAskingToLogout"
+          @cancel="isAskingToLogout = false" @logout="logoutAnyway" />
       </main>
 
       <nldd-page-footer slot="footer">

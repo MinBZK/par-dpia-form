@@ -105,7 +105,7 @@ describe('what stands there now', () => {
     list.add([item(1), item(2, { assessmentId: 'a2', stored: 'Eerder' })])
     const [mine, other] = list.items.value
     let now = 'Van Noor'
-    const stop = list.follow({ assessmentId: 'a1', storedNow: () => now })
+    const stop = list.follow({ assessmentId: 'a1', storedNow: () => now, unsent: () => [] })
     expect([list.storedNow(mine), list.storedNow(other)]).toEqual(['Van Noor', 'Eerder'])
     now = 'Weer anders'
     expect(list.storedNow(mine)).toBe('Weer anders')
@@ -115,11 +115,18 @@ describe('what stands there now', () => {
     expect(list.items.value.map(({ stored }) => stored)).toEqual(['Weer anders', 'Eerder'])
   })
 
+  it('names what the server does not have yet of that form', async () => {
+    const list = (await load())()
+    expect(list.unsent()).toEqual([])
+    list.follow({ assessmentId: 'a1', storedNow: () => null, unsent: () => [item(-1)] })
+    expect(list.unsent()).toEqual([item(-1)])
+  })
+
   it('is of the form that opened last', async () => {
     const list = (await load())()
     list.add([item(1)])
-    const stopFirst = list.follow({ assessmentId: 'a1', storedNow: () => 'Eerste' })
-    list.follow({ assessmentId: 'a1', storedNow: () => 'Tweede' })
+    const stopFirst = list.follow({ assessmentId: 'a1', storedNow: () => 'Eerste', unsent: () => [] })
+    list.follow({ assessmentId: 'a1', storedNow: () => 'Tweede', unsent: () => [] })
     stopFirst()
     expect(list.storedNow(list.items.value[0])).toBe('Tweede')
   })
@@ -130,7 +137,7 @@ describe('logging out', () => {
     const list = (await load())()
     const { hasUnsavedForm } = await import('../../src/documents/inUse')
     expect(hasUnsavedForm()).toBe(false)
-    const closeForm = list.follow({ assessmentId: 'a1', storedNow: () => 'Van Noor' })
+    const closeForm = list.follow({ assessmentId: 'a1', storedNow: () => 'Van Noor', unsent: () => [] })
     list.add([item(1)])
     expect(hasUnsavedForm()).toBe(true)
 

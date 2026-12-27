@@ -1,6 +1,6 @@
 import { shallowReactive } from 'vue'
 import { hasValue, taskIsOfTaskType, useAnswerStore, useTaskStore, type AnswerValue, type FormType, type HostWrites } from '@overheid-assessment/core'
-import type { AnswerRead } from '@overheid-assessment/sync'
+import type { AnswerRead, KeptEntry } from '@overheid-assessment/sync'
 import { bindEditor } from './bindEditor'
 import { sameValue, type FormSync } from './formSync'
 import { NotDoneError, type DocumentSession } from './session'
@@ -20,6 +20,8 @@ const FILL_RETRY_MS = 15_000
 const ROW_NEEDS_CONNECTION = 'Een rij toevoegen kan alleen met verbinding. Typen kan wel.'
 const ROW_NOT_ADDED = 'De rij is niet toegevoegd. Probeer het opnieuw.'
 const ROW_WITHOUT_PLACE = 'De rij is niet toegevoegd. Het onderdeel waar die in hoort, is intussen verwijderd.'
+
+type AnswerWork = Extract<KeptEntry, { kind: 'answer' }>
 
 /** What a form leaves to the document, because several people work in the same answers. */
 export function createHostWrites({ form, session, formSync, addRow, tell }: HostWritesOptions) {
@@ -85,7 +87,7 @@ export function createHostWrites({ form, session, formSync, addRow, tell }: Host
   // ---- Hidden answers
 
   /** Texts that this tab brings back, and that are nowhere else until the server has them. */
-  const comingBack = shallowReactive(new Set<string>())
+  const comingBack = shallowReactive(new Map<string, string>())
 
   /**
    * Several tabs can have the same text to put back, and the letters of each
@@ -99,7 +101,7 @@ export function createHostWrites({ form, session, formSync, addRow, tell }: Host
       formSync.answer(instanceId, value)
       return
     }
-    comingBack.add(instanceId)
+    comingBack.set(instanceId, value)
     const isFilled = await (isOwnChoice ? session.fill({ address, value }).catch(() => false) : fill(instanceId, value))
     comingBack.delete(instanceId)
     const held = answerTo(instanceId)
@@ -157,6 +159,9 @@ export function createHostWrites({ form, session, formSync, addRow, tell }: Host
     isFilling: (instanceId: string) => filling.has(instanceId) || comingBack.has(instanceId),
     /** Whether something that somebody typed is only here for the moment. */
     isBusy: () => comingBack.size > 0,
+    busyWith: (): AnswerWork[] => [...comingBack].map(([instanceId, value]) => ({
+      kind: 'answer', address: formSync.addressOf(instanceId), since: Date.now(), mine: { kind: 'text', value },
+    })),
     stop: () => pauses.forEach(clearTimeout),
   }
 }

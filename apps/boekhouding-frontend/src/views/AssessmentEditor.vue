@@ -61,6 +61,7 @@ import { useFieldCommentIndicators } from '../composables/useFieldCommentIndicat
 import { pendingAnchor, useCommentAnchors } from '../composables/useCommentAnchors'
 import { useOtherAnswers } from '../composables/useOtherAnswers'
 import { clearCommentDrafts } from '../commentDrafts'
+import { holdPage } from '../leavingPage'
 import { useLivePresence } from '../live/useLivePresence'
 import { summarizeNames } from '../live/presence'
 import { useLiveRefresh } from '../live/useLiveRefresh'
@@ -591,19 +592,13 @@ watch(
   },
 )
 
-function handleBeforeUnload(event: BeforeUnloadEvent) {
-  if (!sync.value.hasUnsavedChanges.value) return
-  event.preventDefault()
-  // Some browsers still only honour the legacy returnValue.
-  event.returnValue = ''
-}
-window.addEventListener('beforeunload', handleBeforeUnload)
+const releasePage = holdPage(() => sync.value.hasUnsavedChanges.value)
 
 onUnmounted(() => {
   unmounted = true
   sharedDocument.value?.close()
   stopWaitingNotice()
-  window.removeEventListener('beforeunload', handleBeforeUnload)
+  releasePage()
   collaborationStore.reset()
   clearCommentDrafts()
 })
