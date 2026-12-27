@@ -1,6 +1,7 @@
 import { ref, computed } from 'vue'
 import Keycloak from 'keycloak-js'
 import { getConfig } from '../config'
+import { closeForms } from '../documents/inUse'
 import {
   COMMENT_ANCHORS_STORAGE_KEY,
   isUnsentWork,
@@ -104,6 +105,7 @@ export function useAuth() {
       clearInterval(refreshInterval)
       refreshInterval = null
     }
+    closeForms()
     clearAssessmentStorage()
     // Responds with Clear-Site-Data, which also wipes keys this code misses.
     // Bounded: a stalled request must not leave the user on a page that looks
