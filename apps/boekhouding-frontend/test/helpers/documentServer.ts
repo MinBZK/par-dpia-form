@@ -28,6 +28,8 @@ const MAX_GENERATION = 0xffff
 class Tab {
   readonly user: string
   isOnline = true
+  /** What this person may do in the project. Null for somebody who is no member. */
+  role: string | null = 'editor'
   readonly state = ref<LiveState>('disconnected')
   readonly session = ref<LiveSession | null>(null)
   private readonly listeners = new Map<string, Set<(signal: LiveSignal) => void>>()
@@ -117,8 +119,10 @@ export class DocumentServer {
       this.go(() => {
         this.requests.push(kind)
         let reply: any
+        const isRead = kind === 'open' || kind === 'pull'
         try {
-          reply = this.problem && (this.problem.kind ?? kind) === kind ? this.problem : answer()
+          if (tab.role === null || (tab.role !== 'editor' && !isRead)) reply = { status: 'refused', problem: 'forbidden' }
+          else reply = this.problem && (this.problem.kind ?? kind) === kind ? this.problem : answer()
         } catch (error) {
           if (!(error instanceof DocumentRefusal)) return reject(error)
           this.refusals.push(`${error.reason}: ${error.check}`)

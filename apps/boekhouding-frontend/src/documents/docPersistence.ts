@@ -16,7 +16,7 @@ import { useEditorStores } from '../editorStores'
 import { EXPORT_ROUNDS, findVersion, type ExportVersion } from '../exportVersion'
 import { UI_STORAGE_PREFIX } from '../storageKeys'
 import { createChecks } from './checks'
-import { createDescriber } from './describeLeft'
+import { createDescriber, WHY, type LeftOut } from './describeLeft'
 import type { MissingRow } from './formRows'
 import { createFormSync } from './formSync'
 import { createHostWrites } from './hostWrites'
@@ -36,6 +36,10 @@ export interface DocumentOptions {
   tell: (message: string) => void
   /** A colleague changed an answer, or this person did in another tab. For a text that is at every letter. */
   onOtherAnswer: (instanceId: string) => void
+  /** Whether this person may change answers now. */
+  mayWrite: () => boolean
+  /** The server refuses what this person does, or the whole document. */
+  onForbidden: () => void
 }
 
 /** Why a form has to save the ordinary way: the server says so or does not answer, or the form cannot write in what is there. */
@@ -66,12 +70,12 @@ async function firstRowId({ group, parent }: MissingRow, attempt: number): Promi
  * writes in. Gives what `createApiPersistence` gives, and what a form that
  * uses the document needs next to that. `open` comes before everything else.
  */
-export function createDocPersistence({ assessmentId, userId, form, live, loaded, tell, onOtherAnswer }: DocumentOptions) {
+export function createDocPersistence({ assessmentId, userId, form, live, loaded, tell, onOtherAnswer, mayWrite, onForbidden }: DocumentOptions) {
   const taskStore = useTaskStore()
   const stores = useEditorStores(assessmentId, form)
   const list = useLeftAnswers()
   const { describe, storedNow, noteRows } = createDescriber(form, { id: assessmentId, name: loaded.name })
-  const leaveOut = (work: readonly KeptEntry[], reason: Unplaced['reason']) =>
+  const leaveOut = (work: readonly KeptEntry[], reason: LeftOut['reason']) =>
     list.add(work.flatMap((entry) => describe({ id: crypto.getRandomValues(new Uint32Array(1))[0]!, entry, stored: null, reason })))
   const hasLeftAnswers = computed(() => list.items.value.some((item) => item.assessmentId === assessmentId))
   const checks = createChecks(userId, assessmentId)
@@ -116,9 +120,14 @@ export function createDocPersistence({ assessmentId, userId, form, live, loaded,
         checks.add(addresses.map(editFieldKey))
       },
       unplaced: (items) => {
-        if (hasQuestions) moveToList(items)
-        else waiting = items
+        if (!hasQuestions) {
+          waiting = items
+          return
+        }
+        moveToList(items)
+        if (items.some(({ reason }) => reason === 'forbidden')) onForbidden()
       },
+      forbidden: onForbidden,
       heard: () => formSync.heard(),
     },
   })
@@ -129,8 +138,9 @@ export function createDocPersistence({ assessmentId, userId, form, live, loaded,
     client,
     stores,
     isOver: () => session.isOver,
-    onMissingRows: (rows) => rows.forEach((row) => void requestFirstRow(row)),
     onUnfit: () => { isUnfit.value = true },
+    mayWrite,
+    onMissingRows: (rows) => { if (mayWrite()) rows.forEach((row) => void requestFirstRow(row)) },
     onOtherAnswer: (instanceId) => {
       if (host.isFilling(instanceId)) return
       if (session.interruptions.isPutTogether(formSync.addressOf(instanceId))) checks.add([instanceId])
@@ -142,7 +152,7 @@ export function createDocPersistence({ assessmentId, userId, form, live, loaded,
       checks.edited(instanceId)
     },
   })
-  const host = createHostWrites({ form, session, formSync, addRow, tell })
+  const host = createHostWrites({ form, session, formSync, addRow, leaveOut, mayWrite, tell })
 
   /** Fetch the document. Null when it is there, or else why the form has to do without. */
   function open(): Promise<NoDocument | null> {
@@ -241,8 +251,23 @@ export function createDocPersistence({ assessmentId, userId, form, live, loaded,
   const stopFollowing = list.follow({
     assessmentId,
     storedNow,
-    unsent: () => [...client.unsentWork(), ...host.busyWith()].flatMap((entry, at) => describe({ id: -1 - at, entry, stored: null, reason: 'unsent' })),
+    unsent: () => notStored().flatMap((entry, at) => describe({ id: -1 - at, entry, stored: null, reason: 'unsent' })),
   })
+
+  const notStored = () => [...client.unsentWork(), ...host.busyWith()]
+
+  /** The person has no access any more: what is not stored goes on the list, as nobody can store it later. */
+  function giveUp(isDeleted = false): void {
+    leaveOut(notStored(), isDeleted ? 'deleted' : 'forbidden')
+    session.discard()
+    // The document only heard that this person has no access.
+    if (isDeleted) list.explain(assessmentId, WHY.forbidden, WHY.deleted)
+  }
+
+  /** The person has access after all, or again. */
+  function reopen(): void {
+    if (status.value.stopped === 'forbidden') client.open()
+  }
 
   function close(): void {
     retries.forEach(clearTimeout)
@@ -280,6 +305,7 @@ export function createDocPersistence({ assessmentId, userId, form, live, loaded,
     setupWatchers() {
       formSync.watchForm()
       watch(() => taskStore.currentRootTaskId, stores.saveUiState, { deep: true })
+      watch(() => status.value.stopped, (stopped) => { if (stopped === 'forbidden') onForbidden() })
       return close
     },
     clearSavedState() {
@@ -350,6 +376,8 @@ export function createDocPersistence({ assessmentId, userId, form, live, loaded,
     sync,
     conflictState: reactive<ConflictState>({ active: false, fields: [], resolve() {} }),
     open,
+    reopen,
+    giveUp,
     close,
     /** The document of this moment. Read it here each time: it can be replaced. */
     get doc() { return client.doc },

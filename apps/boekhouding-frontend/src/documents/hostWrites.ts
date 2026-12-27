@@ -10,6 +10,10 @@ export interface HostWritesOptions {
   session: DocumentSession
   formSync: FormSync
   addRow: (group: string, parentInstanceId?: string) => Promise<number | null>
+  /** What this person typed or chose has no place in the document. */
+  leaveOut: (work: AnswerWork[], reason: 'forbidden') => void
+  /** Whether this person may change answers now. */
+  mayWrite: () => boolean
   /** Says something to the person about what they just did. */
   tell: (message: string) => void
 }
@@ -24,7 +28,7 @@ const ROW_WITHOUT_PLACE = 'De rij is niet toegevoegd. Het onderdeel waar die in 
 type AnswerWork = Extract<KeptEntry, { kind: 'answer' }>
 
 /** What a form leaves to the document, because several people work in the same answers. */
-export function createHostWrites({ form, session, formSync, addRow, tell }: HostWritesOptions) {
+export function createHostWrites({ form, session, formSync, addRow, leaveOut, mayWrite, tell }: HostWritesOptions) {
   const answerStore = useAnswerStore()
   const taskStore = useTaskStore()
   const { client } = session
@@ -32,12 +36,14 @@ export function createHostWrites({ form, session, formSync, addRow, tell }: Host
   const answerTo = (instanceId: string) => answerStore.answers[form][instanceId]
   const isInForm = (instanceId: string) => instanceId in taskStore.taskInstances[form]
   /** Whether something can still give this question its answer. */
-  const isOpen = (instanceId: string) => !session.isOver && isInForm(instanceId) && !answerTo(instanceId)
+  const isOpen = (instanceId: string) => !session.isOver && mayWrite() && isInForm(instanceId) && !answerTo(instanceId)
   const isOpenText = (instanceId: string) => {
     const { taskId } = taskStore.taskInstances[form][instanceId]
     return taskIsOfTaskType(taskStore.flatTasks[form][taskId], 'open_text')
   }
 
+  const textWork = (instanceId: string, value: string): AnswerWork =>
+    ({ kind: 'answer', address: formSync.addressOf(instanceId), since: Date.now(), mine: { kind: 'text', value } })
   /** Somebody else answered this question. */
   const setAside = (instanceId: string, mine: AnswerRead) =>
     client.setAside({ address: formSync.addressOf(instanceId), reason: 'changed', mine })
@@ -105,7 +111,8 @@ export function createHostWrites({ form, session, formSync, addRow, tell }: Host
     const isFilled = await (isOwnChoice ? session.fill({ address, value }).catch(() => false) : fill(instanceId, value))
     comingBack.delete(instanceId)
     const held = answerTo(instanceId)
-    if (held && !isFilled && held.value !== value) setAside(instanceId, { kind: 'text', value })
+    if (!mayWrite() && !isFilled) leaveOut([textWork(instanceId, value)], 'forbidden')
+    else if (held && !isFilled && held.value !== value) setAside(instanceId, { kind: 'text', value })
     else if (isOwnChoice && isOpen(instanceId)) formSync.answer(instanceId, value)
   }
 
@@ -159,9 +166,7 @@ export function createHostWrites({ form, session, formSync, addRow, tell }: Host
     isFilling: (instanceId: string) => filling.has(instanceId) || comingBack.has(instanceId),
     /** Whether something that somebody typed is only here for the moment. */
     isBusy: () => comingBack.size > 0,
-    busyWith: (): AnswerWork[] => [...comingBack].map(([instanceId, value]) => ({
-      kind: 'answer', address: formSync.addressOf(instanceId), since: Date.now(), mine: { kind: 'text', value },
-    })),
+    busyWith: (): AnswerWork[] => [...comingBack].map(([instanceId, value]) => textWork(instanceId, value)),
     stop: () => pauses.forEach(clearTimeout),
   }
 }

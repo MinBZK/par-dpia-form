@@ -55,6 +55,13 @@ describe('the answers of this tab that are not stored', () => {
     expect(sessionStorage).toHaveLength(0)
   })
 
+  it('get another reason once more is known', async () => {
+    const list = (await load())()
+    list.add([item(1, { why: 'Je had dit antwoord leeggemaakt. Daarom.' }), item(2, { assessmentId: 'a2' }), item(3, { why: 'Iets anders.' })])
+    list.explain('a1', 'Daarom.', 'Hierom.')
+    expect(list.items.value.map(({ why }) => why)).toEqual(['Je had dit antwoord leeggemaakt. Hierom.', 'Daarom.', 'Iets anders.'])
+  })
+
   it('are of one person', async () => {
     const useLeftAnswers = await load()
     useLeftAnswers().add([item(1)])

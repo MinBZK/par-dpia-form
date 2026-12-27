@@ -32,6 +32,7 @@ const host = {
   replaced: vi.fn(),
   check: vi.fn(),
   unplaced: vi.fn(),
+  forbidden: vi.fn(),
   heard: vi.fn(),
 }
 

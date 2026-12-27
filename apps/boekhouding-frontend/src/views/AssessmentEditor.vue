@@ -59,6 +59,7 @@ import { useBackLink } from '../composables/useBackLink'
 import { usePageTitle } from '../composables/usePageTitle'
 import { useFieldCommentIndicators } from '../composables/useFieldCommentIndicators'
 import { pendingAnchor, useCommentAnchors } from '../composables/useCommentAnchors'
+import { useAssessmentAccess } from '../composables/useAssessmentAccess'
 import { useOtherAnswers } from '../composables/useOtherAnswers'
 import { useAnswersToCheck } from '../composables/useAnswersToCheck'
 import { clearCommentDrafts } from '../commentDrafts'
@@ -81,7 +82,6 @@ const assessment = ref<(AssessmentInstance & { role?: string }) | null>(null)
 const loading = ref(true)
 const error = ref<string | null>(null)
 const canEdit = computed(() => assessment.value?.role === 'owner' || assessment.value?.role === 'editor')
-const isReadonly = computed(() => !canEdit.value)
 
 // Comment system
 const collaborationStore = useCollaborationStore()
@@ -91,7 +91,7 @@ const canComment = computed(() =>
   assessment.value?.role === 'commenter' || assessment.value?.role === 'editor' || assessment.value?.role === 'owner',
 )
 
-const live = useLivePresence(props.assessmentId, isReadonly)
+const live = useLivePresence(props.assessmentId, computed(() => !canEdit.value))
 const { people: colleagues, presentInRootTasks, announcement: presenceAnnouncement } = live
 const colleagueNames = computed(() => summarizeNames(colleagues.value.map((person) => person.name)))
 // The control that names them stays while the reader is in it or has its list
@@ -199,6 +199,7 @@ interface SyncToast {
   action?: () => void
   actionLabel?: string
   kind?: 'failure' | 'offer'
+  staysUp?: boolean
 }
 let unmounted = false
 const syncToast = ref<SyncToast | null>(null)
@@ -210,7 +211,7 @@ function showSyncToast(message: string, action?: () => void, options: Omit<SyncT
   syncNotification.show({
     text: message,
     variant: failure ? 'critical' : 'accent',
-    duration: action || failure ? 0 : 3000,
+    duration: action || failure || options.staysUp ? 0 : 3000,
     actions: action ? [{ text: options.actionLabel ?? 'Bijwerken', onClick: action }] : undefined,
     keepOpen: failure,
   })
@@ -283,6 +284,24 @@ const saving = computed(() => sharedDocument.value ?? ordinarySave)
 const sync = computed(() => saving.value.sync)
 const conflictState = computed(() => saving.value.conflictState)
 const formPersistence = computed(() => ({ ...saving.value, prepareExport }))
+
+const { mayWrite, closed, refused: onForbidden } = useAssessmentAccess({
+  assessmentId: props.assessmentId,
+  assessment,
+  live,
+  isPollFailing: () => collaborationStore.syncFailing,
+  isFollowed: () => sharedDocument.value !== undefined,
+  tell: (message) => showSyncToast(message, undefined, { staysUp: true }),
+  onAllowed: () => sharedDocument.value!.reopen(),
+  onClosed: (isDeleted) => {
+    sharedDocument.value!.giveUp(isDeleted)
+    collaborationStore.stopPolling()
+    dismissSyncToast()
+    void nextTick(() => closedHeading.value?.focus())
+  },
+})
+const closedHeading = ref<HTMLElement | null>(null)
+const isReadonly = computed(() => (sharedDocument.value ? !mayWrite.value : !canEdit.value))
 useLiveRefresh(live, computed(() => sync.value.knownVersion.value), () => sync.value.waitForSaveComplete())
 
 const { changed: onOtherAnswer, announcement: otherAnswerAnnouncement } = useOtherAnswers({
@@ -325,6 +344,8 @@ async function openSharedDocument(loaded: AssessmentInstance, form: FormType) {
     loaded,
     tell: showSyncToast,
     onOtherAnswer,
+    mayWrite: () => mayWrite.value,
+    onForbidden,
   })
   if (!opened?.persistence) return
   if (unmounted) opened.persistence.close()
@@ -736,6 +757,12 @@ const confirmDelete = async () => {
       text="Terug naar project"
       @click="assessment ? router.push(`/project/${assessment.projectId}`) : router.push('/projecten')"
     ></nldd-button>
+  </nldd-simple-section>
+
+  <nldd-simple-section v-else-if="closed">
+    <h1 ref="closedHeading" tabindex="-1">{{ closed.title }}</h1>
+    <p>{{ closed.text }}</p>
+    <nldd-button appearance="primary" text="Naar je projecten" @click="router.push('/projecten')"></nldd-button>
   </nldd-simple-section>
 
   <nldd-simple-section v-else-if="isReplaced">

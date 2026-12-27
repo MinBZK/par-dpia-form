@@ -10,7 +10,7 @@ import {
 } from '@overheid-assessment/sync'
 import { registerForm } from './inUse'
 import { createInterruptions } from './interruptions'
-import { createRoad, type DocumentConnection } from './road'
+import { createRoad, isRoadOpen, type DocumentConnection } from './road'
 import { createStorage } from './storage'
 import { createTransport, type FillAnswer, type FillRequest, type RowAnswer, type RowRequest } from './transport'
 
@@ -19,6 +19,8 @@ export interface SessionOptions {
   userId: string
   live: DocumentConnection
   host: Pick<ClientHost, 'changed' | 'replaced' | 'check' | 'unplaced'> & {
+    /** The server refused a new row or an answer to fill in, because this person may not write. */
+    forbidden: () => void
     /** This page has what is stored now. */
     heard: () => void
   }
@@ -149,7 +151,7 @@ export function createDocumentSession({ assessmentId, userId, live, host }: Sess
   const client = scope.run(() => {
     onScopeDispose(live.onSignal('changed', ({ revision: stored, seq, relayed }) => {
       // What came over the live connection is in the document already.
-      if (relayed === true) raise(stored)
+      if (relayed === true && isRoadOpen(live)) raise(stored)
       else if (typeof stored === 'number') heard = hearRevision(stored, seq)
     }))
     onPage(window, 'pagehide', () => client.leave())
@@ -178,6 +180,7 @@ export function createDocumentSession({ assessmentId, userId, live, host }: Sess
     if (answer.status !== 'ok') {
       // The client finds out what is the matter.
       client.pull()
+      if (answer.status === 'refused' && answer.problem === 'forbidden') host.forbidden()
       throw new NotDoneError(answer.status === 'busy' ? 'busy' : answer.problem)
     }
     client.receive(answer)

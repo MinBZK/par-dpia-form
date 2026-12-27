@@ -112,6 +112,11 @@ export function useLeftAnswers() {
       return change(list)
     },
 
+    /** Give what is on the list of an assessment for one reason another one, once more is known. */
+    explain(assessmentId: string, why: string, instead: string): void {
+      change(items.value.map((item) => (item.assessmentId === assessmentId ? { ...item, why: item.why.replace(why, instead) } : item)))
+    },
+
     remove(id: number): void {
       done.add(id)
       change(items.value.filter((item) => item.id !== id))

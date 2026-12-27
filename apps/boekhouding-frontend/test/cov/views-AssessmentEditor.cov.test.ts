@@ -190,6 +190,7 @@ const { livePresence, useLivePresence } = vi.hoisted(() => {
   const livePresence = {
     enabled: false,
     state: ref('off'),
+    session: ref(null as { role: string } | null),
     people: shallowRef([] as Array<{ id: string; name: string; places: unknown[] }>),
     presentInRootTasks: ref({} as Record<string, string[]>),
     announcement: ref(''),
@@ -220,7 +221,7 @@ vi.mock('@overheid-assessment/core', async () => ({
   focusWhenReady: async (el?: HTMLElement | null) => { el?.focus() },
   Form: {
     name: 'Form',
-    props: ['navigation', 'namespace', 'validData', 'showBanner', 'showNavHeader', 'showFileActions', 'autoStart', 'commentedRootTaskIds', 'presentInRootTasks', 'headingLevel'],
+    props: ['navigation', 'contentInert', 'namespace', 'validData', 'showBanner', 'showNavHeader', 'showFileActions', 'autoStart', 'commentedRootTaskIds', 'presentInRootTasks', 'headingLevel'],
     emits: ['started'],
     // The editor puts its title bar in Form's header slot, where the section
     // lines it up with the two columns; render it so it stays assertable. The
@@ -267,7 +268,13 @@ vi.mock('@overheid-assessment/core', async () => ({
   },
 }))
 
+const { ApiError } = vi.hoisted(() => ({
+  ApiError: class extends Error {
+    constructor(message: string, readonly status: number) { super(message) }
+  },
+}))
 vi.mock('../../src/api', () => ({
+  ApiError,
   assessments: assessmentsApi,
 }))
 
@@ -421,6 +428,7 @@ beforeEach(async () => {
   collaborationStore.load.mockResolvedValue(undefined)
   livePresence.enabled = false
   livePresence.state.value = 'off'
+  livePresence.session.value = null
   livePresence.people.value = []
   livePresence.presentInRootTasks.value = {}
   livePresence.announcement.value = ''
@@ -2542,9 +2550,11 @@ describe('AssessmentEditor - saving in the document that everybody writes in', (
     checked: vi.fn(),
     saveAppState: vi.fn(),
     hostWrites: { bindText: vi.fn() },
+    reopen: vi.fn(),
+    giveUp: vi.fn(),
     close: vi.fn(),
   }
-  type Asked = { tell: (message: string) => void; onOtherAnswer: (id: string) => void }
+  type Asked = { mayWrite: () => boolean; onForbidden: () => void; tell: (message: string) => void; onOtherAnswer: (id: string) => void }
   const asked = () => openDocument.mock.calls[0][0] as Asked
   const form = (wrapper: VueWrapper) => wrapper.findComponent({ name: 'Form' }).vm as any
 
@@ -2636,6 +2646,35 @@ describe('AssessmentEditor - saving in the document that everybody writes in', (
     expect(inBody('nldd-notification').html()).toContain('Geen verbinding met de server')
     docSync.saveFailing.value = false
     wrapper.unmount()
+  })
+
+  it('turns read-only at once when somebody may only read, and says it until that is closed', async () => {
+    const wrapper = await mountEditor()
+    expect(form(wrapper).contentInert).toBe(false)
+    assessmentsApi.get.mockResolvedValue(makeAssessment({ role: 'viewer' }))
+    livePresence.session.value = { role: 'viewer' }
+    await nextTick()
+    expect(form(wrapper).contentInert).toBe(true)
+    expect(asked().mayWrite()).toBe(false)
+    await flushPromises()
+    expect(wrapper.html()).toContain('Je hebt alleen leesrechten')
+    expect(inBody('nldd-notification').html()).toContain('Je kunt dit assessment alleen nog lezen.')
+    expect(persistence.reopen).toHaveBeenCalled()
+  })
+
+  it('closes for somebody who is no member any more, with the answers on the list', async () => {
+    const wrapper = mount(AssessmentEditor, { props: { assessmentId: 'a1' }, global: { stubs }, attachTo: document.body })
+    mounted.push(wrapper)
+    await vi.waitFor(() => expect(wrapper.findComponent({ name: 'Form' }).exists()).toBe(true))
+    assessmentsApi.get.mockRejectedValue(new ApiError('Geen toegang', 403))
+    asked().onForbidden()
+    await flushPromises()
+    expect(persistence.giveUp.mock.calls).toEqual([[false]])
+    expect(collaborationStore.stopPolling).toHaveBeenCalledOnce()
+    expect(wrapper.findComponent({ name: 'Form' }).exists()).toBe(false)
+    expect(document.activeElement!.textContent).toBe('Je hebt geen toegang meer tot dit assessment')
+    await wrapper.get('nldd-button[text="Naar je projecten"]').trigger('click')
+    expect(routerPush).toHaveBeenCalledWith('/projecten')
   })
 
   it('shows at a question that a colleague changed the answer, and says it', async () => {

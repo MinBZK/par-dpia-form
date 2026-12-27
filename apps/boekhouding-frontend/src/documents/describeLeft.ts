@@ -9,8 +9,11 @@ import {
 } from '@overheid-assessment/core'
 import type { LeftAnswer } from './leftAnswers'
 
-/** What a person typed or chose and that is not in the document. With `unsent` it is on its way, or there was no answer. */
-export type LeftOut = Omit<Unplaced, 'reason'> & { reason: Unplaced['reason'] | 'unsent' }
+/**
+ * What a person typed or chose and that is not in the document. With `unsent`
+ * it is on its way, or there was no answer. With `deleted` the whole assessment is gone.
+ */
+export type LeftOut = Omit<Unplaced, 'reason'> & { reason: Unplaced['reason'] | 'unsent' | 'deleted' }
 
 const NOT_TAKEN = 'De server kon dit niet opslaan.'
 export const WHY = {
@@ -19,6 +22,7 @@ export const WHY = {
   hidden: 'Een ander antwoord verbergt deze vraag nu.',
   gone: 'De rij of het antwoord waar dit bij hoorde, is intussen verwijderd.',
   forbidden: 'Je mocht dit assessment toen niet wijzigen.',
+  deleted: 'Het assessment is verwijderd.',
   'not-kept': 'Je browser had geen ruimte om je antwoord te bewaren. We weten alleen nog bij welke vraag het hoorde.',
   'too-large': 'Dit antwoord is te groot om op te slaan.',
 } satisfies Partial<Record<LeftOut['reason'], string>>

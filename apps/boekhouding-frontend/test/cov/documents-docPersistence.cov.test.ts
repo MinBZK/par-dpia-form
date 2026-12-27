@@ -42,7 +42,7 @@ afterEach(() => {
 describe('opening', () => {
   const begin = (state: unknown = server.state) => {
     storesOf(IAMA)
-    const persistence = createDocPersistence({ assessmentId: MINE, userId: 'sam', form: IAMA, live: server.live(MINE), loaded: { name: 'Toets', state }, tell: vi.fn(), onOtherAnswer: vi.fn() })
+    const persistence = createDocPersistence({ assessmentId: MINE, userId: 'sam', form: IAMA, live: server.live(MINE), loaded: { name: 'Toets', state }, tell: vi.fn(), onOtherAnswer: vi.fn(), mayWrite: () => true, onForbidden: vi.fn() })
     return { persistence, opened: persistence.open() }
   }
 
@@ -605,10 +605,11 @@ describe('a document that was built anew without a row that somebody still had',
     const both = [['6.1.1[1]/6.1.1.1', 'Een partij', gone], ['7.1[1]/7.1.1', 'Een risico', gone]]
 
     /** The first request of Noor after that is a write. */
-    async function chainRemoved(back = () => {}) {
+    async function chainRemoved(back = (_noor: DocumentTab) => {}, before = async (_noor: DocumentTab) => {}) {
       serve(dpiaState({ '3.1': [{ _index: 0, '3.1.1': answer('A') }, { _index: 1, '3.1.1': answer('B') }] }))
       const sam = await openTab(DPIA)
       const noor = await openTab(DPIA, NOOR)
+      await before(noor)
       server.tab(NOOR).isOnline = false
       for (const [key, text] of [['1.1', 'Van Noor'], ['6.1.1.1[1]', 'Een partij'], ['7.1.1[1]', 'Een risico']]) {
         noor.set(key, text)
@@ -620,7 +621,7 @@ describe('a document that was built anew without a row that somebody still had',
       server.rebuild()
       const from = server.requests.length
       server.tab(NOOR).isOnline = true
-      back()
+      back(noor)
       window.dispatchEvent(new Event('online'))
       return { noor, from }
     }
@@ -640,6 +641,35 @@ describe('a document that was built anew without a row that somebody still had',
       const { noor } = await chainRemoved(() => { server.problem = { status: 'refused', problem: 'update-refused', kind: 'write' } })
       await pass(30_000)
       expect(lines(noor)).toEqual([...both, ['1.1', 'Van Noor', 'De server kon dit niet opslaan.']])
+    })
+
+    it('stops at the row where this person may not write any more, and keeps what is in the others', async () => {
+      let [mayWrite, refusals, asked] = [true, 0, 0]
+      const { noor } = await chainRemoved((noor) => noor.set('8.1.1.1[1]', 'Nog een'), async (noor) => {
+        // The tab does not keep the list, so the client tells of the refused answer again with every other one.
+        vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('full') })
+        noor.onForbidden.mockImplementation(() => {
+          refusals++
+          mayWrite = false
+        })
+        // Whoever goes on asking may write in the end, so that this test fails instead of never ending.
+        Object.defineProperty(noor.rights, 'mayWrite', { get: () => mayWrite || ++asked > 50 })
+        server.problem = { status: 'refused', problem: 'forbidden', kind: 'write' }
+        noor.set('1.1', 'Geweigerd')
+        await pass(5_000)
+        expect(refusals).toBeGreaterThan(0)
+        server.problem = null
+        mayWrite = true
+        noor.set('1.1', 'Weer')
+        await pass(5_000)
+        expect(stored()['1.1'].value).toBe('Weer')
+        refusals = asked = 0
+      })
+      while (refusals === 0) await pass(10)
+      expect(asked).toBeLessThan(50)
+      expect(noor.doc().getMap('instances').has('6.1.1[1]')).toBe(false)
+      for (const row of ['7.1[1]', '8.1.1[1]']) expect(noor.doc().getMap('instances').has(row)).toBe(true)
+      expect(noor.left().map(({ mine }) => mine)).toEqual(['Geweigerd', 'Een partij'])
     })
 
     it('has what was in them on the next page when this one closes before the rest is stored', async () => {
@@ -949,4 +979,150 @@ it('stops with the scope of the form', async () => {
   tab.set('1.1.1', 'x')
   await pass(5_000)
   expect(server.requests).not.toContain('write')
+})
+
+describe('somebody whose rights change', () => {
+  const reasons = (tab: DocumentTab) => tab.left().map(({ why, mine }) => [why, mine])
+
+  it('finds text that the server does not take any more on the list, and goes on following the others', async () => {
+    serve(iamaState({ '1.1.1': answer('Een') }))
+    const tab = await openTab(IAMA)
+    tab.onForbidden.mockImplementation(() => { tab.rights.mayWrite = false })
+    server.tab(MINE).role = 'viewer'
+    tab.set('1.1.1', 'Een en meer')
+    await pass(5_000)
+    expect(tab.onForbidden).toHaveBeenCalledOnce()
+    expect(reasons(tab)).toEqual([['Je mocht dit assessment toen niet wijzigen.', 'Een en meer']])
+    expect(tab.valueOf('1.1.1')).toBe('Een')
+
+    server.connect(MINE, 'viewer')
+    server.connect('a1:noor')
+    const noor = await openTab(IAMA, 'a1:noor')
+    server.requests.length = 0
+    noor.set('1.1.1', 'Van Noor')
+    await pass(1_000)
+    // It went over the live connection, which only takes somebody who may write.
+    expect(server.requests).not.toContain('write')
+    expect(tab.valueOf('1.1.1')).toBe('Van Noor')
+  })
+
+  it.each([
+    ['a row', (tab: DocumentTab) => tab.addRow('1.actiepunten.tekst').catch(() => {})],
+    ['an answer that is filled in', (tab: DocumentTab) => tab.persistence.hostWrites.prefill!('1.1.2', 'Overgenomen')],
+  ])('hears it when the server refuses %s', async (_, ask) => {
+    serve(iamaState())
+    const tab = await openTab(IAMA)
+    server.tab(MINE).role = 'viewer'
+    void ask(tab)
+    await pass(10)
+    expect(tab.onForbidden).toHaveBeenCalledOnce()
+    expect(tab.persistence.status.value).toMatchObject({ stopped: null, saved: true })
+  })
+
+  it('leaves a text where it is that somebody else hides', async () => {
+    serve(iamaState())
+    const tab = await openTab(IAMA)
+    tab.set('1.1.1', 'Van mij')
+    await pass(5_000)
+    tab.rights.mayWrite = false
+    tab.persistence.hostWrites.hiddenAnswers!.onHidden('1.1.1', '1.3.1')
+    await pass(5_000)
+    expect(stored()['1.1.1'].value).toBe('Van mij')
+    expect(tab.left()).toEqual([])
+  })
+
+  it('writes nothing any more, and does again when that is allowed', async () => {
+    serve(iamaState({ '1.1.1': answer('Een') }))
+    const { set, rights, persistence, tell } = await openTab(IAMA)
+    rights.mayWrite = false
+    set('1.1.1', 'Twee')
+    persistence.hostWrites.prefill!('1.1.2', 'Overgenomen')
+    await pass(20_000)
+    expect(persistence.saveStatus.value.state).toBe('saved')
+    expect(server.requests).not.toContain('write')
+    expect(server.requests).not.toContain('fill')
+    rights.mayWrite = true
+    set('1.1.1', 'Drie')
+    await pass(5_000)
+    expect(stored()['1.1.1'].value).toBe('Drie')
+    expect(tell).not.toHaveBeenCalled()
+  })
+
+  it('asks for no rows that a form starts with', async () => {
+    serve(dpiaState({
+      '3.1': [{ _index: 0 }, { _index: 4 }],
+      '6.1.1': [{ _index: 0 }, { _index: 4, '6.1.1.1': answer('x'), '6.1': 0 }],
+    }))
+    server.problem = { status: 'busy', afterMs: 1, kind: 'row' }
+    const { rights } = await openTab(DPIA)
+    await pass(10)
+    const asked = () => server.requests.filter((kind) => kind === 'row').length
+    expect(asked()).toBe(1)
+    rights.mayWrite = false
+    await pass(20_000)
+    expect(asked()).toBe(1)
+  })
+
+  it('keeps a text aside that was coming back', async () => {
+    serve(iamaState())
+    const tab = await openTab(IAMA)
+    server.tab(MINE).role = 'viewer'
+    tab.persistence.hostWrites.hiddenAnswers!.putBack('1.1.2', answer('Terug') as any)
+    tab.rights.mayWrite = false
+    await pass(16_000)
+    expect(reasons(tab)).toEqual([['Je mocht dit assessment toen niet wijzigen.', 'Terug']])
+  })
+
+  it('hears that the document is closed, and opens it again when that was not so', async () => {
+    serve(iamaState())
+    const { persistence, onForbidden } = await openTab(IAMA)
+    server.tab(MINE).role = null
+    persistence.reopen()
+    expect(server.requests).toEqual(['open'])
+    persistence.sync.handleRemoteChange('1')
+    await pass(10_000)
+    expect(persistence.status.value.stopped).toBe('forbidden')
+    expect(onForbidden).toHaveBeenCalled()
+
+    server.tab(MINE).role = 'editor'
+    persistence.reopen()
+    await pass(1)
+    expect(persistence.status.value.stopped).toBeNull()
+  })
+
+  it('says so when it turns out that the assessment is deleted', async () => {
+    serve(iamaState())
+    const tab = await openTab(IAMA)
+    server.tab(MINE).role = null
+    tab.set('1.1.1', 'Net te laat')
+    await pass(16_000)
+    expect(reasons(tab)).toEqual([['Je mocht dit assessment toen niet wijzigen.', 'Net te laat']])
+    tab.set('1.1.2', 'Nog later')
+    tab.persistence.giveUp(true)
+    expect(reasons(tab).map(([why]) => why)).toEqual(['Het assessment is verwijderd.', 'Het assessment is verwijderd.'])
+  })
+
+  it('names the row of an answer that went with it', async () => {
+    serve(dpiaState({ '2.1': [{ _index: 0, '2.1.1': answer('A') }, { _index: 3, '2.1.1': answer('B') }] }))
+    const tab = await openTab(DPIA)
+    server.tab(MINE).isOnline = false
+    tab.set('2.1.1[3]', 'Van mij')
+    server.write((doc) => removeInstance(doc, '2.1', 3))
+    await pass(2_000)
+    server.tab(MINE).isOnline = true
+    await tab.persistence.sync.retrySaveNow()
+    await pass(10_000)
+    expect(tab.left()).toMatchObject([{ mine: 'Van mij', question: expect.stringMatching(/ \(rij 2\)$/) }])
+  })
+
+  it('takes what is not stored to the list when the form closes for good', async () => {
+    serve(iamaState())
+    const tab = await openTab(IAMA)
+    server.tab(MINE).isOnline = false
+    tab.set('1.1.1', 'Nog niet weg')
+    tab.persistence.giveUp()
+    tab.close()
+    expect(reasons(tab)).toEqual([['Je mocht dit assessment toen niet wijzigen.', 'Nog niet weg']])
+    expect(Object.keys(sessionStorage).filter((key) => key.startsWith(DOCUMENT_STORAGE_PREFIX))).toEqual([])
+  })
 })

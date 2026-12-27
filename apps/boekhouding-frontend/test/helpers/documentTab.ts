@@ -56,9 +56,11 @@ const contentOf = ({ taskStore, answerStore }: Stores, form: FormType) => ({
 
 export async function openTab(server: DocumentServer, id: string, form: FormType, wait: () => Promise<unknown> = nextTick) {
   const { pinia, taskStore, answerStore, syncInstances, fill } = storesOf(form)
-  const [tell, onOtherAnswer] = [vi.fn(), vi.fn()]
+  const [tell, onOtherAnswer, onForbidden] = [vi.fn(), vi.fn(), vi.fn()]
+  const rights = { mayWrite: true }
   const persistence = createDocPersistence({
     assessmentId: id, userId: server.tab(id).user, form, live: server.live(id), loaded: { name: 'Toets', state: server.state }, tell, onOtherAnswer,
+    mayWrite: () => rights.mayWrite, onForbidden,
   })
   const opening = persistence.open()
   await wait()
@@ -78,7 +80,7 @@ export async function openTab(server: DocumentServer, id: string, form: FormType
 
   const doc = () => persistence.doc
   const tab = {
-    id, form, persistence, taskStore, answerStore, tell, onOtherAnswer,
+    id, form, persistence, taskStore, answerStore, tell, onOtherAnswer, onForbidden, rights,
     doc,
     /** What this tab has on the list of answers that are not stored. */
     left: () => useLeftAnswers().items.value.filter(({ assessmentId }) => assessmentId === id),

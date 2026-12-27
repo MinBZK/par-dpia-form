@@ -46,6 +46,8 @@ export interface FormSyncOptions {
   stores: ReturnType<typeof useEditorStores>
   /** Whether the form is gone. Nothing goes into the document then. */
   isOver: () => boolean
+  /** Without this the stores follow the document, and nothing goes back. */
+  mayWrite: () => boolean
   /** Rows that the form needs and that only the server can give a number. */
   onMissingRows: (rows: MissingRow[]) => void
   /** The form cannot show or write what is in the document any more, and stopped following it. */
@@ -91,7 +93,7 @@ function isNearer(address: string, other: string): boolean {
  * directions and at once. The document has the last word: what it does not
  * take goes out of the stores again.
  */
-export function createFormSync({ client, stores, isOver, onMissingRows, onUnfit, onOtherAnswer, onRowGone, onOwnAnswer }: FormSyncOptions) {
+export function createFormSync({ client, stores, isOver, mayWrite, onMissingRows, onUnfit, onOtherAnswer, onRowGone, onOwnAnswer }: FormSyncOptions) {
   const answerStore = useAnswerStore()
   const taskStore = useTaskStore()
   const { syncInstances } = useTaskDependencies()
@@ -351,7 +353,7 @@ export function createFormSync({ client, stores, isOver, onMissingRows, onUnfit,
     const { doc } = client
     const markers = doc.getMap('instances')
     const ofThisPage = [...markers.keys()].filter((marker) => markers._map.get(marker)!.id.client === doc.clientID)
-    if (ofThisPage.length === 0) return
+    if (ofThisPage.length === 0 || !mayWrite()) return
     let loose: string[]
     // Another row can follow the one that goes.
     do {
@@ -362,11 +364,13 @@ export function createFormSync({ client, stores, isOver, onMissingRows, onUnfit,
         return markers.has(marker) && needed !== undefined && !groups.get(needed.id)!.has(instanceAddress(needed.id, index))
       })
       loose.forEach(dropRow)
-    } while (loose.length > 0)
+    } while (loose.length > 0 && mayWrite())
     if (isActive()) follow(showRows)
   }
 
   function dropRow(marker: string): void {
+    // What goes on the list can bring to light that this person may not write any more.
+    if (!mayWrite()) return
     const { doc } = client
     const inRow = [...doc.getMap('answers').keys()].filter((address) => markerOf(address) === marker)
     const held = inRow.map((address) => ({ address, mine: readAnswer(doc, address)! }))
@@ -392,6 +396,7 @@ export function createFormSync({ client, stores, isOver, onMissingRows, onUnfit,
 
   /** Somebody else's answer hides this question. What was typed here goes on the list of the client. */
   function hide(instanceId: string, by?: string): void {
+    if (!mayWrite()) return
     const address = addressOf(instanceId)
     whole = { address, ...typedText.take(address) }
     // What was put back is of whoever typed it. The client does not know it from the rest.
@@ -470,7 +475,7 @@ export function createFormSync({ client, stores, isOver, onMissingRows, onUnfit,
 
   // ---- From the stores to the document
 
-  const write = (work: () => void) => client.doc.transact(work, FORM)
+  const write = (work: () => void) => { if (mayWrite()) client.doc.transact(work, FORM) }
 
   /** With `isForEditor` also in a text that an editor shows, which follows it. */
   function writeAnswer(key: string, value: AnswerValue, isForEditor = false): void {
