@@ -203,12 +203,14 @@ export function useLivePresence(
   return {
     enabled,
     state: connection.state,
+    session: connection.session,
     people,
     presentInRootTasks,
     announcement,
     connect: connection.connect,
     retryAfterForbidden: connection.retryAfterForbidden,
     onSignal: connection.onSignal,
+    send: connection.send,
     // Before the form has started the task store still names the first step.
     formStarted: () => {
       formStarted.value = true

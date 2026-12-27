@@ -166,10 +166,19 @@ describe('the live connection with the real provider', () => {
     socket.receive(stateless({ type: 'heartbeat' }))
     socket.receive(stateless({ type: 'changed' }))
 
-    expect(connection.session.value).toEqual({ userId: 'u-sam', role: 'editor' })
+    expect(connection.session.value).toEqual({ userId: 'u-sam', role: 'editor', maxUpdateBytes: null })
     expect(changed).toHaveBeenCalledTimes(1)
     expect(error).not.toHaveBeenCalled()
     expect(connection.state.value).toBe('connected')
+  })
+
+  it('sends a signal of its own as a stateless message', async () => {
+    const socket = await connectAndLogIn()
+
+    connection.send({ type: 'write', n: 1, update: 'AAA=' })
+
+    expect(socket.messages(MESSAGE.stateless).map((reader) => reader.string()))
+      .toEqual(['{"type":"write","n":1,"update":"AAA="}'])
   })
 
   it('sends no presence before it has a position, then the position without a user', async () => {

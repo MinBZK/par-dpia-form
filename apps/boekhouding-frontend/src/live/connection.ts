@@ -7,6 +7,9 @@ export type LiveState = 'off' | 'connecting' | 'connected' | 'disconnected' | 'r
 export interface LiveSession {
   userId: string
   role: string | null
+  // The largest update of the document that fits in a message, or null when
+  // the server takes none over this connection.
+  maxUpdateBytes: number | null
 }
 
 export type LiveSignal = { type: string } & Record<string, unknown>
@@ -21,6 +24,7 @@ export interface LiveAwareness {
 export interface LiveProvider {
   awareness: LiveAwareness | null
   authenticate(): Promise<void>
+  sendStateless(payload: string): void
   disconnect(): void
   destroy(): void
 }
@@ -84,6 +88,9 @@ export interface LiveConnection {
   retryAfterForbidden(): void
   setPosition(place: Place | null): void
   onSignal(type: string, listener: (signal: LiveSignal) => void): () => void
+  // Does nothing without a connection: the provider would keep the message for
+  // a later one.
+  send(message: LiveSignal): void
   destroy(): void
 }
 
@@ -185,10 +192,15 @@ export function createLiveConnection(options: {
       return
     }
     if (typeof signal !== 'object' || signal === null) return
-    const { type, userId, role } = signal as Record<string, unknown>
+    const { type, userId, role, road } = signal as Record<string, unknown>
     if (typeof type !== 'string') return
     if (type === 'session' && typeof userId === 'string' && userId !== '') {
-      session.value = { userId, role: typeof role === 'string' ? role : null }
+      const maxBytes = (road as { maxBytes?: unknown } | null | undefined)?.maxBytes
+      session.value = {
+        userId,
+        role: typeof role === 'string' ? role : null,
+        maxUpdateBytes: typeof maxBytes === 'number' ? maxBytes : null,
+      }
     }
     listeners.get(type)?.forEach((listener) => listener(signal as LiveSignal))
   }
@@ -297,6 +309,10 @@ export function createLiveConnection(options: {
     return () => ofType.delete(listener)
   }
 
+  function send(message: LiveSignal): void {
+    if (state.value === 'connected') provider!.sendStateless(JSON.stringify(message))
+  }
+
   function destroy(): void {
     destroyed = true
     forbidden = false
@@ -308,5 +324,5 @@ export function createLiveConnection(options: {
     state.value = 'off'
   }
 
-  return { state, session, peerStates, connect, retryAfterForbidden, setPosition, onSignal, destroy }
+  return { state, session, peerStates, connect, retryAfterForbidden, setPosition, onSignal, send, destroy }
 }

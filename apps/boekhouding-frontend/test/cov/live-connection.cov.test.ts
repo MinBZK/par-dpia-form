@@ -1030,10 +1030,10 @@ describe('signals from the server', () => {
     expect(connection.session.value).toBeNull()
 
     provider.receiveSignal({ type: 'session', userId: 'user-7', role: 'editor' })
-    expect(connection.session.value).toEqual({ userId: 'user-7', role: 'editor' })
+    expect(connection.session.value).toEqual({ userId: 'user-7', role: 'editor', maxUpdateBytes: null })
 
     provider.receiveSignal({ type: 'session', userId: 'user-7', role: 'viewer', nieuw: true })
-    expect(connection.session.value).toEqual({ userId: 'user-7', role: 'viewer' })
+    expect(connection.session.value).toEqual({ userId: 'user-7', role: 'viewer', maxUpdateBytes: null })
   })
 
   it('keeps what it knew when a session signal carries no usable id', async () => {
@@ -1043,10 +1043,37 @@ describe('signals from the server', () => {
     provider.receiveSignal({ type: 'session' })
     provider.receiveSignal({ type: 'session', userId: '' })
     provider.receiveSignal({ type: 'session', userId: 12 })
-    expect(connection.session.value).toEqual({ userId: 'user-7', role: 'editor' })
+    expect(connection.session.value).toEqual({ userId: 'user-7', role: 'editor', maxUpdateBytes: null })
 
     provider.receiveSignal({ type: 'session', userId: 'user-7', role: 3 })
-    expect(connection.session.value).toEqual({ userId: 'user-7', role: null })
+    expect(connection.session.value).toEqual({ userId: 'user-7', role: null, maxUpdateBytes: null })
+  })
+
+  it('learns whether the server takes updates over this connection, and how large', async () => {
+    const { connection, provider } = await connected()
+    const sessionWith = (road: unknown) => {
+      provider.receiveSignal({ type: 'session', userId: 'user-7', role: 'editor', road })
+      return connection.session.value?.maxUpdateBytes
+    }
+
+    expect(sessionWith({ maxBytes: 1000 })).toBe(1000)
+    expect(sessionWith({ maxBytes: '1000' })).toBeNull()
+    expect(sessionWith({})).toBeNull()
+    expect(sessionWith(null)).toBeNull()
+  })
+
+  it('sends a signal while it is logged in, and drops it otherwise', async () => {
+    const { connection, provider } = await connected()
+    connection.send({ type: 'write', n: 1 })
+    expect(provider.sendStateless).not.toHaveBeenCalled()
+
+    provider.options.onAuthenticated()
+    connection.send({ type: 'write', n: 2 })
+    expect(provider.sendStateless).toHaveBeenCalledExactlyOnceWith('{"type":"write","n":2}')
+
+    provider.drop()
+    connection.send({ type: 'write', n: 3 })
+    expect(provider.sendStateless).toHaveBeenCalledTimes(1)
   })
 
   it('hands a signal to whoever subscribed to its type, until they unsubscribe', async () => {
