@@ -26,7 +26,7 @@ const TEMPLATE_REL = 'containers/frontend/nginx/config.json.template'
 export const DOC_KEY = '_public'
 export const REQUIRED_KEYS = ['keycloakUrl', 'keycloakRealm', 'keycloakClientId', 'standaloneUrl']
 // Feature flags: a missing or empty value means off.
-export const OPTIONAL_KEYS = ['liveEnabled']
+export const OPTIONAL_KEYS = ['liveEnabled', 'liveTyping']
 export const ALLOWED_KEYS = [DOC_KEY, ...REQUIRED_KEYS, ...OPTIONAL_KEYS]
 
 // Names that have no business in a publicly served file. Matched against both

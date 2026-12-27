@@ -105,6 +105,8 @@ services:
       VITE_KEYCLOAK_REALM: invulhulpen
       VITE_KEYCLOAK_CLIENT_ID: boekhouding-frontend
       VITE_LIVE_ENABLED: "false"
+      # Typing together. Needs DOCUMENTS_ENABLED and DOCUMENT_LEADS on the backend.
+      VITE_LIVE_TYPING: "false"
     volumes:
       - ../packages/assessment-core/src:/app/packages/assessment-core/src
       - ../apps/boekhouding-frontend/src:/app/apps/boekhouding-frontend/src

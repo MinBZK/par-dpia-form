@@ -35,25 +35,28 @@ describe('config', () => {
       const result = await loadConfig()
 
       expect(fetchMock).toHaveBeenCalledWith('/config.json')
-      expect(result).toEqual({ ...payload, liveEnabled: false })
+      expect(result).toEqual({ ...payload, liveEnabled: false, liveTyping: false })
     })
 
-    // envsubst writes the flag as a string: only the literal 'true' turns it on.
-    it.each([
-      ['true', true],
-      ['', false],
-      ['false', false],
-      ['TRUE', false],
-      ['1', false],
-    ])('reads liveEnabled %j as %s', async (served, expected) => {
-      vi.stubGlobal(
-        'fetch',
-        vi.fn().mockResolvedValue({ json: () => Promise.resolve({ liveEnabled: served }) }),
-      )
+    // envsubst writes a flag as a string: only the literal 'true' turns it on.
+    describe.each(['liveEnabled', 'liveTyping'] as const)('%s', (flag) => {
+      it.each([
+        ['true', true],
+        ['', false],
+        ['false', false],
+        ['TRUE', false],
+        ['1', false],
+      ])('reads %j as %s', async (served, expected) => {
+        vi.stubGlobal(
+          'fetch',
+          vi.fn().mockResolvedValue({ json: () => Promise.resolve({ [flag]: served }) }),
+        )
 
-      const { loadConfig } = await freshModule()
+        const { loadConfig } = await freshModule()
+        const config = await loadConfig()
 
-      expect((await loadConfig()).liveEnabled).toBe(expected)
+        expect(config).toMatchObject({ liveEnabled: false, liveTyping: false, [flag]: expected })
+      })
     })
   })
 
@@ -68,6 +71,7 @@ describe('config', () => {
       vi.stubEnv('VITE_KEYCLOAK_CLIENT_ID', 'env-client')
       vi.stubEnv('VITE_STANDALONE_URL', '/env-standalone/')
       vi.stubEnv('VITE_LIVE_ENABLED', 'true')
+      vi.stubEnv('VITE_LIVE_TYPING', 'true')
 
       const { loadConfig } = await freshModule()
       const result = await loadConfig()
@@ -78,6 +82,7 @@ describe('config', () => {
         keycloakClientId: 'env-client',
         standaloneUrl: '/env-standalone/',
         liveEnabled: true,
+        liveTyping: true,
       })
     })
 
@@ -87,6 +92,7 @@ describe('config', () => {
       vi.stubEnv('VITE_KEYCLOAK_CLIENT_ID', '')
       vi.stubEnv('VITE_STANDALONE_URL', '')
       vi.stubEnv('VITE_LIVE_ENABLED', '')
+      vi.stubEnv('VITE_LIVE_TYPING', '')
 
       const { loadConfig } = await freshModule()
       const result = await loadConfig()
@@ -97,6 +103,7 @@ describe('config', () => {
         keycloakClientId: 'boekhouding-frontend',
         standaloneUrl: '/zonder-account/',
         liveEnabled: false,
+        liveTyping: false,
       })
     })
   })
@@ -123,7 +130,7 @@ describe('config', () => {
       const { loadConfig, getConfig } = await freshModule()
       await loadConfig()
 
-      expect(getConfig()).toEqual({ ...payload, liveEnabled: false })
+      expect(getConfig()).toEqual({ ...payload, liveEnabled: false, liveTyping: false })
     })
   })
 })

@@ -98,6 +98,7 @@ ENV OIDC_REALM=invulhulpen
 ENV OIDC_PUBLIC_CLIENT_ID=boekhouding-frontend
 ENV STANDALONE_URL=/zonder-account/
 ENV LIVE_ENABLED=false
+ENV LIVE_TYPING=false
 
 EXPOSE 8080
 

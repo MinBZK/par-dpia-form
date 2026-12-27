@@ -25,9 +25,9 @@ test('accepts a template without the optional doc field', () => {
   assert.deepEqual(findRuntimeConfigViolations(noDoc), [])
 })
 
-test('accepts the optional feature flag', () => {
-  const withFlag = JSON.stringify({ ...JSON.parse(VALID), liveEnabled: '${LIVE_ENABLED}' })
-  assert.deepEqual(findRuntimeConfigViolations(withFlag), [])
+test('accepts the optional feature flags', () => {
+  const withFlags = JSON.stringify({ ...JSON.parse(VALID), liveEnabled: '${LIVE_ENABLED}', liveTyping: '${LIVE_TYPING}' })
+  assert.deepEqual(findRuntimeConfigViolations(withFlags), [])
 })
 
 test('flags a literal value for the feature flag', () => {
@@ -162,5 +162,6 @@ test('the allowlist stays in lockstep with AppConfig', () => {
     'keycloakClientId',
     'standaloneUrl',
     'liveEnabled',
+    'liveTyping',
   ])
 })
