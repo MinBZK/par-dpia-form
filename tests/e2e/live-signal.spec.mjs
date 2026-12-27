@@ -1,7 +1,8 @@
 // End-to-end test for the live signal: what a colleague changes shows at
 // once, without waiting for the poll.
 // Needs a running dev stack with live samenwerken on, in the backend
-// (LIVE_ENABLED=true) and in the frontend (liveEnabled in the runtime config).
+// (LIVE_ENABLED=true) and in the frontend (liveEnabled in the runtime config),
+// and with typing together off: that has typing-together.spec.mjs.
 // Usage: node tests/e2e/live-signal.spec.mjs
 //
 // Two browser contexts play Sam and Noor, the two members of the seeded
