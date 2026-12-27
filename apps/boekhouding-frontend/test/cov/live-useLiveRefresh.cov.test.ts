@@ -221,6 +221,19 @@ describe('the tab saves something itself', () => {
     expect(syncGet).not.toHaveBeenCalled()
   })
 
+  it('fetches and changes nothing when only the document behind the answers moved on', async () => {
+    const provider = await openConnectedEditor()
+    await vi.advanceTimersByTimeAsync(12_000)
+
+    const before = wrapper.html()
+    provider.receiveSignal({ type: 'changed', revision: 3, seq: 8 })
+    await vi.advanceTimersByTimeAsync(17_999)
+
+    expect(syncGet).not.toHaveBeenCalled()
+    expect(commentsList).not.toHaveBeenCalled()
+    expect(wrapper.html()).toBe(before)
+  })
+
   it('fetches nothing for a revision it has fetched already', async () => {
     const provider = await openConnectedEditor()
     await vi.advanceTimersByTimeAsync(12_000)

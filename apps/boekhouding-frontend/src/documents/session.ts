@@ -1,0 +1,191 @@
+import { effectScope, onScopeDispose, ref, shallowReadonly, shallowRef } from 'vue'
+import {
+  DocumentClient,
+  type Clock,
+  type ClientHost,
+  type ClientStatus,
+  type Unplaced,
+} from '@overheid-assessment/sync'
+import { registerForm } from './inUse'
+import { createRoad, type DocumentConnection } from './road'
+import { createStorage } from './storage'
+import { createTransport, type RowRequest } from './transport'
+
+export interface SessionOptions {
+  assessmentId: string
+  userId: string
+  live: DocumentConnection
+  host: Pick<ClientHost, 'changed' | 'replaced' | 'check'>
+}
+
+const clock: Clock = {
+  now: () => Date.now(),
+  after(ms, run) {
+    const timer = setTimeout(run, ms)
+    return () => clearTimeout(timer)
+  },
+}
+
+const randomId = (): number => crypto.getRandomValues(new Uint32Array(1))[0]!
+
+const later = (run: () => void): Promise<void> =>
+  new Promise((resolve) => {
+    setTimeout(() => {
+      run()
+      resolve()
+    })
+  })
+
+/**
+ * The document of one assessment in this page: its client, with everything the
+ * page and the server tell it. One session is for one mounted form.
+ */
+export function createDocumentSession({ assessmentId, userId, live, host }: SessionOptions) {
+  const status = shallowRef<ClientStatus>({ saved: true, failures: 0, kept: true, stopped: null })
+  const unplaced = shallowRef<Unplaced[]>([])
+  const savedAt = shallowRef<Date>()
+  // The client reports its list first, and in the same go that nothing waits any more.
+  let isGivingUp = false
+  // The revision of the assessment that the document holds, as far as an answer said so.
+  const revision = ref<number>()
+  const raise = (to: unknown) => {
+    if (typeof to === 'number' && to > (revision.value ?? -1)) revision.value = to
+  }
+
+  const requests = createTransport(assessmentId)
+  // Who asked for what is stored. A request that left before that does not count.
+  const asking = new Set<() => void>()
+  let underWay: Promise<unknown> = Promise.resolve()
+  let heard: Promise<unknown> = Promise.resolve()
+
+  function follow<Answer extends { status: string; revision?: number }>(answer: Promise<Answer>) {
+    const answered = [...asking]
+    underWay = answer.then((reply) => {
+      if (reply.status !== 'ok' && reply.status !== 'current') return
+      // The client takes the answer in first.
+      return later(() => {
+        raise(reply.revision)
+        for (const done of answered) done()
+      })
+    }).catch(() => {})
+    return answer
+  }
+
+  /** Resolves once this page holds what is stored now. That can take until the connection is back. */
+  function pull(): Promise<void> {
+    return new Promise((resolve) => {
+      const done = () => {
+        asking.delete(done)
+        resolve()
+      }
+      asking.add(done)
+      client.pull()
+    })
+  }
+
+  // The signal of a save of this page is usually here before the answer to that save.
+  async function hearRevision(stored: number, seq: unknown): Promise<void> {
+    await underWay
+    // The document can also move on while the answers stay the same.
+    const isFurther = typeof seq === 'number' && seq > client.position.seq
+    if (stored <= (revision.value ?? -1) && !isFurther) return
+    await pull()
+    raise(stored)
+  }
+
+  const scope = effectScope(true)
+  const onPage = (target: EventTarget, type: string, run: (event: Event) => void) => {
+    target.addEventListener(type, run)
+    onScopeDispose(() => target.removeEventListener(type, run))
+  }
+
+  const client = scope.run(() => {
+    onScopeDispose(live.onSignal('changed', ({ revision: stored, seq, relayed }) => {
+      // What came over the live connection is in the document already.
+      if (relayed === true) raise(stored)
+      else if (typeof stored === 'number') heard = hearRevision(stored, seq)
+    }))
+    onPage(window, 'pagehide', () => client.leave())
+    onPage(window, 'pageshow', (event) => {
+      if ((event as PageTransitionEvent).persisted) client.open()
+    })
+    onPage(document, 'visibilitychange', () => {
+      if (document.visibilityState === 'hidden') client.keep()
+    })
+    onPage(window, 'online', () => client.retry())
+
+    return new DocumentClient({
+      transport: {
+        road: createRoad(live),
+        open: () => follow(requests.open()),
+        exchange: (request, last) => (last ? requests.exchange(request, last) : follow(requests.exchange(request))),
+      },
+      storage: createStorage(userId, assessmentId),
+      clock,
+      randomId,
+      host: {
+        ...host,
+        statusChanged: (now) => {
+          if (now.saved && !status.value.saved && !isGivingUp) savedAt.value = new Date(clock.now())
+          status.value = now
+        },
+        unplaced: (items) => {
+          isGivingUp = items.length > unplaced.value.length
+          queueMicrotask(() => { isGivingUp = false })
+          unplaced.value = items
+        },
+      },
+    })
+  })!
+
+  const isSaved = () => status.value.saved && unplaced.value.length === 0
+
+  /** The form goes away. What is not stored is sent once more, and waits in the tab. */
+  function close(): void {
+    if (!scope.active) return
+    client.leave()
+    scope.stop()
+  }
+  scope.run(() => onScopeDispose(registerForm({ isSaved, close })))
+
+  return {
+    client,
+    status: shallowReadonly(status),
+    unplaced: shallowReadonly(unplaced),
+    /** Whether the server has everything this person did, and has a place for all of it. */
+    isSaved,
+    /** When the last of this person's work was stored, if this page saw that. */
+    savedAt: shallowReadonly(savedAt),
+    revision,
+    pull,
+    close,
+    /** From then on nothing is to be written in the document: it would end up in the storage. */
+    get isOver() { return !scope.active },
+
+    /** Wait for what the last signal announced, with a limit so that nobody waits on a connection that is gone. */
+    async caughtUp(timeoutMs = 2000): Promise<void> {
+      // Whoever asks because of a signal can have heard it before this session did.
+      await Promise.resolve()
+      await Promise.race([heard, new Promise((resolve) => setTimeout(resolve, timeoutMs))])
+    },
+
+    /**
+     * Add a row. Gives its number once the document has it, and null when that
+     * row or the one around it is gone. Rejects when the server did not say.
+     */
+    async addRow(row: RowRequest): Promise<number | null> {
+      const answer = await requests.addRow(client.position, row)
+      if (answer.status !== 'ok') {
+        // The client finds out what is the matter.
+        client.pull()
+        throw new Error(`The row was not added: ${answer.status === 'busy' ? 'busy' : answer.problem}`)
+      }
+      client.receive(answer)
+      raise(answer.revision)
+      if (answer.unavailable) client.pull()
+      return answer.index ?? null
+    },
+  }
+}
+
+export type DocumentSession = ReturnType<typeof createDocumentSession>
