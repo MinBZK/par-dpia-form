@@ -1,7 +1,7 @@
 import { getActivePinia } from 'pinia'
 import { describe, expect, it } from 'vitest'
 import { FormType, type AssessmentState } from '@overheid-assessment/core'
-import { createRowReader, groupAround } from '../../src/documents/formRows'
+import { createRowReader, groupAround, groupFollowed } from '../../src/documents/formRows'
 import { answer, dpiaState, iamaState, storesOf } from '../helpers/editorTab'
 
 const read = (form: FormType, state: object) => {
@@ -70,5 +70,14 @@ describe('the rows of a form', () => {
     expect(groupAround(tasks, tasks['6.1.1'])?.id).toBe('6.1')
     expect(groupAround(tasks, tasks['6.1'])).toBeUndefined()
     expect(groupAround(tasks, tasks['6'])).toBeUndefined()
+  })
+
+  it('know the repeatable question that they follow', () => {
+    const { taskStore, fill } = storesOf(FormType.DPIA)
+    fill(null)
+    const tasks = taskStore.flatTasks[FormType.DPIA]
+    expect(groupFollowed(tasks, tasks['7.1'])?.id).toBe('6.1.1')
+    expect(groupFollowed(tasks, tasks['10.1.1.1'])?.id).toBe('5.1.1')
+    expect(groupFollowed(tasks, tasks['6.1.1'])).toBeUndefined()
   })
 })

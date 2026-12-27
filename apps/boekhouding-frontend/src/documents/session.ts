@@ -3,6 +3,7 @@ import {
   DocumentClient,
   type Clock,
   type ClientHost,
+  type ClientOptions,
   type ClientStatus,
   type Unplaced,
 } from '@overheid-assessment/sync'
@@ -93,6 +94,28 @@ export function createDocumentSession({ assessmentId, userId, live, host }: Sess
     raise(stored)
   }
 
+  const options: ClientOptions = {
+    transport: {
+      open: () => follow(requests.open()),
+      exchange: (request, last) => (last ? requests.exchange(request, last) : follow(requests.exchange(request))),
+    },
+    storage: createStorage(userId, assessmentId),
+    clock,
+    randomId,
+    host: {
+      ...host,
+      statusChanged: (now) => {
+        if (now.saved && !status.value.saved && !isGivingUp) savedAt.value = new Date(clock.now())
+        status.value = now
+      },
+      unplaced: (items) => {
+        isGivingUp = items.length > unplaced.value.length
+        queueMicrotask(() => { isGivingUp = false })
+        unplaced.value = items
+      },
+    },
+  }
+
   const scope = effectScope(true)
   const onPage = (target: EventTarget, type: string, run: (event: Event) => void) => {
     target.addEventListener(type, run)
@@ -114,28 +137,7 @@ export function createDocumentSession({ assessmentId, userId, live, host }: Sess
     })
     onPage(window, 'online', () => client.retry())
 
-    return new DocumentClient({
-      transport: {
-        road: createRoad(live),
-        open: () => follow(requests.open()),
-        exchange: (request, last) => (last ? requests.exchange(request, last) : follow(requests.exchange(request))),
-      },
-      storage: createStorage(userId, assessmentId),
-      clock,
-      randomId,
-      host: {
-        ...host,
-        statusChanged: (now) => {
-          if (now.saved && !status.value.saved && !isGivingUp) savedAt.value = new Date(clock.now())
-          status.value = now
-        },
-        unplaced: (items) => {
-          isGivingUp = items.length > unplaced.value.length
-          queueMicrotask(() => { isGivingUp = false })
-          unplaced.value = items
-        },
-      },
-    })
+    return new DocumentClient({ ...options, transport: { ...options.transport, road: createRoad(live) } })
   })!
 
   const isSaved = () => status.value.saved && unplaced.value.length === 0
@@ -161,6 +163,13 @@ export function createDocumentSession({ assessmentId, userId, live, host }: Sess
     close,
     /** From then on nothing is to be written in the document: it would end up in the storage. */
     get isOver() { return !scope.active },
+
+    /** Forget what is not stored, once another way to save has it. */
+    discard(): void {
+      client.discard()
+      // After `close` this client leaves the storage alone, and the next one would put the work back.
+      if (!scope.active) new DocumentClient(options).discard()
+    },
 
     /** Wait for what the last signal announced, with a limit so that nobody waits on a connection that is gone. */
     async caughtUp(timeoutMs = 2000): Promise<void> {

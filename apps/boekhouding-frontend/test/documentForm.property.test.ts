@@ -1,0 +1,246 @@
+/**
+ * Two people in the same form, who do anything in any order while the network
+ * does what it likes. After every step a form shows what a load of its document
+ * would show. At the end both hold what the server has.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { FormType, taskIsOfTaskType, type FlatTask } from '@overheid-assessment/core'
+import { answerAddress, stateFromDoc } from '@overheid-assessment/sync'
+import { questionnaireFor } from '../../boekhouding-backend/src/documents/questions'
+import { Rows } from '../../boekhouding-backend/src/documents/rows'
+import { rowOf } from '../../boekhouding-backend/src/documents/workingDocument'
+import { versionHash } from '../../boekhouding-backend/src/utils/versionHash'
+import { assessments } from '../src/api'
+import { closeTabs, openTab, stopTheClock, type DocumentTab } from './helpers/documentTab'
+import { DocumentServer } from './helpers/documentServer'
+import { answer, dpiaState, iamaState } from './helpers/editorTab'
+
+const network = vi.hoisted(() => ({ server: null as unknown as DocumentServer }))
+vi.mock('../src/documents/transport', async (original) => ({
+  ...(await original<object>()),
+  createTransport: (id: string) => network.server.transport(id),
+}))
+
+const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms)
+
+function randomFrom(seed: number) {
+  let state = seed
+  const next = () => {
+    state = (state + 0x6d2b79f5) | 0
+    let mixed = Math.imul(state ^ (state >>> 15), 1 | state)
+    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed
+    return ((mixed ^ (mixed >>> 14)) >>> 0) / 2 ** 32
+  }
+  const below = (end: number) => Math.floor(next() * end)
+  return { below, chance: (part: number) => next() < part, of: <Item>(items: readonly Item[]): Item => items[below(items.length)] }
+}
+
+type Random = ReturnType<typeof randomFrom>
+
+const IMAGE = 'data:image/png;base64,'
+const WORDS = ['ja', 'nee', 'gegevens', 'é', '🙂', 'regel\nregel', 'nul\0nul', 'half\ud83d']
+
+function valueFor(task: FlatTask, random: Random): unknown {
+  if (task.type.includes('image')) return random.of([null, { data: `${IMAGE}${random.below(9)}`, title: random.of(WORDS) }])
+  return random.of([null, '', random.of(WORDS), `${random.of(WORDS)} ${random.of(WORDS)}`, [random.of(WORDS), random.of(WORDS)], []])
+}
+
+/** What a person does in a form. */
+async function act(tab: DocumentTab, random: Random): Promise<string> {
+  const { taskStore, form } = tab
+  const tasks = taskStore.flatTasks[form]
+  const instances = Object.values(taskStore.taskInstances[form])
+  const questions = instances.filter(({ taskId }) => !taskIsOfTaskType(tasks[taskId], 'task_group'))
+  const inRows = questions.filter(({ id }) => id.includes('['))
+  const { id, taskId } = random.of(random.chance(0.7) ? inRows : questions)
+  const isText = taskIsOfTaskType(tasks[taskId], 'open_text')
+
+  switch (random.below(8)) {
+    case 0:
+    case 1:
+      tab.set(id, isText ? random.of(WORDS) : valueFor(tasks[taskId], random))
+      return `${id} = ${JSON.stringify(tab.valueOf(id))}`
+    case 2: {
+      const texts = questions.filter((question) => taskIsOfTaskType(tasks[question.taskId], 'open_text'))
+      const text = random.of(texts).id
+      const editor = { text: '' }
+      const show = (changes: { from: number; to: number; insert: string }[]) => {
+        for (const { from, to, insert } of [...changes].reverse()) {
+          editor.text = editor.text.slice(0, from) + insert + editor.text.slice(to)
+        }
+      }
+      const binding = tab.persistence.bindText(text, show)
+      editor.text = binding.text
+      const at = random.below(editor.text.length + 1)
+      const word = random.of(WORDS)
+      editor.text = editor.text.slice(0, at) + word + editor.text.slice(at)
+      binding.type(editor.text, at + word.length)
+      expect(editor.text).toBe(binding.text)
+      tab.set(text, 'past the editor')
+      binding.release()
+      return `typed ${JSON.stringify(word)} in ${text}`
+    }
+    case 3: {
+      const key = random.of(Object.keys(tab.answers()))
+      if (key !== undefined) tab.answerStore.removeAnswer(key)
+      return `removed ${key}`
+    }
+    case 4:
+      taskStore.toggleCompleteForTaskId(random.of(taskStore.rootTaskIds[form]))
+      return 'completed'
+    case 5: {
+      const group = random.of(tab.groups())
+      const parent = random.of(taskStore.getInstancesForTask(group.parentId!))
+      if (parent === undefined) return 'no parent'
+      void tab.addRow(group.id, parent.id).catch(() => null)
+      return `asked for a row in ${group.id} of ${parent.id}`
+    }
+    default: {
+      const rows = tab.groups().flatMap((group) => taskStore.getInstancesForTask(group.id))
+        .filter((row) => taskStore.getInstanceIdsForTask(row.taskId, row.parentInstanceId!).length > 1)
+      if (rows.length === 0) return 'no row'
+      const row = random.of(rows)
+      tab.removeRow(row.id)
+      return `removed row ${row.id}`
+    }
+  }
+}
+
+function interfere(server: DocumentServer, tabs: DocumentTab[], random: Random): string {
+  const { id } = random.of(tabs)
+  switch (random.below(8)) {
+    case 0:
+      server.tab(id).isOnline = !server.tab(id).isOnline
+      if (server.tab(id).isOnline) window.dispatchEvent(new Event('online'))
+      return `${id} online: ${server.tab(id).isOnline}`
+    case 1:
+      if (server.live(id).state.value === 'connected') server.disconnect(id)
+      else server.connect(id)
+      return `${id} ${server.live(id).state.value}`
+    case 2:
+      server.holdsBack = !server.holdsBack
+      while (!server.holdsBack && server.carry());
+      return `holds back: ${server.holdsBack}`
+    case 3:
+      if (server.holdsBack) return 'nothing'
+      server.rebuild()
+      return 'built anew'
+    case 4: {
+      const key = server.state.metadata.urn.includes('iama') ? '1.1.1' : '3.1[0]/3.1.1'
+      server.answer(key, `saved at revision ${server.revision}`, !key.includes('['))
+      return `the ordinary way: ${key}`
+    }
+    default:
+      for (let count = random.below(6); count > 0; count--) server.carry()
+      return 'carried'
+  }
+}
+
+/**
+ * Whether an answer stands in a row that went because of the row around it. The
+ * server leaves it there, and a form then shows it in the first row that it has.
+ */
+function hasAnswerInGoneRow({ doc, state }: DocumentServer): boolean {
+  const rows = new Rows(doc, questionnaireFor(state.metadata.urn)!)
+  const addresses = Object.entries(stateFromDoc(doc).answers).flatMap(([key, held]) =>
+    Array.isArray(held)
+      ? held.flatMap(({ _index, ...answers }) => Object.keys(answers).map((child) => answerAddress(child, { group: key, index: _index })))
+      : [key])
+  return addresses.map(rowOf).some((row) => row !== null && !rows.takesAnswers(row.group, row.index))
+}
+
+let server: DocumentServer
+beforeEach(() => {
+  stopTheClock()
+  sessionStorage.clear()
+})
+afterEach(() => {
+  closeTabs()
+  vi.restoreAllMocks()
+  vi.useRealTimers()
+})
+
+const FORMS = [
+  {
+    form: FormType.IAMA,
+    seeds: [1, 2, 3, 4],
+    state: iamaState({
+      '1.1.1': answer('Al ingevuld'),
+      '1.actiepunten.tekst': [{ _index: 0 }, { _index: 2 }],
+      '1.actiepunten.tekst[2]': answer('Een actie'),
+    }),
+  },
+  {
+    form: FormType.DPIA,
+    seeds: [5, 6],
+    state: dpiaState({
+      '0': answer('Al ingevuld'),
+      '3.1': [{ _index: 0, '3.1.1': answer('A') }, { _index: 1, '3.1.1': answer('B') }],
+      '6.1.1': [{ _index: 0, '6.1.1.1': answer('x') }, { _index: 1, '6.1.1.1': answer('y'), '6.1': 0 }],
+    }),
+  },
+]
+
+describe.each(FORMS)('two people in a $form', { timeout: 60_000 }, ({ form, state, seeds }) => {
+  it.each(seeds)('end with the same answers (%i)', async (seed) => {
+    const random = randomFrom(seed)
+    server = new DocumentServer(state)
+    network.server = server
+    const tabs = [
+      await openTab(server, 'a1:sam', form, () => pass(5)),
+      await openTab(server, 'a1:noor', form, () => pass(5)),
+    ]
+    if (seed % 2 === 0) tabs.forEach(({ id }) => server.connect(id))
+    const steps: string[] = []
+    const check = (tab: DocumentTab) => expect(tab.shown(), [tab.id, ...steps].join('\n')).toEqual(tab.loaded())
+
+    for (let step = 0; step < 60; step++) {
+      const tab = random.of(tabs)
+      steps.push(random.chance(0.3) ? interfere(server, tabs, random) : `${tab.id}: ${await act(tab, random)}`)
+      await pass(random.of([0, 1, 120, 800, 3_000]))
+      tabs.forEach(check)
+    }
+
+    // Nothing is left on its way, and everybody asks for what the other did last.
+    const settle = async () => {
+      for (let round = 0; round < 3; round++) {
+        tabs.forEach((tab) => tab.persistence.sync.retrySaveNow())
+        await pass(20_000)
+      }
+    }
+    server.holdsBack = false
+    while (server.carry());
+    tabs.forEach(({ id }) => { server.tab(id).isOnline = true })
+    window.dispatchEvent(new Event('online'))
+    await settle()
+
+    // How the client puts an update together is not up to the form, and then it writes the work again.
+    expect(server.refusals.filter((refusal) => /^update-refused: (?!items)/.test(refusal))).toEqual([])
+    for (const tab of tabs) {
+      check(tab)
+      expect(tab.persistence.status.value).toMatchObject({ saved: true, stopped: null })
+      expect(stateFromDoc(tab.doc()).answers).toEqual(stateFromDoc(server.doc).answers)
+      expect(tab.persistence.unplaced.value.map(({ reason }) => reason).filter((reason) => !['gone', 'changed'].includes(reason))).toEqual([])
+    }
+    // An export names a version when that holds what the form shows.
+    vi.spyOn(assessments, 'closeVersion').mockImplementation(async (_id, content) => {
+      const stateMatches = versionHash(content) === server.hash
+      return { version: stateMatches ? 1 : null, contentHash: server.hash, currentVersion: server.revision, stateMatches }
+    })
+    for (const tab of tabs) {
+      for (const { id } of tab.persistence.unplaced.value) tab.persistence.dismiss(id)
+      const exported = tab.persistence.sync.versionForExport(new AbortController().signal, () => {})
+      await pass(5_000)
+      const found = await exported
+      const hasNoVersion = 'reason' in found && found.reason === 'none' && hasAnswerInGoneRow(server)
+      if (!hasNoVersion) expect(found).toEqual({ stamp: { version: 1, versionHash: server.hash } })
+    }
+    await settle()
+    for (const tab of tabs) {
+      check(tab)
+      if (hasAnswerInGoneRow(server)) continue
+      expect(tab.contentOfStores()).toEqual(tab.contentOfDocument())
+      expect(versionHash(tab.state())).toBe(server.hash)
+    }
+  })
+})

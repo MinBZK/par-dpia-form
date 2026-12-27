@@ -22,6 +22,7 @@ vi.mock('keycloak-js', () => ({
 vi.mock('../../src/config', () => ({ getConfig: () => ({}) }))
 
 const QUESTION = '1.1.1'
+const OTHER = '1.1.2'
 const MINE = 'a1:sam'
 
 let server: DocumentServer
@@ -430,5 +431,30 @@ describe('a page that comes and goes', () => {
     await pass(10)
     expect(rawText(server.doc, QUESTION)).toBe('Hallo')
     expect(kept()).toBeNull()
+  })
+
+  it.each([{ isClosed: true }, { isClosed: false }])('forgets what another way to save took over, and not what has no place (closed: $isClosed)', async ({ isClosed }) => {
+    const first = await open()
+    server.problem = { status: 'refused', problem: 'forbidden' }
+    setText(first.client.doc, QUESTION, 'Hallo')
+    await pass(10)
+    first.close()
+    server.problem = null
+
+    const session = await open()
+    server.tab(MINE).isOnline = false
+    setText(session.client.doc, OTHER, 'Van mij')
+    if (isClosed) session.close()
+    expect(session.client.unsentWork()).toMatchObject([{ address: OTHER }])
+    session.discard()
+    expect(session.client.unsentWork()).toEqual([])
+    session.close()
+    server.tab(MINE).isOnline = true
+
+    const next = await open()
+    await pass(60_000)
+    expect(next.client.doc.getMap('answers').has(OTHER)).toBe(false)
+    expect(next.unplaced.value).toMatchObject([{ entry: { address: QUESTION } }])
+    expect(server.doc.getMap('answers').has(OTHER)).toBe(false)
   })
 })

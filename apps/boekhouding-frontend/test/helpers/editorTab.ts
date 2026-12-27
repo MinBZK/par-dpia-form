@@ -25,6 +25,7 @@ const stateOf = (definition: { urn: string; version: string }) => (answers: Stat
 })
 export const dpiaState = stateOf(dpia)
 export const iamaState = stateOf(iama)
+export const preScanState = stateOf(preScan)
 
 // An editor that stays open keeps its clocks, and a save of it would land on
 // the server of the next test.

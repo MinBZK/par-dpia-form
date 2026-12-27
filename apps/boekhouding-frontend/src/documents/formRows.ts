@@ -44,6 +44,12 @@ export function groupAround(tasks: Record<string, FlatTask>, { parentId }: FlatT
   return parent?.repeatable ? parent : undefined
 }
 
+/** The repeatable question that decides which rows this one has: one for each of its own, under the same number. */
+export function groupFollowed(tasks: Record<string, FlatTask>, { dependencies }: FlatTask): FlatTask | undefined {
+  const source = tasks[dependencies?.find(({ type }) => type === 'instance_mapping')?.source?.id ?? '']
+  return source?.repeatable ? source : source && groupAround(tasks, source)
+}
+
 /**
  * Tells which rows a form shows for a state, by loading that state the way a
  * form does, in stores of its own. So both always agree.
