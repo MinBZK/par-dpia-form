@@ -237,6 +237,18 @@ Wat daaruit volgt:
   Hetzelfde adres is een los antwoord in een state die uit de edits is
   herbouwd, en een marker zou van zijn sleutel een groep maken.
 
+### Een rij in een andere rij
+
+Een groep kan in een andere groep staan, zoals `6.1.1` in `6.1` van de DPIA.
+`addInstance(doc, groep, index, { group, index })` zet de marker, en in de rij
+het nummer van de rij waar ze in staat: `{ "r": 0 }` op `6.1.1[4]/6.1` voor rij 4
+van `6.1.1` in rij 0 van `6.1`. Zo staat het ook in de JSON-state. Hebben de twee
+hetzelfde nummer, dan staat er niets, want dat betekent hetzelfde.
+
+Bestaat de rij al, dan verhuist ze naar de rij die genoemd is. Wordt er geen
+genoemd, dan blijft ze staan waar ze staat. Het pakket kent de vragenlijst niet:
+welke groep om een andere heen staat, zegt de aanroeper.
+
 ## Tekst of waarde
 
 De aanroeper zegt met `isText(taakId)` of een antwoord open tekst is. De
@@ -731,7 +743,7 @@ setValue(doc, adres, waarde): boolean                      // zet ook de marker 
 setText(doc, adres, tekst): boolean                        // idem
 typeInText(doc, adres, waarde, cursor): boolean            // idem, wat een invoerveld toont na een bewerking
 removeAnswer(doc, adres): boolean
-addInstance(doc, groep, index): boolean
+addInstance(doc, groep, index, { group, index }?): boolean  // met de rij waar ze in staat
 removeInstance(doc, groep, index): boolean
 setCompleted(doc, taakId, voltooid): boolean
 

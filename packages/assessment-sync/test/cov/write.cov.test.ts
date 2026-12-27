@@ -3,6 +3,7 @@ import * as Y from 'yjs'
 import { orphansOf } from '../../src/check.js'
 import { InvalidAddressError, InvalidStateError } from '../../src/errors.js'
 import { answerText, readAnswer, rootsOf } from '../../src/layout.js'
+import { applyStateToDoc, docFromState } from '../../src/translate.js'
 import {
   addInstance,
   editText,
@@ -15,6 +16,7 @@ import {
   typeInText,
 } from '../../src/write.js'
 import { reloaded } from '../helpers/replicas.js'
+import { answer, isText, stateOf } from '../helpers/states.js'
 
 const transactions = (doc: Y.Doc): { count: number } => {
   const seen = { count: 0 }
@@ -392,6 +394,69 @@ describe('addInstance and removeInstance', () => {
   it('refuse a bad group or index', () => {
     expect(() => addInstance(new Y.Doc(), 'x', 0)).toThrow(InvalidAddressError)
     expect(() => removeInstance(new Y.Doc(), '2.1', -1)).toThrow(InvalidAddressError)
+  })
+})
+
+describe('a row in another row', () => {
+  const LINK = '6.1.1[3]/6.1'
+  const linkOf = (doc: Y.Doc): unknown => readAnswer(reloaded(doc), LINK)
+
+  it('names the number of the row around it, in one go with its marker', () => {
+    const doc = new Y.Doc()
+    const seen = transactions(doc)
+    expect(addInstance(doc, '6.1.1', 3, { group: '6.1', index: 1 })).toBe(true)
+    expect(addInstance(doc, '6.1.1', 3, { group: '6.1', index: 1 })).toBe(false)
+    expect(seen.count).toBe(1)
+    expect(linkOf(doc)).toEqual({ kind: 'raw', raw: 1 })
+  })
+
+  it('goes to another one when it is there already, and stays where it is when none is named', () => {
+    const doc = new Y.Doc()
+    addInstance(doc, '6.1.1', 3, { group: '6.1', index: 1 })
+    expect(addInstance(doc, '6.1.1', 3)).toBe(false)
+    expect(linkOf(doc)).toEqual({ kind: 'raw', raw: 1 })
+    expect(addInstance(doc, '6.1.1', 3, { group: '6.1', index: 0 })).toBe(true)
+    expect(linkOf(doc)).toEqual({ kind: 'raw', raw: 0 })
+  })
+
+  it('names nothing when the two have the same number', () => {
+    const doc = new Y.Doc()
+    addInstance(doc, '6.1.1', 3, { group: '6.1', index: 1 })
+    expect(addInstance(doc, '6.1.1', 3, { group: '6.1', index: 3 })).toBe(true)
+    expect(addInstance(doc, '6.1.1', 3, { group: '6.1', index: 3 })).toBe(false)
+    expect(linkOf(doc)).toBeUndefined()
+    setValue(doc, LINK, 'een antwoord')
+    expect(addInstance(doc, '6.1.1', 3, { group: '6.1', index: 3 })).toBe(false)
+    expect(linkOf(doc)).toEqual({ kind: 'value', value: 'een antwoord' })
+  })
+
+  it('is what a document made of a state with that row holds', () => {
+    const state = stateOf({
+      '6.1': [{ _index: 0 }, { _index: 1 }],
+      '6.1.1': [
+        { _index: 0, '6.1.1.1': answer('a') },
+        { _index: 3, '6.1': 1, '6.1.1.1': answer('b') },
+      ],
+    })
+    const doc = docFromState(stateOf({}), { isText })
+    addInstance(doc, '6.1', 0)
+    addInstance(doc, '6.1', 1)
+    addInstance(doc, '6.1.1', 0, { group: '6.1', index: 0 })
+    addInstance(doc, '6.1.1', 3, { group: '6.1', index: 1 })
+    setValue(doc, '6.1.1[0]/6.1.1.1', 'a')
+    setValue(doc, '6.1.1[3]/6.1.1.1', 'b')
+    expect(applyStateToDoc(doc, state, { isText })).toBe(0)
+  })
+
+  it('is not added when the row around it cannot be there', () => {
+    const doc = new Y.Doc()
+    for (const around of [
+      { group: 'x', index: 0 },
+      { group: '6.1', index: -1 },
+    ]) {
+      expect(() => addInstance(doc, '6.1.1', 3, around)).toThrow(InvalidAddressError)
+    }
+    expect(rootsOf(doc).instances.size).toBe(0)
   })
 })
 
