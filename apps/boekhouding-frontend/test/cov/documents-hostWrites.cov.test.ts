@@ -171,7 +171,8 @@ describe('a row that somebody asks for', () => {
       await pass(0)
     }
     const inner = tab.addRow('6.1.1', `6.1[${index}]`)
-    expect(tab.persistence.unsentWork().map(({ kind }) => kind)).toContain('row')
+    expect(tab.doc().getMap('instances').has(`3.1[${index}]`)).toBe(true)
+    expect(tab.persistence.saveStatus.value.state).toBe('saving')
     await pass(1_000)
     expect(asked('row')).toBe(1)
     server.holdsBack = false

@@ -293,18 +293,6 @@ describe('what the form is told', () => {
     expect(again.answers()).toEqual({})
   })
 
-  it('hands over what is not stored to another way to save', async () => {
-    serve(iamaState())
-    const { persistence, set } = await openTab(IAMA)
-    server.tab(MINE).isOnline = false
-    set('1.1.1', 'x')
-    await pass(1)
-    persistence.close()
-    expect(persistence.unsentWork()).toMatchObject([{ address: '1.1.1' }])
-    persistence.discard()
-    expect(sessionStorage).toHaveLength(0)
-  })
-
   it('fills the stores the way the form does', async () => {
     serve(iamaState())
     const { persistence, answers } = await openTab(IAMA)

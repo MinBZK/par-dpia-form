@@ -7,9 +7,8 @@ import { mount as mountUntracked, flushPromises, DOMWrapper, type VueWrapper } f
 import { keepCommentDraft, takeCommentDraft } from '../../src/commentDrafts'
 
 const routerPush = vi.fn()
-const routerGo = vi.fn()
 vi.mock('vue-router', () => ({
-  useRouter: () => ({ push: routerPush, go: routerGo }),
+  useRouter: () => ({ push: routerPush }),
 }))
 
 const backLinkSet = vi.fn()
@@ -282,6 +281,9 @@ vi.mock('../../src/ApiPersistence', () => ({
   createApiPersistence,
 }))
 
+const { reloadPage } = vi.hoisted(() => ({ reloadPage: vi.fn() }))
+vi.mock('../../src/leavingPage', async (original) => ({ ...(await original<object>()), reloadPage }))
+
 const { openDocument } = vi.hoisted(() => ({ openDocument: vi.fn() }))
 vi.mock('../../src/documents', () => ({ openDocument }))
 
@@ -435,6 +437,7 @@ beforeEach(async () => {
   livePresence.connect.mockResolvedValue(undefined)
 
   openDocument.mockReset()
+  reloadPage.mockReset()
   assessmentsApi.get.mockResolvedValue(makeAssessment())
   assessmentsApi.rename.mockResolvedValue(makeAssessment({ name: 'DPIA: Nieuw' }))
   assessmentsApi.delete.mockResolvedValue(undefined)
@@ -2542,10 +2545,12 @@ describe('AssessmentEditor - saving in the document that everybody writes in', (
     hasUnsavedChanges: ref(false),
   }
   const toCheck = ref<ReadonlySet<string>>(new Set())
+  const status = ref({ saved: true, failures: 0, kept: true, stopped: null as string | null })
   const persistence = {
     isUnfit: ref(false),
     conflictState: { active: false, fields: [], resolve: vi.fn() },
     sync: docSync,
+    status,
     toCheck,
     checked: vi.fn(),
     saveAppState: vi.fn(),
@@ -2560,6 +2565,7 @@ describe('AssessmentEditor - saving in the document that everybody writes in', (
 
   beforeEach(() => {
     persistence.isUnfit.value = false
+    status.value = { saved: true, failures: 0, kept: true, stopped: null }
     openDocument.mockResolvedValue({ persistence })
     docSync.handleRemoteChange.mockResolvedValue(
       { backgroundMerged: 0, activeSectionChanges: [], backgroundSectionLabels: [], activeSectionFieldLabels: [], changeId: 0 })
@@ -2573,9 +2579,15 @@ describe('AssessmentEditor - saving in the document that everybody writes in', (
     expect(wrapper.findComponent({ name: 'Form' }).exists()).toBe(false)
     expect(wrapper.get('h1').text()).toBe('De antwoorden zijn vervangen')
     expect(document.activeElement).toBe(wrapper.get('h1').element)
+    expect(wrapper.text()).toContain('Wat je nog niet had opgeslagen, blijft bewaard.')
     expect(collaborationStore.stopPolling).toHaveBeenCalled()
     await wrapper.get('nldd-button[text="Opnieuw laden"]').trigger('click')
-    expect(routerGo).toHaveBeenCalledWith(0)
+    expect(reloadPage).toHaveBeenLastCalledWith(true)
+    status.value = { ...status.value, kept: false }
+    await nextTick()
+    expect(wrapper.text()).not.toContain('blijft bewaard')
+    await wrapper.get('nldd-button[text="Opnieuw laden"]').trigger('click')
+    expect(reloadPage).toHaveBeenLastCalledWith(false)
     wrapper.unmount()
   })
 
@@ -2598,17 +2610,104 @@ describe('AssessmentEditor - saving in the document that everybody writes in', (
   })
 
   it.each(['viewer', 'commenter'])('leaves a %s the ordinary way', async (role) => {
+    openDocument.mockResolvedValue(null)
     assessmentsApi.get.mockResolvedValue(makeAssessment({ role }))
     const wrapper = await mountEditor()
-    expect(openDocument).not.toHaveBeenCalled()
+    expect(asked().mayWrite()).toBe(false)
     expect(form(wrapper).hostWrites).toBeNull()
   })
 
-  it.each([[null], [{ reason: 'no-answer' }]])('saves the ordinary way without it: %j', async (outcome) => {
-    openDocument.mockResolvedValue(outcome)
+  it('saves the ordinary way without it', async () => {
+    openDocument.mockResolvedValue(null)
     const wrapper = await mountEditor()
-    expect(form(wrapper).persistence.saveAppState).toBe(createApiPersistence.mock.results[0].value.saveAppState)
+    const ordinary = createApiPersistence.mock.results[0].value
+    expect(form(wrapper).persistence.saveAppState).toBe(ordinary.saveAppState)
     expect(form(wrapper).hostWrites).toBeNull()
+    form(wrapper).persistence.snapshotBaseline()
+    expect(ordinary.snapshotBaseline).toHaveBeenCalledOnce()
+  })
+
+  describe('and there is no document', () => {
+    const NOT_TOGETHER = 'Samen in hetzelfde antwoord typen kan nu niet in dit assessment. Je antwoorden worden wel opgeslagen.'
+    const without = async (reason: string | null) => {
+      const handOver = vi.fn()
+      openDocument.mockResolvedValue({ persistence: null, reason, handOver })
+      return { wrapper: await mountEditor(), handOver }
+    }
+
+    it('gives the ordinary save what this tab still had, before that looks for it', async () => {
+      const { wrapper, handOver } = await without('no-answer')
+      const ordinary = createApiPersistence.mock.results[0].value
+      expect(handOver).not.toHaveBeenCalled()
+      form(wrapper).persistence.snapshotBaseline()
+      expect(handOver).toHaveBeenCalledBefore(ordinary.snapshotBaseline)
+    })
+
+    it.each(['no-answer', 'document-unavailable', 'unreadable'])('says so: %s', async (reason) => {
+      const { wrapper } = await without(reason)
+      expect(inBody('nldd-notification').attributes()).toMatchObject({ text: NOT_TOGETHER, variant: 'accent' })
+      wrapper.unmount()
+    })
+
+    it.each([null, 'forbidden', 'session'])('says nothing where something else does: %s', async (reason) => {
+      await without(reason)
+      expect(document.body.textContent + document.body.innerHTML).not.toContain('Samen in hetzelfde antwoord')
+    })
+
+    it('offers to load the page again for a newer version', async () => {
+      const { wrapper } = await without('reload')
+      expect(inBody('nldd-notification').attributes('text'))
+        .toBe('Er is een nieuwe versie van Invulhulpen. Laad de pagina opnieuw, je tekst blijft bewaard.')
+      wrapper.unmount()
+    })
+  })
+
+  describe('and it stops', () => {
+    const message = () => inBody('nldd-notification').attributes('text')
+
+    it.each([
+      ['reload', 'Er is een nieuwe versie van Invulhulpen. Laad de pagina opnieuw, je tekst blijft bewaard.'],
+      ['document-unavailable', 'Opslaan lukt nu niet. Laad de pagina opnieuw, je tekst blijft bewaard.'],
+    ])('offers to load the page again: %s', async (stopped, text) => {
+      const wrapper = await mountEditor()
+      status.value = { ...status.value, saved: false, stopped }
+      docSync.saveFailing.value = true
+      await nextTick()
+      expect(message()).toBe(text)
+      inBody('nldd-notification nldd-button').trigger('click')
+      expect(reloadPage).toHaveBeenCalledExactlyOnceWith(true)
+      docSync.saveFailing.value = false
+      wrapper.unmount()
+    })
+
+    it('asks to copy first when the browser keeps nothing', async () => {
+      const wrapper = await mountEditor()
+      status.value = { ...status.value, kept: false, stopped: 'reload' }
+      await nextTick()
+      expect(message()).toBe('Er is een nieuwe versie van Invulhulpen. Je browser heeft geen ruimte om je tekst te bewaren. '
+        + 'Kopieer eerst wat je wilt bewaren en laad daarna de pagina opnieuw.')
+      inBody('nldd-notification nldd-button').trigger('click')
+      expect(reloadPage).toHaveBeenCalledExactlyOnceWith(false)
+      wrapper.unmount()
+    })
+
+    it('leaves it to the login and to the rights of this person otherwise', async () => {
+      await mountEditor()
+      status.value = { ...status.value, stopped: 'session' }
+      await nextTick()
+      expect(document.body.querySelector('nldd-notification')).toBeNull()
+    })
+  })
+
+  it('says without a connection that the tab has to stay open when the browser keeps nothing', async () => {
+    const wrapper = await mountEditor()
+    docSync.saveFailing.value = true
+    status.value = { ...status.value, kept: false }
+    await nextTick()
+    expect(inBody('nldd-notification').attributes('text')).toBe('Geen verbinding met de server. Opslaan lukt even niet, '
+      + 'we proberen het opnieuw. Je browser heeft geen ruimte om je tekst te bewaren. Sluit dit tabblad niet.')
+    docSync.saveFailing.value = false
+    wrapper.unmount()
   })
 
   it('lets go of it when the page is gone by the time it is there', async () => {

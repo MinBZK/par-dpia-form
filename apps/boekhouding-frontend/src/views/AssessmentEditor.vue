@@ -63,7 +63,7 @@ import { useAssessmentAccess } from '../composables/useAssessmentAccess'
 import { useOtherAnswers } from '../composables/useOtherAnswers'
 import { useAnswersToCheck } from '../composables/useAnswersToCheck'
 import { clearCommentDrafts } from '../commentDrafts'
-import { holdPage } from '../leavingPage'
+import { holdPage, reloadPage } from '../leavingPage'
 import { useLivePresence } from '../live/useLivePresence'
 import { summarizeNames } from '../live/presence'
 import { useLiveRefresh } from '../live/useLiveRefresh'
@@ -283,7 +283,16 @@ const sharedDocument = shallowRef<DocPersistence>()
 const saving = computed(() => sharedDocument.value ?? ordinarySave)
 const sync = computed(() => saving.value.sync)
 const conflictState = computed(() => saving.value.conflictState)
-const formPersistence = computed(() => ({ ...saving.value, prepareExport }))
+/** Gives the ordinary save what an earlier page of this tab did not get into the document. */
+let handOver: (() => void) | undefined
+const formPersistence = computed(() => ({
+  ...saving.value,
+  prepareExport,
+  snapshotBaseline() {
+    handOver?.()
+    saving.value.snapshotBaseline!()
+  },
+}))
 
 const { mayWrite, closed, refused: onForbidden } = useAssessmentAccess({
   assessmentId: props.assessmentId,
@@ -347,10 +356,35 @@ async function openSharedDocument(loaded: AssessmentInstance, form: FormType) {
     mayWrite: () => mayWrite.value,
     onForbidden,
   })
-  if (!opened?.persistence) return
-  if (unmounted) opened.persistence.close()
-  else sharedDocument.value = opened.persistence
+  if (!opened) return
+  if (opened.persistence === null) {
+    handOver = opened.handOver
+    if (opened.reason === 'reload') offerReload(NEW_VERSION, true)
+    else if (opened.reason && !['forbidden', 'session'].includes(opened.reason)) showSyncToast(NOT_TOGETHER, undefined, { staysUp: true })
+  } else if (unmounted) {
+    opened.persistence.close()
+  } else {
+    sharedDocument.value = opened.persistence
+  }
 }
+
+const NEW_VERSION = 'Er is een nieuwe versie van Invulhulpen.'
+const NOT_TOGETHER = 'Samen in hetzelfde antwoord typen kan nu niet in dit assessment. Je antwoorden worden wel opgeslagen.'
+const NO_ROOM = 'Je browser heeft geen ruimte om je tekst te bewaren.'
+
+function offerReload(why: string, isKept: boolean) {
+  const what = isKept
+    ? 'Laad de pagina opnieuw, je tekst blijft bewaard.'
+    : `${NO_ROOM} Kopieer eerst wat je wilt bewaren en laad daarna de pagina opnieuw.`
+  showSyncToast(`${why} ${what}`, () => reloadPage(isKept), { actionLabel: 'Opnieuw laden', kind: 'failure' })
+}
+
+/** The document does not take anything any more, and a new page finds another way. */
+const documentStop = computed(() => {
+  const stopped = sharedDocument.value?.status.value.stopped
+  return stopped === 'reload' || stopped === 'document-unavailable' ? stopped : null
+})
+const keepsText = computed(() => sharedDocument.value?.status.value.kept !== false)
 
 // An export names the version it was made from. Finding that version saves,
 // closes and may fetch, and an export must not wait on a server that is slow
@@ -587,7 +621,7 @@ onMounted(async () => {
     // Load comments and sync state
     await Promise.all([
       collaborationStore.load(props.assessmentId),
-      canEdit.value && openSharedDocument(assessment.value, namespace),
+      openSharedDocument(assessment.value, namespace),
     ])
     if (unmounted) return
     // Now that knownVersion is populated, it's safe to enable the remote-change watcher
@@ -610,11 +644,15 @@ watch(
     () => sync.value.saveFailing.value,
     () => collaborationStore.syncFailing,
     () => collaborationStore.commentActionError,
+    documentStop,
+    keepsText,
   ],
-  ([saveFailing, syncFailing, commentActionError]) => {
-    if (saveFailing) {
+  ([saveFailing, syncFailing, commentActionError, stopped, isKept]) => {
+    if (stopped) {
+      offerReload(stopped === 'reload' ? NEW_VERSION : 'Opslaan lukt nu niet.', isKept)
+    } else if (saveFailing) {
       showSyncToast(
-        'Geen verbinding met de server. Opslaan lukt even niet, we proberen het opnieuw.',
+        `Geen verbinding met de server. Opslaan lukt even niet, we proberen het opnieuw.${isKept ? '' : ` ${NO_ROOM} Sluit dit tabblad niet.`}`,
         () => { sync.value.retrySaveNow() },
         { actionLabel: 'Opnieuw proberen', kind: 'failure' },
       )
@@ -767,8 +805,11 @@ const confirmDelete = async () => {
 
   <nldd-simple-section v-else-if="isReplaced">
     <h1 ref="replacedHeading" tabindex="-1">De antwoorden zijn vervangen</h1>
-    <p>De antwoorden in dit assessment zijn vervangen, bijvoorbeeld door een eerdere versie. Laad de pagina opnieuw om ze te zien.</p>
-    <nldd-button appearance="primary" text="Opnieuw laden" @click="router.go(0)"></nldd-button>
+    <p>
+      De antwoorden in dit assessment zijn vervangen, bijvoorbeeld door een eerdere versie. Laad de pagina opnieuw om ze te zien.
+      <template v-if="keepsText">Wat je nog niet had opgeslagen, blijft bewaard.</template>
+    </p>
+    <nldd-button appearance="primary" text="Opnieuw laden" @click="reloadPage(keepsText)"></nldd-button>
   </nldd-simple-section>
 
   <template v-else-if="assessment">

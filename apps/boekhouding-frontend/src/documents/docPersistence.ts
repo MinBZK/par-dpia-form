@@ -14,16 +14,18 @@ import {
 import type { ConflictState, createApiPersistence } from '../ApiPersistence'
 import { useEditorStores } from '../editorStores'
 import { EXPORT_ROUNDS, findVersion, type ExportVersion } from '../exportVersion'
-import { UI_STORAGE_PREFIX } from '../storageKeys'
+import { PENDING_STORAGE_PREFIX, UI_STORAGE_PREFIX } from '../storageKeys'
 import { createChecks } from './checks'
 import { createDescriber, WHY, type LeftOut } from './describeLeft'
 import type { MissingRow } from './formRows'
 import { createFormSync } from './formSync'
+import { editsForOrdinarySave } from './handOver'
 import { createHostWrites } from './hostWrites'
 import { registerForm } from './inUse'
 import { useLeftAnswers } from './leftAnswers'
 import type { DocumentConnection } from './road'
 import { createDocumentSession } from './session'
+import { createStorage } from './storage'
 
 export interface DocumentOptions {
   assessmentId: string
@@ -125,7 +127,7 @@ export function createDocPersistence({ assessmentId, userId, form, live, loaded,
           return
         }
         moveToList(items)
-        if (items.some(({ reason }) => reason === 'forbidden')) onForbidden()
+        if (!session.isOver && items.some(({ reason }) => reason === 'forbidden')) onForbidden()
       },
       forbidden: onForbidden,
       heard: () => formSync.heard(),
@@ -264,6 +266,32 @@ export function createDocPersistence({ assessmentId, userId, form, live, loaded,
     if (isDeleted) list.explain(assessmentId, WHY.forbidden, WHY.deleted)
   }
 
+  /**
+   * There is a form, and it saves the ordinary way. What this tab did not get
+   * into the document goes to that save, which looks for it next, or on the
+   * list. Call it after `close`, once the form has its answers.
+   */
+  function handOver(): void {
+    hasQuestions = true
+    const work = client.unsentWork()
+    moveToList(waiting)
+    session.discard()
+    // The list of the document is in there too, and has moved.
+    createStorage(userId, assessmentId).clear()
+    if (!mayWrite()) {
+      leaveOut(work, 'forbidden')
+      return
+    }
+    const { edits, left } = editsForOrdinarySave(work, form)
+    left.forEach(({ entry, reason }) => leaveOut([entry], reason))
+    if (edits.length === 0) return
+    try {
+      sessionStorage.setItem(PENDING_STORAGE_PREFIX + assessmentId, JSON.stringify({ userId, entries: edits.map((edit) => [edit.key, edit]) }))
+    } catch {
+      leaveOut(work.filter((entry) => !left.some((item) => item.entry === entry)), 'unsent')
+    }
+  }
+
   /** The person has access after all, or again. */
   function reopen(): void {
     if (status.value.stopped === 'forbidden') client.open()
@@ -378,6 +406,7 @@ export function createDocPersistence({ assessmentId, userId, form, live, loaded,
     open,
     reopen,
     giveUp,
+    handOver,
     close,
     /** The document of this moment. Read it here each time: it can be replaced. */
     get doc() { return client.doc },
@@ -386,9 +415,6 @@ export function createDocPersistence({ assessmentId, userId, form, live, loaded,
     toCheck: checks.toCheck,
     checked: checks.checked,
     hostWrites: host.hostWrites as HostWrites,
-    /** What is not stored, for the ordinary save to take over. `discard` it after that. */
-    unsentWork: () => client.unsentWork(),
-    discard: session.discard,
   }
 }
 
