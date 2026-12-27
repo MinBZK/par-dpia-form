@@ -170,12 +170,15 @@ describe('an assessment above the limit', () => {
     expect(await sizeOfDocument()).toBeLessThan(2_000)
   })
 
-  it('gets no new row', async () => {
+  it('gets no new row, and no question filled in', async () => {
     const page = await pageAt(LIMIT)
     const ask = () => call(app, sam, assessmentId, 'rows', { ...positionOf(page), requestId: randomUUID(), group: '2.1' })
     expect((await ask()).json()).toMatchObject(TOO_LARGE)
+    const fill = () => call(app, sam, assessmentId, '_fill', { ...positionOf(page), address: '18', value: 'Een zin' })
+    expect((await fill()).json()).toMatchObject(TOO_LARGE)
     expect((await write(page, doc => answerText(doc, '4').delete(0, 1_000))).statusCode).toBe(200)
     expect((await ask()).json()).toMatchObject({ index: 1 })
+    expect((await fill()).json()).toMatchObject({ filled: true })
   })
 
   it('takes a shorter answer, and one that has nothing new', async () => {

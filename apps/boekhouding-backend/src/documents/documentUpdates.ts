@@ -3,7 +3,15 @@
 import { and, eq } from 'drizzle-orm'
 import type { FastifyBaseLogger } from 'fastify'
 import * as Y from 'yjs'
-import { answerAddress, MAX_INDEX_DIGITS, stateFromDoc, type AssessmentState } from '@overheid-assessment/sync'
+import {
+  answerAddress,
+  MAX_INDEX_DIGITS,
+  parseAnswerAddress,
+  setText,
+  setValue,
+  stateFromDoc,
+  type AssessmentState,
+} from '@overheid-assessment/sync'
 import { db } from '../db/connection.js'
 import { assessmentDocumentRows } from '../db/schema.js'
 import { findEditors } from '../middleware/assessmentAccess.js'
@@ -20,7 +28,7 @@ import { highestIssued, issuedAmong } from './issuedRows.js'
 import { questionnaireFor, type Questionnaire } from './questions.js'
 import { DocumentRefusal, type RefusalReason } from './refusals.js'
 import { highestOf } from './rows.js'
-import { WorkingDocument } from './workingDocument.js'
+import { rowOf, WorkingDocument } from './workingDocument.js'
 
 export interface WrittenDocument<Result> extends Position {
   /** The revision of the assessment that this is the content of. */
@@ -254,5 +262,50 @@ export async function addRow(
     await tx.insert(assessmentDocumentRows).values({ assessmentInstanceId: assessmentId, requestId, rowIndex })
     await record(userId)
     return { index: rowIndex, dropped }
+  })
+}
+
+export interface FillRequest {
+  /** The address of an answer in the document. */
+  address: string
+  value: string
+}
+
+export interface FilledAnswer {
+  /** Whether the answer is this value now. That is so for a repeated request too, and not when the row is gone. */
+  filled: boolean
+  /** The answer that had the place of the row of this one, and is no longer there. */
+  dropped: string[]
+}
+
+/**
+ * Answers a question that never had an answer. One that somebody emptied has
+ * one, and stays empty. Throws a DocumentRefusal.
+ */
+export async function fillAnswer(
+  assessmentId: string,
+  lineage: string,
+  { userId, address, value }: FillRequest & { userId: string },
+  log: FastifyBaseLogger,
+): Promise<WrittenDocument<FilledAnswer>> {
+  return writeInDocument(assessmentId, lineage, log, async ({ tx, document, questions, record }) => {
+    await requireEditor(tx, assessmentId, userId)
+    const kind = parseAnswerAddress(address) === null ? undefined : questions.kindAt(address)
+    if (kind === undefined) throw new DocumentRefusal('update-refused', 'question')
+    document.checkValue(value)
+
+    const held = document.answerAt(address)
+    if (held !== undefined) return { filled: 'value' in held && held.value === value, dropped: [] }
+    const row = rowOf(address)
+    const isGone = row !== null && (!document.rows.takesAnswers(row.group, row.index) || document.rows.isLeftBehind(address))
+    if (isGone) return { filled: false, dropped: [] }
+
+    // Both bring the marker of the row along when it has none.
+    const dropped = document.change((doc) => {
+      if (kind === 'text') setText(doc, address, value)
+      else setValue(doc, address, value)
+    })
+    await record(userId)
+    return { filled: true, dropped }
   })
 }

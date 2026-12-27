@@ -819,6 +819,7 @@ aanroepen voor. Leidt het document niet, dan bestaan ze niet en geven ze een 404
 | `POST .../document/_sync` | kijker | Geeft wat de browser nog niet heeft, of een 204 als hij het laatste al heeft. Neemt geen lock en bouwt niets |
 | `POST .../document/_sync` met `update` | bewerker | Slaat op wat de browser in het document schreef, en geeft wat hij nog niet heeft |
 | `POST .../document/rows` | bewerker | Voegt een rij toe, en geeft haar nummer en wat de browser nog niet heeft |
+| `POST .../document/_fill` | bewerker | Vult een vraag in die nog nooit een antwoord had, en geeft wat de browser nog niet heeft |
 
 Voor `_sync` geldt een limiet van 3000 verzoeken per minuut per gebruiker. Verzoeken die
 iets schrijven, tellen daarnaast samen in een eigen limiet van 300 per minuut per gebruiker.
@@ -857,6 +858,12 @@ Het antwoord is dat van een schrijfactie, met `index`: het nummer van de rij. `i
 ontbreekt als de rij er niet is, omdat een ander `parent` weghaalde of, bij een
 herhaling, de rij zelf.
 
+Bij `_fill` stuurt hij naast zijn plek `address` mee, de plek van het antwoord in het
+document zoals `4` of `2.1[3]/2.1.1`, en `value`, een tekst. Het antwoord heeft `filled`: of
+`value` er nu staat. Dat is ook `true` als een andere tab al hetzelfde invulde. Het is
+`false` als er een ander antwoord is, als iemand het antwoord leegmaakte, of als de rij er
+niet meer is. Een leeggemaakt antwoord blijft leeg.
+
 `revision` in een antwoord is de `currentVersion` van het assessment bij die inhoud.
 
 Een weigering is `application/problem+json` met de oorzaak in `reason`:
@@ -891,13 +898,14 @@ Wie het document open heeft, hoort ook daarvan: het signaal `changed` draagt `se
 
 **Wat een browser mag schrijven.** Alleen antwoorden op vragen van deze vragenlijst, in de
 soort die bij de vraag hoort, met een waarde die ook in een opslag geldig is. Een tekst met
-U+0000 hoort daar niet bij, want de database kan die niet bewaren. Verder voltooide secties
-en rijen. Een rij mag hij zelf toevoegen als ze de eerste van haar groep is, of bij een rij
-hoort die er al is. Voor elke andere is er `rows`. Staat er in een wijziging toch zo'n rij,
-dan gaat ze er met haar antwoorden weer uit als haar nummer bekend is, uit het document of
-omdat de server het uitgaf: een collega kan de rij intussen hebben weggehaald. Is er nooit
-een rij met dat nummer geweest, dan wordt de hele wijziging geweigerd. De vragenlijst, de
-indeling en de pre-scan-antwoorden wijzigt alleen de server.
+U+0000 of met een half teken (één helft van een surrogaatpaar) hoort daar niet bij, want de
+database kan die niet bewaren. Verder voltooide secties en rijen. Een rij mag hij zelf
+toevoegen als ze de eerste van haar groep is, of bij een rij hoort die er al is. Voor elke
+andere is er `rows`. Staat er in een wijziging toch zo'n rij, dan gaat ze er met haar
+antwoorden weer uit als haar nummer bekend is, uit het document of omdat de server het
+uitgaf: een collega kan de rij intussen hebben weggehaald. Is er nooit een rij met dat
+nummer geweest, dan wordt de hele wijziging geweigerd. De vragenlijst, de indeling en de
+pre-scan-antwoorden wijzigt alleen de server.
 `src/documents/questions.ts` zegt welke vragen en groepen er zijn. De backend leest de
 vraagdefinities niet, dus een test houdt die lijst gelijk aan `sources/`.
 

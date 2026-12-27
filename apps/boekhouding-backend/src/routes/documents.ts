@@ -2,9 +2,16 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import * as Y from 'yjs'
 import { LAYOUT_VERSION, MAX_INDEX_DIGITS, MAX_KEY_LENGTH } from '@overheid-assessment/sync'
 import { config } from '../config.js'
-import { inspectUpdate } from '../documents/browserUpdate.js'
+import { inspectUpdate, MAX_TEXT_LENGTH } from '../documents/browserUpdate.js'
 import { openDocument, pullDocument } from '../documents/documentExchange.js'
-import { addRow, storeUpdates, type RowRequest, type WrittenDocument } from '../documents/documentUpdates.js'
+import {
+  addRow,
+  fillAnswer,
+  storeUpdates,
+  type FillRequest,
+  type RowRequest,
+  type WrittenDocument,
+} from '../documents/documentUpdates.js'
 import { DocumentRefusal, type RefusalReason } from '../documents/refusals.js'
 import { requireAssessmentAccess } from '../middleware/assessmentAccess.js'
 import { requireAuth } from '../middleware/auth.js'
@@ -299,5 +306,41 @@ export async function documentRoutes(app: FastifyInstance) {
     return answerWrite(request, reply,
       () => addRow(assessmentId, lineage, { userId: request.user!.id, requestId, group, parent }, request.log),
       row => row)
+  })
+
+  app.post<PositionRequest & { Body: FillRequest }>('/:assessmentId/document/_fill', {
+    bodyLimit: WRITE_BODY_LIMIT,
+    preHandler: limitWrites,
+    schema: {
+      tags: ['documents'],
+      description: `Vult een vraag in die nog nooit een antwoord had. Een antwoord dat iemand leegmaakte telt als antwoord en blijft leeg. ${WRITE_DOC} ${LINEAGE_DOC} ${REASON_DOC}`,
+      params: assessmentParams,
+      body: {
+        type: 'object',
+        required: [...POSITION_FIELDS, 'address', 'value'],
+        properties: {
+          ...position,
+          address: { type: 'string', maxLength: 2 * MAX_KEY_LENGTH + MAX_INDEX_DIGITS + 3, description: 'De plek van het antwoord in het document, zoals `4` of `2.1[3]/2.1.1`.' },
+          value: { type: 'string', minLength: 1, maxLength: MAX_TEXT_LENGTH },
+        },
+        additionalProperties: false,
+      },
+      response: {
+        200: {
+          type: 'object',
+          properties: {
+            ...writtenDocument,
+            filled: { type: 'boolean', description: 'Of dit nu het antwoord is. `false` als er al een ander antwoord was, of als de rij er niet meer is.' },
+          },
+          required: ['lineage', 'seq', 'revision', 'update', 'filled'],
+        },
+      },
+    },
+  }, async (request, reply) => {
+    const { assessmentId } = request.params
+    const { lineage, address, value } = request.body
+    return answerWrite(request, reply,
+      () => fillAnswer(assessmentId, lineage, { userId: request.user!.id, address, value }, request.log),
+      answer => answer)
   })
 }

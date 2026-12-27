@@ -9,6 +9,7 @@ import {
   parseInstanceAddress,
   readAnswer,
   removeAnswer,
+  type AnswerRead,
   type AssessmentState,
   type DocChanges,
 } from '@overheid-assessment/sync'
@@ -52,10 +53,12 @@ interface Mark {
 
 const jsonBytes = (value: unknown): number => Buffer.byteLength(JSON.stringify(value))
 
-// PostgreSQL has no place for it in JSON.
-const hasNul = (value: unknown): boolean => (typeof value === 'string'
-  ? value.includes('\0')
-  : typeof value === 'object' && value !== null && Object.entries(value).flat().some(hasNul))
+// U+0000, and one half of a character that takes two. PostgreSQL has no place
+// for them in JSON.
+const UNSTORABLE = /[\0\uD800-\uDFFF]/u
+const canBeStored = (value: unknown): boolean => (typeof value === 'string'
+  ? !UNSTORABLE.test(value)
+  : typeof value !== 'object' || value === null || Object.entries(value).flat().every(canBeStored))
 
 const isEmptyValue = (value: unknown): boolean => value === null || value === ''
 
@@ -69,9 +72,10 @@ const refuse = (check: string): never => {
   throw new DocumentRefusal('update-refused', check)
 }
 
-const rowOf = (address: string) => {
+/** The row that an answer stands in. Null for one outside a row. */
+export const rowOf = (address: string) => {
   const { key, group, index } = parseAnswerAddress(address)!
-  return group === undefined ? parseInstanceAddress(key)! : { group, index }
+  return group === undefined ? parseInstanceAddress(key) : { group, index }
 }
 
 /**
@@ -296,14 +300,22 @@ export class WorkingDocument {
     return Object.hasOwn(found as object, 't') ? 'text' : 'value'
   }
 
+  /** What answers the question at this address, also when it stands in another place. */
+  answerAt(address: string): AnswerRead | undefined {
+    return [address, ...(this.copies.get(editFieldKey(address)) ?? [])]
+      .map(place => readAnswer(this.doc, place))
+      .find(held => held !== undefined)
+  }
+
   /** Whether there is an answer under the text here, which comes back when the text is emptied. */
   private isHidden(address: string): boolean {
     return readAnswer(this.doc, address)?.kind === 'text' && hidesAnswer(this.doc.getMap('answers').get(address))
   }
 
-  private checkValue(value: unknown): void {
+  /** Throws when no answer can hold this. */
+  checkValue(value: unknown): void {
     if (typeof value === 'string' && value.length > MAX_TEXT_LENGTH) refuse('length')
-    if (!isAnswerValue(value) || !hasOnlyAllowedImages(value) || hasNul(value)) refuse('value')
+    if (!isAnswerValue(value) || !hasOnlyAllowedImages(value) || !canBeStored(value)) refuse('value')
   }
 
   // A row that goes can take the place of another one with it. One under a
@@ -348,7 +360,7 @@ export class WorkingDocument {
     return [...new Set([...orphansOf(this.doc), ...leftBehind])].filter((address) => {
       if (this.strays.has(address)) return false
       if (leftBehind.has(address)) return true
-      const { group, index } = rowOf(address)
+      const { group, index } = rowOf(address)!
       if (!this.rows.takesUnmarked(group, index)) return true
       this.rows.add(group, index)
       return false
@@ -358,7 +370,7 @@ export class WorkingDocument {
   private removeStrays(isKnown: (index: number) => boolean): string[] {
     const dropped: string[] = []
     for (const address of this.placeAnswers()) {
-      if (!isKnown(rowOf(address).index)) refuse('number')
+      if (!isKnown(rowOf(address)!.index)) refuse('number')
       if (!linksToParent(this.questions, address, 0)) dropped.push(address)
       removeAnswer(this.doc, address)
     }

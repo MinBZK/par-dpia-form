@@ -340,8 +340,8 @@ build) staan kort onder "Onder de motorkap".
   dat nog niet.
 * Een browser kan daar ook wijzigingen in het document zelf opslaan, zodat wat
   twee mensen tegelijk in één antwoord typen allebei blijft staan. Een nieuwe
-  rij krijgt haar nummer van de server. Ook dat gebruikt het formulier nog
-  niet.
+  rij krijgt haar nummer van de server, en wat uit een andere vraag wordt
+  overgenomen komt er één keer in. Ook dat gebruikt het formulier nog niet.
 * Voor het live samenwerken staat de verbinding met de server klaar: wie
   inlogt en een rol in het project heeft, ziet daarover wie er nog meer in
   een assessment aan het werk is. Ze staat standaard uit, dus je merkt er nog
