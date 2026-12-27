@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, inject, nextTick } from 'vue'
+import { ref, computed, inject, nextTick, watch } from 'vue'
 import { CONTENT_READONLY_KEY, FIELD_PRESENCE_KEY } from '../../injectionKeys'
 import { useAnswerStore, isImageValue, type ImageValue } from '../../stores/answers'
 import { type FlatTask, useTaskStore } from '../../stores/tasks'
@@ -94,7 +94,20 @@ function fieldValue(event: Event): string {
   return detail?.value ?? (event.target as HTMLInputElement).value
 }
 
-function updateMetadata(field: 'title' | 'description' | 'source', value: string) {
+type TextName = 'title' | 'description' | 'source'
+
+// A text goes in the answer when somebody leaves its field, because the image
+// goes with it each time. Until then the field shows what was typed, whatever
+// else changes about the image.
+const typed = ref<Partial<Record<TextName, string>>>({})
+watch(() => props.instanceId, () => { typed.value = {} })
+
+function shownText(field: TextName): string {
+  return typed.value[field] ?? imageData.value?.[field] ?? ''
+}
+
+function updateMetadata(field: TextName, value: string) {
+  delete typed.value[field]
   const trimmed = value.trim()
   const current = imageData.value
   if (!current || readonly.value) return
@@ -227,8 +240,10 @@ const dropzoneDescribedBy = computed(() => {
             :input-id="`image-title-${instanceId}`"
             dir="auto"
             placeholder="Bijv. Architectuurdiagram gegevensverwerking"
-            :value="imageData!.title || ''"
+            :value="shownText('title')"
+            @input="typed.title = fieldValue($event)"
             @change="updateMetadata('title', fieldValue($event))"
+            @focusout="delete typed.title"
           ></nldd-text-field>
         </nldd-form-field>
 
@@ -240,8 +255,10 @@ const dropzoneDescribedBy = computed(() => {
             rows="2"
             resize="auto"
             placeholder="Bijv. Overzicht van datastromen tussen systemen"
-            :value="imageData!.description || ''"
+            :value="shownText('description')"
+            @input="typed.description = fieldValue($event)"
             @change="updateMetadata('description', fieldValue($event))"
+            @focusout="delete typed.description"
           ></nldd-multi-line-text-field>
         </nldd-form-field>
 
@@ -251,8 +268,10 @@ const dropzoneDescribedBy = computed(() => {
             :input-id="`image-source-${instanceId}`"
             dir="auto"
             placeholder="Bijv. Projectplan v3, SharePoint"
-            :value="imageData!.source || ''"
+            :value="shownText('source')"
+            @input="typed.source = fieldValue($event)"
             @change="updateMetadata('source', fieldValue($event))"
+            @focusout="delete typed.source"
           ></nldd-text-field>
         </nldd-form-field>
       </nldd-container>
