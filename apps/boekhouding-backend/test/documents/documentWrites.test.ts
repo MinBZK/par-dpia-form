@@ -634,7 +634,7 @@ describe('a row that goes', () => {
 })
 
 // In a version that is rebuilt, `5.1.1[0]` can be the answer and the only sign
-// of its row. That needs no marker while the group has no other rows.
+// of its row.
 describe('an answer that is a first row itself', () => {
   const ALONE = '5.1.1[0]'
   const one = stateOf({ '3.1': [{ _index: 0 }], [ALONE]: answer('Het doel') })
@@ -656,7 +656,7 @@ describe('an answer that is a first row itself', () => {
     })
 
     expect(answered.dropped).toEqual([])
-    expect(await answersIn()).toMatchObject({ [ALONE]: answer('Het doel'), '5.1.1': [{ _index: 0 }, { _index: 4 }] })
+    expect(await answersIn()).toMatchObject({ '5.1': [{ _index: 0, '5.1.1': answer('Het doel') }, { _index: 4 }], '5.1.1': [{ _index: 0 }, { _index: 4 }] })
     expect((await storedDocument(assessmentId))!.isUpToDate).toBe(true)
   })
 
@@ -691,12 +691,27 @@ describe('an answer that stands in more places', () => {
     expect(edits).toMatchObject([{ newValue: value === null ? null : { value } }])
   })
 
-  it('keeps them all when a page writes something else, and the place in its row when a page clears up the others', async () => {
+  it('has only the place in its row after a page writes something else, which the history does not name', async () => {
     const page = await tab()
     await write(page, doc => setValue(doc, '2.1[0]/2.1.2', 'Medewerkers'))
-    expect(await answersIn()).toMatchObject({ ...copies.answers, '2.1': [{ '2.1.1': { value: 'In de rij' }, '2.1.2': { value: 'Medewerkers' } }] })
+    const answers = await answersIn()
+    expect(answers).toMatchObject({ '2.1': [{ '2.1.1': { value: 'In een andere groep' }, '2.1.2': { value: 'Medewerkers' } }], '2.1.1': [{ _index: 0 }] })
+    expect(answers).not.toHaveProperty(['2.1.1[0]'])
+    expect((await editsOf()).map(({ fieldId }) => fieldId)).toEqual([field('2.1.2&task_index=0')])
+  })
 
-    await write(page, doc => doc.transact(() => { removeInstance(doc, '2.1.1', 0); doc.getMap('answers').delete('2.1.1[0]') }))
+  it('keeps them all in a later row when a page writes something else, and the place in its row when a page clears up the others', async () => {
+    const later = {
+      '2.1': [{ _index: 3, '2.1.1': answer('In de rij'), '2.1.2': answer('Klanten') }],
+      '2.1.1': [{ _index: 3, '2.1.1': answer('In een andere groep') }],
+      '2.1.1[3]': answer('Los'),
+    }
+    await db.update(assessmentInstances).set({ cachedState: stateOf(later) })
+    const page = await tab()
+    await write(page, doc => setValue(doc, '2.1[3]/2.1.2', 'Medewerkers'))
+    expect(await answersIn()).toMatchObject({ ...later, '2.1': [{ '2.1.1': { value: 'In de rij' }, '2.1.2': { value: 'Medewerkers' } }] })
+
+    await write(page, doc => doc.transact(() => { removeInstance(doc, '2.1.1', 3); doc.getMap('answers').delete('2.1.1[3]') }))
     expect(await answersIn()).toMatchObject({ '2.1': [{ '2.1.1': { value: 'In de rij' } }] })
     expect(Object.keys(await answersIn())).toEqual(['2.1'])
   })

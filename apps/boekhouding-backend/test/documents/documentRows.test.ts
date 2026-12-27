@@ -253,7 +253,8 @@ describe('a new row next to an answer that is a row itself', () => {
     const processing = await addRow(page, { group: '3.1' })
     const row = await addRow(page, { group: '5.1.1', parent: processing })
     expect(orphansOf(page.doc)).toEqual([])
-    expect(await rowsAndAnswers()).toEqual({ '3.1': [0, processing], '5.1.1': [0, processing, row], '5.1.1[0]': 'Het eerste' })
+    expect(await rowsAndAnswers()).toEqual({ '3.1': [0, processing], '5.1': [0], '5.1.1': [0, processing, row] })
+    expect((await storedAssessment(assessmentId)).cachedState.answers['5.1']).toMatchObject([{ '5.1.1': { value: 'Het eerste' } }])
   })
 })
 

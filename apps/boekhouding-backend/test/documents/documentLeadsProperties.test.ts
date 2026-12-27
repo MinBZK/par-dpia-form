@@ -13,6 +13,7 @@ import { buildApp } from '../../src/app.js'
 import { db } from '../../src/db/connection.js'
 import { assessmentDocuments, assessmentEdits, assessmentVersions } from '../../src/db/schema.js'
 import { syncState } from '../../src/documents/documentCodec.js'
+import { inFirstRows } from '../../src/documents/firstRows.js'
 import { dropRepeatedAnswers } from '../../src/utils/answersById.js'
 import { rebuildState } from '../../src/utils/rebuildState.js'
 import { versionHash } from '../../src/utils/versionHash.js'
@@ -75,13 +76,16 @@ async function create(server: Server, state: unknown): Promise<string> {
   return res.json().id
 }
 
+/** The state as the document has it, with the answers of first rows in those rows. */
+const placed = (state: unknown) => normalForm(inFirstRows(state) as AssessmentState)
+
 /** The document holds the stored state, and writing that state into it changes nothing. */
 async function expectSame(assessmentId: string) {
   const { cachedState, currentVersion } = await storedAssessment(assessmentId)
   const document = (await storedDocument(assessmentId))!
   expect(document.revision).toBe(currentVersion)
   expect(versionHash(document.held)).toBe(versionHash(cachedState))
-  expect(stateFromDoc(document.doc, { previous: cachedState })).toEqual(normalForm(cachedState))
+  expect(stateFromDoc(document.doc, { previous: inFirstRows(cachedState) as AssessmentState })).toEqual(placed(cachedState))
   expect(syncState(document, cachedState).kind).toBe('unchanged')
 }
 
@@ -136,11 +140,13 @@ function stamped(state: any, previous: any, by: number, n: number): any {
 
 function sessionOf(shape: Shape, seed: number, saves: number) {
   const session = workSession(shape, seed, saves, people.length)
-  const full = (state: any) => ({ $schema: OUTPUT_SCHEMA_URL, ...state, metadata: { createdAt: AT, ...state.metadata } })
+  // With the answers of first rows in place, so that a server without documents
+  // compares the same states. The states further down come as they are.
+  const full = (state: any) => inFirstRows({ $schema: OUTPUT_SCHEMA_URL, ...state, metadata: { createdAt: AT, ...state.metadata } }) as any
   const start = full(session.start)
   let previous = start
   const steps: Step[] = session.saves.map(({ by, opens, state }, n) => {
-    previous = { ...full(state), answers: stamped(state.answers, previous.answers, by, n) }
+    previous = { ...full(state), answers: stamped(full(state).answers, previous.answers, by, n) }
     return { by, opens, state: previous }
   })
   return { start, steps }
@@ -198,7 +204,7 @@ describe('any state the route takes', () => {
           await expectSame(id)
           if (n < 0) return
           const { note: _unknown, ...known } = dropRepeatedAnswers(states[n]).state as AssessmentState & { note?: unknown }
-          expect((await storedAssessment(id)).cachedState).toEqual(normalForm(known as AssessmentState))
+          expect((await storedAssessment(id)).cachedState).toEqual(placed(known))
         })
         expect(await db.$count(assessmentDocuments)).toBeGreaterThan(0)
       }),

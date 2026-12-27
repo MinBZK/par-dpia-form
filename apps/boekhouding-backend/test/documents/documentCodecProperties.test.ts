@@ -5,6 +5,7 @@ import { LAYOUT_VERSION, stateFromDoc, type AssessmentState } from '@overheid-as
 import { normalForm } from '../../../../packages/assessment-sync/test/helpers/normalForm.js'
 import { holds } from '../../../../packages/assessment-sync/test/helpers/property.js'
 import { syncState, type StoredDocument } from '../../src/documents/documentCodec.js'
+import { inFirstRows } from '../../src/documents/firstRows.js'
 import { versionHash } from '../../src/utils/versionHash.js'
 import { savedState } from '../helpers/savedState.js'
 
@@ -40,7 +41,7 @@ describe('the stored document', () => {
           const state = states[n]
           const read = stateFromDoc(open(stored))
           expect(versionHash(read)).toBe(versionHash(state))
-          expect(stateFromDoc(open(stored), { previous: state })).toEqual(normalForm(state))
+          expect(stateFromDoc(open(stored), { previous: inFirstRows(state) as AssessmentState })).toEqual(normalForm(inFirstRows(state) as AssessmentState))
         })
       }),
     ))

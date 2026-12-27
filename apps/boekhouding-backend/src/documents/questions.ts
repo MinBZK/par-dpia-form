@@ -12,6 +12,8 @@ export interface RowGroup {
 export interface Questionnaire {
   isText: IsText
   groups: ReadonlyMap<string, RowGroup>
+  /** The group whose rows hold the answers to this question. */
+  groupAround: (id: string) => string | undefined
   /** The ids that can be completed. */
   chapters: ReadonlySet<string>
   /** How the answer at this address is held, or undefined when no question has its answer there. */
@@ -70,6 +72,7 @@ function questionnaireOf(urn: string, lists: (typeof LISTS)[keyof typeof LISTS])
   }
   return {
     isText,
+    groupAround,
     groups: new Map(names.map(([id, follows]) => [id, { parent: groupAround(id), follows }])),
     chapters: new Set(listOf(lists.chapters)),
     kindAt(address) {

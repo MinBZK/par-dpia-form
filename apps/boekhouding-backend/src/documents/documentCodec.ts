@@ -13,6 +13,7 @@ import {
 import { validateState } from '../utils/validateState.js'
 import { stateUrn } from '../utils/versionHash.js'
 import { applyUpdate, MAX_DOCUMENT_MS } from './applyUpdate.js'
+import { inFirstRows } from './firstRows.js'
 import { rowNumbersOf } from './rows.js'
 import { isTextFor } from './textTasks.js'
 
@@ -219,7 +220,7 @@ function outcomeOf(stored: StoredDocument | undefined, laid: LaidDocument | { er
  * more than MAX_OPEN_TEXTS, is skipped.
  */
 export function syncState(stored: StoredDocument | undefined, next: unknown): SyncOutcome {
-  return outcomeOf(stored, lay(open(stored), next, keepsTooMuch))
+  return outcomeOf(stored, lay(open(stored), inFirstRows(next), keepsTooMuch))
 }
 
 export type CaughtUp =
@@ -233,11 +234,12 @@ export type CaughtUp =
  * that would not come back from the document in the format of a save.
  */
 export function catchUp(stored: StoredDocument | undefined, current: unknown, room = 1): CaughtUp {
-  const laid = lay(open(stored), current, holdsMoreThan(room))
+  const state = inFirstRows(current)
+  const laid = lay(open(stored), state, holdsMoreThan(room))
   const outcome = outcomeOf(stored, laid)
   if (outcome.kind === 'skipped') return { outcome }
   const { doc } = laid as LaidDocument
-  const held = stateFromDoc(doc, { previous: current as AssessmentState })
+  const held = stateFromDoc(doc, { previous: state as AssessmentState })
   return validateState(held).valid ? { outcome, doc, held } : { outcome: { kind: 'skipped', error: 'InvalidDerivedState' } }
 }
 
@@ -264,14 +266,15 @@ export interface LedState {
  */
 export function leadState(stored: StoredDocument | undefined, current: unknown, next: unknown): LedState {
   const opened = open(stored)
-  const caughtUp = lay(opened, current, never)
+  const [held, wanted] = [inFirstRows(current), inFirstRows(next)]
+  const caughtUp = lay(opened, held, never)
   const heldCurrent = !('error' in caughtUp)
   const wasBehind = stored !== undefined && !(heldCurrent && caughtUp.bytes)
   // Read before the next state goes into the same document.
-  const before = heldCurrent ? stateFromDoc(caughtUp.doc, { previous: current as AssessmentState }) : current
+  const before = heldCurrent ? stateFromDoc(caughtUp.doc, { previous: held as AssessmentState }) : current
 
-  const laid = lay(heldCurrent ? caughtUp : opened, next, never)
-  const after = 'error' in laid ? next : stateFromDoc(laid.doc, { previous: next as AssessmentState })
+  const laid = lay(heldCurrent ? caughtUp : opened, wanted, never)
+  const after = 'error' in laid ? next : stateFromDoc(laid.doc, { previous: wanted as AssessmentState })
   const outcome = outcomeOf(stored, 'error' in laid || validateState(after).valid ? laid : { error: 'InvalidDerivedState' })
   return outcome.kind === 'skipped'
     ? { outcome, before: current, after: next, heldCurrent, wasBehind }

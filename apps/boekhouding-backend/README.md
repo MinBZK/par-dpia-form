@@ -648,6 +648,16 @@ die hij opslaat. Bestaat er nog geen document, dan ontstaat het daar. Bestaande
 assessments worden dus niet vooraf omgezet. Anders komt alleen het verschil in het
 bestaande document. Liep dat achter, dan haalt het zo alles in één keer in.
 
+**Een antwoord uit een eerste rij.** Een state kan dat buiten de rij hebben. Een nagespeelde
+versie heeft het onder een losse sleutel (`16.1.1[0]`), en het formulier zoekt het in het
+document in de rij (`16.1[0]/16.1.1`). Bij elke state die in een document gaat, zet
+`inFirstRows` het daarom in de rij. Dat geldt ook na een herstel, voor wie het formulier dan
+open heeft en voor een document waarin het nog los staat. De versie zelf, haar hash en de
+geschiedenis veranderen er niet van. Leidt het document, dan krijgt `cached_state` het
+antwoord bij de eerstvolgende opslag ook in de rij. Staat het op meer plekken, dan blijft het
+antwoord dat `answersById` aanwijst. Een antwoord blijft waar het staat als zijn rij een
+hoger nummer dan 0 heeft, of als de verwerking waar de rij bij hoort er niet meer is.
+
 **Herbouwen.** Kan het opgeslagen document de state niet aan, dan maakt de server een
 nieuw document uit de state en verhoogt hij `generation`. Dat gebeurt als de state voor
 een andere vragenlijst of een andere versie ervan is, als de indeling een nieuwe versie

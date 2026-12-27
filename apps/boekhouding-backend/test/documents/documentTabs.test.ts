@@ -16,6 +16,7 @@ import { buildApp } from '../../src/app.js'
 import { db } from '../../src/db/connection.js'
 import { assessmentDocuments, assessmentInstances, assessmentVersions } from '../../src/db/schema.js'
 import { catchUp } from '../../src/documents/documentCodec.js'
+import { inFirstRows } from '../../src/documents/firstRows.js'
 import { rebuildState } from '../../src/utils/rebuildState.js'
 import { validateState } from '../../src/utils/validateState.js'
 import { versionHash } from '../../src/utils/versionHash.js'
@@ -140,8 +141,11 @@ async function look(assessmentId: string) {
   const latest = versions.at(-1)!.version
   expect(versionHash(await rebuildState(assessmentId, latest)), 'the last version').toBe(versionHash(cachedState))
 
-  const rows = new Set([ROWS, AROUND, NESTED].flatMap(group => rowsOf(cachedState, group).map(({ _index }) => `${group}[${_index}]`)))
-  return { cachedState, currentVersion, isBehind: revision !== currentVersion, doc, characters, rows, latest }
+  // The document has the answers of first rows in those rows, a rebuilt version need not.
+  const placed = inFirstRows(cachedState) as AssessmentState
+  expect(looseIn(doc).filter(({ address }) => address.endsWith('[0]'))).toEqual([])
+  const rows = new Set([ROWS, AROUND, NESTED].flatMap(group => rowsOf(placed, group).map(({ _index }) => `${group}[${_index}]`)))
+  return { cachedState, placed, currentVersion, isBehind: revision !== currentVersion, doc, characters, rows, latest }
 }
 type Stored = Awaited<ReturnType<typeof look>>
 
@@ -192,7 +196,7 @@ function valuesIn(doc: Y.Doc, rows: ReadonlySet<string>): Record<string, unknown
   }))
 }
 
-/** Answers outside their row, each with their place in it. A version that is rebuilt can have the first row like that. */
+/** Answers outside their row, each with their place in it. */
 const looseIn = (doc: Y.Doc) => [...doc.getMap('answers').keys()].flatMap((address) => {
   const [, task, group, row] = /^((.+)\.\d+)\[(\d+)\]$/.exec(address) ?? []
   return task === undefined ? [] : [{ address, inRow: `${group}[${row}]/${task}` }]
@@ -221,8 +225,8 @@ function expectAfter(before: Stored, now: Stored, { changes = [], characters = [
   const gone = new Set(replaced.flatMap(({ address }) => charactersIn(JSON.stringify(readAnswer(before.doc, address)))))
 
   const isSame = (row: number | undefined) => row === undefined || same.has(`${ROWS}[${row}]`)
-  const charactersOf = ({ cachedState }: Stored) => charactersIn(JSON.stringify({
-    ...cachedState.answers, [ROWS]: rowsOf(cachedState, ROWS).filter(({ _index }) => isSame(_index)),
+  const charactersOf = ({ placed }: Stored) => charactersIn(JSON.stringify({
+    ...placed.answers, [ROWS]: rowsOf(placed, ROWS).filter(({ _index }) => isSame(_index)),
   }))
   // A page can take away the row that it typed in, all in one request.
   const held = new Set(charactersInTexts(merged))
