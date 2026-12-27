@@ -359,9 +359,10 @@ build) staan kort onder "Onder de motorkap".
 * `packages/assessment-sync` kan nu ook het werk in een tabblad met de server
   uitwisselen, per verzoek of over een open verbinding, en bewaren wat nog niet
   is opgeslagen. Ook dit gebruiken de formulieren nog niet.
-* De frontend kan een invulhulp via zo'n document opslaan, met alles wat het
-  formulier van het gewone opslaan verwacht. Dat staat standaard uit
-  (`LIVE_TYPING`) en het formulier gebruikt het nog niet.
+* Het formulier kan een invulhulp via zo'n document opslaan. Wat een collega
+  typt of kiest, staat dan meteen op je scherm, ook als jullie samen in
+  hetzelfde tekstveld typen. Dat staat standaard uit (`LIVE_TYPING`), dus je
+  merkt er nog niets van.
 
 ## [2026.12.18]
 

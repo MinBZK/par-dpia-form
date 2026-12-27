@@ -1,8 +1,10 @@
+import { useAuth } from '../composables/useAuth'
 import { getConfig } from '../config'
 import { PENDING_STORAGE_PREFIX } from '../storageKeys'
-import type { DocPersistence, DocumentOptions, NoDocument } from './docPersistence'
+import type { DocPersistence, DocumentOptions as Options, NoDocument } from './docPersistence'
 
-export type { DocPersistence, DocumentOptions, NoDocument }
+export type { DocPersistence, NoDocument }
+export type DocumentOptions = Omit<Options, 'userId'>
 
 export type OpenedForm =
   | { persistence: DocPersistence }
@@ -15,7 +17,8 @@ export type OpenedForm =
  * this tab to put back. The module behind it only loads when there is a use for it.
  */
 export async function openDocument(options: DocumentOptions): Promise<OpenedForm | null> {
-  if (!getConfig().liveTyping) return null
+  const user = useAuth().user.value
+  if (!getConfig().liveTyping || !user) return null
   if (sessionStorage.getItem(PENDING_STORAGE_PREFIX + options.assessmentId) !== null) return null
   let module: typeof import('./docPersistence')
   try {
@@ -25,7 +28,7 @@ export async function openDocument(options: DocumentOptions): Promise<OpenedForm
     console.error('Failed to load what typing together needs:', error)
     return null
   }
-  const persistence = module.createDocPersistence(options)
+  const persistence = module.createDocPersistence({ ...options, userId: user.id })
   const reason = await persistence.open()
   if (reason === null) return { persistence }
   persistence.close()

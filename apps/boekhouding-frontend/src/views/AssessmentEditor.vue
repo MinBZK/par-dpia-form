@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, provide, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   Form,
@@ -8,7 +8,6 @@ import {
   useTaskStore,
   useAnswerStore,
   useCalculationStore,
-  PERSISTENCE_KEY,
   sanitizeAnswers,
   migrateOptionValueAnswers,
   type NavigationFunctions,
@@ -18,11 +17,13 @@ import {
   parseInstanceId,
   shouldShowTask,
   hasValue,
+  taskIsOfTaskType,
   type ExportFormat,
   type PreparedExport,
 } from '@overheid-assessment/core'
 import { assessments as assessmentsApi, type AssessmentInstance } from '../api'
 import { createApiPersistence } from '../ApiPersistence'
+import { openDocument, type DocPersistence } from '../documents'
 import type { ExportVersion } from '../exportVersion'
 // The form in core draws presence with the avatar, the group, the badge and
 // the cell, and leaves registering them to the host that switches it on.
@@ -52,11 +53,13 @@ import '@nldd/design-system/button-group'
 import '@nldd/design-system/popover'
 import ConflictResolutionDialog from '../components/ConflictResolutionDialog.vue'
 import CommentCard from '../components/CommentCard.vue'
+import FormSaving from '../components/FormSaving.vue'
 import { useCollaborationStore } from '../stores/collaboration'
 import { useBackLink } from '../composables/useBackLink'
 import { usePageTitle } from '../composables/usePageTitle'
 import { useFieldCommentIndicators } from '../composables/useFieldCommentIndicators'
 import { pendingAnchor, useCommentAnchors } from '../composables/useCommentAnchors'
+import { useOtherAnswers } from '../composables/useOtherAnswers'
 import { clearCommentDrafts } from '../commentDrafts'
 import { useLivePresence } from '../live/useLivePresence'
 import { summarizeNames } from '../live/presence'
@@ -270,10 +273,37 @@ watch(deleteModalOpen, (open) => {
   }
 })
 
-// Provide API persistence for this assessment
-const { conflictState, sync, ...persistence } = createApiPersistence(props.assessmentId)
-provide(PERSISTENCE_KEY, { ...persistence, prepareExport })
-useLiveRefresh(live, sync.knownVersion, sync.waitForSaveComplete)
+// The ordinary save, or the document that everybody writes in where there is
+// one. That is decided before the form is on screen, and the form keeps it.
+const ordinarySave = createApiPersistence(props.assessmentId)
+const sharedDocument = shallowRef<DocPersistence>()
+const saving = computed(() => sharedDocument.value ?? ordinarySave)
+const sync = computed(() => saving.value.sync)
+const conflictState = computed(() => saving.value.conflictState)
+const formPersistence = computed(() => ({ ...saving.value, prepareExport }))
+useLiveRefresh(live, computed(() => sync.value.knownVersion.value), () => sync.value.waitForSaveComplete())
+
+const { changed: onOtherAnswer, announcement: otherAnswerAnnouncement } = useOtherAnswers({
+  namesAt: (instanceId) => live.peopleAt(instanceId).map((person) => person.name),
+  placeOf: (instanceId) => buttonFor(instanceId)?.parentElement,
+  questionOf,
+  isText: (instanceId) =>
+    taskIsOfTaskType(taskStore.taskById(parseInstanceId(instanceId).taskId), 'open_text'),
+})
+
+async function openSharedDocument(loaded: AssessmentInstance, form: FormType) {
+  const opened = await openDocument({
+    assessmentId: props.assessmentId,
+    form,
+    live,
+    loaded,
+    tell: showSyncToast,
+    onOtherAnswer,
+  })
+  if (!opened?.persistence) return
+  if (unmounted) opened.persistence.close()
+  else sharedDocument.value = opened.persistence
+}
 
 // An export names the version it was made from. Finding that version saves,
 // closes and may fetch, and an export must not wait on a server that is slow
@@ -322,7 +352,7 @@ async function prepareExport(format: ExportFormat): Promise<PreparedExport | nul
   const search = new AbortController()
   let timer: ReturnType<typeof setTimeout>
   const found = await Promise.race([
-    sync.versionForExport(
+    sync.value.versionForExport(
       search.signal,
       // A message about a failure stays up for as long as the failure does.
       () => { if (syncToast.value?.kind !== 'failure') showSyncToast('Informatie bijgewerkt') },
@@ -335,7 +365,7 @@ async function prepareExport(format: ExportFormat): Promise<PreparedExport | nul
   search.abort()
   stopWaitingNotice()
   exportNotification.dismiss()
-  if (unmounted || !sync.ownsStores()) return null
+  if (unmounted || !sync.value.ownsStores()) return null
   if ('reason' in found) {
     return {
       report: () => exportNotification.show({
@@ -358,7 +388,7 @@ async function prepareExport(format: ExportFormat): Promise<PreparedExport | nul
 }
 
 function handleConflictResolve(resolutions: Map<string, 'mine' | 'theirs'>) {
-  conflictState.resolve(resolutions)
+  conflictState.value.resolve(resolutions)
 }
 
 // Guard against the remote-change watcher firing during initial load, before knownVersion is populated from the
@@ -367,13 +397,13 @@ const syncReady = ref(false)
 
 // Dismiss any lingering sync-toast when the conflict dialog opens — prevents showing the [Overnemen] prompt
 // alongside the dialog, which is confusing (both ask the user to act on overlapping data).
-watch(() => conflictState.active, (active) => {
+watch(() => conflictState.value.active, (active) => {
   if (active) dismissSyncToast()
 })
 
 // The offer to update goes with what it held back. A save can drop that without
 // the button being used: a refused one takes the whole state of the server in.
-watch(sync.heldBackDropped, () => {
+watch(() => sync.value.heldBackDropped.value, () => {
   if (syncToast.value?.kind === 'offer') dismissSyncToast()
 })
 
@@ -383,29 +413,30 @@ watch(
   async ([polledVersion, polledUpdatedAt]) => {
     if (!syncReady.value) return
     if (!polledVersion || !assessment.value) return
-    if (polledVersion === sync.knownVersion.value && polledUpdatedAt === sync.knownUpdatedAt.value) return
+    const { knownVersion, knownUpdatedAt } = sync.value
+    if (polledVersion === knownVersion.value && polledUpdatedAt === knownUpdatedAt.value) return
 
     // "Self" means this account, not this tab: a newer version can come from another
     // tab or device and has to be fetched like a colleague's, or the next save here
     // overwrites it while passing the version check.
-    const alreadyHeld = sync.knownVersion.value !== undefined && polledVersion <= sync.knownVersion.value
-    if (collaborationStore.lastModifiedBySelf && alreadyHeld) {
+    const alreadyHeld = knownVersion.value !== undefined && polledVersion <= knownVersion.value
+    if (alreadyHeld && (collaborationStore.lastModifiedBySelf || sharedDocument.value)) {
       if (polledUpdatedAt) {
-        sync.knownUpdatedAt.value = polledUpdatedAt
+        knownUpdatedAt.value = polledUpdatedAt
       }
       return
     }
 
     const ns = taskStore.activeNamespace
     const activeSectionId = taskStore.currentRootTaskId[ns]
-    const result = await sync.handleRemoteChange(activeSectionId)
+    const result = await sync.value.handleRemoteChange(activeSectionId)
 
     if (result.activeSectionChanges.length > 0) {
       // Capture changeId so this closure ignores stale clicks after newer deferred changes arrive
       const changeId = result.changeId
       const message = formatActiveSectionMessage(result.activeSectionFieldLabels)
       showSyncToast(message, async () => {
-        const outcome = await sync.applyDeferredChanges(changeId)
+        const outcome = await sync.value.applyDeferredChanges(changeId)
         dismissSyncToast()
         if (outcome === 'merged') {
           showSyncToast('Informatie bijgewerkt')
@@ -422,8 +453,8 @@ watch(
 watch(
   () => taskStore.currentRootTaskId[taskStore.activeNamespace],
   () => {
-    if (sync.hasDeferredChanges()) {
-      sync.applyDeferredOnNavigate()
+    if (sync.value.hasDeferredChanges()) {
+      sync.value.applyDeferredOnNavigate()
       dismissSyncToast()
     }
   },
@@ -435,6 +466,15 @@ const assessmentTypeMap: Record<string, FormType> = {
   dpia: FormType.DPIA,
   iama: FormType.IAMA,
 }
+
+/** The document got answers that this form cannot show. A new page finds another way to save. */
+const isReplaced = computed(() => sharedDocument.value?.isUnfit.value === true)
+const replacedHeading = ref<HTMLElement | null>(null)
+watch(isReplaced, async () => {
+  collaborationStore.stopPolling()
+  await nextTick()
+  replacedHeading.value?.focus()
+})
 
 // Navigation: back goes to project detail
 const navigationFunctions: NavigationFunctions = {
@@ -498,7 +538,10 @@ onMounted(async () => {
       }
     }
     // Load comments and sync state
-    await collaborationStore.load(props.assessmentId)
+    await Promise.all([
+      collaborationStore.load(props.assessmentId),
+      canEdit.value && openSharedDocument(assessment.value, namespace),
+    ])
     if (unmounted) return
     // Now that knownVersion is populated, it's safe to enable the remote-change watcher
     syncReady.value = true
@@ -517,7 +560,7 @@ onMounted(async () => {
 // unsaved work outranks missing updates.
 watch(
   [
-    () => sync.saveFailing.value,
+    () => sync.value.saveFailing.value,
     () => collaborationStore.syncFailing,
     () => collaborationStore.commentActionError,
   ],
@@ -525,7 +568,7 @@ watch(
     if (saveFailing) {
       showSyncToast(
         'Geen verbinding met de server. Opslaan lukt even niet, we proberen het opnieuw.',
-        () => { sync.retrySaveNow() },
+        () => { sync.value.retrySaveNow() },
         { actionLabel: 'Opnieuw proberen', kind: 'failure' },
       )
     } else if (commentActionError) {
@@ -549,7 +592,7 @@ watch(
 )
 
 function handleBeforeUnload(event: BeforeUnloadEvent) {
-  if (!sync.hasUnsavedChanges.value) return
+  if (!sync.value.hasUnsavedChanges.value) return
   event.preventDefault()
   // Some browsers still only honour the legacy returnValue.
   event.returnValue = ''
@@ -558,6 +601,7 @@ window.addEventListener('beforeunload', handleBeforeUnload)
 
 onUnmounted(() => {
   unmounted = true
+  sharedDocument.value?.close()
   stopWaitingNotice()
   window.removeEventListener('beforeunload', handleBeforeUnload)
   collaborationStore.reset()
@@ -674,8 +718,15 @@ const confirmDelete = async () => {
     ></nldd-button>
   </nldd-simple-section>
 
+  <nldd-simple-section v-else-if="isReplaced">
+    <h1 ref="replacedHeading" tabindex="-1">De antwoorden zijn vervangen</h1>
+    <p>De antwoorden in dit assessment zijn vervangen, bijvoorbeeld door een eerdere versie. Laad de pagina opnieuw om ze te zien.</p>
+    <nldd-button appearance="primary" text="Opnieuw laden" @click="router.go(0)"></nldd-button>
+  </nldd-simple-section>
+
   <template v-else-if="assessment">
     <div ref="formContainerRef" class="assessment-editor__form">
+      <FormSaving :persistence="formPersistence" :hostWrites="sharedDocument?.hostWrites">
         <Form
           :navigation="navigationFunctions"
           :contentInert="isReadonly"
@@ -791,6 +842,7 @@ const confirmDelete = async () => {
             <nldd-spacer size="16"></nldd-spacer>
           </template>
           <p v-if="live.enabled" class="sr-only" role="status" aria-live="polite">{{ presenceAnnouncement }}</p>
+          <p v-if="sharedDocument" class="sr-only" role="status" aria-live="polite">{{ otherAnswerAnnouncement }}</p>
 
           <template v-if="assessment.role === 'viewer' || assessment.role === 'commenter'">
             <nldd-banner
@@ -827,6 +879,7 @@ const confirmDelete = async () => {
 
           </template>
         </Form>
+      </FormSaving>
     </div>
 
     <!-- anchorElement, not `anchor`: the element an `anchor` id names becomes a
