@@ -9,10 +9,11 @@ import { useReferences } from '../../composables/useReferences'
 import ReferenceSuggestions from '../ReferenceSuggestions.vue'
 import ImageField from './ImageField.vue'
 import OpenTextToolbar from './OpenTextToolbar.vue'
+import { caretAfterChange } from '../../utils/caret'
 import { getPlainTextWithoutDefinitions } from '../../utils/stripHtml'
 import { ANSWER_QUESTION_KEY, CONTENT_READONLY_KEY, FIELD_PRESENCE_KEY, HOST_WRITES_KEY, type PresentPerson } from '../../injectionKeys'
 import type { NLDDTextEditor } from '@nldd/design-system/text-editor'
-import { computed, inject, ref, watch } from 'vue'
+import { computed, inject, nextTick, ref, watch } from 'vue'
 import '@nldd/design-system/container'
 import '@nldd/design-system/text'
 import '@nldd/design-system/text-field'
@@ -249,6 +250,19 @@ watch(
   { immediate: true },
 )
 
+// The design system puts the caret at the end when a text is replaced, and has
+// no way to tell where it was.
+const textField = ref<HTMLElement & { updateComplete?: Promise<unknown> } | null>(null)
+watch(currentValue, async (value) => {
+  const input = textField.value?.shadowRoot?.activeElement as HTMLInputElement | null | undefined
+  if (typeof input?.selectionStart !== 'number' || input.value === value) return
+  const { value: before, selectionStart, selectionEnd } = input
+  await nextTick()
+  await textField.value?.updateComplete
+  const [start, end] = [selectionStart, selectionEnd].map((at) => caretAfterChange(before, input.value, at!))
+  input.setSelectionRange(start, end)
+})
+
 // Text input and textarea handler (NLDD fields deliver the value in
 // event.detail; fall back to target.value for native inputs)
 const handleTextInput = (event: Event) => {
@@ -353,7 +367,7 @@ const handleRadioGroupChange = (event: Event) => {
 
   <!-- Text input field -->
   <div v-if="hasType('text_input')" class="field-group" v-on="focusListeners">
-    <nldd-text-field :input-id="`field-${task.id}-${instanceId}`" dir="auto"
+    <nldd-text-field ref="textField" :input-id="`field-${task.id}-${instanceId}`" dir="auto"
       :accessible-label="accessibleLabel" :accessible-described-by="describedBy"
       :readonly="readonlyAttr" :value="currentValue"
       @input="handleTextInput"></nldd-text-field>
@@ -489,9 +503,11 @@ const handleRadioGroupChange = (event: Event) => {
 
   <!-- Date input: value is ISO yyyy-mm-dd both ways. Bound to change, not
        input: the calendar picker only emits change, and input would write ''
-       to the store on every partial keystroke. -->
+       to the store on every partial keystroke. So a date that is half typed is
+       only in the field, and a render would put the stored one in its place. -->
   <div v-else-if="hasType('date')" class="field-group" v-on="focusListeners">
-    <nldd-date-field :id="`date-${task.id}-${instanceId}`" :input-id="`field-${task.id}-${instanceId}`"
+    <nldd-date-field v-memo="[currentValue, readonlyAttr, accessibleLabel, describedBy, instanceId]"
+      :id="`date-${task.id}-${instanceId}`" :input-id="`field-${task.id}-${instanceId}`"
       :accessible-label="accessibleLabel" :accessible-described-by="describedBy"
       :readonly="readonlyAttr" :value="currentValue"
       @change="handleDateChange"></nldd-date-field>
