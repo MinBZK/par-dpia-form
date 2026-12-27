@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
+import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { AppBanner, ThemeMenuItems, useTheme } from '@overheid-assessment/core'
 import { useAuth } from './composables/useAuth'
 import { useAnchorNav } from './composables/useAnchorNav'
 import { useBackLink } from './composables/useBackLink'
+import { useLeftAnswers } from './documents/leftAnswers'
 import SessionExpiredDialog from './components/SessionExpiredDialog.vue'
 
 import '@nldd/design-system/shell'
@@ -41,6 +42,15 @@ const goBack = () => {
   else router.back()
 }
 
+// Loaded with the first form that can put something on the list: without a
+// connection it would come too late.
+const LeftAnswers = defineAsyncComponent(() => import('./components/LeftAnswers.vue'))
+const { items: leftAnswers, openForm } = useLeftAnswers()
+const needsLeftAnswers = ref(false)
+watch(() => leftAnswers.value.length > 0 || openForm.value !== null, (needs) => {
+  if (needs) needsLeftAnswers.value = true
+}, { immediate: true })
+
 const onFooterNav = useAnchorNav()
 
 const homeUrl = computed(() => isAuthenticated.value ? '/projecten' : '/')
@@ -73,6 +83,7 @@ const displayName = computed(() => user.value?.displayName || 'Account')
       </div>
 
       <main id="main-content" ref="mainRef" tabindex="-1" class="app-main">
+        <LeftAnswers v-if="needsLeftAnswers" @emptied="mainRef?.focus({ preventScroll: true })" />
         <router-view :key="$route.path" />
         <SessionExpiredDialog />
       </main>

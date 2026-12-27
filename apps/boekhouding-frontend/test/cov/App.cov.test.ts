@@ -3,7 +3,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { reactive, ref } from 'vue'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 
 const isAuthenticated = ref(false)
 const user = ref<{ id: string; email: string; displayName: string } | null>(null)
@@ -48,6 +48,13 @@ vi.mock('@overheid-assessment/core', () => ({
   useTheme: vi.fn(() => ({ theme: ref('auto'), setTheme: vi.fn() })),
 }))
 
+// The list comes in a chunk of its own.
+const loadLeftAnswers = vi.fn()
+vi.mock('../../src/components/LeftAnswers.vue', () => {
+  loadLeftAnswers()
+  return { __esModule: true, default: { emits: ['emptied'], template: '<div class="left-answers-stub" @click="$emit(\'emptied\')" />' } }
+})
+
 let App: typeof import('../../src/App.vue').default
 
 beforeEach(async () => {
@@ -60,6 +67,8 @@ beforeEach(async () => {
   routerPush.mockClear()
   routerBack.mockClear()
   routerAfterEach.mockClear()
+  loadLeftAnswers.mockClear()
+  sessionStorage.clear()
   App = (await import('../../src/App.vue')).default
 })
 
@@ -192,6 +201,32 @@ describe('App.vue', () => {
       afterEachHook()({ path: '/project/p1' }, { path: '/project/p1', matched: [{}] })
       await wrapper.vm.$nextTick()
       expect(wrapper.find('.app-banner-stub').attributes('data-back-text')).toBe('Terug')
+    })
+  })
+
+  describe('answers that are not stored', () => {
+    const item = { id: 1, assessmentId: 'a1' }
+
+    it('loads the list with the first form that uses the document, and not before', async () => {
+      const wrapper = mountApp()
+      await flushPromises()
+      expect(loadLeftAnswers).not.toHaveBeenCalled()
+      const { useLeftAnswers } = await import('../../src/documents/leftAnswers')
+      const stop = useLeftAnswers().follow({ assessmentId: 'a1', storedNow: () => null })
+      await vi.waitFor(() => expect(wrapper.find('.left-answers-stub').exists()).toBe(true))
+      stop()
+      await wrapper.vm.$nextTick()
+      expect(wrapper.find('.left-answers-stub').exists()).toBe(true)
+    })
+
+    it('shows what an earlier page left, and gives the focus a place after the last one', async () => {
+      user.value = { id: 'sam', email: '', displayName: 'Sam' }
+      sessionStorage.setItem('left-answers:sam', JSON.stringify([item]))
+      const wrapper = mount(App, { ...mountOptions(), attachTo: document.body })
+      await vi.waitFor(() => expect(wrapper.find('.left-answers-stub').exists()).toBe(true))
+      await wrapper.find('.left-answers-stub').trigger('click')
+      expect(document.activeElement).toBe(wrapper.find('main#main-content').element)
+      wrapper.unmount()
     })
   })
 
