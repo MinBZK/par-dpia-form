@@ -41,6 +41,9 @@ const clock: Clock = {
   },
 }
 
+// The live connection closes for text that takes longer to store.
+const STORED_WITHIN_MS = 5_000
+
 const randomId = (): number => crypto.getRandomValues(new Uint32Array(1))[0]!
 
 const later = (run: () => void): Promise<void> =>
@@ -66,6 +69,8 @@ export function createDocumentSession({ assessmentId, userId, live, host }: Sess
   const raise = (to: unknown) => {
     if (typeof to === 'number' && to > (revision.value ?? -1)) revision.value = to
   }
+
+  let receivedAt = -Infinity
 
   const requests = createTransport(assessmentId)
   // Who asked for what is stored. A request that left before that does not count.
@@ -149,6 +154,7 @@ export function createDocumentSession({ assessmentId, userId, live, host }: Sess
   }
 
   const client = scope.run(() => {
+    onScopeDispose(live.onSignal('update', () => { receivedAt = clock.now() }))
     onScopeDispose(live.onSignal('changed', ({ revision: stored, seq, relayed }) => {
       // What came over the live connection is in the document already.
       if (relayed === true && isRoadOpen(live)) raise(stored)
@@ -227,6 +233,8 @@ export function createDocumentSession({ assessmentId, userId, live, host }: Sess
     /** When the last of this person's work was stored, if this page saw that. */
     savedAt: shallowReadonly(savedAt),
     revision,
+    /** Whether others wrote just now. Over the live connection that is here before it is stored. */
+    othersWrite: () => clock.now() - receivedAt < STORED_WITHIN_MS,
     pull,
     close,
     /** From then on nothing is to be written in the document: it would end up in the storage. */

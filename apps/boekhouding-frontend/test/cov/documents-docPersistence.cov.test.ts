@@ -1,9 +1,11 @@
 import { effectScope } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FormType } from '@overheid-assessment/core'
-import { removeInstance } from '@overheid-assessment/sync'
+import { removeInstance, setText } from '@overheid-assessment/sync'
+import * as Y from 'yjs'
 import { versionHash } from '../../../boekhouding-backend/src/utils/versionHash'
 import { assessments } from '../../src/api'
+import { toBase64 } from '../../src/documents/base64'
 import { createDocPersistence } from '../../src/documents/docPersistence'
 import { closeForms, hasUnsavedForm } from '../../src/documents/inUse'
 import { useLeftAnswers } from '../../src/documents/leftAnswers'
@@ -845,7 +847,7 @@ describe('the version of an export', () => {
     const tab = await openTab(IAMA)
     const found = search(tab)
     await pass(10_000)
-    expect(await found).toEqual({ reason: 'behind' })
+    expect(await found).toEqual({ reason: 'changed' })
     expect(closeVersion).toHaveBeenCalledTimes(3)
   })
 
@@ -897,8 +899,29 @@ describe('the version of an export', () => {
     })
     const found = search(tab)
     await pass(1_000)
-    expect(await found).toEqual({ reason: 'none' })
+    expect(await found).toEqual({ reason: 'changed' })
     expect(closeVersion).toHaveBeenCalledTimes(3)
+  })
+
+  it('is not there while the text of a colleague is on the screen before it is stored', async () => {
+    serve(iamaState())
+    server.connect(MINE)
+    const closeVersion = compare()
+    const tab = await openTab(IAMA)
+    const doc = server.doc
+    setText(doc, '1.1.1', 'Van Noor')
+    server.tell({ type: 'update', lineage: server.lineage, update: toBase64(Y.encodeStateAsUpdate(doc, Y.encodeStateVector(server.doc))) })
+    await pass(1)
+    expect(tab.valueOf('1.1.1')).toBe('Van Noor')
+    const early = search(tab)
+    await pass(1_000)
+    expect(await early).toEqual({ reason: 'changed' })
+    expect(closeVersion).toHaveBeenCalledTimes(3)
+
+    server.answer('1.1.1', 'Van Noor')
+    const found = search(tab)
+    await pass(1_000)
+    expect(await found).toEqual({ stamp: { version: 3, versionHash: server.hash } })
   })
 
   it('is not there when no version holds what the form shows', async () => {
@@ -954,7 +977,7 @@ describe('the version of an export', () => {
     await pass(10)
     controller.abort()
     await pass(1)
-    expect(await found).toEqual({ reason: 'behind' })
+    expect(await found).toEqual({ reason: 'changed' })
   })
 })
 

@@ -1465,6 +1465,7 @@ describe('AssessmentEditor — overflow menu', () => {
     ['failed', 'Het versienummer kon niet worden opgehaald. Probeer het later opnieuw.'],
     ['behind', 'Dit assessment is intussen ergens anders gewijzigd. Die wijziging staat niet in de export.'],
     ['reload', 'Dit assessment is ergens anders gewijzigd. Je ziet dat pas als je de pagina opnieuw laadt. Exporteer daarna nog een keer.'],
+    ['changed', 'Er wordt nu veel gewijzigd in dit assessment. Probeer het straks opnieuw.'],
     ['none', 'Er is nog geen versie met precies deze inhoud. Na de volgende wijziging in dit assessment staat het versienummer er wel in.'],
   ])('still exports when no version can be named (%s), and says why', async (reason, why) => {
     schemaStore.isInitialized = true

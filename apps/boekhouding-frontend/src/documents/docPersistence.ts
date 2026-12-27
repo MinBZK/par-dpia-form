@@ -371,14 +371,14 @@ export function createDocPersistence({ assessmentId, userId, form, live, loaded,
         const isOther = stateMatches === false && currentVersion !== comparedWith
         comparedWith = currentVersion
         if (isOther) return 'behind'
-        return changeCount === asked ? null : 'changed'
+        return changeCount !== asked || (stateMatches === false && session.othersWrite()) ? 'changed' : null
       })
       // What still differs is in something that no form shows, and a reload changes nothing about that.
       if (!('overtaken' in found)) return 'reason' in found && found.reason === 'reload' ? { reason: 'none' } : found
       if (found.overtaken === 'stopped') break
       why = found.overtaken
     }
-    return { reason: why === 'changed' ? 'none' : why }
+    return { reason: why === 'unsaved' ? 'unsaved' : 'changed' }
   }
 
   const sync: Sync = {
