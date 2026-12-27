@@ -338,6 +338,9 @@ build) staan kort onder "Onder de motorkap".
 * Waar dat aan staat, kan een browser het document ophalen en daarna alleen nog
   wat er veranderde (`/api/v1/assessments/{id}/document`). Het formulier doet
   dat nog niet.
+* Een browser kan daar ook wijzigingen in het document zelf opslaan, zodat wat
+  twee mensen tegelijk in één antwoord typen allebei blijft staan. Ook dat
+  gebruikt het formulier nog niet.
 * Voor het live samenwerken staat de verbinding met de server klaar: wie
   inlogt en een rol in het project heeft, ziet daarover wie er nog meer in
   een assessment aan het werk is. Ze staat standaard uit, dus je merkt er nog

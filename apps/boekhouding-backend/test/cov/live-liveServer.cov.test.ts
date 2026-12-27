@@ -1890,6 +1890,14 @@ describe('what tabs hear about a change', () => {
     await heard(tab, [saved(2), saved(3), saved(4), saved(5)])
   })
 
+  it('says how far the document is, when the route knows', async () => {
+    const { sam, assessment } = await scene()
+    const { app, url } = await startApp()
+    const tab = await logIn(url, assessment.id, await tokenFor(sam))
+    app.live.assessmentChanged(assessment.id, 3, 7)
+    await heard(tab, [{ ...saved(3), seq: 7 }])
+  })
+
   it('says nothing when a save is refused or brings no new revision', async () => {
     const { sam, project, assessment } = await scene()
     const noor = await member(project.id, 'viewer')

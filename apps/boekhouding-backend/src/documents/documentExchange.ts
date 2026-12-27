@@ -17,7 +17,8 @@ export interface OpenedDocument extends Position {
   state: Uint8Array
 }
 
-async function lockStored(tx: Transaction, assessmentId: string) {
+/** What is stored for an assessment, under its row lock. Undefined when it is gone. */
+export async function lockStored(tx: Transaction, assessmentId: string) {
   await tx
     .select({ id: assessmentInstances.id })
     .from(assessmentInstances)
@@ -31,7 +32,7 @@ async function readUpToDate(assessmentId: string): Promise<OpenedDocument | unde
   const held = await readStored(db, assessmentId)
   if (held?.stored === undefined || held.stored.revision !== held.revision) return undefined
   const { current, revision, stored: { lineage, seq, state, ...stored } } = held
-  if (catchUp({ ...stored, state }, current).kind !== 'unchanged') return undefined
+  if (catchUp({ ...stored, state }, current).outcome.kind !== 'unchanged') return undefined
   return { lineage, seq, revision, layout: LAYOUT_VERSION, state }
 }
 
@@ -39,29 +40,35 @@ async function readUpToDate(assessmentId: string): Promise<OpenedDocument | unde
  * The document of an assessment as the server holds it. Makes it hold the
  * stored state first, which can take a new document, and takes the lock of the
  * assessment only for that. The state and the revision of the assessment stay
- * as they are.
+ * as they are. When the document changed, `moved` hears its revision and its
+ * new `seq` after the transaction, also when no document can hold the state.
  */
-export async function openDocument(assessmentId: string, log: FastifyBaseLogger): Promise<OpenedDocument> {
+export async function openDocument(
+  assessmentId: string,
+  log: FastifyBaseLogger,
+  moved: (revision: number, seq: number) => void,
+): Promise<OpenedDocument> {
   const upToDate = await readUpToDate(assessmentId)
   if (upToDate) return upToDate
-  const opened = await db.transaction(async (tx) => {
+  const { opened, revision, movedTo } = await db.transaction(async (tx) => {
     const held = await lockStored(tx, assessmentId)
-    if (held === undefined) return undefined
+    if (held === undefined) return {}
     const { current, revision, stored } = held
-    const outcome = catchUp(stored, current)
+    const { outcome } = catchUp(stored, current)
     const isBehind = stored?.revision !== revision || outcome.kind !== 'unchanged'
-    const position = await storeDocument(tx, { stored, outcome, isBehind }, {
+    const { position, movedTo } = await storeDocument(tx, { stored, outcome, isBehind }, {
       assessmentId, state: current, edits: [], lockedRevision: revision, revision, log,
     })
-    return position && outcome.kind !== 'skipped' ? { ...position, revision, layout: LAYOUT_VERSION, state: outcome.state } : undefined
+    const opened = position && outcome.kind !== 'skipped' ? { ...position, revision, layout: LAYOUT_VERSION, state: outcome.state } : undefined
+    return { opened, revision, movedTo }
   })
+  if (movedTo !== undefined) moved(revision, movedTo)
   // After the transaction, which may have emptied the stored document.
   if (opened === undefined) throw new DocumentRefusal('document-unavailable')
   return opened
 }
 
 export interface PullRequest extends Position {
-  layout: number
   /** Y.encodeStateVector of what the browser holds. */
   vector: Uint8Array
 }
@@ -88,9 +95,8 @@ function diffUpdate(state: Uint8Array, vector: Uint8Array): Uint8Array {
  */
 export async function pullDocument(
   assessmentId: string,
-  { lineage, seq, layout, vector }: PullRequest,
+  { lineage, seq, vector }: PullRequest,
 ): Promise<PulledDocument | null> {
-  if (layout !== LAYOUT_VERSION) throw new DocumentRefusal('reload')
   const [stored] = await db
     .select({
       seq: assessmentDocuments.seq,

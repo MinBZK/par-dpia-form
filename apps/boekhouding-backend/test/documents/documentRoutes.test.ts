@@ -160,7 +160,7 @@ describe('opening the document', () => {
   })
 
   it('is refused for an assessment that was deleted after the access check', async () => {
-    await expect(openDocument(randomUUID(), leads.log)).rejects.toMatchObject({ reason: 'document-unavailable' })
+    await expect(openDocument(randomUUID(), leads.log, () => {})).rejects.toMatchObject({ reason: 'document-unavailable' })
   })
 })
 

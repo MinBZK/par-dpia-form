@@ -120,9 +120,10 @@ export interface LiveNotifier {
   projectDeleted(projectId: string): void
   /**
    * Something the tabs fetch over REST changed. With `revision`: a save brought
-   * the assessment to that revision. Without it: its comments changed.
+   * the assessment to that revision, or changed only its document, which is at
+   * `seq` now. Without it: its comments changed.
    */
-  assessmentChanged(assessmentId: string, revision?: number): void
+  assessmentChanged(assessmentId: string, revision?: number, seq?: number): void
 }
 
 /** With the flag off the routes talk to this. */
@@ -805,10 +806,10 @@ export function attachLiveServer(app: FastifyInstance, options: LiveServerOption
     },
     // The change is committed by now. Whatever goes wrong here, the request
     // that made it still succeeded, and the tabs find it at their next poll.
-    assessmentChanged(assessmentId, revision) {
+    assessmentChanged(assessmentId, revision, seq) {
       try {
         // A REST path may spell the id in upper case, a document name never does.
-        hocuspocus.documents.get(assessmentId.toLowerCase())?.broadcastStateless(JSON.stringify({ type: 'changed', revision }))
+        hocuspocus.documents.get(assessmentId.toLowerCase())?.broadcastStateless(JSON.stringify({ type: 'changed', revision, seq }))
       } catch (err) {
         app.log.error(failureKind(err), 'Live: signal failed')
       }
