@@ -2,6 +2,7 @@ import * as Y from 'yjs'
 import { STATE_BODY_LIMIT } from '../utils/routeSchemas.js'
 import { MAX_GENERATION } from './documentCodec.js'
 import { DocumentRefusal } from './refusals.js'
+import { rowNumberIn } from './rows.js'
 
 // Items plus deleted ranges in one update. Measured on a DPIA with 60
 // processings, 665 rows in all: filling it in at once takes 9,670 of them, and
@@ -35,6 +36,8 @@ export interface InspectedUpdate {
   clientId?: number
   /** Per client id up to where its items have to be stored for this update to fit on. */
   needs: ReadonlyMap<number, number>
+  /** The numbers of the rows it names. A row that the document has already can be missing here. */
+  rowNumbers: ReadonlySet<number>
 }
 
 /** The start of an update: how many client ids have items in it, and how many the first one has. */
@@ -98,6 +101,7 @@ export function inspectUpdate(update: Uint8Array): InspectedUpdate {
   const first = structs[0]?.id
   let end = first?.clock ?? 0
   let rows = 0
+  const rowNumbers = new Set<number>()
   if (first !== undefined) {
     if (first.client <= MAX_GENERATION) throw new DocumentRefusal('update-refused', 'client')
     need(first.client, end)
@@ -118,6 +122,8 @@ export function inspectUpdate(update: Uint8Array): InspectedUpdate {
     end += struct.length
     if (end > MAX_CLOCK) throw new DocumentRefusal('update-refused', 'clock')
     if (canBeRow(struct)) rows++
+    // The key in a map, or the name of a text.
+    rowNumberIn(struct.parentSub ?? String(struct.parent)).forEach(number => rowNumbers.add(number))
   }
   if (rows > MAX_NEW_ROWS) throw new DocumentRefusal('update-refused', 'rows')
   for (const [client, deleted] of ds.clients) {
@@ -127,5 +133,5 @@ export function inspectUpdate(update: Uint8Array): InspectedUpdate {
       if (client !== first?.client || clock + len > end) need(client, clock + len)
     }
   }
-  return { update, clientId: first?.client, needs }
+  return { update, clientId: first?.client, needs, rowNumbers }
 }

@@ -8,6 +8,13 @@ export function rowNumbersOf(doc: Y.Doc): Set<number> {
   return new Set(names.flatMap(keys => [...keys]).flatMap(rowNumberIn))
 }
 
+/** The highest of these row numbers, or 0. */
+export function highestOf(numbers: ReadonlySet<number>): number {
+  let highest = 0
+  for (const number of numbers) highest = Math.max(highest, number)
+  return highest
+}
+
 const ROW_NUMBER = new RegExp(`\\[(\\d{1,${MAX_INDEX_DIGITS}})\\]`)
 
 /** The number of the row in the name of a marker, an answer or a text, or nothing. */

@@ -1,14 +1,14 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import * as Y from 'yjs'
-import { LAYOUT_VERSION } from '@overheid-assessment/sync'
+import { LAYOUT_VERSION, MAX_INDEX_DIGITS, MAX_KEY_LENGTH } from '@overheid-assessment/sync'
 import { config } from '../config.js'
 import { inspectUpdate } from '../documents/browserUpdate.js'
 import { openDocument, pullDocument } from '../documents/documentExchange.js'
-import { storeUpdates, type WrittenDocument } from '../documents/documentUpdates.js'
+import { addRow, storeUpdates, type RowRequest, type WrittenDocument } from '../documents/documentUpdates.js'
 import { DocumentRefusal, type RefusalReason } from '../documents/refusals.js'
 import { requireAssessmentAccess } from '../middleware/assessmentAccess.js'
 import { requireAuth } from '../middleware/auth.js'
-import { assessmentParams, dutchSchemaErrorFormatter } from '../utils/routeSchemas.js'
+import { assessmentParams, dutchSchemaErrorFormatter, uuid } from '../utils/routeSchemas.js'
 
 // A tab pulls once for every save of somebody else, and saves 80 times per
 // minute itself. This is what one person needs who has an assessment open in
@@ -68,7 +68,10 @@ const writtenDocument = {
   update: { type: 'string', description: 'Wat de browser nog niet had: een update van Yjs, in base64.' },
   nextAfterMs: { type: 'integer', description: 'Na zoveel milliseconden mag de volgende wijziging komen, geteld vanaf het begin van deze.' },
   unavailable: { type: 'boolean', description: 'Alleen aanwezig als `true`: de wijziging is opgeslagen, en vanaf nu is er voor dit assessment geen document meer.' },
+  dropped: { type: 'array', items: { type: 'string' }, description: 'Antwoorden die er door deze wijziging niet meer zijn, ook die van anderen. Hun rij is er niet meer, of er staat nu een rij op hun plek.' },
 } as const
+
+const POSITION_FIELDS = ['lineage', 'layout', 'seq', 'vector']
 
 interface PositionRequest {
   Params: { assessmentId: string }
@@ -223,7 +226,7 @@ export async function documentRoutes(app: FastifyInstance) {
       params: assessmentParams,
       body: {
         type: 'object',
-        required: ['lineage', 'layout', 'seq', 'vector'],
+        required: POSITION_FIELDS,
         properties: {
           ...position,
           update: { type: 'string', pattern: BASE64, description: 'Wat de browser in het document schreef: een update van Yjs, in base64, met wijzigingen onder één client-id.' },
@@ -235,7 +238,6 @@ export async function documentRoutes(app: FastifyInstance) {
           type: 'object',
           properties: {
             ...writtenDocument,
-            dropped: { type: 'array', items: { type: 'string' }, description: 'Antwoorden die er door deze wijziging niet meer zijn, ook die van anderen. Hun rij is er niet meer, of er staat nu een rij op hun plek.' },
           },
           required: ['lineage', 'seq', 'revision', 'update'],
         },
@@ -260,5 +262,42 @@ export async function documentRoutes(app: FastifyInstance) {
     const pulled = await pullDocument(assessmentId, { lineage, seq, vector })
     if (pulled === null) return reply.status(204).send()
     return { ...pulled, update: base64(pulled.update) }
+  })
+
+  app.post<PositionRequest & { Body: RowRequest }>('/:assessmentId/document/rows', {
+    bodyLimit: WRITE_BODY_LIMIT,
+    preHandler: limitWrites,
+    schema: {
+      tags: ['documents'],
+      description: `Voegt een rij toe aan een groep, en geeft het nummer dat ze van de server krijgt. Dat nummer heeft geen andere rij in het assessment, en ook niet een die er in dit document niet meer is. De eerste rij van de groep, die het formulier vanzelf toont, blijft staan. ${WRITE_DOC} ${LINEAGE_DOC} ${REASON_DOC}`,
+      params: assessmentParams,
+      body: {
+        type: 'object',
+        required: [...POSITION_FIELDS, 'requestId', 'group'],
+        properties: {
+          ...position,
+          requestId: { ...uuid, description: 'Zelf gekozen. Een herhaling met hetzelfde id geeft dezelfde rij en voegt niets toe.' },
+          group: { type: 'string', maxLength: MAX_KEY_LENGTH, description: 'De groep waar de rij bij hoort, zoals `2.1`. Niet een groep die de rijen van een andere volgt: daar komt de rij vanzelf bij.' },
+          parent: { type: 'integer', minimum: 0, maximum: 10 ** MAX_INDEX_DIGITS - 1, description: 'Het nummer van de rij waar deze rij in komt. Alleen voor een groep binnen een andere groep, en daar verplicht.' },
+        },
+        additionalProperties: false,
+      },
+      response: {
+        200: {
+          type: 'object',
+          properties: {
+            ...writtenDocument,
+            index: { type: 'integer', description: 'Het nummer van de rij. Ontbreekt als de rij er niet is: de rij waar ze in moest komen is weg, of bij een herhaling de rij zelf.' },
+          },
+          required: ['lineage', 'seq', 'revision', 'update'],
+        },
+      },
+    },
+  }, async (request, reply) => {
+    const { assessmentId } = request.params
+    const { lineage, requestId, group, parent } = request.body
+    return answerWrite(request, reply,
+      () => addRow(assessmentId, lineage, { userId: request.user!.id, requestId, group, parent }, request.log),
+      row => row)
   })
 }

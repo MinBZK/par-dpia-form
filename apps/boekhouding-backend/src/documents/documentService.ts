@@ -8,6 +8,7 @@ import type { Transaction } from '../utils/versionClosing.js'
 import { stateUrn } from '../utils/versionHash.js'
 import { forgetClients } from './documentClients.js'
 import { emptied, leadState, syncState, type StoredDocument, type SyncOutcome } from './documentCodec.js'
+import { keepHighest } from './issuedRows.js'
 import { countEditsOutside } from './touchedFields.js'
 
 export interface DocumentWrite {
@@ -170,12 +171,14 @@ export async function storeDocument(
         .where(eq(assessmentDocuments.assessmentInstanceId, assessmentId))
         .returning(POSITION_COLUMNS)
       await forgetClients(tx, assessmentId)
+      await keepHighest(tx, assessmentId, stored)
     }
     return { movedTo }
   }
   if (outcome.kind === 'rebuilt') {
     log.warn({ assessmentId, reason: outcome.reason, generation: outcome.generation }, 'Document: rebuilt')
     await forgetClients(tx, assessmentId)
+    await keepHighest(tx, assessmentId, stored!)
   }
   if (changes) {
     const count = countEditsOutside(stateUrn(state)!, changes, edits)

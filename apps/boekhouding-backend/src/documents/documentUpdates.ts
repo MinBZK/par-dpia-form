@@ -1,9 +1,11 @@
 // What browsers write in the document itself. One transaction, in which the
 // document, the stored state and the version history change together.
+import { and, eq } from 'drizzle-orm'
 import type { FastifyBaseLogger } from 'fastify'
 import * as Y from 'yjs'
-import { stateFromDoc, type AssessmentState } from '@overheid-assessment/sync'
+import { answerAddress, MAX_INDEX_DIGITS, stateFromDoc, type AssessmentState } from '@overheid-assessment/sync'
 import { db } from '../db/connection.js'
+import { assessmentDocumentRows } from '../db/schema.js'
 import { findEditors } from '../middleware/assessmentAccess.js'
 import { compareContent, replaceState, storeContent } from '../utils/contentWrite.js'
 import type { EditRecord } from '../utils/diffStates.js'
@@ -14,8 +16,10 @@ import { bindClient, ownersOf } from './documentClients.js'
 import { catchUp, countOpenTexts, MAX_GENERATION, MAX_OPEN_TEXTS, WRITE_ROOM } from './documentCodec.js'
 import { lockStored } from './documentExchange.js'
 import { storeDocument, type Position } from './documentService.js'
-import { questionnaireFor } from './questions.js'
+import { highestIssued, issuedAmong } from './issuedRows.js'
+import { questionnaireFor, type Questionnaire } from './questions.js'
 import { DocumentRefusal, type RefusalReason } from './refusals.js'
+import { highestOf } from './rows.js'
 import { WorkingDocument } from './workingDocument.js'
 
 export interface WrittenDocument<Result> extends Position {
@@ -33,6 +37,7 @@ export interface WrittenDocument<Result> extends Position {
 interface Write {
   tx: Transaction
   document: WorkingDocument
+  questions: Questionnaire
   /** Stores what changed in the document since the last call as the work of this user. */
   record: (userId: string) => Promise<void>
 }
@@ -83,7 +88,7 @@ async function writeInDocument<Result>(
       state = next
     }
 
-    const result = await work({ tx, document, record })
+    const result = await work({ tx, document, questions, record })
 
     const { doc, changes } = document
     const isUnavailable = countOpenTexts(state) > MAX_OPEN_TEXTS
@@ -127,6 +132,10 @@ function idsAhead(doc: Y.Doc, vector: Uint8Array | undefined): number[] {
     .map(([clientId]) => clientId)
 }
 
+async function requireEditor(tx: Transaction, assessmentId: string, userId: string): Promise<void> {
+  if (!(await findEditors(tx, assessmentId, [userId])).has(userId)) throw new DocumentRefusal('forbidden')
+}
+
 /**
  * Stores updates of browsers in the order they are given, each as the work of
  * its own author, in one transaction. Gives back for each whether it is
@@ -146,6 +155,9 @@ export async function storeUpdates(
     const editors = await findEditors(tx, assessmentId, updates.map(({ userId }) => userId))
     const owners = await ownersOf(tx, assessmentId, updates.flatMap(({ update: { clientId }, vector }) =>
       [...(clientId === undefined ? [] : [clientId]), ...idsAhead(document.doc, vector)]))
+    const issued = await issuedAmong(tx, assessmentId, updates
+      .flatMap(({ update: { rowNumbers } }) => [...rowNumbers])
+      .filter(number => !document.rowNumbers.has(number)))
 
     const take = async ({ userId, update, vector }: SentUpdate): Promise<string[]> => {
       if (!editors.has(userId)) throw new DocumentRefusal('forbidden')
@@ -155,7 +167,7 @@ export async function storeUpdates(
       if (clientId !== undefined && isOthers(clientId)) throw new DocumentRefusal('client-id')
       // Of its own work a page can have more than it sent.
       if (idsAhead(document.doc, vector).some(id => id <= MAX_GENERATION || isOthers(id))) throw new DocumentRefusal('ahead')
-      const dropped = document.take(update)
+      const dropped = document.take(update, issued)
       if (clientId !== undefined && !owners.has(clientId)) {
         await bindClient(tx, { assessmentId, userId, clientId })
         owners.set(clientId, userId)
@@ -178,5 +190,69 @@ export async function storeUpdates(
       if (updates[n + 1]?.userId !== sent.userId) await record(sent.userId)
     }
     return results
+  })
+}
+
+/** Looks no further than one past the size of the two together. */
+function lowestFree(...taken: ReadonlySet<number>[]): number {
+  let number = 1
+  while (taken.some(numbers => numbers.has(number))) number++
+  return number
+}
+
+export interface RowRequest {
+  /** Of the browser's own making. The same one gives the same row. */
+  requestId: string
+  group: string
+  /** The number of the row that this one goes in, for a group in another group. */
+  parent?: number
+}
+
+export interface AddedRow {
+  /** Undefined when the row is not there: the one it goes in is gone, or for a repeated request the row itself. */
+  index?: number
+  /** The answer that had the place of the first row of the group, and is no longer there. */
+  dropped: string[]
+}
+
+/**
+ * Adds a row for a browser and gives back its number, which no other row in the
+ * document or from the server has or had. That is the next one, or a free one
+ * below it when there are none after the highest. The first row of a group,
+ * which the form shows by itself, stays. Throws a DocumentRefusal.
+ */
+export async function addRow(
+  assessmentId: string,
+  lineage: string,
+  { userId, requestId, group, parent }: RowRequest & { userId: string },
+  log: FastifyBaseLogger,
+): Promise<WrittenDocument<AddedRow>> {
+  return writeInDocument(assessmentId, lineage, log, async ({ tx, document, questions, record }) => {
+    await requireEditor(tx, assessmentId, userId)
+    const around = questions.groups.get(group)
+    if (around === undefined || around.follows !== undefined) throw new DocumentRefusal('update-refused', 'row')
+    if ((around.parent === undefined) !== (parent === undefined)) throw new DocumentRefusal('update-refused', 'parent')
+
+    const [earlier] = await tx
+      .select({ index: assessmentDocumentRows.rowIndex })
+      .from(assessmentDocumentRows)
+      .where(and(eq(assessmentDocumentRows.assessmentInstanceId, assessmentId), eq(assessmentDocumentRows.requestId, requestId)))
+    if (earlier !== undefined) return { ...(document.rows.exists(group, earlier.index) && earlier), dropped: [] }
+    if (around.parent !== undefined && !document.rows.exists(around.parent, parent!)) return { dropped: [] }
+
+    const highest = Math.max(highestOf(document.rowNumbers), await highestIssued(tx, assessmentId))
+    const rowIndex = highest + 1 < 10 ** MAX_INDEX_DIGITS
+      ? highest + 1
+      : lowestFree(document.rowNumbers, await issuedAmong(tx, assessmentId))
+    const dropped = document.change((doc, rows) => {
+      // Without its marker the row that the form shows already would go once there is another.
+      const first = parent ?? 0
+      if (rows.isUnusedFirst(group, first)) rows.add(group, first)
+      if (around.parent !== undefined) doc.getMap('answers').set(answerAddress(around.parent, { group, index: rowIndex }), { r: parent })
+      rows.add(group, rowIndex)
+    })
+    await tx.insert(assessmentDocumentRows).values({ assessmentInstanceId: assessmentId, requestId, rowIndex })
+    await record(userId)
+    return { index: rowIndex, dropped }
   })
 }

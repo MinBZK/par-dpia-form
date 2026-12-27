@@ -5,7 +5,7 @@ import type { FastifySchemaValidationError } from 'fastify/types/schema.js'
 // error (22P02) and therefore a 500, instead of a 400 before any query runs.
 
 // The format alone also takes `urn:uuid:` in front, which Postgres does not.
-const uuid = { type: 'string', format: 'uuid', maxLength: 36 } as const
+export const uuid = { type: 'string', format: 'uuid', maxLength: 36 } as const
 
 export const projectParams = {
   type: 'object',

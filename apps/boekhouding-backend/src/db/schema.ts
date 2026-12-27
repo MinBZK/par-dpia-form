@@ -91,6 +91,17 @@ export const assessmentDocumentClients = pgTable('assessment_document_clients', 
   index('assessment_document_clients_user_idx').on(table.userId),
 ])
 
+// The numbers that the server gave to new rows, by the request that asked for
+// them. None is given twice, and a repeated request gets the same one. Has also
+// the highest number of a document that was built anew, without such a request.
+export const assessmentDocumentRows = pgTable('assessment_document_rows', {
+  assessmentInstanceId: uuid('assessment_instance_id').notNull().references(() => assessmentInstances.id, { onDelete: 'cascade' }),
+  requestId: uuid('request_id').notNull(),
+  rowIndex: integer('row_index').notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.assessmentInstanceId, table.requestId] }),
+])
+
 export const assessmentVersions = pgTable('assessment_versions', {
   id: uuid('id').primaryKey().defaultRandom(),
   assessmentInstanceId: uuid('assessment_instance_id').notNull().references(() => assessmentInstances.id, { onDelete: 'cascade' }),

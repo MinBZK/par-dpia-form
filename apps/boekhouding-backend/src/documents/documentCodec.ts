@@ -13,6 +13,7 @@ import {
 import { validateState } from '../utils/validateState.js'
 import { stateUrn } from '../utils/versionHash.js'
 import { applyUpdate, MAX_DOCUMENT_MS } from './applyUpdate.js'
+import { rowNumbersOf } from './rows.js'
 import { isTextFor } from './textTasks.js'
 
 // The server writes under the generation of a document as its Yjs client id.
@@ -93,7 +94,10 @@ function open(stored: StoredDocument | undefined): OpenDocument {
 }
 
 function load(stored: StoredDocument): Y.Doc | RebuildReason {
-  if (stored.layout !== LAYOUT_VERSION) return 'layout'
+  return stored.layout === LAYOUT_VERSION ? decode(stored) : 'layout'
+}
+
+function decode(stored: StoredDocument): Y.Doc | RebuildReason {
   const doc = new Y.Doc()
   try {
     applyUpdate(doc, stored.state, MAX_DOCUMENT_MS)
@@ -105,6 +109,15 @@ function load(stored: StoredDocument): Y.Doc | RebuildReason {
   // items under the id it has.
   doc.clientID = stored.generation
   return doc
+}
+
+/**
+ * Every number that a row in the stored document has or had, also in another
+ * layout, or none when its bytes cannot be read.
+ */
+export function rowNumbersIn(stored: StoredDocument): Set<number> {
+  const doc = decode(stored)
+  return typeof doc === 'string' ? new Set() : rowNumbersOf(doc)
 }
 
 // Yjs keeps every key that a map has had, and the name of every text that has

@@ -818,6 +818,7 @@ aanroepen voor. Leidt het document niet, dan bestaan ze niet en geven ze een 404
 | `GET .../document` | kijker | Geeft het hele document. Maakt het eerst als het er nog niet is, en haalt het bij als het achterloopt. Alleen daarvoor neemt het de rij-lock. De antwoorden, de revisie en de versies veranderen daar niet van. Hooguit 60 verzoeken per minuut per gebruiker |
 | `POST .../document/_sync` | kijker | Geeft wat de browser nog niet heeft, of een 204 als hij het laatste al heeft. Neemt geen lock en bouwt niets |
 | `POST .../document/_sync` met `update` | bewerker | Slaat op wat de browser in het document schreef, en geeft wat hij nog niet heeft |
+| `POST .../document/rows` | bewerker | Voegt een rij toe, en geeft haar nummer en wat de browser nog niet heeft |
 
 Voor `_sync` geldt een limiet van 3000 verzoeken per minuut per gebruiker. Verzoeken die
 iets schrijven, tellen daarnaast samen in een eigen limiet van 300 per minuut per gebruiker.
@@ -843,6 +844,18 @@ schrijfactie. Het antwoord heeft dan ook:
 | `nextAfterMs` | Na zoveel milliseconden mag de volgende wijziging komen, geteld vanaf het begin van deze |
 | `dropped` | De adressen van antwoorden die er door deze wijziging niet meer zijn, ook die van anderen. Hun rij is er niet meer, of er staat nu een rij op hun plek. `update` haalt ze bij de browser weg |
 | `unavailable` | Alleen aanwezig als `true`: de wijziging is opgeslagen, en vanaf nu is er voor dit assessment geen document meer. Verder met de gewone opslag |
+
+Bij `rows` stuurt de browser mee waar hij is, zoals hierboven, en welke rij het moet worden:
+
+| Veld | Betekenis |
+|---|---|
+| `requestId` | Een UUID die de browser zelf kiest. Een herhaling met dezelfde geeft dezelfde rij |
+| `group` | De groep, zoals `2.1`. Een rij van een groep die de rijen van een andere volgt, komt vanzelf |
+| `parent` | Het nummer van de rij waar de nieuwe in komt. Alleen bij een groep binnen een andere groep, en daar verplicht |
+
+Het antwoord is dat van een schrijfactie, met `index`: het nummer van de rij. `index`
+ontbreekt als de rij er niet is, omdat een ander `parent` weghaalde of, bij een
+herhaling, de rij zelf.
 
 `revision` in een antwoord is de `currentVersion` van het assessment bij die inhoud.
 
@@ -880,9 +893,10 @@ Wie het document open heeft, hoort ook daarvan: het signaal `changed` draagt `se
 soort die bij de vraag hoort, met een waarde die ook in een opslag geldig is. Een tekst met
 U+0000 hoort daar niet bij, want de database kan die niet bewaren. Verder voltooide secties
 en rijen. Een rij mag hij zelf toevoegen als ze de eerste van haar groep is, of bij een rij
-hoort die er al is. Een andere rij gaat er met haar antwoorden weer uit als haar nummer in
-dit document bekend is: een collega kan de rij intussen hebben weggehaald. Is er nooit een
-rij met dat nummer geweest, dan wordt de hele wijziging geweigerd. De vragenlijst, de
+hoort die er al is. Voor elke andere is er `rows`. Staat er in een wijziging toch zo'n rij,
+dan gaat ze er met haar antwoorden weer uit als haar nummer bekend is, uit het document of
+omdat de server het uitgaf: een collega kan de rij intussen hebben weggehaald. Is er nooit
+een rij met dat nummer geweest, dan wordt de hele wijziging geweigerd. De vragenlijst, de
 indeling en de pre-scan-antwoorden wijzigt alleen de server.
 `src/documents/questions.ts` zegt welke vragen en groepen er zijn. De backend leest de
 vraagdefinities niet, dus een test houdt die lijst gelijk aan `sources/`.
@@ -908,6 +922,29 @@ vraagdefinities niet, dus een test houdt die lijst gelijk aan `sources/`.
   een rij in die groep zet. Een state kan niet beide bevatten. De geschiedenis houdt het.
 
 Wat al niet klopte en door deze wijziging niet geraakt wordt, blijft zoals het is.
+
+**Het nummer van een nieuwe rij.** Dat geeft de server (`addRow`), want twee mensen die
+tegelijk een rij toevoegen zouden zelf hetzelfde nummer kiezen. Het is één meer dan het
+hoogste dat een rij in dit document heeft of had, of dat de server uitgaf, met één telling
+voor alle groepen in het assessment. Is het hoogste 999.999, dan wordt het het laagste
+nummer dat zo nog nooit voorkwam. De tabel `assessment_document_rows` bewaart per verzoek
+het nummer, en niet wie erom vroeg. Bouwt de server het document opnieuw op of maakt hij het
+leeg, dan zet hij er het hoogste nummer van het oude bij, ook als dat een andere indeling
+had. De regels verdwijnen met het assessment.
+
+Een nummer kan dus alleen terugkomen als de server het niet uitgaf en ook niet meer kent:
+
+- De rij verdween voordat er een document was.
+- Het oude document was niet te lezen, of iemand maakte het met de query hierboven leeg.
+- Het was niet het hoogste van een document dat opnieuw is opgebouwd, en het hoogste is
+  999.999.
+
+De eerste rij van een groep heeft altijd hetzelfde nummer: 0, of in een groep binnen een
+andere groep dat van de rij eromheen. Een groep zonder rijen toont die rij, ook als ze
+eerder is weggehaald. Komt er een rij bij, dan blijft ze staan. Nummers die de
+server niet uitgaf, kunnen dubbel zijn: dan heeft of had een rij in een andere verwerking
+datzelfde nummer. Haalt een collega een van die twee rijen weg of zet die haar terug, dan
+kan wat iemand op dat moment typt in de andere rij komen.
 
 **Hoe groot het mag zijn.** De waarden zijn gemeten aan een DPIA met 60 verwerkingen:
 

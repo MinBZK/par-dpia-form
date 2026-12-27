@@ -1,5 +1,6 @@
 // How large an assessment gets through its document. The limit is a small one
 // here, so that a test can stand right at it.
+import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { FastifyInstance } from 'fastify'
 import * as Y from 'yjs'
@@ -167,6 +168,14 @@ describe('an assessment above the limit', () => {
     expect((await write(page, scattered(20))).statusCode).toBe(200)
     expect((await write(page, doc => removeAnswer(doc, '4'))).statusCode).toBe(200)
     expect(await sizeOfDocument()).toBeLessThan(2_000)
+  })
+
+  it('gets no new row', async () => {
+    const page = await pageAt(LIMIT)
+    const ask = () => call(app, sam, assessmentId, 'rows', { ...positionOf(page), requestId: randomUUID(), group: '2.1' })
+    expect((await ask()).json()).toMatchObject(TOO_LARGE)
+    expect((await write(page, doc => answerText(doc, '4').delete(0, 1_000))).statusCode).toBe(200)
+    expect((await ask()).json()).toMatchObject({ index: 1 })
   })
 
   it('takes a shorter answer, and one that has nothing new', async () => {

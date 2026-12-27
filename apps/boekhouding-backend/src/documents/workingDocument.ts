@@ -83,9 +83,9 @@ export class WorkingDocument {
   readonly steps: Step[] = []
   /** What the last update found under each key it changed, undefined where there was nothing. */
   private found!: Record<Checked, Map<string, unknown>>
-  private rows!: Rows
+  rows!: Rows
   /** The numbers that rows had before the update that goes in now. */
-  private rowNumbers!: Set<number>
+  rowNumbers!: Set<number>
   private size: Size
   private encoded?: Uint8Array
   /** What was out of place already when the document was opened: answers outside a row, and rows without the one around them. It stays. */
@@ -116,6 +116,7 @@ export class WorkingDocument {
   }
 
   private watch(): void {
+    this.rows = new Rows(this.doc, this.questions)
     this.rowNumbers = rowNumbersOf(this.doc)
     this.found = { answers: new Map(), instances: new Map(), completed: new Map() }
     for (const root of CHECKED) {
@@ -158,9 +159,10 @@ export class WorkingDocument {
   /**
    * Takes in an update of a browser, and gives back the answers that are no
    * longer there because their row is not, whoever wrote them. Throws when it
-   * is refused.
+   * is refused. `issued` has the numbers that the server gave to a row of the
+   * assessment.
    */
-  take({ update, clientId, needs }: InspectedUpdate): string[] {
+  take({ update, clientId, needs }: InspectedUpdate, issued: ReadonlySet<number>): string[] {
     for (const [client, clock] of needs) {
       if (clock > Y.getState(this.doc.store, client)) throw new DocumentRefusal('ahead')
     }
@@ -179,17 +181,40 @@ export class WorkingDocument {
     const underGroups = this.check(step.changes)
     this.rows = new Rows(this.doc, this.questions)
     const dropped = this.doc.transact(() => {
-      this.removeRows(step.changes.instances)
+      const isKnown = (index: number) => index === 0 || this.rowNumbers.has(index) || issued.has(index)
+      this.removeRows(step.changes.instances, isKnown)
       this.removeLooseRows()
-      const strays = this.removeStrays()
+      const strays = this.removeStrays(isKnown)
       this.keepOnePlace(step.changes.answers)
       return [...strays, ...this.removeUnderGroups(underGroups)]
     })
     this.checkSize(count, clientId === undefined)
-    for (const name of [...step.changes.instances, ...step.changes.answers]) {
-      rowNumberIn(name).forEach(number => this.rowNumbers.add(number))
-    }
+    this.keepNumbers(step.changes)
     return dropped
+  }
+
+  /**
+   * Makes a change of the server itself, and gives back the answers that are no
+   * longer there because a row stands in their place. Throws when the document
+   * has no room for it.
+   */
+  change(write: (doc: Y.Doc, rows: Rows) => void): string[] {
+    const count = this.steps.length
+    this.doc.transact(() => { write(this.doc, this.rows) })
+    const { changes } = this.steps[count]
+    const underGroups = this.checkLayout(changes)
+    const dropped = this.doc.transact(() => {
+      this.placeAnswers()
+      this.keepOnePlace(changes.answers)
+      return this.removeUnderGroups(underGroups)
+    })
+    this.checkSize(count, false)
+    this.keepNumbers(changes)
+    return dropped
+  }
+
+  private keepNumbers({ instances, answers }: DocChanges): void {
+    for (const name of [...instances, ...answers]) rowNumberIn(name).forEach(number => this.rowNumbers.add(number))
   }
 
   /**
@@ -217,10 +242,16 @@ export class WorkingDocument {
 
   // Gives back the answers from before that stand under the name of a group
   // which has rows now. A state has no place for the two together.
-  private check(changes: DocChanges): string[] {
-    if (changes.foreign.length > 0 || changes.meta.size > 0 || changes.prescan.size > 0) refuse('root')
+  private checkLayout(changes: DocChanges): string[] {
     const problems = checkDoc(this.doc)
     if (problems.some(({ kind, where }) => kind !== 'answer-and-group' || changes.answers.has(where))) refuse('layout')
+    return problems.map(({ where }) => where)
+  }
+
+  // Gives back what checkLayout does.
+  private check(changes: DocChanges): string[] {
+    if (changes.foreign.length > 0 || changes.meta.size > 0 || changes.prescan.size > 0) refuse('root')
+    const underGroups = this.checkLayout(changes)
     for (const id of changes.completed) {
       if (!this.questions.chapters.has(id) && !this.isRemoval('completed', id)) refuse('chapter')
     }
@@ -229,7 +260,7 @@ export class WorkingDocument {
       if (!this.questions.groups.has(group) && !this.isRemoval('instances', marker)) refuse('row')
     }
     for (const address of changes.answers) this.checkAnswer(address)
-    return problems.map(({ where }) => where)
+    return underGroups
   }
 
   // A document can hold what no question asks any more. That can go, and not change.
@@ -275,8 +306,10 @@ export class WorkingDocument {
     if (!isAnswerValue(value) || !hasOnlyAllowedImages(value) || hasNul(value)) refuse('value')
   }
 
-  // A row that goes can take the place of another one with it.
-  private removeRows(changed: ReadonlySet<string>): void {
+  // A row that goes can take the place of another one with it. One under a
+  // number that is known can have gone while the page wrote in it. Under any
+  // other number there never was one.
+  private removeRows(changed: ReadonlySet<string>, isKnown: (index: number) => boolean): void {
     const markers = this.doc.getMap('instances')
     let added = [...changed]
       .filter(marker => markers.has(marker) && this.found.instances.get(marker) === undefined)
@@ -286,7 +319,7 @@ export class WorkingDocument {
       count = added.length
       added = added.filter(({ group, index }) => {
         if (this.rows.mayAdd(group, index)) return true
-        this.checkNumber(index)
+        if (!isKnown(index)) refuse('number')
         this.rows.remove(group, index)
         return false
       })
@@ -308,12 +341,6 @@ export class WorkingDocument {
     } while (rows.length < count)
   }
 
-  // A row under a number that the document knows can have gone while the page
-  // wrote in it. Under any other number there never was one.
-  private checkNumber(index: number): void {
-    if (index !== 0 && !this.rowNumbers.has(index)) refuse('number')
-  }
-
   // An answer in a row that the form shows gets the marker of that row. Gives
   // back the ones that stand in no row.
   private placeAnswers(): string[] {
@@ -328,10 +355,10 @@ export class WorkingDocument {
     })
   }
 
-  private removeStrays(): string[] {
+  private removeStrays(isKnown: (index: number) => boolean): string[] {
     const dropped: string[] = []
     for (const address of this.placeAnswers()) {
-      this.checkNumber(rowOf(address).index)
+      if (!isKnown(rowOf(address).index)) refuse('number')
       if (!linksToParent(this.questions, address, 0)) dropped.push(address)
       removeAnswer(this.doc, address)
     }
