@@ -33,6 +33,8 @@ import { rowOf, WorkingDocument } from './workingDocument.js'
 export interface WrittenDocument<Result> extends Position {
   /** The revision of the assessment that this is the content of. */
   revision: number
+  /** Where the document was before the write, unless it was behind the stored state then. */
+  previousSeq?: number
   /** The document after the write. What a browser lacks is Y.encodeStateAsUpdate of it, against what that browser has. */
   doc: Y.Doc
   /** Whether the write changed the document, which raises `seq`. The content of the assessment can be the same after it. */
@@ -114,7 +116,17 @@ async function writeInDocument<Result>(
       isBehind: outcome.kind === 'updated' || stored.revision !== lockedRevision,
       changes,
     }, { assessmentId, state, edits, lockedRevision, revision, log })
-    return { lineage, seq: movedTo ?? stored.seq, revision, doc, hasMoved: movedTo !== undefined, isUnavailable, result }
+    return {
+      lineage,
+      seq: movedTo ?? stored.seq,
+      // What came along in the same change, nobody has seen yet.
+      previousSeq: outcome.kind === 'unchanged' ? stored.seq : undefined,
+      revision,
+      doc,
+      hasMoved: movedTo !== undefined,
+      isUnavailable,
+      result,
+    }
   })
 }
 
@@ -130,6 +142,10 @@ export type UpdateResult =
       stored: true
       /** Answers, also those of others, that are no longer there after this update because their row is not. */
       dropped: string[]
+      /** Nothing of it was new to the document. */
+      isKnown?: true
+      /** The server changed something of its own along with it, which nobody was sent. */
+      hasMore?: true
     }
   | { stored: false; reason: RefusalReason }
 
@@ -192,7 +208,10 @@ export async function storeUpdates(
     const tryToTake = async (sent: SentUpdate): Promise<UpdateResult> => {
       const mark = document.mark()
       try {
-        return { stored: true, dropped: await take(sent) }
+        const count = document.steps.length
+        const dropped = await take(sent)
+        const steps = document.steps.length - count
+        return { stored: true, dropped, ...(steps === 0 && { isKnown: true }), ...(steps > 1 && { hasMore: true }) }
       } catch (error) {
         if (!(error instanceof DocumentRefusal)) throw error
         const { reason, check } = error

@@ -48,7 +48,7 @@ export interface BuildAppOptions {
    * Live websocket endpoint. Defaults to config.live. Timings are in ms here,
    * so tests can keep them far below the one-second floor of the env vars.
    */
-  live?: { enabled?: boolean } & Partial<Omit<LiveServerOptions, 'apiVersion' | 'isShuttingDown'>>
+  live?: { enabled?: boolean } & Partial<Omit<LiveServerOptions, 'documentLeads' | 'apiVersion' | 'isShuttingDown'>>
 }
 
 export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyInstance> {
@@ -247,6 +247,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     heartbeatIntervalMs: config.live.heartbeatInterval * 1000,
     maxMessageBytes: config.live.maxMessageBytes,
     maxMessagesPerMinute: config.live.maxMessagesPerMinute,
+    maxWritesPerMinute: config.live.maxWritesPerMinute,
     maxConnections: config.live.maxConnections,
     maxConnectionsPerUser: config.live.maxConnectionsPerUser,
     maxConnectionsPerDocument: config.live.maxConnectionsPerDocument,
@@ -255,6 +256,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     maxLoginsPerUserPerMinute: config.live.maxLoginsPerUser,
     ...LIVE_TIMINGS,
     ...liveOverrides,
+    documentLeads,
     apiVersion: API_VERSION,
     isShuttingDown: () => shuttingDown,
   }))
