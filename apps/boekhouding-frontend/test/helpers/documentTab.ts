@@ -53,9 +53,9 @@ const contentOf = ({ taskStore, answerStore }: Stores, form: FormType) => ({
 
 export async function openTab(server: DocumentServer, id: string, form: FormType, wait: () => Promise<unknown> = nextTick) {
   const { pinia, taskStore, answerStore, syncInstances, fill } = storesOf(form)
-  const tell = vi.fn()
+  const [tell, onOtherAnswer] = [vi.fn(), vi.fn()]
   const persistence = createDocPersistence({
-    assessmentId: id, userId: server.tab(id).user, form, live: server.live(id), loaded: { state: server.state }, tell,
+    assessmentId: id, userId: server.tab(id).user, form, live: server.live(id), loaded: { state: server.state }, tell, onOtherAnswer,
   })
   const opening = persistence.open()
   await wait()
@@ -75,7 +75,7 @@ export async function openTab(server: DocumentServer, id: string, form: FormType
 
   const doc = () => persistence.doc
   const tab = {
-    id, form, persistence, taskStore, answerStore, tell,
+    id, form, persistence, taskStore, answerStore, tell, onOtherAnswer,
     doc,
     /** What this tab has on the list of answers that are not stored. */
     left: () => persistence.unplaced.value.map(({ entry }) => entry.kind === 'answer' && entry.mine && 'value' in entry.mine ? entry.mine.value : null),

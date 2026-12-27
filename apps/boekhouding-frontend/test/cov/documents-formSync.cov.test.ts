@@ -479,6 +479,48 @@ describe('an answer in a row that goes without it', () => {
   })
 })
 
+describe('an answer that changes', () => {
+  it('is told when somebody else did it, and not when this form or its editor did', async () => {
+    serve(iamaState({ '1.1.1': answer('A') }))
+    const [mine, theirs] = [await openTab(IAMA), await openTab(IAMA, 'a1:noor')]
+    server.connect(mine.id)
+    server.connect(theirs.id)
+    mine.set('1.3.1', 'ja')
+    mine.edit('1.1.1').editor.type(' van Sam')
+    await pass(1_000)
+    expect(mine.onOtherAnswer).not.toHaveBeenCalled()
+    expect(theirs.onOtherAnswer.mock.calls).toEqual([['1.3.1'], ['1.1.1']])
+
+    theirs.set('1.3.1', 'nee')
+    await pass(1_000)
+    expect(mine.onOtherAnswer.mock.calls).toEqual([['1.3.1']])
+  })
+
+  it('is not told for a question that the form does not have, or in a row that is new', async () => {
+    serve(dpiaState({ '3.1': [{ _index: 0, '3.1.1': answer('A') }] }))
+    const tab = await openTab(DPIA)
+    server.connect(tab.id)
+    server.write((doc) => {
+      setText(doc, '99.1', 'Van een andere vragenlijst')
+      addInstance(doc, '3.1', 1)
+      setValue(doc, '3.1[1]/3.1.1', 'B')
+    })
+    await pass(1_000)
+    expect(tab.valueOf('3.1.1[1]')).toBe('B')
+    expect(tab.onOtherAnswer).not.toHaveBeenCalled()
+  })
+
+  it('is not told when it goes away', async () => {
+    serve(iamaState({ '1.1.1': answer('A') }))
+    const tab = await openTab(IAMA)
+    server.connect(tab.id)
+    server.write((doc) => removeAnswer(doc, '1.1.1'))
+    await pass(1_000)
+    expect(tab.valueOf('1.1.1')).toBeUndefined()
+    expect(tab.onOtherAnswer).not.toHaveBeenCalled()
+  })
+})
+
 describe('a text that an editor writes in the document itself', () => {
   it('shows in the stores, and what the form writes there does not go over it', async () => {
     serve(iamaState({ '1.1.1': answer('Hallo') }))

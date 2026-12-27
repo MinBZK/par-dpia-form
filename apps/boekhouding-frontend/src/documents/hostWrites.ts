@@ -153,6 +153,8 @@ export function createHostWrites({ form, session, formSync, addRow, tell }: Host
 
   return {
     hostWrites,
+    /** Whether the server gives this question its answer, so that nobody else did. */
+    isFilling: (instanceId: string) => filling.has(instanceId) || comingBack.has(instanceId),
     /** Whether something that somebody typed is only here for the moment. */
     isBusy: () => comingBack.size > 0,
     stop: () => pauses.forEach(clearTimeout),

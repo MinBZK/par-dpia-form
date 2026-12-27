@@ -503,6 +503,7 @@ describe('who else is there', () => {
     provider.receiveStates([noor('2', '2.1[0]'), ali('2', '2.1[0]')])
     await settle()
     expect(avatarsAt('2.1[0]')).toEqual(['Ali Yılmaz', 'Noor de Vries'])
+    expect(live.peopleAt('2.1[0]').map(({ name }) => name)).toEqual(['Ali Yılmaz', 'Noor de Vries'])
     expect(avatarsAt('2.2[0]')).toEqual([])
     expect(live.presentInRootTasks.value).toEqual({ '2': ['Ali Yılmaz', 'Noor de Vries'] })
 

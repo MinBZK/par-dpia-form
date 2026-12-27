@@ -205,6 +205,7 @@ export function useLivePresence(
     state: connection.state,
     session: connection.session,
     people,
+    peopleAt: fieldPresence.peopleAt,
     presentInRootTasks,
     announcement,
     connect: connection.connect,

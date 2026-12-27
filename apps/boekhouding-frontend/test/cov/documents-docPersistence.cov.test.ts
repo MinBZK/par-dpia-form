@@ -40,7 +40,7 @@ afterEach(() => {
 describe('opening', () => {
   const begin = (state: unknown = server.state) => {
     storesOf(IAMA)
-    const persistence = createDocPersistence({ assessmentId: MINE, userId: 'sam', form: IAMA, live: server.live(MINE), loaded: { state }, tell: vi.fn() })
+    const persistence = createDocPersistence({ assessmentId: MINE, userId: 'sam', form: IAMA, live: server.live(MINE), loaded: { state }, tell: vi.fn(), onOtherAnswer: vi.fn() })
     return { persistence, opened: persistence.open() }
   }
 

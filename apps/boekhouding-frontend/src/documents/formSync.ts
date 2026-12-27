@@ -47,6 +47,8 @@ export interface FormSyncOptions {
   onMissingRows: (rows: MissingRow[]) => void
   /** The form cannot show or write what is in the document any more, and stopped following it. */
   onUnfit: () => void
+  /** Something else than this form gave a question in it another answer. For a text that is at every letter. */
+  onOtherAnswer: (instanceId: string) => void
   /** The person wrote this in a row that somebody else had just removed. */
   onRowGone: (instanceId: string, mine: AnswerRead) => void
 }
@@ -84,7 +86,7 @@ function isNearer(address: string, other: string): boolean {
  * directions and at once. The document has the last word: what it does not
  * take goes out of the stores again.
  */
-export function createFormSync({ client, stores, isOver, onMissingRows, onUnfit, onRowGone }: FormSyncOptions) {
+export function createFormSync({ client, stores, isOver, onMissingRows, onUnfit, onOtherAnswer, onRowGone }: FormSyncOptions) {
   const answerStore = useAnswerStore()
   const taskStore = useTaskStore()
   const { syncInstances } = useTaskDependencies()
@@ -106,6 +108,8 @@ export function createFormSync({ client, stores, isOver, onMissingRows, onUnfit,
   const leftBehind = new Set<string>()
   /** How many editors write a text in the document themselves. */
   const bound = new Map<string, number>()
+  /** Those editors, as the origin of what somebody types in them. */
+  const editors = new Set<unknown>()
   /** What brings an editor back to its text, after somebody typed in it while its row was gone. */
   const lateEditors = new Set<() => void>()
 
@@ -364,6 +368,8 @@ export function createFormSync({ client, stores, isOver, onMissingRows, onUnfit,
         const after = shown.get(key)
         // A row can be there for its answers alone, and without an answer this is the link to the row around it.
         hasOtherRows ||= address.includes('[') && (before === undefined || after === undefined || hasValue(before) !== hasValue(after))
+        const isOfOther = origin !== FORM && !editors.has(origin) && key in taskStore.taskInstances[form]
+        if (isOfOther && after !== undefined && !sameValue(before, after)) onOtherAnswer(key)
       })
       if (completed.size > 0) showCompleted()
       // What the form does itself can be half done here.
@@ -618,6 +624,7 @@ export function createFormSync({ client, stores, isOver, onMissingRows, onUnfit,
         visible = binding.text
       }
       lateEditors.add(catchUp)
+      editors.add(binding)
       bound.set(address, (bound.get(address) ?? 0) + 1)
       return {
         address,
@@ -637,6 +644,7 @@ export function createFormSync({ client, stores, isOver, onMissingRows, onUnfit,
         },
         release() {
           binding.release()
+          editors.delete(binding)
           lateEditors.delete(catchUp)
           const others = bound.get(address)! - 1
           if (others > 0) bound.set(address, others)

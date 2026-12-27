@@ -30,6 +30,8 @@ export interface DocumentOptions {
   loaded: { state?: unknown; updatedAt?: string }
   /** Says something to the person about what they just did. */
   tell: (message: string) => void
+  /** A colleague changed an answer, or this person did in another tab. For a text that is at every letter. */
+  onOtherAnswer: (instanceId: string) => void
 }
 
 /** Why a form has to save the ordinary way: the server says so or does not answer, or the form cannot write in what is there. */
@@ -60,7 +62,7 @@ async function firstRowId({ group, parent }: MissingRow, attempt: number): Promi
  * writes in. Gives what `createApiPersistence` gives, and what a form that
  * uses the document needs next to that. `open` comes before everything else.
  */
-export function createDocPersistence({ assessmentId, userId, form, live, loaded, tell }: DocumentOptions) {
+export function createDocPersistence({ assessmentId, userId, form, live, loaded, tell, onOtherAnswer }: DocumentOptions) {
   const taskStore = useTaskStore()
   const stores = useEditorStores(assessmentId, form)
   /** The answers that were put together from two versions, and that nobody looked at since. */
@@ -96,6 +98,7 @@ export function createDocPersistence({ assessmentId, userId, form, live, loaded,
     isOver: () => session.isOver,
     onMissingRows: (rows) => rows.forEach((row) => void requestFirstRow(row)),
     onUnfit: () => { isUnfit.value = true },
+    onOtherAnswer: (instanceId) => { if (!host.isFilling(instanceId)) onOtherAnswer(instanceId) },
     onRowGone,
   })
 

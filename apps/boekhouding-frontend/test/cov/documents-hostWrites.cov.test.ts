@@ -63,6 +63,7 @@ describe('an answer that the form fills in', () => {
     await pass(10)
     expect([mine, theirs].map((tab) => tab.valueOf(TEXT))).toEqual(['Een begin', 'Een begin'])
     expect(stored()[TEXT].value).toBe('Een begin')
+    expect(mine.onOtherAnswer).not.toHaveBeenCalled()
     expect([asked('fill'), asked('write')]).toEqual([2, 0])
   })
 
