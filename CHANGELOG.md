@@ -27,6 +27,8 @@ build) staan kort onder "Onder de motorkap".
   of "Wis alle opgeslagen gegevens", dan kwamen je oude antwoorden terug in het
   formulier zolang je de pagina niet opnieuw laadde. Nu zijn ze meteen weg, ook
   voor wie na jou op een gedeelde computer verdergaat.
+* Vet, cursief en doorgehaalde tekst in open tekstvelden komen nu in de
+  PDF-export. Die tekst verscheen eerder als gewone tekst.
 
 ### Beveiliging
 
