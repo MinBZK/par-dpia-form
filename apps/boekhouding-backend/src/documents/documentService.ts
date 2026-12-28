@@ -6,7 +6,9 @@ import { compareContent, lockRevision, replaceState, storeContent, type ContentW
 import type { EditRecord } from '../utils/diffStates.js'
 import type { Transaction } from '../utils/versionClosing.js'
 import { stateUrn } from '../utils/versionHash.js'
+import { forgetClients } from './documentClients.js'
 import { emptied, leadState, syncState, type StoredDocument, type SyncOutcome } from './documentCodec.js'
+import { keepHighest } from './issuedRows.js'
 import { countEditsOutside } from './touchedFields.js'
 
 export interface DocumentWrite {
@@ -26,6 +28,14 @@ export interface DocumentWrite {
 export interface Position {
   lineage: string
   seq: number
+}
+
+/** What storing a document did. */
+export interface StoredPlace {
+  /** Where the document is now. Not there for a state that no document holds. */
+  position?: Position
+  /** The new `seq` of a document that was there and changed. Whoever has it open is behind then. */
+  movedTo?: number
 }
 
 type StoredRow = StoredDocument & Position & { revision: number }
@@ -75,8 +85,9 @@ export async function writeDocument(tx: Transaction, write: DocumentWrite): Prom
 
 /**
  * Saves a state through the document of the assessment. What is stored is what
- * the document holds then, and as it is when no document can take it. Null when
- * its content is that of the stored state, and the revision stays as it is.
+ * the document holds then, and as it is when no document can take it. `saved`
+ * is null when its content is that of the stored state, and the revision stays
+ * as it is. The document can change then too.
  */
 export async function saveThroughDocument(
   tx: Transaction,
@@ -92,7 +103,7 @@ export async function saveThroughDocument(
   const { outcome, before, after, heldCurrent, wasBehind } = leadState(stored, current, state)
   const change = compareContent(before, after, { assessmentId, userId, bytes, log })
   const keepsRevision = change.sameContent && !forceNewVersion
-  await storeDocument(tx, {
+  const { movedTo } = await storeDocument(tx, {
     stored,
     outcome,
     isBehind: wasBehind || stored?.revision !== lockedRevision,
@@ -101,9 +112,9 @@ export async function saveThroughDocument(
     assessmentId, state: after, edits: change.edits, lockedRevision, revision: keepsRevision ? lockedRevision : lockedRevision + 1, log,
   })
 
-  if (!keepsRevision) return storeContent(tx, write, change)
+  if (!keepsRevision) return { saved: await storeContent(tx, write, change), movedTo }
   await replaceState(tx, write, after)
-  return null
+  return { saved: null, movedTo }
 }
 
 /** Makes the document of a new assessment, and the assessment with what that document holds. */
@@ -138,13 +149,12 @@ export async function readStored(executor: Pick<Transaction, 'select'>, assessme
   return row && { current: row.current, revision: row.revision, stored: row.document ?? undefined }
 }
 
-// The only code that writes a document. Gives back where it is then, and
-// nothing for a state that no document holds.
+// The only code that writes a document.
 export async function storeDocument(
   tx: Transaction,
   { stored, outcome, isBehind, changes }: { stored?: StoredRow; outcome: SyncOutcome; isBehind: boolean; changes?: DocChanges },
   { assessmentId, state, edits, lockedRevision, revision, log }: DocumentWrite,
-): Promise<Position | undefined> {
+): Promise<StoredPlace> {
   if (stored && isBehind) {
     log.info({ assessmentId, behind: lockedRevision - stored.revision }, 'Document: was behind the stored state')
   }
@@ -152,17 +162,23 @@ export async function storeDocument(
   if (outcome.kind === 'skipped') {
     log.warn({ assessmentId, error: outcome.error }, 'Document: not written')
     const empty = stored && emptied(stored)
+    let movedTo: number | undefined
     if (empty) {
-      await tx
+      [{ seq: movedTo }] = await tx
         .update(assessmentDocuments)
         // Behind, also when this save leaves the assessment on the revision it was on.
         .set({ ...empty, ...NEW_LINEAGE, ...NEXT_SEQ, revision: Math.min(stored.revision, revision - 1), updatedAt: sql`now()` })
         .where(eq(assessmentDocuments.assessmentInstanceId, assessmentId))
+        .returning(POSITION_COLUMNS)
+      await forgetClients(tx, assessmentId)
+      await keepHighest(tx, assessmentId, stored)
     }
-    return undefined
+    return { movedTo }
   }
   if (outcome.kind === 'rebuilt') {
     log.warn({ assessmentId, reason: outcome.reason, generation: outcome.generation }, 'Document: rebuilt')
+    await forgetClients(tx, assessmentId)
+    await keepHighest(tx, assessmentId, stored!)
   }
   if (changes) {
     const count = countEditsOutside(stateUrn(state)!, changes, edits)
@@ -170,7 +186,7 @@ export async function storeDocument(
   }
 
   const row = { generation: outcome.generation, layout: LAYOUT_VERSION, revision, state: outcome.state }
-  if (stored && outcome.kind === 'unchanged' && stored.revision === revision) return stored
+  if (stored && outcome.kind === 'unchanged' && stored.revision === revision) return { position: stored }
   const [position] = stored === undefined
     ? await tx.insert(assessmentDocuments).values({ assessmentInstanceId: assessmentId, ...row }).returning(POSITION_COLUMNS)
     : await tx
@@ -182,5 +198,5 @@ export async function storeDocument(
         })
         .where(eq(assessmentDocuments.assessmentInstanceId, assessmentId))
         .returning(POSITION_COLUMNS)
-  return position
+  return { position, movedTo: stored === undefined || outcome.kind === 'unchanged' ? undefined : position.seq }
 }

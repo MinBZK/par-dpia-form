@@ -64,6 +64,20 @@
       "when": 1798295309056,
       "tag": "0008_useful_bloodscream",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798305138336,
+      "tag": "0009_watery_snowbird",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798305372011,
+      "tag": "0010_same_chameleon",
+      "breakpoints": true
     }
   ]
 }

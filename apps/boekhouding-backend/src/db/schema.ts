@@ -78,6 +78,30 @@ export const assessmentDocuments = pgTable('assessment_documents', {
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 })
 
+// Which user writes in the document under which Yjs client id. A page takes a
+// random one each time it opens the document.
+export const assessmentDocumentClients = pgTable('assessment_document_clients', {
+  assessmentInstanceId: uuid('assessment_instance_id').notNull().references(() => assessmentInstances.id, { onDelete: 'cascade' }),
+  clientId: bigint('client_id', { mode: 'number' }).notNull(),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  primaryKey({ columns: [table.assessmentInstanceId, table.clientId] }),
+  // Supports cascade-delete when a user is removed.
+  index('assessment_document_clients_user_idx').on(table.userId),
+])
+
+// The numbers that the server gave to new rows, by the request that asked for
+// them. None is given twice, and a repeated request gets the same one. Has also
+// the highest number of a document that was built anew, without such a request.
+export const assessmentDocumentRows = pgTable('assessment_document_rows', {
+  assessmentInstanceId: uuid('assessment_instance_id').notNull().references(() => assessmentInstances.id, { onDelete: 'cascade' }),
+  requestId: uuid('request_id').notNull(),
+  rowIndex: integer('row_index').notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.assessmentInstanceId, table.requestId] }),
+])
+
 export const assessmentVersions = pgTable('assessment_versions', {
   id: uuid('id').primaryKey().defaultRandom(),
   assessmentInstanceId: uuid('assessment_instance_id').notNull().references(() => assessmentInstances.id, { onDelete: 'cascade' }),

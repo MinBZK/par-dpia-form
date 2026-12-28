@@ -1,12 +1,15 @@
 import type { FastifyReply } from 'fastify'
 import { db } from '../db/connection.js'
 import { assessmentInstances, projectMembers } from '../db/schema.js'
-import { eq, and } from 'drizzle-orm'
+import { eq, and, inArray } from 'drizzle-orm'
 import type { ProjectRole } from './projectAccess.js'
 import { latestVersionNumber } from '../utils/latestVersion.js'
 
 const roleHierarchy: Record<ProjectRole, number> = { viewer: 0, commenter: 1, editor: 2, owner: 3 }
 const roleLabels: Record<ProjectRole, string> = { viewer: 'kijker', commenter: 'commentator', editor: 'bewerker', owner: 'eigenaar' }
+
+/** The roles that may change the answers of an assessment. */
+export const EDITOR_ROLES: readonly ProjectRole[] = ['editor', 'owner']
 
 // Lean projection for auth + small metadata. Excludes cachedState (JSONB, potentially large).
 // The scalar metadata (assessmentType, name, createdAt) is returned verbatim by
@@ -70,6 +73,28 @@ export async function findAssessmentAccess(
 
   const { memberRole, ...assessment } = row
   return { assessment, role: memberRole }
+}
+
+/**
+ * Which of these users may change the answers of the assessment now. For a
+ * write that waited for the row lock of the assessment: somebody can have lost
+ * the role in the meantime.
+ */
+export async function findEditors(
+  executor: Pick<typeof db, 'select'>,
+  assessmentId: string,
+  userIds: string[],
+): Promise<Set<string>> {
+  const rows = await executor
+    .select({ userId: projectMembers.userId })
+    .from(assessmentInstances)
+    .innerJoin(projectMembers, eq(projectMembers.projectId, assessmentInstances.projectId))
+    .where(and(
+      eq(assessmentInstances.id, assessmentId),
+      inArray(projectMembers.userId, userIds),
+      inArray(projectMembers.role, [...EDITOR_ROLES]),
+    ))
+  return new Set(rows.map(({ userId }) => userId))
 }
 
 export async function requireAssessmentAccess(

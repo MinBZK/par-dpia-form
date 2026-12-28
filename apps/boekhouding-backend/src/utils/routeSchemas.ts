@@ -4,7 +4,8 @@ import type { FastifySchemaValidationError } from 'fastify/types/schema.js'
 // Without them a non-UUID id reaches Postgres, where it surfaces as a driver
 // error (22P02) and therefore a 500, instead of a 400 before any query runs.
 
-const uuid = { type: 'string', format: 'uuid' } as const
+// The format alone also takes `urn:uuid:` in front, which Postgres does not.
+export const uuid = { type: 'string', format: 'uuid', maxLength: 36 } as const
 
 export const projectParams = {
   type: 'object',

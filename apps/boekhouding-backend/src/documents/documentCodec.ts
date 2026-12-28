@@ -12,6 +12,9 @@ import {
 } from '@overheid-assessment/sync'
 import { validateState } from '../utils/validateState.js'
 import { stateUrn } from '../utils/versionHash.js'
+import { applyUpdate, MAX_DOCUMENT_MS } from './applyUpdate.js'
+import { inFirstRows } from './firstRows.js'
+import { rowNumbersOf } from './rows.js'
 import { isTextFor } from './textTasks.js'
 
 // The server writes under the generation of a document as its Yjs client id.
@@ -34,6 +37,9 @@ export const MAX_REMOVED = 4_000
 export const MAX_CLIENT_IDS = 10_000
 export const MAX_PIECES = 100_000
 
+// A page that is in it already goes on up to this many times those limits.
+export const WRITE_ROOM = 2
+
 export interface StoredDocument {
   generation: number
   layout: number
@@ -41,10 +47,10 @@ export interface StoredDocument {
 }
 
 /**
- * Why a stored document could not take a state: its bytes cannot be read, it
- * waits for a part that never came, it has another layout version, it is for
- * another questionnaire, it holds something the layout does not allow, or it
- * holds more than one of the limits above allows.
+ * Why a stored document could not take a state: its bytes cannot be read in
+ * time, it waits for a part that never came, it has another layout version, it
+ * is for another questionnaire, it holds something the layout does not allow,
+ * or it holds more than one of the limits above allows.
  */
 export type RebuildReason = 'undecodable' | 'pending' | 'layout' | 'urn' | 'malformed' | 'outgrown'
 
@@ -89,10 +95,13 @@ function open(stored: StoredDocument | undefined): OpenDocument {
 }
 
 function load(stored: StoredDocument): Y.Doc | RebuildReason {
-  if (stored.layout !== LAYOUT_VERSION) return 'layout'
+  return stored.layout === LAYOUT_VERSION ? decode(stored) : 'layout'
+}
+
+function decode(stored: StoredDocument): Y.Doc | RebuildReason {
   const doc = new Y.Doc()
   try {
-    Y.applyUpdate(doc, stored.state)
+    applyUpdate(doc, stored.state, MAX_DOCUMENT_MS)
   } catch {
     return 'undecodable'
   }
@@ -101,6 +110,15 @@ function load(stored: StoredDocument): Y.Doc | RebuildReason {
   // items under the id it has.
   doc.clientID = stored.generation
   return doc
+}
+
+/**
+ * Every number that a row in the stored document has or had, also in another
+ * layout, or none when its bytes cannot be read.
+ */
+export function rowNumbersIn(stored: StoredDocument): Set<number> {
+  const doc = decode(stored)
+  return typeof doc === 'string' ? new Set() : rowNumbersOf(doc)
 }
 
 // Yjs keeps every key that a map has had, and the name of every text that has
@@ -131,7 +149,8 @@ function countPieces(doc: Y.Doc): number {
   return count
 }
 
-function countOpenTexts(state: unknown): number {
+/** Every answer to an open text question, also an empty one. */
+export function countOpenTexts(state: unknown): number {
   const { answers } = (state ?? {}) as { answers?: Record<string, unknown> }
   const isText = isTextFor(stateUrn(state))
   let count = 0
@@ -151,7 +170,8 @@ function countOpenTexts(state: unknown): number {
 type Outgrown = (doc: Y.Doc) => boolean
 
 const keepsTooMuch: Outgrown = doc => countRemoved(doc) > MAX_REMOVED
-const isTooLongInUse: Outgrown = doc => doc.store.clients.size > MAX_CLIENT_IDS || countPieces(doc) > MAX_PIECES
+const holdsMoreThan = (times: number): Outgrown => doc =>
+  doc.store.clients.size > times * MAX_CLIENT_IDS || countPieces(doc) > times * MAX_PIECES
 const never: Outgrown = () => false
 
 // Makes the document hold the state, or a new one of the next generation when
@@ -200,19 +220,27 @@ function outcomeOf(stored: StoredDocument | undefined, laid: LaidDocument | { er
  * more than MAX_OPEN_TEXTS, is skipped.
  */
 export function syncState(stored: StoredDocument | undefined, next: unknown): SyncOutcome {
-  return outcomeOf(stored, lay(open(stored), next, keepsTooMuch))
+  return outcomeOf(stored, lay(open(stored), inFirstRows(next), keepsTooMuch))
 }
 
+export type CaughtUp =
+  | { outcome: Extract<SyncOutcome, { kind: 'skipped' }> }
+  | { outcome: Exclude<SyncOutcome, { kind: 'skipped' }>; doc: Y.Doc; held: AssessmentState }
+
 /**
- * The document that holds the stored state, for a browser to go on from. As
- * syncState, but with MAX_CLIENT_IDS and MAX_PIECES as limits, and it skips a
- * state that would not come back from the document in the format of a save.
+ * The document that holds the stored state, for a browser to go on from, and
+ * that state as the document holds it. As syncState, but with MAX_CLIENT_IDS
+ * and MAX_PIECES as limits, or this many times those, and it skips a state
+ * that would not come back from the document in the format of a save.
  */
-export function catchUp(stored: StoredDocument | undefined, current: unknown): SyncOutcome {
-  const laid = lay(open(stored), current, isTooLongInUse)
-  const isValid = 'error' in laid
-    || validateState(stateFromDoc(laid.doc, { previous: current as AssessmentState })).valid
-  return outcomeOf(stored, isValid ? laid : { error: 'InvalidDerivedState' })
+export function catchUp(stored: StoredDocument | undefined, current: unknown, room = 1): CaughtUp {
+  const state = inFirstRows(current)
+  const laid = lay(open(stored), state, holdsMoreThan(room))
+  const outcome = outcomeOf(stored, laid)
+  if (outcome.kind === 'skipped') return { outcome }
+  const { doc } = laid as LaidDocument
+  const held = stateFromDoc(doc, { previous: state as AssessmentState })
+  return validateState(held).valid ? { outcome, doc, held } : { outcome: { kind: 'skipped', error: 'InvalidDerivedState' } }
 }
 
 /**
@@ -238,14 +266,15 @@ export interface LedState {
  */
 export function leadState(stored: StoredDocument | undefined, current: unknown, next: unknown): LedState {
   const opened = open(stored)
-  const caughtUp = lay(opened, current, never)
+  const [held, wanted] = [inFirstRows(current), inFirstRows(next)]
+  const caughtUp = lay(opened, held, never)
   const heldCurrent = !('error' in caughtUp)
   const wasBehind = stored !== undefined && !(heldCurrent && caughtUp.bytes)
   // Read before the next state goes into the same document.
-  const before = heldCurrent ? stateFromDoc(caughtUp.doc, { previous: current as AssessmentState }) : current
+  const before = heldCurrent ? stateFromDoc(caughtUp.doc, { previous: held as AssessmentState }) : current
 
-  const laid = lay(heldCurrent ? caughtUp : opened, next, never)
-  const after = 'error' in laid ? next : stateFromDoc(laid.doc, { previous: next as AssessmentState })
+  const laid = lay(heldCurrent ? caughtUp : opened, wanted, never)
+  const after = 'error' in laid ? next : stateFromDoc(laid.doc, { previous: wanted as AssessmentState })
   const outcome = outcomeOf(stored, 'error' in laid || validateState(after).valid ? laid : { error: 'InvalidDerivedState' })
   return outcome.kind === 'skipped'
     ? { outcome, before: current, after: next, heldCurrent, wasBehind }

@@ -27,6 +27,7 @@ export const OUTPUT_SCHEMA_URL: string = schema.properties.$schema.const
 const ajv = new Ajv2020()
 addFormats(ajv)
 const validate = ajv.compile(schema)
+const validateValue = ajv.getSchema(`${schema.$id}#/$defs/answer/properties/value`)!
 
 export interface StateValidationResult {
   valid: boolean
@@ -53,4 +54,9 @@ export function validateState(state: unknown): StateValidationResult {
     return { valid: false, errors: `data/answers/${group} must NOT have rows with the same _index` }
   }
   return { valid: true, errors: '' }
+}
+
+/** Whether this can be the value of an answer, as validateState asks of each one. */
+export function isAnswerValue(value: unknown): boolean {
+  return validateValue(value) === true
 }

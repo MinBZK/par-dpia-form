@@ -7,6 +7,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vites
 import type { FastifyInstance } from 'fastify'
 import { asc, eq } from 'drizzle-orm'
 import { buildApp } from '../../src/app.js'
+import { config } from '../../src/config.js'
 import { db } from '../../src/db/connection.js'
 import { assessmentEdits, assessmentInstances, assessmentVersions } from '../../src/db/schema.js'
 import { rebuildState } from '../../src/utils/rebuildState.js'
@@ -256,10 +257,9 @@ describe('a save that names an answer in the rows of two groups', () => {
       { fieldId: FIRST, editType: 'answer_change', oldValue: answer('E-mailadres'), newValue: answer('Uit een andere groep') },
     ])
     const { cachedState } = await stored(assessmentId)
-    expect(cachedState.answers).toEqual({
-      '2.1': [{ _index: 0 }],
-      '2.10': [{ _index: 0, '2.1.1': answer('Uit een andere groep') }],
-    })
+    const [filled, empty] = [[{ _index: 0, '2.1.1': answer('Uit een andere groep') }], [{ _index: 0 }]]
+    // A document in the lead has the answer of a first row in that row.
+    expect(cachedState.answers).toEqual(config.documentLeads ? { '2.1': filled, '2.10': empty } : { '2.1': empty, '2.10': filled })
     await expectOneReading(assessmentId)
   })
 })

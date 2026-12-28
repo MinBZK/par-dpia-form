@@ -287,18 +287,18 @@ describe('a document that is opened', () => {
     ['client ids', pages, MAX_CLIENT_IDS],
     ['pieces next to its content', goneAnswers, MAX_PIECES],
   ])('is built anew with more %s than the limit', (_name, holding, limit) => {
-    expect(catchUp(holding(limit), start)).toMatchObject({ kind: 'unchanged', generation: 1 })
+    expect(catchUp(holding(limit), start).outcome).toMatchObject({ kind: 'unchanged', generation: 1 })
 
-    const past = held(catchUp(holding(limit + 1), start))
+    const past = held(catchUp(holding(limit + 1), start).outcome)
     expect(past).toMatchObject({ kind: 'rebuilt', reason: 'outgrown', generation: 2 })
     expect(clientsOf(past.state)).toEqual([2])
     expect(stateFromDoc(open(past.state), { previous: start })).toEqual(start)
-    expect(catchUp(asStored(past), start)).toMatchObject({ kind: 'unchanged', generation: 2 })
+    expect(catchUp(asStored(past), start).outcome).toMatchObject({ kind: 'unchanged', generation: 2 })
   })
 
   it('is not built anew for the size of its content', () => {
     const many = stateOf({ '2.1': Array.from({ length: MAX_PIECES + 1 }, (_, _index) => ({ _index })) })
-    expect(catchUp(create(many), many)).toMatchObject({ kind: 'unchanged', generation: 1 })
+    expect(catchUp(create(many), many).outcome).toMatchObject({ kind: 'unchanged', generation: 1 })
   })
 })
 
@@ -468,7 +468,7 @@ describe('a document in the lead', () => {
       current = following
     }
     expect(stored.generation).toBe(1)
-    expect(catchUp(stored, start)).toMatchObject({ kind: 'unchanged', generation: 1 })
+    expect(catchUp(stored, start)).toMatchObject({ outcome: { kind: 'unchanged', generation: 1 } })
     // The same bytes in a document that follows are.
     expect(syncState(stored, next)).toMatchObject({ kind: 'rebuilt', reason: 'outgrown' })
   })

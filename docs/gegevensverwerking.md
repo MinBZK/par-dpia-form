@@ -28,6 +28,7 @@ Dit document beschrijft welke persoonsgegevens Invulhulpen verwerkt. Het dient a
 | Reacties (commentaren) | Gebruikersinvoer | Samenwerking: opmerkingen bij vragen, met auteur, inhoud, oplosstatus en tijdstippen (zichtbaar voor projectleden) | Zolang assessment bestaat |
 | Assessment-antwoorden | Gebruikersinvoer | Kernfunctionaliteit DPIA-proces | Zolang assessment bestaat |
 | Document per assessment: een tweede kopie van de antwoorden. Namen en tijdstempels van wie ze invulde staan er niet in, behalve wat een meegenomen pre-scan-antwoord zelf draagt: wanneer het voor het laatst is gewijzigd en, als dat is vastgelegd, door wie. Alleen als dit per omgeving is aangezet | Automatisch bij opslaan | Voorbereiding op tegelijk werken in één invulhulp | Zolang assessment bestaat. Weggehaalde tekst verdwijnt bij de opslag die hem weghaalt, zolang het aan staat |
+| Welke gebruiker onder welk nummer in dat document schrijft: intern gebruikers-id, het willekeurige nummer van een geopende pagina en het tijdstip van de eerste wijziging. Elk teken in het document draagt het nummer van de pagina waarin het is getypt. Zo is te herleiden wie welk stuk tekst typte, ook waar de bewerkingsgeschiedenis meerdere mensen bij dezelfde wijziging noemt. Dat kan elk projectlid, ook een lezer: die haalt het hele document op, en de bewerkingsgeschiedenis noemt bij de meeste wijzigingen één naam. Alleen als het document per omgeving leidend is gemaakt | Automatisch bij de eerste wijziging vanuit een geopende pagina | Voorkomen dat iemand op naam van een ander schrijft | Zolang het document bestaat: tot het assessment wordt verwijderd, of tot het document opnieuw wordt opgebouwd of leeggemaakt. Eerder als de gebruiker wordt verwijderd, maar dat kan alleen bij iemand zonder bewerkingen in een geschiedenis |
 | Aanwezigheid bij live samenwerken (weergavenaam, intern gebruikers-id en plek in het assessment: soort assessment, stap en, voor wie antwoorden kan wijzigen, veld) | Automatisch, zolang een assessment open is en alleen als live samenwerken aan staat | Samenwerking: projectleden die hetzelfde assessment op dat moment open hebben, zien elkaars naam en plek | Niet opgeslagen en niet gelogd, zie [Live-verbinding (aanwezigheid)](#live-verbinding-aanwezigheid) |
 | IP-adres en request-metadata | Automatisch (serverlogboeken) | Beveiliging, foutopsporing | Conform logrotatie-instellingen server |
 
@@ -47,7 +48,7 @@ Bij elke authenticatie worden het e-mailadres en de weergavenaam uit Keycloak ge
 
 ## Rate limiting
 
-De API hanteert een limiet van 1000 verzoeken per minuut per ingelogde gebruiker (via `@fastify/rate-limit`). Voor het openen van het document van een assessment geldt een eigen limiet van 60 verzoeken per minuut per gebruiker. Haalt een browser op wat er in dat document veranderde, dan geldt daarvoor een limiet van 3000 verzoeken per minuut per gebruiker. Verzoeken zonder geldig token tellen mee in een limiet van 100 verzoeken per minuut per IP-adres. Hiervoor worden de gebruikersidentificatie uit het token respectievelijk het IP-adres tijdelijk in het geheugen bijgehouden. Deze gegevens worden niet persistent opgeslagen.
+De API hanteert een limiet van 1000 verzoeken per minuut per ingelogde gebruiker (via `@fastify/rate-limit`). Voor het openen van het document van een assessment geldt een eigen limiet van 60 verzoeken per minuut per gebruiker. Haalt een browser op wat er in dat document veranderde, dan geldt daarvoor een limiet van 3000 verzoeken per minuut per gebruiker, en voor het schrijven in dat document een van 300. Verzoeken zonder geldig token tellen mee in een limiet van 100 verzoeken per minuut per IP-adres. Hiervoor worden de gebruikersidentificatie uit het token respectievelijk het IP-adres tijdelijk in het geheugen bijgehouden. Deze gegevens worden niet persistent opgeslagen.
 
 ## Serverlogs
 
@@ -88,7 +89,7 @@ Persoonsgegevens worden niet gedeeld met derden en niet doorgegeven aan landen b
 - Rolgebaseerde toegangscontrole (eigenaar, bewerker, commentator, lezer)
 - Veld-niveau auditlogging (bewerkingsgeschiedenis)
 - Security headers via `@fastify/helmet` (CSP, X-Frame-Options, etc.)
-- Rate limiting (1000 verzoeken per minuut per ingelogde gebruiker, 60 voor het openen van het document, 3000 voor het ophalen van wijzigingen erin, 100 per IP voor overig verkeer)
+- Rate limiting (1000 verzoeken per minuut per ingelogde gebruiker, 60 voor het openen van het document, 3000 voor het ophalen van wijzigingen erin, 300 voor het schrijven erin, 100 per IP voor overig verkeer)
 
 ## Geautomatiseerde besluitvorming
 

@@ -217,10 +217,10 @@ export async function assessmentRoutes(
     const bytes = Number(request.headers['content-length'])
     try {
       if (documentLeads) {
-        const saved = await db.transaction(tx => saveThroughDocument(tx, write, cleanState, { bytes, log: request.log }))
-        if (saved === null) return assessment
-        app.live.assessmentChanged(assessmentId, saved.currentVersion)
-        return saved
+        const { saved, movedTo } = await db.transaction(tx => saveThroughDocument(tx, write, cleanState, { bytes, log: request.log }))
+        const { currentVersion } = saved ?? assessment
+        if (saved !== null || movedTo !== undefined) app.live.assessmentChanged(assessmentId, currentVersion, movedTo)
+        return saved ?? assessment
       }
 
       // Against the state read above (no extra query needed). The revision is

@@ -155,8 +155,9 @@ te zien en niet terug te zetten.
 **Eén regel per bewerking.** Typt iemand door in één veld, dan is dat één regel in
 `assessment_edits`, hoe vaak de editor tussendoor ook opslaat. `old_value` is de waarde
 van vóór het typen, `new_value` de laatste waarde en `edited_at` het moment waarop het
-typen begon. Elke volgende opslag vervangt alleen `new_value`. Na elk van deze momenten
-krijgt de volgende wijziging een eigen regel:
+typen begon. Elke volgende opslag vervangt alleen `new_value`. De regels van één opslag
+hebben dezelfde tijd, en die ligt altijd na de tijden die al in de versie staan. Na elk van
+deze momenten krijgt de volgende wijziging een eigen regel:
 
 - Een ander wijzigt hetzelfde veld, tenzij ze samen typen (zie hieronder).
 - Er komt een rij bij, of er gaat er een weg of verhuist er een, in welke groep en door
@@ -447,6 +448,11 @@ Onder de sleutel van een antwoord uit een rij (`2.1.1[1]`) kan ook een lijst met
 staan. Die rijen zijn dan een eigen groep. Een wijzigingsregel die de sleutel leegmaakt,
 haalt het antwoord weg en laat de rijen staan.
 
+Dat de eerste rij van een groep erbij komt, staat niet in de geschiedenis. Bij een
+herhaalbare vraag zonder subvragen (zoals `1.actiepunten.tekst` in de IAMA) is het
+antwoord zelf de rij. Zijn er meer rijen en is er een antwoord met nummer 0, dan zet het
+naspelen ook de eerste rij in de lijst.
+
 Geschiedenis van vóór deze release kan één antwoord in één opslag twee keer noemen: in de
 rij die erbij kwam, en als losse sleutel die leeg werd. Het naspelen herkent de regels
 van één opslag aan hun versie en hun tijdstip. Binnen één opslag haalt een sleutel die
@@ -593,7 +599,7 @@ Voor tegelijk werken in één invulhulp krijgt een assessment naast zijn JSON
 dezelfde antwoorden, rijen en voltooide secties, in de indeling van
 [`packages/assessment-sync`](../../packages/assessment-sync/README.md). Namen en
 tijdstempels staan er niet in, behalve wat een meegenomen pre-scan-antwoord zelf draagt.
-Een browser kan het ophalen waar het [leidend is](#het-document-in-de-browser). De
+Een browser kan erin werken waar het [leidend is](#het-document-in-de-browser). De
 frontend doet dat nog niet.
 
 **Aan- en uitzetten.** Met `DOCUMENTS_ENABLED=true` schrijft elke opslag van antwoorden ook
@@ -616,6 +622,7 @@ UPDATE assessment_documents
 SET state = '\x0000', generation = generation + 1, lineage = gen_random_uuid(),
     seq = seq + 1, revision = 0, updated_at = now()
 WHERE state <> '\x0000';
+DELETE FROM assessment_document_clients;
 ```
 
 `\x0000` is een document zonder inhoud. De eerstvolgende opslag met documenten aan vult het
@@ -641,10 +648,21 @@ die hij opslaat. Bestaat er nog geen document, dan ontstaat het daar. Bestaande
 assessments worden dus niet vooraf omgezet. Anders komt alleen het verschil in het
 bestaande document. Liep dat achter, dan haalt het zo alles in één keer in.
 
+**Een antwoord uit een eerste rij.** Een state kan dat buiten de rij hebben. Een nagespeelde
+versie heeft het onder een losse sleutel (`16.1.1[0]`), en het formulier zoekt het in het
+document in de rij (`16.1[0]/16.1.1`). Bij elke state die in een document gaat, zet
+`inFirstRows` het daarom in de rij. Dat geldt ook na een herstel, voor wie het formulier dan
+open heeft en voor een document waarin het nog los staat. De versie zelf, haar hash en de
+geschiedenis veranderen er niet van. Leidt het document, dan krijgt `cached_state` het
+antwoord bij de eerstvolgende opslag ook in de rij. Staat het op meer plekken, dan blijft het
+antwoord dat `answersById` aanwijst. Een antwoord blijft waar het staat als zijn rij een
+hoger nummer dan 0 heeft, of als de verwerking waar de rij bij hoort er niet meer is.
+
 **Herbouwen.** Kan het opgeslagen document de state niet aan, dan maakt de server een
 nieuw document uit de state en verhoogt hij `generation`. Dat gebeurt als de state voor
 een andere vragenlijst of een andere versie ervan is, als de indeling een nieuwe versie
-heeft, en als de bytes onleesbaar, onvolledig of niet volgens de indeling zijn.
+heeft, en als de bytes onvolledig, niet volgens de indeling of niet binnen vijf seconden te
+lezen zijn (`MAX_DOCUMENT_MS`).
 
 Het gebeurt ook als het document te veel onthoudt van wat er niet meer is. Yjs bewaart de
 sleutel van elke rij en elk antwoord dat is weggehaald, en van een open antwoord ook de
@@ -721,6 +739,7 @@ In de log staan deze regels, altijd met `assessmentId` en nooit met inhoud:
 | `Document: rebuilt` | `warn` | Herbouwd, met `reason` en de nieuwe `generation`. Bij `urn` hoort dat zo: de invulhulp ging naar een andere versie van de vragenlijst. Bij `layout` ook, na een release met een nieuwe indeling. `outgrown` kan voorkomen als er heel veel rijen zijn bijgekomen en weer weggehaald, en bij een document waar lang in gewerkt is. `undecodable`, `pending` en `malformed` horen niet voor te komen |
 | `Document: not written` | `warn` | Opgeslagen of geopend zonder document, met de naam van de fout in `error`. Een document dat er al was, is nu leeg. Hoort niet voor te komen |
 | `Document: edits outside the reported changes` | `warn` | De versiegeschiedenis kreeg `count` wijzigingen in velden die in het document niet veranderden. Hoort niet voor te komen: straks bepaalt het document welke velden de server vergelijkt |
+| `Document: update refused` | `warn` | Een wijziging uit een browser is geweigerd, met `reason` en bij `update-refused` en `too-large` in `check` welke controle dat was. `ahead` en `too-large` kunnen voorkomen. Bij `too-large` staat er `state` of `document`, zie [een assessment dat te groot is](#een-assessment-dat-te-groot-is). `update-refused` hoort niet voor te komen: de invulhulp stuurt dan iets wat de server niet verwacht |
 
 **Welke antwoorden open tekst zijn**, staat in `src/documents/textTasks.ts`, want de
 backend leest de vragenlijsten niet. Een test houdt de lijst gelijk aan `sources/`. Voeg
@@ -763,11 +782,12 @@ verschil tussen die twee.
 |---|---|
 | Opslaan, ook zonder gewijzigd antwoord | Door het document (`saveThroughDocument`) |
 | Een versie herstellen, of een nieuwe versie met `newVersion` | Hetzelfde: het is een gewone opslag van een hele state |
+| Een wijziging uit een browser die [in het document werkt](#het-document-in-de-browser) | Gaat rechtstreeks in het document (`storeUpdates`). `cached_state` volgt daaruit |
 | Een assessment aanmaken: leeg, uit een import of uit een pre-scan | Het document ontstaat meteen, in één transactie met het assessment en versie 1 (`createThroughDocument`) |
 | Hernoemen, een versie sluiten of beschrijven | Raakt de antwoorden en het document niet |
 | De seed-scripts | Schrijven alleen `cached_state`. De eerstvolgende opslag haalt het document bij |
 
-Elk antwoord houdt de tijd en de naam die de browser meestuurde. De vorm van `cached_state`
+Bij een gewone opslag houdt elk antwoord de tijd en de naam die de browser meestuurde. De vorm van `cached_state`
 ligt wel vast: rijen op nummer, voltooide secties op volgorde en elk één keer, en geen lege
 lijsten of groepen zonder rijen. Voor de hash maakt dat niets uit. Een browser ziet er geen
 verschil in, want die leest een lege lijst en geen lijst als hetzelfde.
@@ -807,6 +827,12 @@ aanroepen voor. Leidt het document niet, dan bestaan ze niet en geven ze een 404
 |---|---|---|
 | `GET .../document` | kijker | Geeft het hele document. Maakt het eerst als het er nog niet is, en haalt het bij als het achterloopt. Alleen daarvoor neemt het de rij-lock. De antwoorden, de revisie en de versies veranderen daar niet van. Hooguit 60 verzoeken per minuut per gebruiker |
 | `POST .../document/_sync` | kijker | Geeft wat de browser nog niet heeft, of een 204 als hij het laatste al heeft. Neemt geen lock en bouwt niets |
+| `POST .../document/_sync` met `update` | bewerker | Slaat op wat de browser in het document schreef, en geeft wat hij nog niet heeft |
+| `POST .../document/rows` | bewerker | Voegt een rij toe, en geeft haar nummer en wat de browser nog niet heeft |
+| `POST .../document/_fill` | bewerker | Vult een vraag in die nog nooit een antwoord had, en geeft wat de browser nog niet heeft |
+
+Voor `_sync` geldt een limiet van 3000 verzoeken per minuut per gebruiker. Verzoeken die
+iets schrijven, tellen daarnaast samen in een eigen limiet van 300 per minuut per gebruiker.
 
 Bytes gaan als base64 in JSON. Een antwoord heeft er meer velden naast, en de server
 comprimeert JSON wel en losse bytes niet. Eén keer gemeten op een document van 172 kB: 105 kB
@@ -821,6 +847,33 @@ Een browser stuurt in `_sync` mee waar hij is:
 | `seq` | Tot waar hij bij is. Zegt alleen of er iets veranderde |
 | `vector` | Wat hij van het document heeft (`Y.encodeStateVector`). Daaruit volgt wat hem ontbreekt |
 
+Met `update` erbij, een update van Yjs met wijzigingen onder één client-id, is het een
+schrijfactie. Het antwoord heeft dan ook:
+
+| Veld | Betekenis |
+|---|---|
+| `nextAfterMs` | Na zoveel milliseconden mag de volgende wijziging komen, geteld vanaf het begin van deze |
+| `dropped` | De adressen van antwoorden die er door deze wijziging niet meer zijn, ook die van anderen. Hun rij is er niet meer, of er staat nu een rij op hun plek. `update` haalt ze bij de browser weg |
+| `unavailable` | Alleen aanwezig als `true`: de wijziging is opgeslagen, en vanaf nu is er voor dit assessment geen document meer. Verder met de gewone opslag |
+
+Bij `rows` stuurt de browser mee waar hij is, zoals hierboven, en welke rij het moet worden:
+
+| Veld | Betekenis |
+|---|---|
+| `requestId` | Een UUID die de browser zelf kiest. Een herhaling met dezelfde geeft dezelfde rij |
+| `group` | De groep, zoals `2.1`. Een rij van een groep die de rijen van een andere volgt, komt vanzelf |
+| `parent` | Het nummer van de rij waar de nieuwe in komt. Alleen bij een groep binnen een andere groep, en daar verplicht |
+
+Het antwoord is dat van een schrijfactie, met `index`: het nummer van de rij. `index`
+ontbreekt als de rij er niet is, omdat een ander `parent` weghaalde of, bij een
+herhaling, de rij zelf.
+
+Bij `_fill` stuurt hij naast zijn plek `address` mee, de plek van het antwoord in het
+document zoals `4` of `2.1[3]/2.1.1`, en `value`, een tekst. Het antwoord heeft `filled`: of
+`value` er nu staat. Dat is ook `true` als een andere tab al hetzelfde invulde. Het is
+`false` als er een ander antwoord is, als iemand het antwoord leegmaakte, of als de rij er
+niet meer is. Een leeggemaakt antwoord blijft leeg.
+
 `revision` in een antwoord is de `currentVersion` van het assessment bij die inhoud.
 
 Een weigering is `application/problem+json` met de oorzaak in `reason`:
@@ -830,15 +883,153 @@ Een weigering is `application/problem+json` met de oorzaak in `reason`:
 | 409 `lineage` | Het document is opnieuw opgebouwd, het staat op een eerder punt dan de browser, of de opgeslagen bytes zijn onleesbaar. Opnieuw openen en het eigen werk dat nog niet is opgeslagen er weer in zetten |
 | 409 `reload` | De browser kent een andere indeling dan de server. De pagina opnieuw laden |
 | 409 `document-unavailable` | Voor dit assessment is er geen document. Verder met de gewone opslag |
+| 409 `ahead` | De browser bouwt voort op werk dat nog niet is opgeslagen, van een ander of van hemzelf. Dat zegt niets over de wijziging. Hetzelfde zo opnieuw sturen. Blijft het tien seconden zo, dan opnieuw openen en het eigen werk er weer in zetten |
+| 403 `forbidden` | De rol bewerker verviel terwijl de wijziging op haar beurt wachtte. Wie die rol al eerder niet had, krijgt een 403 zonder `reason` |
+| 409 `client-id` | Het nummer waaronder de browser schrijft is van een ander, of van iemand die er niet meer is. Opnieuw openen, met een nieuw nummer, en het eigen werk er weer in zetten |
+| 422 `update-refused` | Het document neemt deze wijziging niet op, en een herhaling verandert dat niet. Opnieuw openen en het eigen werk er per vraag weer in zetten |
+| 422 `too-large` | Het assessment wordt hiermee te groot. `detail` zegt dat voor de gebruiker. Opnieuw openen en alleen het eigen werk terugzetten dat erin past |
+| 413 | Het verzoek is groter dan 4 MiB. De wijziging in kleinere delen sturen |
+| 429 | Te veel verzoeken. Opnieuw na de seconden in `Retry-After` |
+
+Van een geweigerde wijziging is niets opgeslagen. Een verzoek waarvan het antwoord
+wegbleef mag de browser gewoon herhalen: wat er al staat, telt niet nog eens.
+
+**Een wijziging opslaan.** `storeUpdates` in `src/documents/documentUpdates.ts` neemt een
+rij wijzigingen aan, elk met haar auteur, en zet ze in die volgorde in het document. Dat
+gebeurt in één transactie onder de rij-lock, met `cached_state` en de versiegeschiedenis.
+De route geeft er één. Per wijziging komt terug of ze is opgeslagen en zo niet waarom. Een
+geweigerde wijziging laat niets achter, en wat erop voortbouwt krijgt `ahead`.
+De rol van elke auteur leest de server onder de lock nog eens: wie intussen geen bewerker
+meer is, krijgt `forbidden`. Opeenvolgende wijzigingen van dezelfde auteur zijn voor de
+versiegeschiedenis één wijziging. De naam en de tijd komen van de server. Een wijziging die
+niets aan de inhoud verandert, staat daarna wel in het document en verhoogt de revisie niet.
+Wie het document open heeft, hoort ook daarvan: het signaal `changed` draagt `seq`, zie
+[Signalen van de server](#signalen-van-de-server).
+
+**Wat een browser mag schrijven.** Alleen antwoorden op vragen van deze vragenlijst, in de
+soort die bij de vraag hoort, met een waarde die ook in een opslag geldig is. Een tekst met
+U+0000 of met een half teken (één helft van een surrogaatpaar) hoort daar niet bij, want de
+database kan die niet bewaren. Verder voltooide secties en rijen. Een rij mag hij zelf
+toevoegen als ze de eerste van haar groep is, of bij een rij hoort die er al is. Voor elke
+andere is er `rows`. Staat er in een wijziging toch zo'n rij, dan gaat ze er met haar
+antwoorden weer uit als haar nummer bekend is, uit het document of omdat de server het
+uitgaf: een collega kan de rij intussen hebben weggehaald. Is er nooit een rij met dat
+nummer geweest, dan wordt de hele wijziging geweigerd. De vragenlijst, de indeling en de
+pre-scan-antwoorden wijzigt alleen de server.
+`src/documents/questions.ts` zegt welke vragen en groepen er zijn. De backend leest de
+vraagdefinities niet, dus een test houdt die lijst gelijk aan `sources/`.
+
+**Wat de server er zelf aan doet**, in dezelfde transactie:
+
+- Een rij die weggaat, neemt de rijen mee die erin staan en de rijen die haar volgen. De
+  pagina die haar weghaalde, hoeft die niet te kennen.
+- Een antwoord in een rij die het formulier toont, blijft staan. Ontbreekt die rij in het
+  document, dan zet de server haar erbij. Dat komt voor bij de eerste rij van een groep, en
+  na een herstel.
+- Een rij in een verwerking kan het nummer van een andere verwerking hebben: rij 1 van
+  `6.1.1` kan in verwerking 0 staan. Is ze weg, dan gaat ook weg wat iemand er nog in typt.
+  Anders kwam dat in verwerking 1, waar het formulier een eerste rij met dat nummer toont.
+  Die rij is er pas als een browser haar toevoegt.
+- Een antwoord staat op één plek. Schrijft iemand het, dan gaan andere plekken met hetzelfde
+  antwoord weg. Zo gaan document, `cached_state`, geschiedenis en hash over hetzelfde
+  antwoord.
+- Onder een tekst met inhoud staat geen andere waarde. Een wijziging die er een neerzet,
+  wordt geweigerd. Stond ze er al, dan gaat ze weg zodra iemand in de tekst schrijft. Anders
+  kwam ze terug op naam van wie de tekst later leegmaakt.
+- Staat er een los antwoord onder de naam van een groep, dan maakt het plaats zodra iemand
+  een rij in die groep zet. Een state kan niet beide bevatten. De geschiedenis houdt het.
+
+Wat al niet klopte en door deze wijziging niet geraakt wordt, blijft zoals het is.
+
+**Het nummer van een nieuwe rij.** Dat geeft de server (`addRow`), want twee mensen die
+tegelijk een rij toevoegen zouden zelf hetzelfde nummer kiezen. Het is één meer dan het
+hoogste dat een rij in dit document heeft of had, of dat de server uitgaf, met één telling
+voor alle groepen in het assessment. Is het hoogste 999.999, dan wordt het het laagste
+nummer dat zo nog nooit voorkwam. De tabel `assessment_document_rows` bewaart per verzoek
+het nummer, en niet wie erom vroeg. Bouwt de server het document opnieuw op of maakt hij het
+leeg, dan zet hij er het hoogste nummer van het oude bij, ook als dat een andere indeling
+had. De regels verdwijnen met het assessment.
+
+Een nummer kan dus alleen terugkomen als de server het niet uitgaf en ook niet meer kent:
+
+- De rij verdween voordat er een document was.
+- Het oude document was niet te lezen, of iemand maakte het met de query hierboven leeg.
+- Het was niet het hoogste van een document dat opnieuw is opgebouwd, en het hoogste is
+  999.999.
+
+De eerste rij van een groep heeft altijd hetzelfde nummer: 0, of in een groep binnen een
+andere groep dat van de rij eromheen. Een groep zonder rijen toont die rij, ook als ze
+eerder is weggehaald. Komt er een rij bij, dan blijft ze staan. Nummers die de
+server niet uitgaf, kunnen dubbel zijn: dan heeft of had een rij in een andere verwerking
+datzelfde nummer. Haalt een collega een van die twee rijen weg of zet die haar terug, dan
+kan wat iemand op dat moment typt in de andere rij komen.
+
+**Hoe groot het mag zijn.** De waarden zijn gemeten aan een DPIA met 60 verwerkingen:
+
+| Grens | Waarde | Gemeten |
+|---|---|---|
+| Onderdelen in één wijziging (`MAX_PARTS`): stukken tekst, waarden en stukken die weggaan | 25.000 | 9.670 als alles in één keer wordt ingevuld |
+| Nieuwe rijen in één wijziging (`MAX_NEW_ROWS`) | 5.000 | 1.031 rijen in de hele DPIA. Een nieuwe verwerking geeft er 17 |
+| Tekens in één antwoord, en in één stuk tekst dat weg is (`MAX_TEXT_LENGTH`) | 2.000.000 | Een pagina A4 heeft er ongeveer 3.000 |
+| Tijd om één wijziging in het document te zetten (`MAX_UPDATE_MS`) | 1 seconde | |
+| Het hele document, en ook de state als JSON (`MAX_TOTAL_BYTES`) | 49 MiB | Dat past met 1 MiB over in een gewone opslag, die 50 MiB mag zijn (`STATE_BODY_LIMIT`) |
+| Een document dat daar al boven zit (`MAX_DOCUMENT_BYTES`) | 53 MiB | |
+
+De eerste vier gelden per wijziging en geven `update-refused`. Daar hoort nog bij dat de
+teller van Yjs voor één pagina tot 2^31 gaat, met één per teken. De laatste twee gelden voor
+het geheel en geven `too-large`.
+
+#### Een assessment dat te groot is
+
+Een gewone opslag kan net boven de 49 MiB uitkomen, en een document ook als er veel in
+veranderd is. De twee tellen elk voor zich:
+
+- De state mag dan niet groter worden.
+- Het document mag per wijziging nog 1 KiB groter worden, tot 53 MiB. Wat weggaat, laat er
+  zijn plek in achter.
+- Een wijziging die alleen iets weghaalt, mag het document ook boven de 53 MiB nog 1 KiB
+  groter maken, met daarbij wat de state er kleiner van wordt.
+
+Staat er in de log `too-large` met `check` `state`, dan helpt alleen iets weghalen, meestal
+een afbeelding. Bij `document` past de state wel, en neemt het document te veel plaats in
+met wat er al uit weg is. Maak het dan leeg. Dit is de query van hierboven voor één
+assessment:
+
+```sql
+UPDATE assessment_documents
+SET state = '\x0000', generation = generation + 1, lineage = gen_random_uuid(),
+    seq = seq + 1, revision = 0, updated_at = now()
+WHERE assessment_instance_id = '...' AND state <> '\x0000';
+DELETE FROM assessment_document_clients WHERE assessment_instance_id = '...';
+```
+
+Het document begint daarna opnieuw vanuit `cached_state`. De antwoorden en de versies blijven
+zoals ze zijn. Wie het open heeft, krijgt `lineage` en opent het opnieuw, met het eigen werk
+dat nog niet was opgeslagen.
 
 Bij het openen bouwt de server een document opnieuw op dat meer dan een van deze grenzen
 bevat. Browsers die het al open hadden, krijgen daarna `lineage` en gaan in het nieuwe
-verder.
+verder. Zolang niemand het opent, kan een browser erin blijven schrijven tot het dubbele.
+Daarboven krijgt hij `lineage`, en bouwt hij het document op door het te openen.
 
 | Grens | Waarde | Telt |
 |---|---|---|
 | `MAX_CLIENT_IDS` | 10.000 | De client-id's in het document. Elke keer dat iemand een pagina opent en er iets in schrijft, komt er een bij |
 | `MAX_PIECES` | 100.000 | De stukjes waaruit het document bestaat, naast die van de inhoud zelf. Een document dat net gemaakt is, heeft er geen |
+
+**Wie onder welk nummer schrijft.** Een pagina die het document opent, krijgt van Yjs een
+willekeurig nummer: haar client-id. Elk teken in het document draagt het nummer van de
+pagina waarin het is getypt. De tabel `assessment_document_clients` zegt bij welke gebruiker
+een nummer hoort, vanaf de eerste wijziging. Van dan af schrijft niemand anders onder dat
+nummer. Er staat niets in over de browser of het apparaat. Eén gebruiker kan per dag in één
+assessment 1000 nieuwe nummers gebruiken (`MAX_NEW_CLIENTS_PER_DAY`). De regels blijven
+zolang het document bestaat: ze verdwijnen met het assessment, en als het document opnieuw
+wordt opgebouwd of leeg wordt gemaakt. Ze verdwijnen ook met de gebruiker, maar die is
+alleen te verwijderen zolang hij niet in een versiegeschiedenis staat. Nummers tot en met
+65.535 zijn van de server.
+
+Elk projectlid haalt het hele document op, ook wie alleen meeleest. Daaruit en uit de
+versiegeschiedenis samen is af te leiden wie wat typte.
 
 Een pod zonder documenten kan iets opslaan terwijl er browsers in het document werken. Dat
 komt bij hen aan na de eerstvolgende opslag of het eerstvolgende openen via een pod met een
@@ -1016,7 +1207,9 @@ JSON-tekst in een stateless-bericht van Hocuspocus, één object met een `type`:
   websocket-ping laat een browser niet aan de pagina zien.
 - `{"type":"changed","revision":<n>}`: na een opslag die het assessment naar revisie
   `<n>` bracht (`currentVersion`). Een versie of één veld herstellen en een sectie
-  afronden zijn ook zo'n opslag.
+  afronden zijn ook zo'n opslag. Leidt het document, dan staat er `"seq":<n>` bij: zo ver
+  is het document nu. Het signaal gaat dan ook uit als het document veranderde en de
+  revisie gelijk bleef.
 - `{"type":"changed"}`: na een wijziging in de opmerkingen. Dat is een opmerking of
   een antwoord plaatsen, bewerken, oplossen, heropenen of verwijderen.
 
@@ -1026,14 +1219,20 @@ server stuurt het signaal nadat de wijziging in de database staat, nooit vanuit 
 transactie, naar elke verbinding op dat assessment in deze pod. Ook de tabbladen van
 wie de wijziging deed krijgen het. De server weet niet uit welk tabblad een verzoek
 kwam, en een tweede tabblad van dezelfde persoon moet ook bijwerken. Het signaal kan
-eerder bij het tabblad zijn dan het antwoord op het REST-verzoek. Aan de revisie ziet
-een tabblad of het die opslag al kent.
+eerder bij het tabblad zijn dan het antwoord op het REST-verzoek.
 
-Er gaat geen signaal uit bij een opslag die geen nieuwe revisie geeft (er veranderde
-geen antwoord, of alleen de naam), bij een beschrijving bij een versie en bij een
-verzoek dat wordt geweigerd. Lukt het versturen niet, dan slaagt het verzoek toch en
-staat er `Live: signal failed` in de log. Het tabblad vindt de wijziging dan bij zijn
-volgende poll.
+**Wat een tabblad ermee doet** hangt af van hoe het opslaat. Met de gewone opslag telt
+alleen de revisie: kent het tabblad die al, dan is er niets te doen. Werkt het in het
+document, dan haalt het de wijziging op bij een hogere revisie, en ook bij een hogere
+`seq` dan het zelf heeft. Zonder dat tweede schrijft het verder op een oud document, en dan
+kan een antwoord het afleggen tegen iets wat het nooit zag. `seq` loopt door als het
+document opnieuw wordt opgebouwd. Ophalen slaat niets op en geeft dus geen nieuw signaal.
+
+Er gaat geen signaal uit bij een opslag die geen nieuwe revisie geeft en het document
+niet verandert (dezelfde antwoorden, of alleen de naam), bij een beschrijving bij een
+versie en bij een verzoek dat wordt geweigerd en waarbij het document gelijk blijft. Lukt
+het versturen niet, dan slaagt het verzoek toch en staat er `Live: signal failed` in de
+log. Het tabblad vindt de wijziging dan bij zijn volgende poll.
 
 De server neemt in deze fase zelf geen stateless-berichten van clients aan: hij negeert
 ze.
