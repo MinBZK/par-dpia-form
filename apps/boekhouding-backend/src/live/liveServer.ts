@@ -16,6 +16,7 @@ import { users } from '../db/schema.js'
 import { findAssessmentAccess } from '../middleware/assessmentAccess.js'
 import { verifyAccessToken } from '../middleware/auth.js'
 import type { ProjectRole } from '../middleware/projectAccess.js'
+import { failureKind } from './failureKind.js'
 import { createRateCounter } from './limits.js'
 import {
   createPresenceRegistry,
@@ -25,6 +26,7 @@ import {
   type PresenceRegistry,
   type PresenceUser,
 } from './presence.js'
+import { createRoad, maxUpdateBytes, newWriteState, type WriteState } from './road.js'
 
 export const LIVE_PATH = '/api/v1/live'
 
@@ -49,6 +51,11 @@ export const LIVE_TIMINGS = {
   // seconds: 34 awareness updates in ten seconds at the very most.
   presenceWindowMs: 10_000,
   maxPresenceUpdates: 50,
+  storeIntervalMs: 1000,
+  // A tab without an answer for five seconds sends its text again by request.
+  // By then it has to be certain what became of the message. A shutdown waits
+  // this long too.
+  giveUpMs: 4000,
 }
 
 // Hocuspocus queues what a socket sends before its login is through. One tab
@@ -57,8 +64,8 @@ export const LIVE_UNAUTHENTICATED_QUEUE = { messages: 16, bytes: 16 * 1024 }
 
 const MAX_REFUSALS = 3
 // What may wait in this process for one client to read it. Above it the client
-// is cut. In this phase a connection is sent presence and signals, a few
-// hundred bytes each.
+// is cut. What one person types is a few hundred bytes per message, as presence
+// and signals are, and no message is larger than what a client may send.
 const MAX_SEND_BUFFER_BYTES = 256 * 1024
 const RATE_WINDOW_MS = 60_000
 const MAX_TIMER_MS = 2 ** 31 - 1
@@ -74,6 +81,7 @@ const CLOSE_ABNORMAL = 1006
 const CLOSE_POLICY_VIOLATION = 1008
 const CLOSE_INTERNAL_ERROR = 1011
 const CLOSE_SERVICE_RESTART = 1012
+const CLOSE_TRY_AGAIN = 1013
 const CLOSE_UNAUTHORIZED = 4401
 const CLOSE_FORBIDDEN = 4403
 const CLOSE_LOGIN_TIMEOUT = 4408
@@ -89,7 +97,10 @@ export interface LiveServerOptions {
   /** The `heartbeat` signal: the provider reconnects after 30 seconds without a message. */
   heartbeatIntervalMs: number
   maxMessageBytes: number
+  /** Of one connection, apart from what it writes. */
   maxMessagesPerMinute: number
+  /** Messages with something that was typed, of one connection. */
+  maxWritesPerMinute: number
   /** Open connections on this pod, logged in or not. */
   maxConnections: number
   maxConnectionsPerUser: number
@@ -108,6 +119,12 @@ export interface LiveServerOptions {
   presenceWindowMs: number
   /** Awareness updates of one connection per window. What comes on top is dropped. */
   maxPresenceUpdates: number
+  /** From the start of one store of what was typed in an assessment to the next. */
+  storeIntervalMs: number
+  /** What is not stored for this long after it came in never is. */
+  giveUpMs: number
+  /** Whether people work in the document of an assessment. Only then do connections carry what they type. */
+  documentLeads: boolean
   apiVersion: string
   isShuttingDown: () => boolean
 }
@@ -124,6 +141,11 @@ export interface LiveNotifier {
    * `seq` now. Without it: its comments changed.
    */
   assessmentChanged(assessmentId: string, revision?: number, seq?: number): void
+  /**
+   * Before a write to the document over REST: stores what waits here for that
+   * assessment, since the write can build on it. Never rejects.
+   */
+  storeWaiting(assessmentId: string): Promise<void>
 }
 
 /** With the flag off the routes talk to this. */
@@ -132,6 +154,7 @@ export const liveDisabled: LiveNotifier = {
   assessmentDeleted() {},
   projectDeleted() {},
   assessmentChanged() {},
+  async storeWaiting() {},
 }
 
 type RefusalReason = 'unauthenticated' | 'forbidden' | 'too-many-connections'
@@ -156,6 +179,7 @@ interface Session {
   /** `exp` of the newest token, in seconds. */
   tokenExp: number
   presence: PresenceConnection
+  writes: WriteState
   connection?: Connection
   tokenTimer?: NodeJS.Timeout
   expiryTimer?: NodeJS.Timeout
@@ -179,6 +203,8 @@ interface LiveSocket {
   answeredPing: boolean
   windowStart: number
   frames: number
+  /** The frames with something that was typed. They do not count as the others. */
+  writes: number
   /** Set once this side ends the connection, for the log. */
   closedByServer: boolean
   closeCode?: number
@@ -193,21 +219,6 @@ interface LiveContext {
 // Hocuspocus hands this to every hook. It carries nothing of the upgrade
 // request, so no hook can come to trust a header.
 const HOCUSPOCUS_REQUEST = new Request(`http://localhost${LIVE_PATH}`)
-
-// The error itself never goes to the log: a failed query (DrizzleQueryError)
-// repeats its parameters, here the token subject, in its message, its stack
-// and its own fields, and the database error under it can quote a value too.
-// Class names and a code say what kind of failure it was.
-function failureKind(err: unknown) {
-  if (!(err instanceof Error)) return { error: typeof err }
-  const cause = err.cause instanceof Error ? err.cause : undefined
-  const { code } = (cause ?? err) as { code?: unknown }
-  return {
-    error: err.constructor.name,
-    cause: cause?.constructor.name,
-    code: typeof code === 'string' ? code : undefined,
-  }
-}
 
 // Every Hocuspocus frame starts with the document it is for and its type.
 function readHeader(frame: Uint8Array): { name: string; type: number; rest: HocuspocusFrame } | undefined {
@@ -256,8 +267,10 @@ export function isWebsocketUpgrade(request: IncomingMessage): boolean {
  * CORS, the rate limiter) see it: every check and every limit a connection
  * needs is here.
  *
- * In this phase a connection carries presence and signals. Every connection
- * is read-only for the document, whatever the role.
+ * A connection carries presence and signals, and what people type once they
+ * work in the document of an assessment. That goes in messages of our own, see
+ * road.ts. For Hocuspocus every connection is read-only, whatever the role, and
+ * its document stays empty.
  */
 export function attachLiveServer(app: FastifyInstance, options: LiveServerOptions): LiveNotifier {
   // PUBLIC_HOST may carry a trailing slash, an Origin header never does.
@@ -355,7 +368,7 @@ export function attachLiveServer(app: FastifyInstance, options: LiveServerOption
   }
 
   // Every frame counts, pings and pongs too. False: do not handle this frame.
-  function countFrame(live: LiveSocket): boolean {
+  function countFrame(live: LiveSocket, isWrite = false): boolean {
     // Still in the pipe when this side closed.
     if (live.socket.readyState !== WebSocket.OPEN) return false
 
@@ -363,9 +376,11 @@ export function attachLiveServer(app: FastifyInstance, options: LiveServerOption
     if (now - live.windowStart >= RATE_WINDOW_MS) {
       live.windowStart = now
       live.frames = 0
+      live.writes = 0
     }
-    live.frames += 1
-    if (live.frames <= options.maxMessagesPerMinute) return true
+    if (isWrite) live.writes += 1
+    else live.frames += 1
+    if (live.frames <= options.maxMessagesPerMinute && live.writes <= options.maxWritesPerMinute) return true
 
     app.log.warn('Live: connection closed, more messages than typing and moving can explain')
     closeSocket(live, CLOSE_POLICY_VIOLATION, 'Te veel berichten')
@@ -431,6 +446,7 @@ export function attachLiveServer(app: FastifyInstance, options: LiveServerOption
       projectId: access.assessment.projectId,
       tokenExp: exp,
       presence: { windowStart: 0, updates: 0 },
+      writes: newWriteState(),
     }
     live.session = session
     scheduleToken(live, session)
@@ -439,7 +455,12 @@ export function attachLiveServer(app: FastifyInstance, options: LiveServerOption
   }
 
   function sendSession(session: Session) {
-    session.connection?.sendStateless(JSON.stringify({ type: 'session', userId: session.user.id, role: session.role }))
+    session.connection?.sendStateless(JSON.stringify({
+      type: 'session',
+      userId: session.user.id,
+      role: session.role,
+      ...(road && { road: { maxBytes: maxUpdateBytes(options.maxMessageBytes) } }),
+    }))
   }
 
   function askForToken(session: Session, delayMs: number) {
@@ -479,6 +500,30 @@ export function attachLiveServer(app: FastifyInstance, options: LiveServerOption
     }
   }
 
+  function forSession(session: Session, act: (live: LiveSocket) => void) {
+    for (const live of sockets) if (live.session === session) act(live)
+  }
+
+  function* sessions() {
+    for (const { session } of sockets) if (session) yield session
+  }
+
+  const road = options.documentLeads
+    ? createRoad<Session>({
+        log: app.log,
+        storeIntervalMs: options.storeIntervalMs,
+        giveUpMs: options.giveUpMs,
+        members: sessions,
+        recheck: session => forSession(session, live => void checkAccess(live, session)),
+        end: (session, reason) => forSession(session, (live) => {
+          if (reason === 'failed') return closeSocket(live, CLOSE_INTERNAL_ERROR, 'Interne fout')
+          if (reason === 'not-stored') return closeSocket(live, CLOSE_TRY_AGAIN, 'Niet op tijd opgeslagen')
+          app.log.warn('Live: connection closed, more waits to be stored than typing can explain')
+          closeSocket(live, CLOSE_TRY_AGAIN, 'Te veel tekst tegelijk')
+        }),
+      })
+    : undefined
+
   const hocuspocus = new Hocuspocus<LiveContext>({
     timeout: options.idleTimeoutMs,
     maxPendingDocuments: 1,
@@ -500,6 +545,7 @@ export function attachLiveServer(app: FastifyInstance, options: LiveServerOption
 
     async connected({ context: { session }, connection }) {
       session.connection = connection
+      road?.join(session)
       sendSession(session)
     },
 
@@ -564,6 +610,7 @@ export function attachLiveServer(app: FastifyInstance, options: LiveServerOption
 
   function receive(live: LiveSocket, frame: Buffer) {
     const header = readHeader(frame)
+    if (!countFrame(live, road !== undefined && header?.type === MessageType.Stateless)) return
     if (!header) return closeSocket(live, CLOSE_POLICY_VIOLATION, 'Ongeldig bericht')
 
     if (live.documentName === undefined && UUID_PATTERN.test(header.name)) live.documentName = header.name
@@ -577,7 +624,22 @@ export function attachLiveServer(app: FastifyInstance, options: LiveServerOption
       return
     }
 
+    if (header.type === MessageType.Stateless) return receiveWrite(live, header.rest)
     if (hasHandler(header.type, header.rest)) live.client.handleMessage(frame)
+  }
+
+  // Not by way of Hocuspocus, which hands these on without waiting and has no
+  // place for what goes wrong.
+  function receiveWrite(live: LiveSocket, rest: HocuspocusFrame) {
+    const { session } = live
+    if (!road || !session?.connection) return
+    let text: string
+    try {
+      text = rest.readVarString()
+    } catch {
+      text = ''
+    }
+    if (!road.receive(session, text)) closeSocket(live, CLOSE_POLICY_VIOLATION, 'Ongeldig bericht')
   }
 
   function serve(socket: WebSocket, tcp: Duplex, address: string) {
@@ -615,6 +677,7 @@ export function attachLiveServer(app: FastifyInstance, options: LiveServerOption
       answeredPing: true,
       windowStart: now,
       frames: 0,
+      writes: 0,
       closedByServer: false,
     }
     context.live = live
@@ -643,7 +706,8 @@ export function attachLiveServer(app: FastifyInstance, options: LiveServerOption
 
     // Hocuspocus speaks binary. Text is not for us, and no reason to close.
     socket.on('message', (data, isBinary) => {
-      if (countFrame(live) && isBinary) receive(live, data as Buffer)
+      if (isBinary) receive(live, data as Buffer)
+      else countFrame(live)
     })
 
     socket.on('close', (code, reason) => {
@@ -757,6 +821,10 @@ export function attachLiveServer(app: FastifyInstance, options: LiveServerOption
       server.close(() => resolve())
     })
 
+    // While the connections are open, so the tabs hear that it is stored. What
+    // they send from now on, they send again to the next server.
+    await road?.close()
+
     // Whatever Hocuspocus does, the sockets below still get their close frame.
     let deadline: NodeJS.Timeout | undefined
     await Promise.race([
@@ -813,6 +881,9 @@ export function attachLiveServer(app: FastifyInstance, options: LiveServerOption
       } catch (err) {
         app.log.error(failureKind(err), 'Live: signal failed')
       }
+    },
+    async storeWaiting(assessmentId) {
+      await road?.settle(assessmentId.toLowerCase())
     },
   }
 }

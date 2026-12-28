@@ -2886,13 +2886,15 @@ describe('the values it ships with', () => {
       accessCheckIntervalMs: 300_000,
       presenceWindowMs: 10_000,
       maxPresenceUpdates: 50,
+      storeIntervalMs: 1000,
+      giveUpMs: 4000,
     })
     expect(LIVE_UNAUTHENTICATED_QUEUE).toEqual({ messages: 16, bytes: 16_384 })
   })
 
-  it('fits a shutdown in the 30 seconds Kubernetes gives: the delay, Hocuspocus, the sockets, the database pool', () => {
+  it('fits a shutdown in the 30 seconds Kubernetes gives: the delay, what people typed, Hocuspocus, the sockets, the database pool', () => {
     const poolMs = 5000
-    expect(config.shutdownDelay * 1000 + LIVE_TIMINGS.destroyTimeoutMs + LIVE_TIMINGS.closeGraceMs + poolMs).toBeLessThan(30_000)
+    expect(config.shutdownDelay * 1000 + LIVE_TIMINGS.giveUpMs + LIVE_TIMINGS.destroyTimeoutMs + LIVE_TIMINGS.closeGraceMs + poolMs).toBeLessThan(30_000)
   })
 
   it('asks for a new token when the frontend will fetch one: with less than its 30 seconds left', () => {
@@ -2903,6 +2905,15 @@ describe('the values it ships with', () => {
   it('pings twice within the time Hocuspocus waits, and sends a heartbeat before the provider gives up', () => {
     expect(2 * config.live.pingInterval * 1000).toBeLessThan(LIVE_TIMINGS.idleTimeoutMs)
     expect(config.live.heartbeatInterval).toBeLessThan(30)
+  })
+
+  it('knows what became of a text before the tab sends it again, which is after five seconds', () => {
+    expect(LIVE_TIMINGS.giveUpMs).toBeLessThan(5000)
+    expect(2 * LIVE_TIMINGS.storeIntervalMs).toBeLessThan(LIVE_TIMINGS.giveUpMs)
+  })
+
+  it('leaves room for what one browser tab types: ten messages a second', () => {
+    expect(config.live.maxWritesPerMinute).toBeGreaterThan(2 * 600)
   })
 
   it('leaves room for what one browser tab sends as presence: 34 updates in ten seconds', () => {

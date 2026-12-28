@@ -27,6 +27,15 @@ export async function lockStored(tx: Transaction, assessmentId: string) {
   return readStored(tx, assessmentId)
 }
 
+/** The lineage of the stored document, or undefined when there is none. */
+export async function lineageOf(assessmentId: string): Promise<string | undefined> {
+  const [stored] = await db
+    .select({ lineage: LINEAGE })
+    .from(assessmentDocuments)
+    .where(eq(assessmentDocuments.assessmentInstanceId, assessmentId))
+  return stored?.lineage
+}
+
 // The stored document when it holds the stored state as it is.
 async function readUpToDate(assessmentId: string): Promise<OpenedDocument | undefined> {
   const held = await readStored(db, assessmentId)

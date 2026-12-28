@@ -123,9 +123,9 @@ async function readPosition(
 }
 
 /**
- * A write of a browser over HTTP, up to its answer. Tells the live side about
- * it. Every such write comes past here: a server that holds work of this
- * assessment in memory can store that before `store`.
+ * A write of a browser over HTTP, up to its answer. It can build on what came
+ * in over the live connections, so what waits there is stored first. Tells the
+ * live side about the write.
  */
 async function answerWrite<Result>(
   request: FastifyRequest<PositionRequest>,
@@ -136,6 +136,7 @@ async function answerWrite<Result>(
   const vector = await readPosition(request, reply, 'editor')
   if (vector === null) return
 
+  await request.server.live.storeWaiting(request.params.assessmentId)
   const { lineage, seq, revision, doc, hasMoved, isUnavailable, result } = await store(vector)
   // Before a refusal: what a server without documents saved can be stored with it.
   if (hasMoved) request.server.live.assessmentChanged(request.params.assessmentId, revision, seq)

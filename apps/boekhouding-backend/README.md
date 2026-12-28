@@ -52,7 +52,8 @@ suite met documenten aan draait met `DOCUMENTS_ENABLED=true pnpm test`.
 | `LIVE_PING_INTERVAL` | `25` | Seconden tussen twee websocket-pings. Wie er een onbeantwoord laat, wordt bij de volgende verbroken. Geclampt op `[1, 30]` |
 | `LIVE_HEARTBEAT_INTERVAL` | `20` | Seconden tussen twee `heartbeat`-signalen aan elke ingelogde verbinding. Geclampt op `[1, 25]` |
 | `LIVE_MAX_MESSAGE_BYTES` | `65536` | Grootste bericht dat een client mag sturen. Geclampt op `[1, 1048576]` |
-| `LIVE_MAX_MESSAGES_PER_MINUTE` | `600` | Berichten per minuut per verbinding, pings en pongs meegeteld. Geclampt op `[1, 100000]` |
+| `LIVE_MAX_MESSAGES_PER_MINUTE` | `600` | Berichten per minuut per verbinding, pings en pongs meegeteld en getypte tekst niet. Geclampt op `[1, 100000]` |
+| `LIVE_MAX_WRITES_PER_MINUTE` | `1800` | Berichten met getypte tekst per minuut per verbinding. Geclampt op `[1, 100000]` |
 | `LIVE_MAX_CONNECTIONS` | `500` | Open live-verbindingen **per pod**, ingelogd of niet. Geclampt op `[1, 10000]` |
 | `LIVE_MAX_CONNECTIONS_PER_USER` | `10` | Ingelogde live-verbindingen per persoon, per pod. Geclampt op `[1, 1000]` |
 | `LIVE_MAX_CONNECTIONS_PER_DOCUMENT` | `50` | Ingelogde live-verbindingen per assessment, per pod. Geclampt op `[1, 10000]` |
@@ -848,7 +849,8 @@ Een browser stuurt in `_sync` mee waar hij is:
 | `vector` | Wat hij van het document heeft (`Y.encodeStateVector`). Daaruit volgt wat hem ontbreekt |
 
 Met `update` erbij, een update van Yjs met wijzigingen onder één client-id, is het een
-schrijfactie. Het antwoord heeft dan ook:
+schrijfactie. Zo'n wijziging kan ook over de live-verbinding, zie
+[Getypte tekst](#getypte-tekst). Het antwoord op een verzoek heeft dan ook:
 
 | Veld | Betekenis |
 |---|---|
@@ -897,8 +899,10 @@ wegbleef mag de browser gewoon herhalen: wat er al staat, telt niet nog eens.
 **Een wijziging opslaan.** `storeUpdates` in `src/documents/documentUpdates.ts` neemt een
 rij wijzigingen aan, elk met haar auteur, en zet ze in die volgorde in het document. Dat
 gebeurt in één transactie onder de rij-lock, met `cached_state` en de versiegeschiedenis.
-De route geeft er één. Per wijziging komt terug of ze is opgeslagen en zo niet waarom. Een
-geweigerde wijziging laat niets achter, en wat erop voortbouwt krijgt `ahead`.
+De route geeft er één, de live-verbinding alles wat er wacht. Per wijziging komt terug of ze
+is opgeslagen en zo niet waarom. Een geweigerde wijziging laat niets achter, en wat erop
+voortbouwt krijgt `ahead`. Moet het document daarvoor opnieuw worden opgebouwd, dan krijgt
+ook de rest van die auteur `ahead`, zodat anderen daar één keer op wachten en niet vaker.
 De rol van elke auteur leest de server onder de lock nog eens: wie intussen geen bewerker
 meer is, krijgt `forbidden`. Opeenvolgende wijzigingen van dezelfde auteur zijn voor de
 versiegeschiedenis één wijziging. De naam en de tijd komen van de server. Een wijziging die
@@ -1113,16 +1117,22 @@ veelvoud van `RATE_LIMIT_MAX` respectievelijk `RATE_LIMIT_USER_MAX`.
 
 Met `LIVE_ENABLED=true` luistert de backend op `/api/v1/live` naar websockets. Daarachter
 draait Hocuspocus 4.11.0, ingebouwd in de backend zelf en achter onze eigen `ws`-server.
-In deze fase gaat er over de lijn wie er in een assessment aanwezig is en waar
-(aanwezigheid), plus een paar signalen van de server. De inhoud van een assessment gaat
-nog niet over de lijn: opslaan blijft via REST lopen, en elke verbinding is alleen-lezen
-voor het document, welke rol je ook hebt. Staat de vlag uit, dan hangt er niets aan de
-server en is het pad een gewone 404. De REST-routes melden hun wijzigingen dan aan een
-variant die niets doet (`liveDisabled`).
+Over de lijn gaat wie er in een assessment aanwezig is en waar (aanwezigheid), plus een
+paar signalen van de server. Staat ook `DOCUMENT_LEADS` aan, dan gaat er ook over wat mensen
+typen, zie [Getypte tekst](#getypte-tekst). Zonder die schakelaar loopt opslaan alleen via
+REST. Het document dat Hocuspocus zelf bijhoudt, blijft altijd leeg: elke verbinding is
+daarvoor alleen-lezen, welke rol je ook hebt. Staat `LIVE_ENABLED` uit, dan hangt er niets
+aan de server en is het pad een gewone 404. De REST-routes melden hun wijzigingen dan aan
+een variant die niets doet (`liveDisabled`).
 
-De code staat in `src/live/`: `liveServer.ts` (de verbinding, het inloggen, de grenzen
-en het afsluiten), `presence.ts` (de regels voor aanwezigheid, zonder Hocuspocus erin)
-en `limits.ts` (de tellers).
+De code staat in `src/live/`:
+
+- `liveServer.ts`: de verbinding, het inloggen, de grenzen en het afsluiten.
+- `presence.ts`: de regels voor aanwezigheid, zonder Hocuspocus erin.
+- `road.ts`: getypte tekst, van het bericht tot het antwoord.
+- `writeQueue.ts`: wat er wacht, wanneer het wordt opgeslagen en wanneer niet meer.
+- `byAuthor.ts`: de volgorde waarin wat er wacht wordt opgeslagen.
+- `limits.ts` en `failureKind.ts`: de tellers, en wat er van een fout in de log mag.
 
 Alleen een verzoek met `Upgrade: websocket` komt bij de module. Elk ander
 upgrade-verzoek, zoals HTTP/2 zonder TLS (`h2c`), blijft een gewoon verzoek voor
@@ -1201,7 +1211,8 @@ signaal `session`.
 JSON-tekst in een stateless-bericht van Hocuspocus, één object met een `type`:
 
 - `{"type":"session","userId":"<intern gebruikers-id>","role":"owner|editor|commenter|viewer"}`:
-  direct na het inloggen, en opnieuw als de rol van die persoon verandert.
+  direct na het inloggen, en opnieuw als de rol van die persoon verandert. Neemt de server
+  getypte tekst aan, dan staat er ook `"road":{"maxBytes":<n>}` in.
 - `{"type":"heartbeat"}`: elke `LIVE_HEARTBEAT_INTERVAL` seconden naar elke ingelogde
   verbinding. De provider verbindt zelf opnieuw na 30 seconden zonder bericht, en een
   websocket-ping laat een browser niet aan de pagina zien.
@@ -1209,7 +1220,8 @@ JSON-tekst in een stateless-bericht van Hocuspocus, één object met een `type`:
   `<n>` bracht (`currentVersion`). Een versie of één veld herstellen en een sectie
   afronden zijn ook zo'n opslag. Leidt het document, dan staat er `"seq":<n>` bij: zo ver
   is het document nu. Het signaal gaat dan ook uit als het document veranderde en de
-  revisie gelijk bleef.
+  revisie gelijk bleef. Met `"relayed":true` erbij heeft dit tabblad alles wat er is
+  opgeslagen al via de live-verbinding gekregen.
 - `{"type":"changed"}`: na een wijziging in de opmerkingen. Dat is een opmerking of
   een antwoord plaatsen, bewerken, oplossen, heropenen of verwijderen.
 
@@ -1234,8 +1246,100 @@ versie en bij een verzoek dat wordt geweigerd en waarbij het document gelijk bli
 het versturen niet, dan slaagt het verzoek toch en staat er `Live: signal failed` in de
 log. Het tabblad vindt de wijziging dan bij zijn volgende poll.
 
-De server neemt in deze fase zelf geen stateless-berichten van clients aan: hij negeert
-ze.
+Van clients neemt de server één soort stateless-bericht aan: `write`, zie hieronder. Elk
+ander negeert hij, en zonder `road` in `session` elk.
+
+### Getypte tekst
+
+Met `LIVE_ENABLED` en `DOCUMENT_LEADS` allebei aan kan een tabblad wat iemand typt als
+bericht sturen, in plaats van als verzoek aan `document/_sync`. Collega's op dezelfde pod
+krijgen het meteen, en de server slaat het kort daarna op. Een verzoek blijft altijd mogelijk
+en doet hetzelfde. Een tabblad gebruikt het voor een wijziging die groter is dan `maxBytes`,
+zonder verbinding, en voor wat na vijf seconden nog geen antwoord heeft.
+
+Het tabblad stuurt, als JSON-tekst in een stateless-bericht:
+
+```json
+{ "type": "write", "n": 7, "lineage": "<zoals de server hem gaf>", "layout": 1, "update": "<base64>" }
+```
+
+`n` is een getal dat het tabblad zelf kiest en in het antwoord terugkrijgt. `lineage`,
+`layout` en `update` zijn die van `_sync`. De server stuurt, elk als eigen bericht:
+
+| Bericht | Aan wie | Betekenis |
+|---|---|---|
+| `{"type":"update","lineage":"...","update":"<base64>"}` | Elk ander tabblad op het assessment, met elke rol | Dit typte een ander. Het is nog niet opgeslagen |
+| `{"type":"stored","n":7}` | De afzender | Het staat in de database. Met `dropped` als de server antwoorden weghaalde, zoals bij `_sync` |
+| `{"type":"refused","n":7,"reason":"..."}` | De afzender | Er is niets van opgeslagen. `reason` is een van de woorden uit [Het document in de browser](#het-document-in-de-browser) |
+| `{"type":"again"}` | Elk ander tabblad op het assessment | Er staat misschien iets in dit tabblad dat niet wordt opgeslagen. Het document opnieuw openen en het eigen werk dat nog niet is opgeslagen er weer in zetten. Niet na `ahead`, zie hieronder |
+
+**De antwoorden komen in de volgorde van de berichten.** Een tabblad mag een antwoord op bericht
+7 dus lezen als: ook alles daarvoor heeft zijn uitkomst. Is een later bericht eerder klaar, of
+wordt het meteen geweigerd, dan wacht dat antwoord tot het eerdere er is. Krijgt een bericht
+geen antwoord, dan krijgt op die verbinding ook niets daarna er een.
+
+Na het opslaan krijgt elk tabblad `changed` met de revisie en `seq`, ook als de antwoorden
+gelijk bleven en alleen het document veranderde. Zonder `relayed` haalt een tabblad dat in
+het document werkt op wat het mist. Dat is zo bij de eerste opslag nadat het tabblad
+verbinding maakte, als het pas binnenkwam nadat de tekst was doorgegeven, als de server zelf
+iets wijzigde of weghaalde, en als er sinds de vorige keer iets anders is opgeslagen, door een
+verzoek of door een andere pod. Ook na elke andere opslag staat `relayed` er niet bij.
+
+**Wat de server vooraf controleert.** De rol van de verbinding, de vorm en de grootte van het
+bericht, en of het client-id niet van een ander is. Wat daar niet doorheen komt, gaat naar
+niemand door. Alle andere controles vragen het opgeslagen document en komen bij het opslaan.
+
+**Opslaan.** Elk assessment heeft een eigen wachtrij en één opslag tegelijk. De eerste tekst
+gaat er meteen in, daarna is er één opslag per seconde, met alles wat er dan wacht. Een
+trage of mislukte opslag houdt geen ander assessment op, en ook de aanwezigheid niet. Een
+opslag doet voor elk bericht hetzelfde als `_sync`: het document, `cached_state` en de
+versiegeschiedenis in één transactie, op naam van wie het typte. Wat van één persoon is, zet
+`byAuthor` bij elkaar, want mensen die tegelijk typen wisselen elkaar steeds af. Een
+wijziging komt daarbij nooit voor iets waar ze op voortbouwt, dus het document wordt er niet
+anders van.
+
+**Wat één persoon stuurt, bepaalt niets over de tekst van een ander.** Elk bericht krijgt een
+eigen uitkomst, met de rol van zijn eigen afzender en de `lineage` die er zelf in staat. Geeft
+een opslag een fout, dan probeert de server het meteen opnieuw per persoon.
+
+**Na `ahead` gaat er geen `again` uit.** Er ontbreekt dan iets van eerder. Over dat stuk ging
+al een `again` uit, of het was nog niet opgeslagen toen een pod wegviel. Het kan ook zonder
+dat er iets misgaat: een tabblad gaat naar een andere pod en bouwt voort op tekst die op de
+eerste pod nog wacht. De tekst zelf stuurt de afzender opnieuw, dus de collega's hoeven het
+document niet te openen om haar daarna weer te krijgen. Komt de afzender niet terug, dan
+merkt elk tabblad dat zelf: het kijkt tien seconden nadat het tekst kreeg of die is
+opgeslagen, en opent anders het document opnieuw. Zo lang kan er tekst staan die nergens is
+opgeslagen.
+
+**Rechten.** Een tabblad van een kijker of commentator krijgt mee wat er wordt getypt en kan
+niets sturen. Verandert een rol via dezelfde pod, dan weet de verbinding dat meteen. Verandert
+hij via een andere pod, dan merkt deze pod het bij de eerstvolgende opslag van dat assessment,
+die voor iedereen die verbonden is de rol opnieuw leest. Zolang er wordt getypt is dat na
+ongeveer een seconde. Lukt opslaan niet, dan sluit na vier seconden de verbinding van wie
+typte. Langer kan iemand die niet meer mag schrijven dus geen tekst doorgeven. Opgeslagen
+wordt die tekst niet: de rol wordt onder de lock nog eens gelezen. De collega's die haar al
+zagen, krijgen `again` en openen het document opnieuw, zonder die tekst.
+
+**Vier seconden.** Wat zo lang na binnenkomst niet is opgeslagen, slaat de server ook later
+niet meer op. De database houdt zich daar ook aan, via de tijdslimieten van die transactie.
+Alleen de verbinding waar het van kwam sluit, en de andere tabbladen krijgen `again`. Het
+tabblad stuurt het na vijf seconden opnieuw als verzoek. Staat het er toch al, dan telt het
+niet nog eens.
+
+**Als het antwoord van de database wegvalt**, weet de server niet of de opslag gelukt is. Hij
+probeert het nog een keer. Voegt een bericht dan niets toe, dan stond het er al, en is niet
+meer bekend of de server er de eerste keer antwoorden uit weghaalde. Zo'n bericht krijgt geen
+`stored`, en wat dezelfde verbinding daarna stuurde ook geen antwoord. De verbinding sluit met
+`1013`, het tabblad stuurt alles zonder antwoord opnieuw als verzoek en ziet in het antwoord
+wat er is opgeslagen. De anderen krijgen `changed` zonder `relayed`.
+
+**Een verzoek slaat eerst op wat er wacht.** Een schrijfactie via REST kan voortbouwen op wat
+over de live-verbinding binnenkwam. Daarom gaat op dezelfde pod eerst de wachtrij van dat
+assessment leeg.
+
+**In het geheugen** staat alleen wat nog niet is opgeslagen, en geen document. De grenzen
+daarvan staan bij [Grenzen](#grenzen). Valt de server weg, dan is er niets kwijt wat een
+tabblad nog heeft: wat geen `stored` kreeg, stuurt het tabblad opnieuw.
 
 ### Token verversen en verlopen
 
@@ -1267,11 +1371,12 @@ De REST-routes melden na hun eigen commit wat er is veranderd, via `app.live`:
 | Een assessment of project wordt verwijderd | Elke verbinding erop sluit met `4403` |
 | Iemand wordt toegevoegd | Een login die op dat moment loopt, vraagt de database opnieuw |
 
-Dat werkt direct voor verbindingen op dezelfde pod als het REST-verzoek. Een verbinding
-op een andere pod merkt het bij de eerstvolgende controle: als ze een nieuw token
-krijgt (tokens van Keycloak leven standaard vijf minuten) of bij de controle die de
-server elke vijf minuten zelf doet. De REST-routes vragen de database bij elk verzoek,
-dus daar werkt het intrekken van toegang altijd direct.
+Dat werkt direct voor verbindingen op dezelfde pod als het REST-verzoek. Een verbinding op
+een andere pod merkt het bij de eerstvolgende controle: als ze een nieuw token krijgt
+(tokens van Keycloak leven standaard vijf minuten), bij de controle die de server elke vijf
+minuten zelf doet, of eerder als er op die pod [getypte tekst](#getypte-tekst) voor dat
+assessment wordt opgeslagen. De REST-routes vragen de database bij elk verzoek, dus daar
+werkt het intrekken van toegang altijd direct.
 
 Een geweigerde login onthoudt de server niet. Wie daarna opnieuw aanklopt, krijgt het
 antwoord van de database van dat moment, op welke pod ook. Iemand die net is toegevoegd,
@@ -1369,20 +1474,26 @@ Alles hieronder telt **per pod** en staat in het geheugen van die pod.
 | Geweigerde logins op één socket | 3 | Gesloten met `1008` |
 | Berichten voor het inloggen | 16 berichten of 16 kB | Gesloten met `4205` (door Hocuspocus) |
 | Grootte van één bericht (`LIVE_MAX_MESSAGE_BYTES`) | 64 kB | Gesloten met `1009` |
-| Berichten per minuut per verbinding (`LIVE_MAX_MESSAGES_PER_MINUTE`) | 600 | Gesloten met `1008` |
+| Berichten per minuut per verbinding, zonder getypte tekst (`LIVE_MAX_MESSAGES_PER_MINUTE`) | 600 | Gesloten met `1008` |
+| Berichten met getypte tekst per minuut per verbinding (`LIVE_MAX_WRITES_PER_MINUTE`) | 1800 | Gesloten met `1008` |
+| Eén wijziging in zo'n bericht (`road.maxBytes`) | Wat in een bericht past, hooguit 64 kB. Standaard 48.768 bytes | Het tabblad stuurt haar als verzoek |
+| Getypte tekst die wacht op opslaan, per persoon en assessment | 256 kB, over al zijn verbindingen | De verbinding sluit met `1013` |
+| Getypte tekst die wacht op opslaan, per assessment | 4 MB | De verbinding die eroverheen gaat sluit met `1013` |
+| Nieuwe client-ids per persoon waaronder getypte tekst komt | 60 per minuut | Het bericht krijgt `update-refused` |
 | Aanwezigheidsberichten per verbinding | 50 per 10 s | Het meerdere valt weg |
 | Wat er klaarstaat voor een verbinding die niet leest | 256 kB | Afgekapt zonder sluitbericht |
+
+Een wachtend bericht telt voor zijn eigen bytes plus 4 kB.
 
 **Een client die niet leest.** Wat de server stuurt en de client niet leest, wacht in
 het geheugen van de pod. Staat er voor één verbinding meer dan 256 kB, dan kapt de
 server haar bij het eerstvolgende bericht af, zonder sluitbericht: dat zou achteraan in
 dezelfde rij komen. De ping vindt zo'n client niet, want die kan pongs blijven sturen.
 Met 500 verbindingen is dat hooguit 128 MB per pod. De grens staat vast in
-`liveServer.ts` (`MAX_SEND_BUFFER_BYTES`) en past bij wat er nu over de lijn gaat:
-berichten van een paar honderd bytes, bij een document dat leeg is. Krijgen documenten
-inhoud (fase 4), dan moet de grens ruim boven de grootste synchronisatie van een
-document liggen. Anders kapt de server een gewone client af die een groot document
-binnenhaalt.
+`liveServer.ts` (`MAX_SEND_BUFFER_BYTES`). Een heel document gaat nooit over de lijn, dat
+haalt een tabblad via REST op. Dus hoeft er alleen plek te zijn voor wat collega's typen
+in de tijd dat een gewone client even niet leest. Een afgekapte client verbindt opnieuw en
+haalt op wat hij mist.
 
 Een socket die de server heeft besloten te sluiten, houdt geen plek meer bezet. Voor
 ingelogde verbindingen is er bewust geen grens per adres: collega's van één organisatie
@@ -1413,11 +1524,13 @@ code:
 | `4408` | `Connection Timeout` | Van Hocuspocus: 60 seconden niets gehoord |
 | `4205` | `Reset Connection` | Van Hocuspocus: meer gestuurd voor het inloggen dan de wachtrij aankan |
 | `1008` | `Te vaak geweigerd` | Drie geweigerde logins op één socket |
-| `1008` | `Ongeldig bericht` | Een bericht dat geen Hocuspocus-bericht is |
-| `1008` | `Te veel berichten` | Meer dan `LIVE_MAX_MESSAGES_PER_MINUTE` |
+| `1008` | `Ongeldig bericht` | Een bericht dat geen Hocuspocus-bericht is, of een `write` die niet de afgesproken vorm heeft |
+| `1008` | `Te veel berichten` | Meer dan `LIVE_MAX_MESSAGES_PER_MINUTE` of `LIVE_MAX_WRITES_PER_MINUTE` |
 | `1009` | | Een bericht groter dan `LIVE_MAX_MESSAGE_BYTES` (van de `ws`-bibliotheek) |
 | `1002`, `1007` | | Van de `ws`-bibliotheek: een frame dat niet aan het protocol voldoet, of tekst die geen geldige UTF-8 is |
-| `1011` | `Interne fout` | De database gaf een fout bij het inloggen of bij het opnieuw bepalen van de toegang. Alleen die ene verbinding sluit |
+| `1011` | `Interne fout` | De database gaf een fout bij het inloggen of bij het opnieuw bepalen van de toegang, of bij het opzoeken van wie een client-id is. Alleen die ene verbinding sluit |
+| `1013` | `Niet op tijd opgeslagen` | Getypte tekst van deze verbinding stond na vier seconden niet in de database |
+| `1013` | `Te veel tekst tegelijk` | Er wachtte meer getypte tekst dan mag, zie [Grenzen](#grenzen) |
 | `1012` | `De server wordt herstart` | De server sluit af (rollout of herstart) |
 | `1000` | `Verbinding beëindigd` | Hocuspocus liet het document los: de client nam afscheid van zijn document, of stuurde een bericht waar Hocuspocus een fout op geeft (een broadcast bijvoorbeeld) |
 
@@ -1432,7 +1545,7 @@ ping bleef onbeantwoord, of er stond te veel klaar voor een client die niet lees
 ### Logregels
 
 Alles gaat via pino. In geen enkele regel staat een token, een naam, een e-mailadres,
-een intern id of iets van de aanwezigheid.
+een intern id, iets van de aanwezigheid of iets van wat iemand typte.
 
 | Niveau | Regel | Velden |
 |---|---|---|
@@ -1446,12 +1559,17 @@ een intern id of iets van de aanwezigheid.
 | `warn` | `Live: connection closed, more messages than typing and moving can explain` | |
 | `warn` | `Live: connection closed, token of another account` | |
 | `warn` | `Live: connection cut, the client does not read what it is sent` | Er stond meer dan 256 kB klaar |
+| `warn` | `Live: connection closed, more waits to be stored than typing can explain` | |
+| `warn` | `Live: update refused` | `reason` en `check`: welke controle vooraf niet klopte. Wat bij het opslaan wordt geweigerd, logt `Document: update refused` |
 | `warn` | `Live: token not taken, too many logins for one account` | |
 | `warn` | `Live: websocket error` | `error` en `code` van de `ws`-bibliotheek, bij `1002`, `1007` en `1009` |
 | `warn` | `Live: Hocuspocus did not close in time` | Bij het afsluiten |
 | `error` | `Live: login failed` | `error`, `cause` en `code`: de klassenaam van de fout, die van de oorzaak en de SQLSTATE. Nooit de fout zelf, want daarin staan de parameters van de query |
 | `error` | `Live: access check failed` | Dezelfde velden |
 | `error` | `Live: closing Hocuspocus failed` | Dezelfde velden |
+| `error` | `Live: storing text failed` | Dezelfde velden. De tekst wacht nog, tot vier seconden na binnenkomst |
+| `error` | `Live: update could not be checked` | Dezelfde velden. De verbinding sluit met `1011` |
+| `error` | `Live: connection closed, its text was not stored in time` | `messages`: hoeveel berichten. Het tabblad stuurt ze opnieuw |
 | `error` | `Live: signal failed` | Dezelfde velden. Het signaal `changed` ging niet uit. Het verzoek dat de wijziging deed, slaagde wel |
 
 Een geweigerde login staat op `info`: bij een storing van Keycloak of na een rollout
@@ -1496,12 +1614,16 @@ tot ongeveer twintig tekens van de invoer in de melding, een regeleinde inbegrep
 ### Afsluiten
 
 Vanaf `beginShutdown()` (SIGTERM) weigert de server nieuwe upgrades met 503. Bij
-`app.close()` sluit hij eerst Hocuspocus, met een termijn van twee seconden, en krijgt
-daarna elke open verbinding sluitcode `1012`. Een client die antwoordt is direct weg,
-een client die dat niet doet wordt na twee seconden verbroken. Het afsluiten wacht dus
-nooit op een stille client, en ook niet op een login die nog op de database wacht. De
-hele reeks (`SHUTDOWN_DELAY`, twee keer twee seconden, en hooguit vijf seconden voor de
-databasepool) past ruim in de 30 seconden die Kubernetes geeft.
+`app.close()` neemt hij geen getypte tekst meer aan en slaat hij op wat er wacht, in hooguit
+vier seconden. De verbindingen zijn dan nog open, dus de tabbladen krijgen hun `stored`. Wat
+ze daarna nog sturen, sturen ze opnieuw aan de volgende server. Dan sluit hij Hocuspocus,
+met een termijn van twee seconden, en krijgt elke open verbinding sluitcode `1012`. Een
+client die antwoordt is direct weg, een client die dat niet doet wordt na twee seconden
+verbroken. Het afsluiten wacht dus nooit op een stille client, en ook niet op een login die
+nog op de database wacht. Dit deel (`SHUTDOWN_DELAY`, vier seconden, twee keer twee
+seconden, en hooguit vijf seconden voor de databasepool) duurt standaard hooguit 18 van de
+30 seconden die Kubernetes geeft. Een gewoon verzoek dat bij SIGTERM nog loopt, telt daar
+niet in mee.
 
 ### Meer dan één pod
 
@@ -1514,6 +1636,11 @@ naar meer replica's wil, moet dit eerst oplossen.
 Ook het signaal `changed` bereikt alleen de tabbladen op dezelfde pod. Tijdens een
 rollout is de poll het vangnet: een tabblad op de andere pod, of een tabblad dat net
 opnieuw verbindt, ziet de wijziging bij zijn volgende poll.
+
+Voor [getypte tekst](#getypte-tekst) geldt hetzelfde. Elke pod geeft door aan zijn eigen
+tabbladen en heeft zijn eigen wachtrij. Opslaan gaat onder de rij-lock van het assessment,
+dus wat op twee pods tegelijk binnenkomt, komt allebei in het document. Een tabblad op de
+andere pod haalt het op bij zijn volgende poll of wijziging.
 
 ### Meten hoe vaak de verbinding ontbreekt
 

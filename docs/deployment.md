@@ -107,12 +107,13 @@ De frontend fetcht `/config.json` bij het laden. Dit bestand en `/.well-known/se
 | `VERSION_MAX_MINUTES`  | `60` (min)                   | Zo lang na het openen sluit een versie, ook als er nog gewerkt wordt. Nooit lager dan `VERSION_IDLE_MINUTES`, hoogstens `1440`. Default is correct. |
 | `DOCUMENTS_ENABLED`    | uit                          | Zet op `true` om bij elke opslag ook het document voor tegelijk werken bij te houden. Browsers kunnen dat document pas ophalen met `DOCUMENT_LEADS`. Uitzetten kan op elk moment, zie de README van de backend. |
 | `DOCUMENT_LEADS`       | uit                          | Zet op `true` om op te slaan wat dat document bevat, en om browsers het te laten ophalen en er wijzigingen in te laten opslaan. De frontend doet dat nog niet. Eerst `DOCUMENTS_ENABLED` op alle pods aan, zonder doet deze niets. Uitzetten kan op elk moment, zie de README van de backend. |
-| `LIVE_ENABLED`         | (uit)                        | Niet zetten buiten een preview. `true` zet de live-verbinding op `/api/v1/live` aan: aanwezigheid, nog geen inhoud. Alleen de letterlijke waarde `true` telt. Zie [Live-verbinding](#live-verbinding). |
+| `LIVE_ENABLED`         | (uit)                        | Niet zetten buiten een preview. `true` zet de live-verbinding op `/api/v1/live` aan: aanwezigheid, en met `DOCUMENT_LEADS` ook wat mensen typen. Alleen de letterlijke waarde `true` telt. Zie [Live-verbinding](#live-verbinding). |
 | `LIVE_AUTH_TIMEOUT`    | `10` (s)                     | Tijd waarbinnen een nieuwe live-verbinding moet zijn ingelogd, daarna sluit de server hem met code 4408. Geclampt op `[1, 60]`. |
 | `LIVE_PING_INTERVAL`   | `25` (s)                     | Tijd tussen twee websocket-pings. Een client die er een onbeantwoord laat, wordt bij de volgende verbroken: een dode verbinding is dus na hooguit twee keer deze tijd weg. Moet onder de idle-timeout van de ingress blijven, en die is nog te meten. Geclampt op `[1, 30]`. |
 | `LIVE_HEARTBEAT_INTERVAL` | `20` (s)                  | Tijd tussen twee `heartbeat`-signalen aan elke ingelogde verbinding. De client verbindt zelf opnieuw na 30 seconden zonder bericht, en een ping telt daarvoor in een browser niet. Geclampt op `[1, 25]`. |
-| `LIVE_MAX_MESSAGE_BYTES` | `65536`                    | Grootste bericht dat een client mag sturen. Er gaat nog geen inhoud over de lijn. Geclampt op `[1, 1048576]`. |
-| `LIVE_MAX_MESSAGES_PER_MINUTE` | `600`                | Berichten per minuut per verbinding, pings en pongs meegeteld. Daarboven sluit de server de verbinding met code 1008. Geclampt op `[1, 100000]`. |
+| `LIVE_MAX_MESSAGE_BYTES` | `65536`                    | Grootste bericht dat een client mag sturen. Getypte tekst die er niet in past, gaat via een gewoon verzoek. Geclampt op `[1, 1048576]`. |
+| `LIVE_MAX_MESSAGES_PER_MINUTE` | `600`                | Berichten per minuut per verbinding, pings en pongs meegeteld en getypte tekst niet. Daarboven sluit de server de verbinding met code 1008. Geclampt op `[1, 100000]`. |
+| `LIVE_MAX_WRITES_PER_MINUTE` | `1800`                 | Berichten met getypte tekst per minuut per verbinding. Wie typt stuurt er hooguit tien per seconde. Daarboven sluit de server de verbinding met code 1008. Geclampt op `[1, 100000]`. |
 | `LIVE_MAX_CONNECTIONS` | `500`                        | Open live-verbindingen **per pod**, ingelogd of niet. Daarboven krijgt een nieuwe verbinding een 503. Geclampt op `[1, 10000]`. |
 | `LIVE_MAX_CONNECTIONS_PER_USER` | `10`                | Ingelogde live-verbindingen per persoon, per pod. Daarboven wordt de login geweigerd. Geclampt op `[1, 1000]`. |
 | `LIVE_MAX_CONNECTIONS_PER_DOCUMENT` | `50`            | Ingelogde live-verbindingen per assessment, per pod. Daarboven wordt de login geweigerd. Geclampt op `[1, 10000]`. |
@@ -134,7 +135,7 @@ Een **rolling deploy** draait kort 2 pods (oude + surge), dus de default `2 × 9
 
 Bij een rolling deploy stuurt de kubelet SIGTERM op hetzelfde moment dat de endpoint-controller de pod uit de service haalt; die twee planten zich onafhankelijk voort. De backend sluit daarom niet direct: `/api/health` gaat meteen op **503** (readiness faalt), daarna wacht het proces `SHUTDOWN_DELAY` seconden, en pas dan worden lopende requests afgerond en de DB-pool vrijgegeven. Zonder die volgorde krijgt de ingress bij elke deploy kortstondig 502's. In de Containerfile staat daarom `exec node`, zodat node PID 1 is en SIGTERM daadwerkelijk ontvangt.
 
-Met `LIVE_ENABLED=true` gaan open live-verbindingen in dezelfde volgorde mee: vanaf SIGTERM weigert de server nieuwe verbindingen met een 503, en na `SHUTDOWN_DELAY` krijgt elke open verbinding sluitcode **1012** (service restart). Een client die antwoordt is direct weg. Een client die dat binnen twee seconden niet doet, wordt verbroken, zodat het afsluiten niet op een stille client wacht. Zie [Wat er bij een rollout gebeurt](#wat-er-bij-een-rollout-gebeurt).
+Met `LIVE_ENABLED=true` gaan open live-verbindingen in dezelfde volgorde mee: vanaf SIGTERM weigert de server nieuwe verbindingen met een 503. Na `SHUTDOWN_DELAY` slaat hij in hooguit vier seconden op wat er aan getypte tekst wacht, en dan krijgt elke open verbinding sluitcode **1012** (service restart). Een client die antwoordt is direct weg. Een client die dat binnen twee seconden niet doet, wordt verbroken, zodat het afsluiten niet op een stille client wacht. Zie [Wat er bij een rollout gebeurt](#wat-er-bij-een-rollout-gebeurt).
 
 ### Niet nodig op ZAD
 
@@ -342,8 +343,9 @@ Wat je moet weten voordat je hierop bouwt:
 ## Live-verbinding
 
 Voor het live samenwerken luistert de backend op `/api/v1/live` naar websockets,
-achter een vlag die standaard uit staat. In deze fase gaat er over die lijn wie er in
-een assessment aanwezig is en waar, en nog geen inhoud. De editor opent per open
+achter een vlag die standaard uit staat. Over die lijn gaat wie er in een assessment
+aanwezig is en waar. Staat op de backend ook `DOCUMENT_LEADS` aan, dan kan er ook over
+wat mensen typen. De frontend gebruikt dat nog niet: de editor opent per open
 assessment één verbinding en toont daarmee wie er nog meer is. Het protocol, de
 grenzen, de sluitcodes en de logregels staan in `apps/boekhouding-backend/README.md`,
 onder "Live-verbinding".
@@ -462,7 +464,8 @@ verbinding eindigt dus, in deze volgorde:
 1. **SIGTERM.** De oude pod weigert nieuwe live-verbindingen met een 503, en
    `/api/health` geeft 503 zodat Kubernetes hem uit de Service haalt. Open verbindingen
    blijven werken.
-2. **Na `SHUTDOWN_DELAY`** krijgt elke open verbinding sluitcode **1012**, met de reden
+2. **Na `SHUTDOWN_DELAY`** slaat de pod op wat er nog aan getypte tekst wacht, in hooguit
+   vier seconden. Daarna krijgt elke open verbinding sluitcode **1012**, met de reden
    "De server wordt herstart". Een client die antwoordt is direct weg, een stille
    client na twee seconden.
 3. **De client verbindt zelf opnieuw.** De frontend opent na elke sluiting een nieuwe
@@ -507,8 +510,9 @@ Waar je bij een rollout op let:
 - **Toegang die verandert.** Haalt iemand een lid uit een project, dan sluit de
   verbinding van dat lid direct als ze op dezelfde pod zit als het REST-verzoek. Op een
   andere pod gebeurt het bij de eerstvolgende controle: als de verbinding een nieuw
-  token krijgt, of bij de controle die de server elke vijf minuten zelf doet. De
-  REST-routes vragen de database bij elk verzoek, dus daar werkt het altijd direct.
+  token krijgt, bij de controle die de server elke vijf minuten zelf doet, of eerder als
+  er op die pod getypte tekst voor dat assessment wordt opgeslagen. De REST-routes
+  vragen de database bij elk verzoek, dus daar werkt het altijd direct.
 - **De slaapstand** schaalt naar nul pods en volgt dezelfde reeks. Daarna krijgt een
   nieuwe poging een 503 van het platform, tot iemand de deployment wekt. Wat een
   browser daar precies van ziet, is nog te meten.

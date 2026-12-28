@@ -346,6 +346,10 @@ build) staan kort onder "Onder de motorkap".
   inlogt en een rol in het project heeft, ziet daarover wie er nog meer in
   een assessment aan het werk is. Ze staat standaard uit, dus je merkt er nog
   niets van.
+* Over die verbinding kan ook gaan wat iemand typt: collega's in hetzelfde
+  assessment krijgen het meteen, en de server slaat het ongeveer elke seconde
+  op. Dat werkt alleen als ook `DOCUMENT_LEADS` aan staat, en het formulier
+  gebruikt het nog niet.
 
 ## [2026.12.18]
 

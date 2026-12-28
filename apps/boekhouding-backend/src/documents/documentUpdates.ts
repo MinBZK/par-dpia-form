@@ -12,8 +12,8 @@ import {
   stateFromDoc,
   type AssessmentState,
 } from '@overheid-assessment/sync'
-import { db } from '../db/connection.js'
 import { assessmentDocumentRows } from '../db/schema.js'
+import { transactionUntil } from '../db/transactionUntil.js'
 import { findEditors } from '../middleware/assessmentAccess.js'
 import { compareContent, replaceState, storeContent } from '../utils/contentWrite.js'
 import type { EditRecord } from '../utils/diffStates.js'
@@ -33,6 +33,8 @@ import { rowOf, WorkingDocument } from './workingDocument.js'
 export interface WrittenDocument<Result> extends Position {
   /** The revision of the assessment that this is the content of. */
   revision: number
+  /** Where the document was before the write, unless it was behind the stored state then. */
+  previousSeq?: number
   /** The document after the write. What a browser lacks is Y.encodeStateAsUpdate of it, against what that browser has. */
   doc: Y.Doc
   /** Whether the write changed the document, which raises `seq`. The content of the assessment can be the same after it. */
@@ -61,8 +63,9 @@ async function writeInDocument<Result>(
   lineage: string,
   log: FastifyBaseLogger,
   work: (write: Write) => Promise<Result>,
+  until?: number,
 ): Promise<WrittenDocument<Result>> {
-  return db.transaction(async (tx) => {
+  return transactionUntil(until, async (tx) => {
     const locked = await lockStored(tx, assessmentId)
     if (locked?.stored?.lineage !== lineage) throw new DocumentRefusal('lineage')
     const { current, revision: lockedRevision, stored } = locked
@@ -113,7 +116,17 @@ async function writeInDocument<Result>(
       isBehind: outcome.kind === 'updated' || stored.revision !== lockedRevision,
       changes,
     }, { assessmentId, state, edits, lockedRevision, revision, log })
-    return { lineage, seq: movedTo ?? stored.seq, revision, doc, hasMoved: movedTo !== undefined, isUnavailable, result }
+    return {
+      lineage,
+      seq: movedTo ?? stored.seq,
+      // What came along in the same change, nobody has seen yet.
+      previousSeq: outcome.kind === 'unchanged' ? stored.seq : undefined,
+      revision,
+      doc,
+      hasMoved: movedTo !== undefined,
+      isUnavailable,
+      result,
+    }
   })
 }
 
@@ -129,6 +142,10 @@ export type UpdateResult =
       stored: true
       /** Answers, also those of others, that are no longer there after this update because their row is not. */
       dropped: string[]
+      /** Nothing of it was new to the document. */
+      isKnown?: true
+      /** The server changed something of its own along with it, which nobody was sent. */
+      hasMore?: true
     }
   | { stored: false; reason: RefusalReason }
 
@@ -148,16 +165,20 @@ async function requireEditor(tx: Transaction, assessmentId: string, userId: stri
  * Stores updates of browsers in the order they are given, each as the work of
  * its own author, in one transaction. Gives back for each whether it is
  * stored. A refused one changes nothing, and one after it that builds on it is
- * refused as well, like one of an author who may not write any more. In the
- * version history neighbours of one author are one change. Throws a
- * DocumentRefusal for all of them together when the document is not of this
- * lineage any more, or is gone.
+ * refused as well, like one of an author who may not write any more. Of an
+ * author the document had to be built again for, the rest is not looked at and
+ * gets "ahead": whatever one author sends, the others wait for one such refusal
+ * at most. In the version history neighbours of one author are one change.
+ * Throws a DocumentRefusal for all of them together when the document is not of
+ * this lineage any more, or is gone. Stores nothing after `until`, see
+ * transactionUntil.
  */
 export async function storeUpdates(
   assessmentId: string,
   lineage: string,
   updates: SentUpdate[],
   log: FastifyBaseLogger,
+  until?: number,
 ): Promise<WrittenDocument<UpdateResult[]>> {
   return writeInDocument(assessmentId, lineage, log, async ({ tx, document, record }) => {
     const editors = await findEditors(tx, assessmentId, updates.map(({ userId }) => userId))
@@ -183,22 +204,30 @@ export async function storeUpdates(
       return dropped
     }
 
-    const results: UpdateResult[] = []
-    for (const [n, sent] of updates.entries()) {
+    const setAside = new Set<string>()
+    const tryToTake = async (sent: SentUpdate): Promise<UpdateResult> => {
       const mark = document.mark()
       try {
-        results.push({ stored: true, dropped: await take(sent) })
+        const count = document.steps.length
+        const dropped = await take(sent)
+        const steps = document.steps.length - count
+        return { stored: true, dropped, ...(steps === 0 && { isKnown: true }), ...(steps > 1 && { hasMore: true }) }
       } catch (error) {
         if (!(error instanceof DocumentRefusal)) throw error
         const { reason, check } = error
         log.warn({ assessmentId, reason, check }, 'Document: update refused')
-        document.restore(mark)
-        results.push({ stored: false, reason })
+        if (document.restore(mark)) setAside.add(sent.userId)
+        return { stored: false, reason }
       }
+    }
+
+    const results: UpdateResult[] = []
+    for (const [n, sent] of updates.entries()) {
+      results.push(setAside.has(sent.userId) ? { stored: false, reason: 'ahead' } : await tryToTake(sent))
       if (updates[n + 1]?.userId !== sent.userId) await record(sent.userId)
     }
     return results
-  })
+  }, until)
 }
 
 /** Looks no further than one past the size of the two together. */

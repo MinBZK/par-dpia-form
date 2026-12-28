@@ -97,6 +97,20 @@ export async function findEditors(
   return new Set(rows.map(({ userId }) => userId))
 }
 
+/** The role of each of these users in the project of the assessment now. Without one a user is left out. */
+export async function findRoles(
+  executor: Pick<typeof db, 'select'>,
+  assessmentId: string,
+  userIds: string[],
+): Promise<Map<string, ProjectRole>> {
+  const rows = await executor
+    .select({ userId: projectMembers.userId, role: projectMembers.role })
+    .from(assessmentInstances)
+    .innerJoin(projectMembers, eq(projectMembers.projectId, assessmentInstances.projectId))
+    .where(and(eq(assessmentInstances.id, assessmentId), inArray(projectMembers.userId, userIds)))
+  return new Map(rows.map(({ userId, role }) => [userId, role]))
+}
+
 export async function requireAssessmentAccess(
   assessmentId: string,
   userId: string,

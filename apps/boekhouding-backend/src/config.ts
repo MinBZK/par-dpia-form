@@ -116,8 +116,10 @@ export const config = {
   // - heartbeatInterval: the `heartbeat` signal to every open document. The
   //   Hocuspocus provider reconnects by itself after 30 seconds without a
   //   message, and a websocket ping does not count as one in a browser.
-  // - maxMessageBytes: no assessment content travels yet. The largest message
-  //   is the login with its access token.
+  // - maxMessageBytes: a login carries an access token, and what someone types
+  //   goes in messages up to 48 kB at this size. More goes by request.
+  // - maxMessagesPerMinute and maxWritesPerMinute are per connection. A write
+  //   has something that was typed: ten per second while someone types.
   // - maxConnections counts every open socket, logged in or not.
   // - maxConnectsPerIp is per minute and counts upgrades. People of one
   //   organisation share an address, so it has to fit a whole office that
@@ -131,6 +133,7 @@ export const config = {
     heartbeatInterval: parsePositiveInt(process.env.LIVE_HEARTBEAT_INTERVAL, 20, 25),
     maxMessageBytes: parsePositiveInt(process.env.LIVE_MAX_MESSAGE_BYTES, 64 * 1024, 1024 * 1024),
     maxMessagesPerMinute: parsePositiveInt(process.env.LIVE_MAX_MESSAGES_PER_MINUTE, 600, 100000),
+    maxWritesPerMinute: parsePositiveInt(process.env.LIVE_MAX_WRITES_PER_MINUTE, 1800, 100000),
     maxConnections: parsePositiveInt(process.env.LIVE_MAX_CONNECTIONS, 500, 10000),
     maxConnectionsPerUser: parsePositiveInt(process.env.LIVE_MAX_CONNECTIONS_PER_USER, 10, 1000),
     maxConnectionsPerDocument: parsePositiveInt(process.env.LIVE_MAX_CONNECTIONS_PER_DOCUMENT, 50, 10000),

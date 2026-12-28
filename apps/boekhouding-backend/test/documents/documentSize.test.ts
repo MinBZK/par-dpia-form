@@ -217,7 +217,7 @@ describe('of several updates at once', () => {
     const page = await pageAt(LIMIT)
     const less = updateOf(replicaCopy(page), doc => answerText(doc, '4').delete(0, 2_000))
     const more = typed(page, '18', 'a'.repeat(1_000))
-    expect(await results(page, [[sam, more], [sam, less]])).toEqual(['too-large', 'stored'])
+    expect(await results(page, [[sam, more], [noor, less]])).toEqual(['too-large', 'stored'])
     expect(await results(page, [[sam, more], [sam, typed(page, '0', 'b'.repeat(2_000))]])).toEqual(['stored', 'too-large'])
   })
 })
