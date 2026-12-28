@@ -17,7 +17,7 @@ De Markdown-export schrijft de opgeslagen markdown ongewijzigd weg en heeft dus 
 | Paragrafen | Tekst met lege regel ertussen | ✅ |
 | **Vet** | `**vet**` | ✅ |
 | *Cursief* | `*cursief*` | ✅ |
-| ~~Doorgehaald~~ | `~~doorgehaald~~` | Als platte tekst |
+| ~~Doorgehaald~~ | `~~doorgehaald~~` | ✅ |
 | Kopjes | `## Kop 2` | ✅ |
 | Ongeordende lijsten | `- item` | ✅ |
 | Geordende lijsten | `1. item` | ✅ |

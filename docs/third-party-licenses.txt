@@ -949,7 +949,7 @@ tsx@4.23.16 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
-typescript@5.9.3 [license(s): Apache-2.0]
+typescript@6.0.3 [license(s): Apache-2.0]
 ├── package.json:  Apache-2.0
 └── license files: Apache-2.0
 

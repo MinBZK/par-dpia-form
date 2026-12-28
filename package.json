@@ -32,6 +32,6 @@
     "eslint-plugin-vue": "^10.13.0",
     "jiti": "^2.7.0",
     "playwright": "1.66.0",
-    "typescript": "~5.9.3"
+    "typescript": "~6.0.3"
   }
 }

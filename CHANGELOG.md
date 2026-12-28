@@ -27,6 +27,8 @@ build) staan kort onder "Onder de motorkap".
   of "Wis alle opgeslagen gegevens", dan kwamen je oude antwoorden terug in het
   formulier zolang je de pagina niet opnieuw laadde. Nu zijn ze meteen weg, ook
   voor wie na jou op een gedeelde computer verdergaat.
+* Vet, cursief en doorgehaalde tekst in open tekstvelden komen nu in de
+  PDF-export. Die tekst verscheen eerder als gewone tekst.
 * Een screenreader leest de stand van een hoofdstuk in de inhoudsopgave nog
   maar één keer voor.
 
@@ -69,6 +71,7 @@ build) staan kort onder "Onder de motorkap".
   Playwright 1.66, marked 18.4.2, pyyaml 6.0.5, zad-actions 4.5.1).
 * De markdown-renderer van de verdwenen leesweergave is opgeruimd. De
   PDF-export verandert niet.
+* TypeScript 6.0. Dependabot stelt TypeScript-updates weer voor, tot 7.0.
 * ESLint controleert in CI de hele repo. De code heeft geen `any` en geen
   ongebruikte variabelen meer. Een bestand met een kapotte `taskState` wordt
   bij importeren strenger gelezen.

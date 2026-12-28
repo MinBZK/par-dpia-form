@@ -11,7 +11,7 @@ interface PdfNode {
   background?: string
   link?: string
   color?: string
-  decoration?: string
+  decoration?: string | string[]
   margin?: number[]
   fontSize?: number
   layout?: string
@@ -62,13 +62,46 @@ describe('markdownToPdfContent — inline token handling (processInlineTokens)',
     expect(italic).toBeDefined()
   })
 
-  it('handles del (strikethrough) as plain styled text', () => {
-    const content = markdownToPdfContent('~~struck~~') as PdfNode
-    const delItem = textArray(content).find(
-      (t): t is PdfNode =>
-        typeof t === 'object' && Boolean(!t.bold && !t.italics && !t.background && Array.isArray(t.text)),
-    )
-    expect(delItem).toBeDefined()
+  // pdfmake 0.3 flattens a node whose `text` is an array and drops that node's
+  // styling (bpampuch/pdfmake#1174), so marks must sit on string-text leaves.
+  it('puts bold and italics on string-text leaves, not on an array wrapper', () => {
+    const parts = textArray(markdownToPdfContent('a **vet** *cursief* ***beide***') as PdfNode)
+    expect(parts).toEqual([
+      'a ',
+      { text: 'vet', bold: true },
+      ' ',
+      { text: 'cursief', italics: true },
+      ' ',
+      { text: 'beide', bold: true, italics: true },
+    ])
+  })
+
+  it('keeps a link inside bold clickable and bold', () => {
+    const parts = textArray(markdownToPdfContent('**zie [site](https://example.org)**') as PdfNode)
+    expect(parts).toEqual([
+      { text: 'zie ', bold: true },
+      { text: 'site', link: 'https://example.org', color: '#154273', decoration: 'underline', bold: true },
+    ])
+  })
+
+  it('puts the strikethrough on string-text leaves, also inside bold and italics', () => {
+    expect(textArray(markdownToPdfContent('~~weg~~') as PdfNode)).toEqual([{ text: 'weg', decoration: 'lineThrough' }])
+    expect(textArray(markdownToPdfContent('**a ~~b~~ c**') as PdfNode)).toEqual([
+      { text: 'a ', bold: true },
+      { text: 'b', decoration: 'lineThrough', bold: true },
+      { text: ' c', bold: true },
+    ])
+    expect(textArray(markdownToPdfContent('~~a *b*~~') as PdfNode)).toEqual([
+      { text: 'a ', decoration: 'lineThrough' },
+      { text: 'b', italics: true, decoration: 'lineThrough' },
+    ])
+  })
+
+  it('keeps the underline of a link inside a strikethrough', () => {
+    expect(textArray(markdownToPdfContent('~~zie [site](https://example.org)~~') as PdfNode)).toEqual([
+      { text: 'zie ', decoration: 'lineThrough' },
+      { text: 'site', link: 'https://example.org', color: '#154273', decoration: ['underline', 'lineThrough'] },
+    ])
   })
 
   it('handles codespan with background colour', () => {

@@ -1,5 +1,5 @@
 import { Marked, type Token, type MarkedToken } from 'marked'
-import type { Content } from 'pdfmake/interfaces'
+import type { Content, ContentText, Decoration } from 'pdfmake/interfaces'
 
 // ---------------------------------------------------------------------------
 // Markdown → pdfmake Content
@@ -14,20 +14,35 @@ function flattenToString(tokens: Token[]): string {
   }).join('')
 }
 
+// pdfmake 0.3 flattens a node whose `text` is an array and drops that node's
+// styling (bpampuch/pdfmake#1174), so a mark goes onto every leaf instead. A
+// decoration is added to the one a leaf already has, so a link inside a
+// strikethrough keeps its underline.
+function applyMark(parts: Content[], mark: { bold?: true; italics?: true; decoration?: Decoration }): Content[] {
+  return parts.map(part => {
+    const leaf: ContentText = typeof part === 'string' ? { text: part } : { ...(part as ContentText) }
+    if (mark.bold) leaf.bold = true
+    if (mark.italics) leaf.italics = true
+    if (mark.decoration) {
+      leaf.decoration = leaf.decoration ? ([] as Decoration[]).concat(leaf.decoration, mark.decoration) : mark.decoration
+    }
+    return leaf
+  })
+}
+
 function processInlineTokens(tokens: Token[]): Content[] {
   const parts: Content[] = []
   for (const token of tokens) {
     const t = token as MarkedToken
     switch (t.type) {
       case 'strong':
-        parts.push({ text: processInlineTokens(t.tokens), bold: true })
+        parts.push(...applyMark(processInlineTokens(t.tokens), { bold: true }))
         break
       case 'em':
-        parts.push({ text: processInlineTokens(t.tokens), italics: true })
+        parts.push(...applyMark(processInlineTokens(t.tokens), { italics: true }))
         break
       case 'del':
-        // Strikethrough has no pdfmake equivalent — render as plain text
-        parts.push({ text: processInlineTokens(t.tokens) })
+        parts.push(...applyMark(processInlineTokens(t.tokens), { decoration: 'lineThrough' }))
         break
       case 'codespan':
         parts.push({ text: t.text, background: '#e8e8e8' })
