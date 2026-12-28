@@ -89,9 +89,9 @@ De tsconfigs in `apps/*` en `packages/*` erven gedeelde instellingen via `extend
 - Auth: `keycloak-js` met `onLoad: 'check-sso'` (publieke pagina's zonder login, router guard voor beschermde routes)
 - API-calls via `api.ts` naar `/api/v1/`, Bearer token via `useAuth().getToken()`
 - Gedeelde componenten komen uit `@overheid-assessment/core`
-- Dialogen: `nldd-modal-dialog` via het show()/hide()-spiegelpatroon (ref op de host, `watch(open)` → `show?.()`/`hide?.()`, `@close` → emit; voor non-dismissable dialogen heropenen-op-close). Veilige actie is de primary, destructieve de `destructive`-variant (NLDD-richtlijn).
-- Knoppen: direct `nldd-button` met `variant` (`primary`/`secondary`/`accent-transparent`/`neutral-transparent`/`destructive`), `size` (`xs`/`sm`/`md`), `start-icon`/`end-icon`. Iconen: `nldd-icon name="..."` (namen uit de NLDD-registry). Kebab-menu's: gedeeld `KebabMenu` (nldd-icon-button met een `nldd-menu` in het `popup`-slot; de knop ankert en togglet de menu zelf). Let op: `nldd-menu` is zelf de popover (niet nesten in `nldd-popover`).
-- NLDD-componenten renderen in shadow DOM: aria-labelledby/for koppelt niet over de grens, gebruik `accessible-label` (plain text). Veld-labels met schema-HTML (begrippen-tooltips) en radio/checkbox-opties blijven native inputs in light DOM. NLDD-velden leveren hun waarde in `event.detail` - lees `event.detail?.value ?? event.target.value`.
+- Dialogen: `nldd-modal-dialog` via het show()/hide()-spiegelpatroon (ref op de host, `watch(open)` → `show?.()`/`hide?.()`, `@close` → emit; voor non-dismissable dialogen heropenen-op-close). Veilige actie is de primary, destructieve `appearance="destructive"` (NLDD-richtlijn).
+- Knoppen: direct `nldd-button` met `appearance` (`primary`/`secondary`/`accent-transparent`/`neutral-transparent`/`destructive`), `size` (`xs`/`sm`/`md`), `start-icon`/`end-icon`. Iconen: `nldd-icon icon="..."` (namen uit de NLDD-registry). Kebab-menu's: gedeeld `KebabMenu` (nldd-icon-button met een `nldd-menu` in het `popup`-slot; de knop ankert en togglet de menu zelf). Let op: `nldd-menu` is zelf de popover (niet nesten in `nldd-popover`).
+- NLDD-componenten renderen in shadow DOM: aria-labelledby/for koppelt niet over de grens, gebruik `accessible-label` (plain text). Begrippen zijn `nldd-term`. Een vraag of antwoord met een begrip houdt een eigen `<label>` in light DOM, met een kaal `nldd-radio-button`/`nldd-checkbox` en een platte `accessible-label`: een `nldd-term` kan nog niet in het `label` van de `*-field`-componenten (zie `rules/nldd-integration.md`). NLDD-velden leveren hun waarde in `event.detail` - lees `event.detail?.value ?? event.target.value`.
 
 ## NLDD-plugin voor Claude Code
 
@@ -100,29 +100,42 @@ changelog per versie en de ontwerprichtlijnen van het design system. Gebruik die
 bij elke UI-wijziging: hij zegt welke attributen, slots en tokens een component
 echt heeft, in plaats van dat je het gokt.
 
-Draait de plugin nog niet, installeer hem dan zo (de marketplace is de
-Storybook-repo van het design system zelf):
+Draait de plugin nog niet, installeer hem dan zo (de marketplace van de NLDD):
 
 ```
-/plugin marketplace add MinBZK/storybook
-/plugin install nldd@nldd-plugins
+/plugin marketplace add NederlandseDigitaleDienst/ai-plugins
+/plugin install nldd-design-system@nldd
 ```
 
-Daarna is de skill `nldd` beschikbaar. Wat erin zit: `reference.md` (alle
-`nldd-*`-elementen met attributen, slots en events), `changelog.md` (leidend bij
-een versiebump: lees elke `Breaking`-sectie tussen jouw versie en de doelversie),
-`design-guidelines.md` (de ontwerpkeuzes: invoer, navigatie, feedback, microcopy)
-en werkende voorbeelden. Houd de plugin-versie gelijk aan de
-`@nldd/design-system`-versie in `package.json`; de referentie hoort bij precies
-die release.
+De plugin heet `nldd-design-system` en heeft deze skills:
 
-Kom je iets tegen dat niet via attributen of tokens kan, meld het dan als issue
+- `nldd-design`: de naslag. `reference.md` (alle `nldd-*`-elementen met
+  attributen, slots, events en icoonnamen), `changelog.md` en
+  `design-guidelines.md` (de ontwerpkeuzes: invoer, navigatie, feedback,
+  microcopy).
+- `nldd-design-build`: bouwen. Hoe je componenten stuurt, de tokenlagen, de
+  patronen en werkende voorbeelden.
+- `nldd-design-upgrade` (versie verhogen: lees elke `Breaking`-sectie tussen
+  jouw versie en de doelversie), `nldd-design-validate` (`nldd lint`) en
+  `nldd-design-contribute` (iets melden bij het design system).
+
+De oude skill `nldd` is alleen nog een wegwijzer naar deze skills. Houd de
+plugin-versie gelijk aan de `@nldd/design-system`-versie in `package.json`: de
+referentie hoort bij precies die release.
+
+**Laad vóór elke UI-wijziging met `nldd-*` de skill `nldd-design-build`, en zoek
+attributen, slots, tokens en patronen op in `nldd-design`.** De skill is de bron
+van waarheid, niet je geheugen en niet deze instructies. Spreekt iets hier de
+skill tegen, dan wint de skill: werk de instructie dan bij.
+
+Kom je iets tegen dat niet via attributen of slots kan, meld het dan als issue
 bij het design system: de skill `nldd-design-contribute` zegt hoe. Een eigen
 lijst in de repo houden we niet bij.
 
-Wat de plugin niet dekt — de valkuilen die we in *deze* repo tegenkwamen
-(importeren per component, namen verifiëren tegen het package, foutmeldingen
-koppelen, eigen CSS verantwoorden): `rules/nldd-integration.md`.
+Wat de skills niet dekken, de valkuilen die we in *deze* repo tegenkwamen
+(importeren per component, namen verifiëren tegen het package, foutmeldingen,
+begrippen in labels, eigen CSS verantwoorden), staat in
+`rules/nldd-integration.md`. Daar hoort alleen wat de skill niet al zegt.
 
 ## Ontwerpinstructies
 
@@ -130,7 +143,7 @@ Deze regels komen steeds terug bij review; houd je eraan voordat je een scherm o
 
 **Tekstkleur.** Lopende tekst, labels, koppen en waarden krijgen de gewone tekstkleur. Grijs (`--semantics-content-secondary-color`) is alleen voor tekst die echt ondergeschikt is: een veldtoelichting, een tijdstempel, een bijschrift. Nooit voor een alinea die iemand moet lezen, nooit voor een label bij een invoerveld. Zet nooit zelf een grijstint op iets dat de gebruiker als inhoud leest. Rendert een NLDD-component zijn eigen tekst grijs (bijvoorbeeld de `supporting-text` van `nldd-text-cell`), dan is dat de keuze van het design system en laat je die staan - maar meld het als je twijfelt of die tekst daar wel ondergeschikt is.
 
-**Stuur componenten via attributen en tokens, niet via overrides.** Wil je een NLDD-component er anders uit laten zien, gebruik dan eerst zijn eigen attributen, daarna zijn `--components-<naam>-*`-tokens (die lees je op de host, ze cascaderen de shadow DOM in). Grijp nooit in de shadow DOM en overschrijf nooit wat een component zelf tekent. Kan het niet via die weg, koppel dat dan terug in plaats van er stil omheen te werken; vaak is het een gat in het design system dat een issue verdient.
+**Stuur componenten via attributen en slots, niet via overrides.** Wil je een NLDD-component er anders uit laten zien, kijk dan eerst of een attribuut, een slot of een ander component het doet. Een tokenset per component bestaat niet: de paar `--components-*`-tokens die er zijn, zijn themahaken die een thema zet, niet de app. Bouw je een eigen element, kleur dat dan met `--semantics-*`, `--primitives-*` en de `--context-*`-tokens (skill `nldd-design-build`, "CSS-variabelen"). Grijp nooit in de shadow DOM en overschrijf nooit wat een component zelf tekent. Kan het niet via die weg, koppel dat dan terug in plaats van er stil omheen te werken. Vaak is het een gat in het design system dat een issue verdient.
 
 **Bouw niet na wat het DS al heeft.** Voor je eigen CSS schrijft: bestaat er een component of een layout-primitive voor? Lijsten en tabellen (`nldd-list`, `nldd-table`, de cellen), formulierritme (`nldd-form`, `nldd-form-section`, `nldd-form-actions`), afstand en kolommen (`nldd-container`, `nldd-spacer`, `nldd-box`). Een eigen media query voor een mobiele variant is bijna altijd een teken dat je het verkeerde component gebruikt: `nldd-container layout="grid"` vouwt zelf om, een lijstrij past zich zelf aan.
 
