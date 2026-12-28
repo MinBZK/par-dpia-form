@@ -45,9 +45,10 @@ describe('first save after an import', () => {
 
   it('turns into structural noise when the two versions carry different shapes', () => {
     // Why the import path has to write grouped answers: with a flat version 1,
-    // the first ordinary save reads as the group being created from scratch.
+    // the first ordinary save reads as every row but the first being added.
     const edits = diffStates(flatState, groupedState, USER)
-    expect(edits.length).toBeGreaterThan(1)
-    expect(edits.some((e) => e.editType === 'instance_added')).toBe(true)
+    expect(edits.map((e) => [e.editType, e.fieldId])).toEqual([
+      ['instance_added', 'urn:nl:dpia:3.0?=task_id=2.1&task_index=2'],
+    ])
   })
 })

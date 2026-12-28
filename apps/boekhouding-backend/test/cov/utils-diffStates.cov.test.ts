@@ -220,7 +220,7 @@ describe('diffStates — grouped arrays (repeatable groups)', () => {
     expect(added.editType).toBe('instance_added')
   })
 
-  it('skips the default index-0 instance when a grouped key is newly saved', () => {
+  it('records the answers of the default index-0 instance, not the instance, when a grouped key is newly saved', () => {
     const oldState = { metadata: { urn: URN }, answers: {} }
     const newState = {
       metadata: { urn: URN },
@@ -228,7 +228,46 @@ describe('diffStates — grouped arrays (repeatable groups)', () => {
     }
     const edits = diffStates(oldState, newState, USER)
     expect(edits.filter((e) => e.editType === 'instance_added')).toHaveLength(0)
-    expect(edits).toHaveLength(0)
+    expect(edits).toEqual([{
+      fieldId: 'urn:nl:dpia:3.0?=task_id=2.1.1&task_index=0',
+      editType: 'answer_change',
+      editedBy: USER,
+      oldValue: null,
+      newValue: { value: 'first' },
+    }])
+  })
+
+  it('records the answers of the only index-0 instance, not the instance, when the grouped key is gone', () => {
+    const oldState = {
+      metadata: { urn: URN },
+      answers: { '2.1': [{ _index: 0, '2.1.1': { value: 'last' } }] },
+    }
+    const newState = { metadata: { urn: URN }, answers: {} }
+    expect(diffStates(oldState, newState, USER)).toEqual([{
+      fieldId: 'urn:nl:dpia:3.0?=task_id=2.1.1&task_index=0',
+      editType: 'answer_change',
+      editedBy: USER,
+      oldValue: { value: 'last' },
+      newValue: null,
+    }])
+  })
+
+  it('reads an answer under a loose key and inside its row as one answer (old loose, new in row)', () => {
+    const oldState = { metadata: { urn: URN }, answers: { '2.1.1[0]': { value: 'same' } } }
+    const newState = {
+      metadata: { urn: URN },
+      answers: { '2.1': [{ _index: 0, '2.1.1': { value: 'same' } }] },
+    }
+    expect(diffStates(oldState, newState, USER)).toEqual([])
+  })
+
+  it('reads an answer under a loose key and inside its row as one answer (old in row, new loose)', () => {
+    const oldState = {
+      metadata: { urn: URN },
+      answers: { '2.1': [{ _index: 0, '2.1.1': { value: 'same' } }] },
+    }
+    const newState = { metadata: { urn: URN }, answers: { '2.1.1[0]': { value: 'same' } } }
+    expect(diffStates(oldState, newState, USER)).toEqual([])
   })
 
   it('does NOT skip a newly-saved instance at index 0 when other indices already existed', () => {
