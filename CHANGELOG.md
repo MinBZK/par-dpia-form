@@ -26,6 +26,8 @@ build) staan kort onder "Onder de motorkap".
 * Voeg je een rij toe terwijl een collega iets opslaat, dan slaat je tabblad één
   keer op. Eerder konden twee tabbladen elkaar aan de gang houden en meerdere
   keren per seconde blijven opslaan.
+* Verwijderen jij en een collega tegelijk elk een andere rij en blijft er geen
+  over, dan zie je meteen weer een lege rij om in te vullen.
 * Koos je in het standalone formulier (zonder account) voor "Start nieuwe ..."
   of "Wis alle opgeslagen gegevens", dan kwamen je oude antwoorden terug in het
   formulier zolang je de pagina niet opnieuw laadde. Nu zijn ze meteen weg, ook

@@ -249,6 +249,17 @@ describe('rows of a colleague in a DPIA', () => {
     expect(rows('2.1')).toHaveLength(expected.length)
   })
 
+  it('leaves the empty first row when each of two people removes the other row', async () => {
+    start('urn:nl:dpia:3.0', { '2.1': [row(0, 'een'), row(1, 'twee')] })
+    const { rows, deleteRow } = await openEditor(FormType.DPIA)
+    colleagueSaves({ '2.1': [row(1, 'twee')] })
+
+    await deleteRow('2.1', 1)
+    await pastDebounce()
+    expect(rows('2.1')).toEqual(['2.1[0]'])
+    expect((await openEditor(FormType.DPIA)).rows('2.1')).toEqual(['2.1[0]'])
+  })
+
   describe.each([
     ['merged by itself', '18'],
     ['merged after a choice', '1.1'],
