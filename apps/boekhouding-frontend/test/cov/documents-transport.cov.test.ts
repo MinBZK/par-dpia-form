@@ -86,6 +86,26 @@ describe('what goes out', () => {
   })
 })
 
+describe('an answer that the server fills in', () => {
+  const wanted = { address: '6.1.1[3]/6.1.1.2', value: 'Een begin' }
+
+  it('is asked for with the question and the value', async () => {
+    answer(200, { ...change, filled: true })
+    expect(await transport.fill(position, wanted)).toEqual({
+      status: 'ok', lineage: 'l:1', seq: 8, revision: 12, update, nextAfterMs: 750, filled: true,
+    })
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/v1/assessments/a1/document/_fill')
+    expect(JSON.parse(fetchMock.mock.calls[0][1]!.body as string)).toEqual({
+      lineage: 'l:1', layout: 1, seq: 7, vector: toBase64(vector), ...wanted,
+    })
+  })
+
+  it.each([false, undefined, 'yes'])('is not there with "filled" as %j', async (filled) => {
+    answer(200, { ...change, filled })
+    expect(await transport.fill(position, wanted)).toMatchObject({ status: 'ok', filled: false })
+  })
+})
+
 describe('what the answers mean', () => {
   it('takes a change with all that goes with it, and leaves out what it does not know', async () => {
     answer(200, { ...change, dropped: ['2.1[3]/2.1.2'], unavailable: true, later: 1 })
@@ -176,7 +196,7 @@ describe('what the answers mean', () => {
     await expect(transport.open()).rejects.toThrow('did not open')
     answer(204)
     await expect(transport.open()).rejects.toThrow('did not open')
-    await expect(addRow()).rejects.toThrow('no row')
+    await expect(addRow()).rejects.toThrow('no document')
   })
 
   it('has no answer in what it cannot read', async () => {

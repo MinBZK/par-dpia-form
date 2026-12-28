@@ -26,6 +26,7 @@ export interface FormRows {
   missing: MissingRow[]
   /** Whether an answer stands under a loose key of a row that is not there itself. Only an old state has that. */
   hasLooseAnswers: boolean
+  tasks: Record<string, FlatTask>
 }
 
 /** Work with other stores, and leave those of the page the ones that everybody gets. */
@@ -104,7 +105,7 @@ export function createRowReader(form: FormType): (state: AssessmentState) => For
 
     const rowsOf = ({ id }: FlatTask) =>
       new Map(taskStore.getInstancesForTask(id).map((row) => [row.id, row.parentInstanceId]))
-    return { groups: new Map(repeatable.map((group) => [group.id, rowsOf(group)])), missing, hasLooseAnswers }
+    return { groups: new Map(repeatable.map((group) => [group.id, rowsOf(group)])), missing, hasLooseAnswers, tasks }
   }
 
   return (state) => withOtherStores(() => app.runWithContext(() => read(state)))

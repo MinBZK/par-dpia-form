@@ -184,6 +184,53 @@ describe('ImageField.vue', () => {
     })
   })
 
+  describe('while somebody types in one of the texts', () => {
+    const FIELDS = [
+      ['title', 'nldd-text-field'],
+      ['description', 'nldd-multi-line-text-field'],
+      ['source', 'nldd-text-field'],
+    ] as const
+
+    it.each(FIELDS)('keeps the %s when something else about the image changes', async (name, tag) => {
+      setImageAnswer(store, 'img-1', { data: RASTER_DATA_URI, [name]: 'Oud' })
+      const wrapper = mountField()
+      const field = wrapper.find(`${tag}[input-id="image-${name}-img-1"]`)
+      field.element.dispatchEvent(new CustomEvent('input', { detail: { value: 'Nieuw, nog bez' } }))
+      const [other] = FIELDS.map(([each]) => each).filter((each) => each !== name)
+      setImageAnswer(store, 'img-1', { data: RASTER_DATA_URI, [name]: 'Van een ander', [other]: 'Ook van een ander' })
+      await nextTick()
+      expect(field.attributes('value')).toBe('Nieuw, nog bez')
+      expect(store.getAnswer('img-1')).toMatchObject({ [name]: 'Van een ander' })
+
+      dispatchNlddChange(field.element, 'Nieuw ')
+      await nextTick()
+      expect(field.attributes('value')).toBe('Nieuw')
+      expect(store.getAnswer('img-1')).toEqual({ data: RASTER_DATA_URI, [name]: 'Nieuw', [other]: 'Ook van een ander' })
+    })
+
+    // A browser sends no `change` for a text that is back to what it was.
+    it.each(FIELDS)('follows the %s again once its field is left, also without a change', async (name, tag) => {
+      setImageAnswer(store, 'img-1', { data: RASTER_DATA_URI, [name]: 'Oud' })
+      const wrapper = mountField()
+      const field = wrapper.find(`${tag}[input-id="image-${name}-img-1"]`)
+      field.element.dispatchEvent(new CustomEvent('input', { detail: { value: 'Oud!' } }))
+      field.element.dispatchEvent(new CustomEvent('input', { detail: { value: 'Oud' } }))
+      await field.trigger('focusout')
+      setImageAnswer(store, 'img-1', { data: RASTER_DATA_URI, [name]: 'Van een ander' })
+      await nextTick()
+      expect(field.attributes('value')).toBe('Van een ander')
+    })
+
+    it('takes nothing along to another question', async () => {
+      setImageAnswer(store, 'img-1', { data: RASTER_DATA_URI })
+      setImageAnswer(store, 'img-2', { data: RASTER_DATA_URI, title: 'Tweede' })
+      const wrapper = mountField()
+      wrapper.find('[input-id="image-title-img-1"]').element.dispatchEvent(new CustomEvent('input', { detail: { value: 'Eerste' } }))
+      await wrapper.setProps({ instanceId: 'img-2' })
+      expect(wrapper.find('[input-id="image-title-img-2"]').attributes('value')).toBe('Tweede')
+    })
+  })
+
   describe('updateMetadata via @change handlers', () => {
     it('sets a trimmed title and persists it', async () => {
       setImageAnswer(store, 'img-1', { data: RASTER_DATA_URI })

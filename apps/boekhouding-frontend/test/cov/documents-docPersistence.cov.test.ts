@@ -40,7 +40,7 @@ afterEach(() => {
 describe('opening', () => {
   const begin = (state: unknown = server.state) => {
     storesOf(IAMA)
-    const persistence = createDocPersistence({ assessmentId: MINE, userId: 'sam', form: IAMA, live: server.live(MINE), loaded: { state } })
+    const persistence = createDocPersistence({ assessmentId: MINE, userId: 'sam', form: IAMA, live: server.live(MINE), loaded: { state }, tell: vi.fn(), onOtherAnswer: vi.fn() })
     return { persistence, opened: persistence.open() }
   }
 
@@ -230,6 +230,121 @@ describe('what the form is told', () => {
     const { persistence, answers } = await openTab(IAMA)
     persistence.applyAppState(iamaState({ '1.1.1': answer('x') }) as any)
     expect(answers()['1.1.1'].value).toBe('x')
+  })
+})
+
+describe('a row that a colleague removes while somebody types in it', () => {
+  const NOOR = 'a2:noor'
+  const risks = { '16.1': ['Eerste', 'Tweede', 'Derde'].map((risk, index) => ({ _index: index, '16.1.1': answer(risk) })) }
+  /** The form keeps the first field of the second row by itself. */
+  const fields = {
+    '3.1': [{ _index: 0 }, { _index: 1 }],
+    '5.1': [{ _index: 0 }, { _index: 1, '5.1.1': answer('Tweede') }],
+    '5.1.1': [{ _index: 1, '5.1': 0 }, { _index: 2, '5.1': 1 }, { _index: 3, '5.1': 0 }],
+  }
+
+  /** Up to where Sam heard of the removal, and the server did not store it yet. */
+  async function removed(state: object, question: string, row: string, ...others: string[]) {
+    serve(dpiaState(state))
+    server.connect(MINE)
+    server.connect(NOOR)
+    const [sam, noor] = [await openTab(DPIA), await openTab(DPIA, NOOR)]
+    const { editor, release } = sam.edit(question)
+    editor.type(' met no')
+    await pass(1_000)
+    server.holdsBack = true
+    editor.type('g')
+    for (const gone of [row, ...others]) noor.removeRow(gone)
+    await pass(1)
+    while (sam.doc().getMap('instances').has(row)) if (!server.carry()) await pass(5)
+    expect(server.doc.getMap('instances').has(row)).toBe(true)
+    return { sam, noor, editor, release }
+  }
+  async function goOn(ms = 5_000) {
+    server.holdsBack = false
+    while (server.carry());
+    await pass(ms)
+  }
+
+  it('does not come back, and all of the text is on the list', async () => {
+    const { sam, noor, editor, release } = await removed(risks, '16.1.1[1]', '16.1[1]')
+    expect(sam.rowsOf('16.1')).toEqual(['16.1[0]', '16.1[2]'])
+    editor.type(' veel')
+    editor.type(' meer')
+    await pass(200)
+    expect(sam.doc().getMap('instances').has('16.1[1]')).toBe(false)
+    release()
+    await goOn()
+    for (const tab of [sam, noor]) {
+      expect(tab.rowsOf('16.1')).toEqual(['16.1[0]', '16.1[2]'])
+      expect(tab.shown()).toEqual(tab.loaded())
+    }
+    expect(stored()['16.1'].map((row: any) => row['16.1.1'].value)).toEqual(['Eerste', 'Derde'])
+    expect(sam.left().at(-1)).toBe('Tweede met nog veel meer')
+    expect(noor.left()).toEqual([])
+    expect(server.refusals).toEqual([])
+  })
+
+  it('takes nothing that somebody fills in at that very moment', async () => {
+    const { sam, noor, release } = await removed(risks, '16.1.1[1]', '16.1[1]')
+    const field = sam.taskStore.flatTasks[DPIA]['16.1'].childrenIds.find((id) => sam.taskStore.flatTasks[DPIA][id].type.includes('radio_option'))!
+    release()
+    sam.set(`${field}[1]`, '')
+    sam.set('16.1.1[1]', 'Een ander risico')
+    expect(sam.valueOf('16.1.1[1]')).toBeUndefined()
+    await goOn()
+    for (const tab of [sam, noor]) expect(tab.rowsOf('16.1')).toEqual(['16.1[0]', '16.1[2]'])
+    expect(sam.left().sort()).toEqual(['Een ander risico', 'Tweede met nog'])
+  })
+
+  it('is there again for new text when the form has it by itself', async () => {
+    const { sam, noor, editor } = await removed(fields, '5.1.1[1]', '5.1.1[1]', '5.1.1[2]')
+    expect(sam.rowsOf('5.1.1')).toContain('5.1.1[1]')
+    editor.type(' veel')
+    await pass(200)
+    expect(sam.doc().getMap('instances').has('5.1.1[1]')).toBe(false)
+    expect(sam.left()).toEqual(['Tweede met nog veel'])
+    await goOn()
+    expect(editor.value).toBe(sam.valueOf('5.1.1[1]') ?? '')
+    editor.type(' Opnieuw.')
+    await pass(5_000)
+    for (const tab of [sam, noor]) {
+      expect(tab.valueOf('5.1.1[1]')).toBe(editor.value)
+      expect(tab.shown()).toEqual(tab.loaded())
+    }
+    expect(editor.value).toMatch(/ Opnieuw\.$/)
+    expect(server.refusals).toEqual([])
+  })
+
+  it('has a word on the list in one piece that somebody puts together', async () => {
+    const { sam, editor } = await removed(fields, '5.1.1[1]', '5.1.1[1]', '5.1.1[2]')
+    const from = editor.value.length
+    editor.dispatchEvent(new Event('compositionstart'))
+    for (const [length, letters] of [' ', ' m', ' me', ' mee', ' meer'].entries()) editor.type(letters, from, from + length)
+    editor.dispatchEvent(new Event('compositionend'))
+    await pass(200)
+    expect(sam.left()).toEqual(['Tweede met nog meer'])
+    expect(editor.value).toBe('Tweede met nog meer')
+
+    await goOn()
+    expect(editor.value).toBe(sam.valueOf('5.1.1[1]') ?? '')
+  })
+
+  it('stays with its text when the server refuses the removal', async () => {
+    const { sam, noor, editor, release } = await removed(risks, '16.1.1[1]', '16.1[1]')
+    release()
+    expect(editor.value).toBe('Tweede met nog')
+    server.problem = { status: 'refused', problem: 'forbidden', kind: 'live' }
+    server.holdsBack = false
+    while (server.carry());
+    server.problem = null
+    await pass(30_000)
+    for (const tab of [sam, noor]) {
+      expect(tab.rowsOf('16.1').sort()).toEqual(['16.1[0]', '16.1[1]', '16.1[2]'])
+      expect(tab.valueOf('16.1.1[1]')).toBe('Tweede met nog')
+    }
+    expect(stored()['16.1'][1]['16.1.1'].value).toBe('Tweede met nog')
+    expect(sam.left()).toEqual(['Tweede met nog'])
   })
 })
 

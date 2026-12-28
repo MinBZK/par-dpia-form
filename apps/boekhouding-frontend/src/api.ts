@@ -255,21 +255,19 @@ export const assessments = {
 
 // The document of an assessment. A call gives the response itself: what an answer
 // means follows from its status too, and what stands in between answers without JSON.
+const postToDocument = (path: string) => (assessmentId: string, body: unknown, options: RequestInit) =>
+  sendRequest(`/api/v1/assessments/${assessmentId}/document/${path}`, {
+    ...options,
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+
 export const documentApi = {
   open: (assessmentId: string, options: RequestInit) =>
     sendRequest(`/api/v1/assessments/${assessmentId}/document`, options),
-  exchange: (assessmentId: string, body: unknown, options: RequestInit) =>
-    sendRequest(`/api/v1/assessments/${assessmentId}/document/_sync`, {
-      ...options,
-      method: 'POST',
-      body: JSON.stringify(body),
-    }),
-  addRow: (assessmentId: string, body: unknown, options: RequestInit) =>
-    sendRequest(`/api/v1/assessments/${assessmentId}/document/rows`, {
-      ...options,
-      method: 'POST',
-      body: JSON.stringify(body),
-    }),
+  exchange: postToDocument('_sync'),
+  addRow: postToDocument('rows'),
+  fill: postToDocument('_fill'),
 }
 
 // Comments

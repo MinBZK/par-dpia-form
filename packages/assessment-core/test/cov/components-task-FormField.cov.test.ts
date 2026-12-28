@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { nextTick, ref } from 'vue'
 import { useTaskStore, type FlatTask } from '../../src/stores/tasks'
@@ -630,6 +630,85 @@ describe('FormField.vue', () => {
       host.dispatchEvent(new CustomEvent('change', { detail: { value: '2026-04-04' } }))
       expect(host.hasAttribute('invalid')).toBe(false)
       expect(answerStore.getAnswer('1.1[0]')).toBe('2026-04-04')
+    })
+  })
+
+  describe('what somebody is typing', () => {
+    /** Renders a value a moment after it is given, like the design system does, with the caret at the end. */
+    function stubTextField(host: HTMLElement) {
+      const input = document.createElement('input')
+      host.attachShadow({ mode: 'open' }).append(input)
+      let updateComplete = Promise.resolve()
+      const render = (value: string) => {
+        if (value === input.value) return
+        input.value = value
+        input.setSelectionRange(value.length, value.length)
+      }
+      render(host.getAttribute('value') ?? '')
+      Object.defineProperties(host, {
+        updateComplete: { get: () => updateComplete },
+        value: {
+          get: () => input.value,
+          set: (value: string) => { updateComplete = Promise.resolve().then(() => render(value)) },
+        },
+      })
+      return input
+    }
+
+    it('leaves the caret where it is in a text that somebody else changes', async () => {
+      answerStore.setAnswer('1.1[0]', 'Klanten van de dienst')
+      const wrapper = mount(FormField, {
+        props: { task: flatTask(), instanceId: '1.1[0]', label: 'Naam' }, attachTo: document.body,
+      })
+      const input = stubTextField(wrapper.find('nldd-text-field').element as HTMLElement)
+      input.focus()
+      input.setSelectionRange(8, 11)
+      answerStore.setAnswer('1.1[0]', 'De Klanten van de dienst')
+      await flushPromises()
+      expect([input.value, input.selectionStart, input.selectionEnd]).toEqual(['De Klanten van de dienst', 11, 14])
+
+      dispatchNlddInput(wrapper.find('nldd-text-field').element, input.value)
+      input.blur()
+      answerStore.setAnswer('1.1[0]', 'Iets anders')
+      await flushPromises()
+      expect(input.selectionStart).toBe('Iets anders'.length)
+      wrapper.unmount()
+    })
+
+    it('leaves a field alone that has something else inside than a text input', async () => {
+      const onError = vi.fn()
+      answerStore.setAnswer('1.1[0]', 'Klanten')
+      const wrapper = mount(FormField, {
+        props: { task: flatTask(), instanceId: '1.1[0]', label: 'Naam' }, attachTo: document.body,
+        global: { config: { errorHandler: onError } },
+      })
+      const inside = document.createElement('div')
+      inside.tabIndex = 0
+      wrapper.find('nldd-text-field').element.attachShadow({ mode: 'open' }).append(inside)
+      inside.focus()
+      answerStore.setAnswer('1.1[0]', 'De klanten')
+      await flushPromises()
+      expect(onError).not.toHaveBeenCalled()
+      wrapper.unmount()
+    })
+
+    it('leaves half a date in its field when something else about the question changes', async () => {
+      answerStore.setAnswer('1.1[0]', '2026-01-01')
+      const people = ref<PresentPerson[]>([])
+      const wrapper = mount(FormField, {
+        props: { task: flatTask({ type: ['date'] }), instanceId: '1.1[0]', label: 'Datum' },
+        global: { provide: { [FIELD_PRESENCE_KEY as symbol]: { peopleAt: () => people.value } } },
+      })
+      const field = wrapper.find('nldd-date-field').element
+      // What the design system makes of text that is no date yet.
+      field.setAttribute('value', '')
+      people.value = [{ id: 'noor', name: 'Noor' }]
+      await nextTick()
+      expect(wrapper.text()).toContain('Noor')
+      expect(field.getAttribute('value')).toBe('')
+      answerStore.setAnswer('1.1[0]', '2026-05-05')
+      await nextTick()
+      expect(field.getAttribute('value')).toBe('2026-05-05')
     })
   })
 

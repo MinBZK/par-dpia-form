@@ -189,6 +189,22 @@ describe('rows of the form', () => {
     expect(server.requests).not.toContain('write')
   })
 
+  it('are stored with the first one as soon as there is another, so that their order stays', async () => {
+    serve(dpiaState({ '3.1': [{ _index: 0, '3.1.1': answer('A') }] }))
+    const tab = await openTab(DPIA)
+    tab.set('3.1.1[0]', 'B')
+    await pass(5_000)
+    expect(markers()).toEqual(['3.1[0]'])
+
+    const added = tab.addRow('3.1', '3')
+    await pass(5_000)
+    const index = await added
+    // Of a row that nobody asks for, only the form knows that it is there.
+    expect(markers()).toEqual(expect.arrayContaining(['6.1.1[0]', `6.1.1[${index}]`]))
+    expect(tab.loaded().rows).toEqual(tab.shown().rows)
+    expect(Object.keys(tab.loaded().rows)).toEqual(Object.keys(tab.shown().rows))
+  })
+
   it('stay for as long as an answer is in them', async () => {
     serve(dpiaState({ '3.1': [{ _index: 0, '3.1.1': answer('A') }, { _index: 1, '3.1.1': answer('B') }] }))
     const tab = await openTab(DPIA)
@@ -220,11 +236,11 @@ describe('rows of the form', () => {
       removeInstance(doc, '5.1.1', 2)
     })
     const tab = await openTab(DPIA)
-    const binding = tab.persistence.bindText('5.1.1[1]', () => {})
-    binding.type('', 0)
+    const { editor } = tab.edit('5.1.1[1]')
+    editor.type('')
     await pass(5_000)
     expect(markers()).not.toContain('5.1.1[1]')
-    binding.type('E', 1)
+    editor.type('E')
     await pass(5_000)
     expect(markers()).toContain('5.1.1[1]')
     expect(stored()['5.1'].find(({ _index }: { _index: number }) => _index === 1)['5.1.1'].value).toBe('E')
@@ -428,26 +444,90 @@ describe('what a colleague does', () => {
   })
 })
 
-describe('a text that an editor writes in the document itself', () => {
-  type Changes = { from: number; to: number; insert: string }[]
-  const editorOf = () => {
-    const editor = {
-      text: '',
-      show: (changes: Changes) => {
-        for (const { from, to, insert } of [...changes].reverse()) editor.text = editor.text.slice(0, from) + insert + editor.text.slice(to)
-      },
-    }
-    return editor
-  }
+describe('an answer in a row that goes without it', () => {
+  it.each([
+    { form: DPIA, state: dpiaState({ '16.1': [{ _index: 0 }, { _index: 1, '16.1.1': answer('Een risico') }, { _index: 2 }] }), row: '16.1[1]', question: '16.1.1[1]' },
+    {
+      form: IAMA,
+      state: iamaState({ '1.actiepunten.tekst': [{ _index: 0 }, { _index: 2 }], '1.actiepunten.tekst[2]': answer('Een actie') }),
+      row: '1.actiepunten.tekst[2]', question: '1.actiepunten.tekst[2]',
+    },
+  ])('is out of the $form with its row, and back when the server leaves it there', async ({ form, state, row, question }) => {
+    serve(state)
+    const tab = await openTab(form)
+    server.connect(tab.id)
+    const { editor } = tab.edit(question)
+    const text = editor.value
+    server.write((doc) => { doc.getMap('instances').delete(row) })
+    await pass(1_000)
+    expect(tab.taskStore.getInstanceById(row)).toBeNull()
+    expect(tab.valueOf(question)).toBeUndefined()
 
+    editor.type(' erbij')
+    tab.set(question, 'Iets anders')
+    await pass(1_000)
+    expect(tab.valueOf(question)).toBeUndefined()
+    expect(tab.left()).toEqual([`${text} erbij`, 'Iets anders'])
+    expect(server.requests).not.toContain('write')
+
+    await pass(10_000)
+    server.write((doc) => setValue(doc, '1.1.2', 'Later'))
+    await pass(1_000)
+    expect(tab.valueOf(question)).toBe(text)
+    expect(editor.value).toBe(text)
+    expect(tab.shown()).toEqual(tab.loaded())
+  })
+})
+
+describe('an answer that changes', () => {
+  it('is told when somebody else did it, and not when this form or its editor did', async () => {
+    serve(iamaState({ '1.1.1': answer('A') }))
+    const [mine, theirs] = [await openTab(IAMA), await openTab(IAMA, 'a1:noor')]
+    server.connect(mine.id)
+    server.connect(theirs.id)
+    mine.set('1.3.1', 'ja')
+    mine.edit('1.1.1').editor.type(' van Sam')
+    await pass(1_000)
+    expect(mine.onOtherAnswer).not.toHaveBeenCalled()
+    expect(theirs.onOtherAnswer.mock.calls).toEqual([['1.3.1'], ['1.1.1']])
+
+    theirs.set('1.3.1', 'nee')
+    await pass(1_000)
+    expect(mine.onOtherAnswer.mock.calls).toEqual([['1.3.1']])
+  })
+
+  it('is not told for a question that the form does not have, or in a row that is new', async () => {
+    serve(dpiaState({ '3.1': [{ _index: 0, '3.1.1': answer('A') }] }))
+    const tab = await openTab(DPIA)
+    server.connect(tab.id)
+    server.write((doc) => {
+      setText(doc, '99.1', 'Van een andere vragenlijst')
+      addInstance(doc, '3.1', 1)
+      setValue(doc, '3.1[1]/3.1.1', 'B')
+    })
+    await pass(1_000)
+    expect(tab.valueOf('3.1.1[1]')).toBe('B')
+    expect(tab.onOtherAnswer).not.toHaveBeenCalled()
+  })
+
+  it('is not told when it goes away', async () => {
+    serve(iamaState({ '1.1.1': answer('A') }))
+    const tab = await openTab(IAMA)
+    server.connect(tab.id)
+    server.write((doc) => removeAnswer(doc, '1.1.1'))
+    await pass(1_000)
+    expect(tab.valueOf('1.1.1')).toBeUndefined()
+    expect(tab.onOtherAnswer).not.toHaveBeenCalled()
+  })
+})
+
+describe('a text that an editor writes in the document itself', () => {
   it('shows in the stores, and what the form writes there does not go over it', async () => {
     serve(iamaState({ '1.1.1': answer('Hallo') }))
     const tab = await openTab(IAMA)
-    const editor = editorOf()
-    const binding = tab.persistence.bindText('1.1.1', editor.show)
-    expect(binding).toMatchObject({ address: '1.1.1', text: 'Hallo' })
-    editor.text = 'Hallo Sam'
-    binding.type(editor.text, 9)
+    const { editor } = tab.edit('1.1.1')
+    expect(editor.value).toBe('Hallo')
+    editor.type(' Sam')
     expect(tab.valueOf('1.1.1')).toBe('Hallo Sam')
 
     tab.set('1.1.1', 'Hallo')
@@ -459,19 +539,17 @@ describe('a text that an editor writes in the document itself', () => {
   it('goes when the form takes the answer away', async () => {
     serve(iamaState({ '1.1.1': answer('Hallo') }))
     const tab = await openTab(IAMA)
-    const editor = editorOf()
-    const binding = tab.persistence.bindText('1.1.1', editor.show)
-    editor.text = binding.text
+    const { editor } = tab.edit('1.1.1')
     tab.answerStore.removeAnswer('1.1.1')
     await pass(10)
-    expect(editor.text).toBe('')
+    expect(editor.value).toBe('')
     expect(stored()['1.1.1']).toBeUndefined()
   })
 
   it('is of the form again when the last editor lets go of it', async () => {
     serve(iamaState())
     const tab = await openTab(IAMA)
-    const [first, second] = [tab.persistence.bindText('1.1.1', () => {}), tab.persistence.bindText('1.1.1', () => {})]
+    const [first, second] = [tab.edit('1.1.1'), tab.edit('1.1.1')]
     first.release()
     tab.set('1.1.1', 'Via de stores')
     expect(tab.valueOf('1.1.1')).toBeUndefined()
@@ -483,23 +561,20 @@ describe('a text that an editor writes in the document itself', () => {
   it('takes nothing that cannot be saved, and the editor shows that', async () => {
     serve(iamaState())
     const tab = await openTab(IAMA)
-    const editor = editorOf()
-    const binding = tab.persistence.bindText('1.1.1', editor.show)
-    editor.text = 'nul\0nul'
-    binding.type(editor.text, 7)
-    expect(editor.text).toBe('nulnul')
-    expect(binding.text).toBe('nulnul')
+    const { editor } = tab.edit('1.1.1')
+    editor.type('nul\0nul')
+    expect(editor.value).toBe('nulnul')
     expect(tab.valueOf('1.1.1')).toBe('nulnul')
   })
 
   it('gets nothing more once the form is gone', async () => {
     serve(iamaState())
     const tab = await openTab(IAMA)
-    const binding = tab.persistence.bindText('1.1.1', () => {})
+    const { editor, release } = tab.edit('1.1.1')
     tab.persistence.close()
-    binding.type('Te laat', 7)
+    editor.type('Te laat')
     expect(rawText(tab.doc(), '1.1.1')).toBe('')
-    binding.release()
+    release()
   })
 })
 

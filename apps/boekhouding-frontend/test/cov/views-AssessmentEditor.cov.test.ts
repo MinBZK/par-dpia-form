@@ -1,14 +1,15 @@
 /**
  * @vitest-environment jsdom
  */
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { nextTick } from 'vue'
+import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 'vitest'
+import { nextTick, ref } from 'vue'
 import { mount as mountUntracked, flushPromises, DOMWrapper, type VueWrapper } from '@vue/test-utils'
 import { keepCommentDraft, takeCommentDraft } from '../../src/commentDrafts'
 
 const routerPush = vi.fn()
+const routerGo = vi.fn()
 vi.mock('vue-router', () => ({
-  useRouter: () => ({ push: routerPush }),
+  useRouter: () => ({ push: routerPush, go: routerGo }),
 }))
 
 const backLinkSet = vi.fn()
@@ -57,6 +58,7 @@ const {
     getRootTaskId: vi.fn(),
     getInstanceById: vi.fn(),
     getTaskByIdFromNamespace: vi.fn(),
+    taskById: vi.fn(() => ({})),
   })
   const answerStore: any = reactive({
     answers: {} as Record<string, unknown>,
@@ -115,6 +117,7 @@ const {
     threadsByField: new Map<string, unknown[]>(),
     load: vi.fn().mockResolvedValue(undefined),
     startPolling: vi.fn(),
+    stopPolling: vi.fn(),
     pollSoon: vi.fn(),
     setLiveConnected: vi.fn(),
     reset: vi.fn(),
@@ -190,6 +193,7 @@ const { livePresence, useLivePresence } = vi.hoisted(() => {
     people: shallowRef([] as Array<{ id: string; name: string; places: unknown[] }>),
     presentInRootTasks: ref({} as Record<string, string[]>),
     announcement: ref(''),
+    peopleAt: vi.fn((): Array<{ id: string; name: string }> => []),
     connect: vi.fn().mockResolvedValue(undefined),
     retryAfterForbidden: vi.fn(),
     onSignal: vi.fn(),
@@ -203,7 +207,10 @@ vi.mock('../../src/live/useLivePresence', () => ({ useLivePresence }))
 // Drives the header slot props the real Form passes down.
 const formStubState = { tocCollapsed: false, tocOpen: false, toggleToc: vi.fn() }
 
-const { PERSISTENCE_KEY } = vi.hoisted(() => ({ PERSISTENCE_KEY: Symbol('persistence') }))
+const { PERSISTENCE_KEY, HOST_WRITES_KEY } = vi.hoisted(() => ({
+  PERSISTENCE_KEY: Symbol('persistence'),
+  HOST_WRITES_KEY: Symbol('hostWrites'),
+}))
 
 vi.mock('@overheid-assessment/core', async () => ({
   // The real one: it raises notifications through the NLDD stub, into the body.
@@ -221,7 +228,7 @@ vi.mock('@overheid-assessment/core', async () => ({
     // the toggle for it, so the stub does too — tocCollapsed is driven from the
     // test via formStubState.
     data: () => ({ formStubState, waiting: false }),
-    inject: { persistence: { from: PERSISTENCE_KEY } },
+    inject: { persistence: { from: PERSISTENCE_KEY }, hostWrites: { from: HOST_WRITES_KEY, default: null } },
     methods: {
       // The order in which the real Form does this, without a file that fails.
       async exportAs(this: any, format: string) {
@@ -244,6 +251,8 @@ vi.mock('@overheid-assessment/core', async () => ({
   useAnswerStore: () => answerStore,
   useCalculationStore: () => calculationStore,
   PERSISTENCE_KEY,
+  HOST_WRITES_KEY,
+  taskIsOfTaskType: () => false,
   sanitizeAnswers,
   migrateOptionValueAnswers: (answers: Record<string, unknown>) => answers,
   shouldShowTask,
@@ -265,6 +274,9 @@ vi.mock('../../src/api', () => ({
 vi.mock('../../src/ApiPersistence', () => ({
   createApiPersistence,
 }))
+
+const { openDocument } = vi.hoisted(() => ({ openDocument: vi.fn() }))
+vi.mock('../../src/documents', () => ({ openDocument }))
 
 vi.mock('../../src/stores/collaboration', () => ({
   useCollaborationStore: () => collaborationStore,
@@ -414,6 +426,7 @@ beforeEach(async () => {
   livePresence.announcement.value = ''
   livePresence.connect.mockResolvedValue(undefined)
 
+  openDocument.mockReset()
   assessmentsApi.get.mockResolvedValue(makeAssessment())
   assessmentsApi.rename.mockResolvedValue(makeAssessment({ name: 'DPIA: Nieuw' }))
   assessmentsApi.delete.mockResolvedValue(undefined)
@@ -2509,6 +2522,150 @@ describe('AssessmentEditor - changes announced over the live connection', () => 
       expect(collaborationStore.setLiveConnected).toHaveBeenLastCalledWith(false)
     },
   )
+})
+
+describe('AssessmentEditor - saving in the document that everybody writes in', () => {
+  const docSync = {
+    ...sync,
+    knownVersion: ref<number | undefined>(4),
+    knownUpdatedAt: ref<string | undefined>(undefined),
+    handleRemoteChange: vi.fn(),
+    saveFailing: ref(false),
+    hasUnsavedChanges: ref(false),
+  }
+  const persistence = {
+    isUnfit: ref(false),
+    conflictState: { active: false, fields: [], resolve: vi.fn() },
+    sync: docSync,
+    saveAppState: vi.fn(),
+    hostWrites: { bindText: vi.fn() },
+    close: vi.fn(),
+  }
+  type Asked = { tell: (message: string) => void; onOtherAnswer: (id: string) => void }
+  const asked = () => openDocument.mock.calls[0][0] as Asked
+  const form = (wrapper: VueWrapper) => wrapper.findComponent({ name: 'Form' }).vm as any
+
+  beforeEach(() => {
+    persistence.isUnfit.value = false
+    openDocument.mockResolvedValue({ persistence })
+    docSync.handleRemoteChange.mockResolvedValue(
+      { backgroundMerged: 0, activeSectionChanges: [], backgroundSectionLabels: [], activeSectionFieldLabels: [], changeId: 0 })
+  })
+
+  it('takes the form away when the answers are replaced by some that it cannot show', async () => {
+    const wrapper = await mountEditor()
+    document.body.append(wrapper.element)
+    persistence.isUnfit.value = true
+    await flushPromises()
+    expect(wrapper.findComponent({ name: 'Form' }).exists()).toBe(false)
+    expect(wrapper.get('h1').text()).toBe('De antwoorden zijn vervangen')
+    expect(document.activeElement).toBe(wrapper.get('h1').element)
+    expect(collaborationStore.stopPolling).toHaveBeenCalled()
+    await wrapper.get('nldd-button[text="Opnieuw laden"]').trigger('click')
+    expect(routerGo).toHaveBeenCalledWith(0)
+    wrapper.unmount()
+  })
+
+  it.each(['owner', 'editor'])('gives the form of an %s that document, before it is on screen', async (role) => {
+    const loaded = makeAssessment({ role, assessmentType: 'dpia' })
+    assessmentsApi.get.mockResolvedValue(loaded)
+    let opened!: (outcome: unknown) => void
+    openDocument.mockReturnValue(new Promise((resolve) => { opened = resolve }))
+    const wrapper = mount(AssessmentEditor, { props: { assessmentId: 'a1' }, global: { stubs } })
+    await vi.waitFor(() => expect(openDocument).toHaveBeenCalledOnce())
+    expect(openDocument).toHaveBeenCalledWith(expect.objectContaining({ assessmentId: 'a1', form: 'dpia', loaded }))
+    expect(wrapper.text()).toContain('Assessment laden...')
+
+    opened({ persistence })
+    await flushPromises()
+    expect(form(wrapper).persistence.saveAppState).toBe(persistence.saveAppState)
+    expect(form(wrapper).hostWrites).toBe(persistence.hostWrites)
+    wrapper.unmount()
+    expect(persistence.close).toHaveBeenCalledOnce()
+  })
+
+  it.each(['viewer', 'commenter'])('leaves a %s the ordinary way', async (role) => {
+    assessmentsApi.get.mockResolvedValue(makeAssessment({ role }))
+    const wrapper = await mountEditor()
+    expect(openDocument).not.toHaveBeenCalled()
+    expect(form(wrapper).hostWrites).toBeNull()
+  })
+
+  it.each([[null], [{ reason: 'no-answer' }]])('saves the ordinary way without it: %j', async (outcome) => {
+    openDocument.mockResolvedValue(outcome)
+    const wrapper = await mountEditor()
+    expect(form(wrapper).persistence.saveAppState).toBe(createApiPersistence.mock.results[0].value.saveAppState)
+    expect(form(wrapper).hostWrites).toBeNull()
+  })
+
+  it('lets go of it when the page is gone by the time it is there', async () => {
+    let opened!: (outcome: unknown) => void
+    openDocument.mockReturnValue(new Promise((resolve) => { opened = resolve }))
+    const wrapper = mount(AssessmentEditor, { props: { assessmentId: 'a1' }, global: { stubs } })
+    await vi.waitFor(() => expect(openDocument).toHaveBeenCalledOnce())
+    wrapper.unmount()
+    opened({ persistence })
+    await flushPromises()
+    expect(persistence.close).toHaveBeenCalledOnce()
+  })
+
+  it('hears from a poll only of what it does not have', async () => {
+    await mountEditor()
+    collaborationStore.lastModifiedBySelf = false
+    collaborationStore.assessmentVersion = 4
+    collaborationStore.assessmentUpdatedAt = '2026-12-27T10:00:00Z'
+    await flushPromises()
+    expect(docSync.handleRemoteChange).not.toHaveBeenCalled()
+    collaborationStore.assessmentVersion = 5
+    await flushPromises()
+    expect(docSync.handleRemoteChange).toHaveBeenCalledOnce()
+    expect(sync.handleRemoteChange).not.toHaveBeenCalled()
+  })
+
+  it('says what happened to what somebody did, and that saving keeps failing', async () => {
+    const wrapper = await mountEditor()
+    asked().tell('De rij is niet toegevoegd.')
+    await nextTick()
+    expect(inBody('nldd-notification').html()).toContain('De rij is niet toegevoegd.')
+
+    docSync.saveFailing.value = true
+    await nextTick()
+    expect(inBody('nldd-notification').html()).toContain('Geen verbinding met de server')
+    docSync.saveFailing.value = false
+    wrapper.unmount()
+  })
+
+  it('shows at a question that a colleague changed the answer, and says it', async () => {
+    const wrapper = await mountEditor()
+    vi.useFakeTimers()
+    const row = document.createElement('div')
+    row.append(document.createElement('nldd-button'))
+    buttonFor.mockReturnValue(row.firstElementChild)
+    const label = document.createElement('span')
+    label.id = 'label-dpia-2.1'
+    label.textContent = 'Wat is het doel?'
+    wrapper.get('.assessment-editor__form').element.append(label)
+    vi.stubGlobal('CSS', { escape: (text: string) => text.replaceAll('.', '\\.') })
+    onTestFinished(() => { vi.unstubAllGlobals() })
+    livePresence.peopleAt.mockReturnValue([{ id: 'u-noor', name: 'Noor de Vries' }])
+    asked().onOtherAnswer('2.1')
+    expect(row.textContent).toBe('Zojuist gewijzigd')
+    vi.advanceTimersByTime(3_000)
+    await nextTick()
+    expect(wrapper.findAll('p[role="status"]').map((region) => region.text()))
+      .toContain('Noor de Vries heeft het antwoord gewijzigd bij: Wat is het doel?')
+    expect(livePresence.peopleAt).toHaveBeenCalledWith('2.1')
+  })
+
+  it('shows nothing at a question that is not on screen', async () => {
+    const wrapper = await mountEditor()
+    vi.useFakeTimers()
+    buttonFor.mockReturnValue(undefined)
+    asked().onOtherAnswer('2.1')
+    vi.advanceTimersByTime(3_000)
+    await nextTick()
+    expect(wrapper.html()).not.toContain('gewijzigd')
+  })
 })
 
 describe('AssessmentEditor — remote change watcher', () => {

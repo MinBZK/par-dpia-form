@@ -1,22 +1,34 @@
-import { effectScope, onScopeDispose, ref, shallowReadonly, shallowRef } from 'vue'
+import { effectScope, onScopeDispose, ref, shallowReadonly, shallowRef, watch } from 'vue'
 import {
   DocumentClient,
   type Clock,
   type ClientHost,
   type ClientOptions,
   type ClientStatus,
+  type Refusal,
+  type Reply,
   type Unplaced,
 } from '@overheid-assessment/sync'
 import { registerForm } from './inUse'
 import { createRoad, type DocumentConnection } from './road'
 import { createStorage } from './storage'
-import { createTransport, type RowRequest } from './transport'
+import { createTransport, type FillAnswer, type FillRequest, type RowAnswer, type RowRequest } from './transport'
 
 export interface SessionOptions {
   assessmentId: string
   userId: string
   live: DocumentConnection
-  host: Pick<ClientHost, 'changed' | 'replaced' | 'check'>
+  host: Pick<ClientHost, 'changed' | 'replaced' | 'check'> & {
+    /** This page has what is stored now. */
+    heard: () => void
+  }
+}
+
+/** The server answered a request next to the exchange, and did not do it. */
+export class NotDoneError extends Error {
+  constructor(readonly reason: Refusal | 'busy') {
+    super(`The server did not do it: ${reason}`)
+  }
 }
 
 const clock: Clock = {
@@ -66,6 +78,7 @@ export function createDocumentSession({ assessmentId, userId, live, host }: Sess
       // The client takes the answer in first.
       return later(() => {
         raise(reply.revision)
+        host.heard()
         for (const done of answered) done()
       })
     }).catch(() => {})
@@ -142,6 +155,40 @@ export function createDocumentSession({ assessmentId, userId, live, host }: Sess
 
   const isSaved = () => status.value.saved && unplaced.value.length === 0
 
+  /** What a request next to the exchange gave, with what it changed in the document. */
+  async function takeIn<Answer extends RowAnswer | FillAnswer>(asked: Promise<Reply<Answer>>): Promise<Answer> {
+    const answer = await asked
+    if (answer.status !== 'ok') {
+      // The client finds out what is the matter.
+      client.pull()
+      throw new NotDoneError(answer.status === 'busy' ? 'busy' : answer.problem)
+    }
+    client.receive(answer)
+    raise(answer.revision)
+    if (answer.unavailable) client.pull()
+    return answer
+  }
+
+  /** Whether the server gets everything that is in this document. False when that does not go by itself. */
+  function becomesStored(aborted?: Promise<void>): Promise<boolean> {
+    const { failures: before } = status.value
+    if (before > 0) client.retry()
+    return new Promise((resolve) => {
+      const finish = (isStored: boolean) => {
+        stopWatching()
+        resolve(isStored)
+      }
+      const look = () => {
+        const { saved, failures, stopped } = status.value
+        if (saved) finish(true)
+        else if (stopped !== null || failures > before) finish(false)
+      }
+      const stopWatching = watch(status, look, { flush: 'sync' })
+      void aborted?.then(() => finish(false))
+      look()
+    })
+  }
+
   /** The form goes away. What is not stored is sent once more, and waits in the tab. */
   function close(): void {
     if (!scope.active) return
@@ -156,6 +203,7 @@ export function createDocumentSession({ assessmentId, userId, live, host }: Sess
     unplaced: shallowReadonly(unplaced),
     /** Whether the server has everything this person did, and has a place for all of it. */
     isSaved,
+    becomesStored,
     /** When the last of this person's work was stored, if this page saw that. */
     savedAt: shallowReadonly(savedAt),
     revision,
@@ -183,16 +231,15 @@ export function createDocumentSession({ assessmentId, userId, live, host }: Sess
      * row or the one around it is gone. Rejects when the server did not say.
      */
     async addRow(row: RowRequest): Promise<number | null> {
-      const answer = await requests.addRow(client.position, row)
-      if (answer.status !== 'ok') {
-        // The client finds out what is the matter.
-        client.pull()
-        throw new Error(`The row was not added: ${answer.status === 'busy' ? 'busy' : answer.problem}`)
-      }
-      client.receive(answer)
-      raise(answer.revision)
-      if (answer.unavailable) client.pull()
-      return answer.index ?? null
+      return (await takeIn(requests.addRow(client.position, row))).index ?? null
+    },
+
+    /**
+     * Answer a question that was never answered. Says whether that is its answer
+     * now. Rejects when the server did not say.
+     */
+    async fill(request: FillRequest): Promise<boolean> {
+      return (await takeIn(requests.fill(client.position, request))).filled
     },
   }
 }

@@ -456,6 +456,7 @@ describe('documentApi endpoints', () => {
     ['open', '/api/v1/assessments/a1/document', undefined],
     ['exchange', '/api/v1/assessments/a1/document/_sync', { seq: 4 }],
     ['addRow', '/api/v1/assessments/a1/document/rows', { group: '2.1' }],
+    ['fill', '/api/v1/assessments/a1/document/_fill', { address: '1.1' }],
   ] as const)('%s gives the response itself, whatever its status', async (call, path, body) => {
     const answer = fetchResponse({ ok: false, status: 503 })
     const f = vi.fn().mockResolvedValue(answer)

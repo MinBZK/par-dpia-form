@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { rawText, readAnswer, setText, setValue, type DocChanges } from '@overheid-assessment/sync'
 import { useAuth } from '../../src/composables/useAuth'
 import { hasUnsavedForm } from '../../src/documents/inUse'
-import { createDocumentSession, type DocumentSession } from '../../src/documents/session'
+import { createDocumentSession, NotDoneError, type DocumentSession } from '../../src/documents/session'
 import { DocumentServer } from '../helpers/documentServer'
 import { iamaState } from '../helpers/editorTab'
 
@@ -31,6 +31,7 @@ const host = {
   changed: vi.fn<(changes: DocChanges, origin: unknown) => void>(),
   replaced: vi.fn(),
   check: vi.fn(),
+  heard: vi.fn(),
 }
 
 function begin(id = MINE): DocumentSession {
@@ -335,9 +336,9 @@ describe('a new row', () => {
   it('rejects when the server did not say, and the client looks why', async () => {
     const session = await open()
     server.problem = { status: 'refused', problem: 'update-refused' }
-    await expect(session.addRow(row)).rejects.toThrow('update-refused')
+    await expect(session.addRow(row)).rejects.toThrow(new NotDoneError('update-refused'))
     server.problem = { status: 'busy', afterMs: 1_000 }
-    await expect(session.addRow(row)).rejects.toThrow('busy')
+    await expect(session.addRow(row)).rejects.toThrow(new NotDoneError('busy'))
     server.problem = null
     await pass(1)
     expect(server.requests.at(-1)).toBe('pull')
@@ -353,6 +354,59 @@ describe('a new row', () => {
     expect(await session.addRow(row)).toBe(1)
     await pass(1)
     expect(server.requests.at(-1)).toBe('pull')
+  })
+})
+
+describe('an answer that the server fills in', () => {
+  const wanted = { address: QUESTION, value: 'Een begin' }
+
+  it('is there once, also when two tabs ask for it', async () => {
+    const [mine, theirs] = [await open(), await open('a1:noor')]
+    expect(await Promise.all([mine.fill(wanted), theirs.fill(wanted)])).toEqual([true, true])
+    expect([textOf(mine), rawText(server.doc, QUESTION)]).toEqual(['Een begin', 'Een begin'])
+  })
+
+  it('does not replace another one, not even an emptied one', async () => {
+    const session = await open()
+    server.answer(QUESTION, '')
+    expect(await session.fill(wanted)).toBe(false)
+    expect(textOf(session)).toBe('')
+  })
+})
+
+describe('whether everything gets stored', () => {
+  it('is so at once when there is nothing to store, and else when it is', async () => {
+    const session = await open()
+    expect(await session.becomesStored()).toBe(true)
+    setText(session.client.doc, QUESTION, 'Hallo')
+    await Promise.resolve()
+    const isStored = session.becomesStored()
+    await pass(10)
+    expect(await isStored).toBe(true)
+  })
+
+  it('is not so when sending fails, the client stops, or nobody waits for it', async () => {
+    const session = await open()
+    server.tab(MINE).isOnline = false
+    setText(session.client.doc, QUESTION, 'Hallo')
+    await Promise.resolve()
+    const failed = session.becomesStored()
+    await pass(10)
+    expect(await failed).toBe(false)
+
+    server.tab(MINE).isOnline = true
+    server.holdsBack = true
+    let abort = () => {}
+    const aborted = session.becomesStored(new Promise((resolve) => { abort = resolve }))
+    abort()
+    expect(await aborted).toBe(false)
+
+    server.holdsBack = false
+    server.problem = { status: 'refused', problem: 'session' }
+    const loggedOut = session.becomesStored()
+    while (server.carry());
+    await pass(10)
+    expect(await loggedOut).toBe(false)
   })
 })
 

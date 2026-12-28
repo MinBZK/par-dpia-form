@@ -1,5 +1,6 @@
 // End-to-end test voor sync-feature.
-// Vereist lopende dev-stack (podman compose -f containers/compose.override.yaml up -d).
+// Vereist lopende dev-stack (podman compose -f containers/compose.override.yaml up -d),
+// met samen typen uit (liveTyping): daarvoor is er typing-together.spec.mjs.
 // Gebruik: node e2e/sync.spec.mjs
 //
 // Test het collaboration sync-mechanisme: toast bij wijzigingen van collega,

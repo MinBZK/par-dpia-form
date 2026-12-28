@@ -14,8 +14,10 @@ import {
   setText,
   setValue,
   stateFromDoc,
+  type AnswerRead,
   type DocChanges,
   type DocumentClient,
+  type Json,
   type ShowChanges,
   type TextBinding,
 } from '@overheid-assessment/sync'
@@ -30,6 +32,7 @@ import {
   useTaskStore,
   type AnswerValue,
   type AssessmentState,
+  type IndexedGroupElement,
 } from '@overheid-assessment/core'
 import type { useEditorStores } from '../editorStores'
 import { createRowReader, groupAround, groupFollowed, type MissingRow } from './formRows'
@@ -42,7 +45,16 @@ export interface FormSyncOptions {
   isOver: () => boolean
   /** Rows that the form needs and that only the server can give a number. */
   onMissingRows: (rows: MissingRow[]) => void
+  /** The form cannot show or write what is in the document any more, and stopped following it. */
+  onUnfit: () => void
+  /** Something else than this form gave a question in it another answer. For a text that is at every letter. */
+  onOtherAnswer: (instanceId: string) => void
+  /** The person wrote this in a row that somebody else had just removed. */
+  onRowGone: (instanceId: string, mine: AnswerRead) => void
 }
+
+/** What the server did not store after this long, the client takes back. */
+const STORED_AFTER_MS = 10_000
 
 /** The origin of what the form writes in the document. */
 const FORM = { by: 'the form' }
@@ -53,7 +65,7 @@ const copyOf = (value: AnswerValue): AnswerValue => {
 }
 
 // Images are large, so no comparing by their JSON.
-function sameValue(a: AnswerValue | undefined, b: AnswerValue | undefined): boolean {
+export function sameValue(a: AnswerValue | undefined, b: AnswerValue | undefined): boolean {
   if (a === b) return true
   if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false
   const [fields, others] = [Object.entries(a), Object.entries(b)]
@@ -74,7 +86,7 @@ function isNearer(address: string, other: string): boolean {
  * directions and at once. The document has the last word: what it does not
  * take goes out of the stores again.
  */
-export function createFormSync({ client, stores, isOver, onMissingRows }: FormSyncOptions) {
+export function createFormSync({ client, stores, isOver, onMissingRows, onUnfit, onOtherAnswer, onRowGone }: FormSyncOptions) {
   const answerStore = useAnswerStore()
   const taskStore = useTaskStore()
   const { syncInstances } = useTaskDependencies()
@@ -84,8 +96,22 @@ export function createFormSync({ client, stores, isOver, onMissingRows }: FormSy
 
   /** Per answer where the document holds it. In an old state that can be more than one place. */
   const places = new Map<string, Set<string>>()
+  /**
+   * Rows that somebody removed here. The document can still have answers in
+   * them, of whoever wrote at that moment: they go once the removal is stored,
+   * and stay when the server refuses that. Until then the form does as if they
+   * are gone, and does not add to them. That would bring the row back. By the
+   * time that this page heard of it.
+   */
+  const removedRows = new Map<string, number>()
+  /** Where those answers are. */
+  const leftBehind = new Set<string>()
   /** How many editors write a text in the document themselves. */
   const bound = new Map<string, number>()
+  /** Those editors, as the origin of what somebody types in them. */
+  const editors = new Set<unknown>()
+  /** What brings an editor back to its text, after somebody typed in it while its row was gone. */
+  const lateEditors = new Set<() => void>()
 
   // What the stores held after the last step. What differs from it, the form did.
   const shown = new Map<string, AnswerValue>()
@@ -98,24 +124,26 @@ export function createFormSync({ client, stores, isOver, onMissingRows }: FormSy
    */
   let leftovers: string[] = []
 
+  let isUnfit = false
   let isFollowing = false
   /** What looks whether the form changed. That walks through everything the form holds. */
   let watchers: WatchHandle[] = []
+  let isEditing = false
   let isCheckPlanned = false
   let filled: { answers: object; rows: object } | null = null
 
   // Whoever puts other stores in place, for another page or another form, edits nothing.
-  const isActive = () => filled !== null && !isOver() && stores.ownsStores()
+  const isActive = () => filled !== null && !isUnfit && !isOver() && stores.ownsStores()
     && toRaw(answerStore.answers[form]) === filled.answers
     && toRaw(taskStore.taskInstances[form]) === filled.rows
 
   // ---- Where things are
 
   /** Where the document has the answer to an instance of a question. */
-  function addressOf(instanceId: string): string {
+  function addressOf(instanceId: string, questions = tasks()): string {
     const { taskId, index } = parseInstanceId(instanceId)
-    const task = tasks()[taskId]
-    const group = task && groupAround(tasks(), task)
+    const task = questions[taskId]
+    const group = task && groupAround(questions, task)
     return group && index !== undefined ? answerAddress(taskId, { group: group.id, index }) : instanceId
   }
 
@@ -123,6 +151,44 @@ export function createFormSync({ client, stores, isOver, onMissingRows }: FormSy
   function markerOf(address: string): string {
     const { key, group, index } = parseAnswerAddress(address)!
     return group === undefined ? key : instanceAddress(group, index)
+  }
+
+  /** The marker of the row that an instance of a question is in or is itself. For another question its own name. */
+  function rowOf(key: string): string {
+    const task = tasks()[parseInstanceId(key).taskId]
+    return task === undefined || task.repeatable ? key : markerOf(addressOf(key))
+  }
+
+  function isRemoved(row: string): boolean {
+    const instances = client.doc.getMap('instances')
+    if (!removedRows.has(row) || instances.has(row)) return false
+    const { group, index } = parseInstanceAddress(row)!
+    // Without any other the first one is there by itself.
+    return index > 0 || [...instances.keys()].some((marker) => parseInstanceAddress(marker)!.group === group)
+  }
+
+  /** Whether an answer is in one of these rows. That to a question that is a row itself stands in the row around it. */
+  const isIn = (address: string, rows: { has: (row: string) => boolean }) => rows.has(markerOf(address)) || rows.has(editFieldKey(address))
+  const isLeftBehind = (address: string): boolean => isIn(address, { has: isRemoved })
+
+  /** Whether nothing may be written in a row until the server has its removal. */
+  const isGone = (row: string): boolean => isRemoved(row)
+    && (!shownRows.has(row) || [...leftBehind].some((address) => isIn(address, new Set([row]))))
+
+  /** The state of the document as the form shows it. */
+  function readState(): AssessmentState {
+    const state = stateFromDoc(client.doc) as unknown as AssessmentState
+    for (const address of leftBehind) {
+      const { key, group, index } = parseAnswerAddress(address)!
+      if (group === undefined) delete state.answers[key]
+      // Only the answer of a question that is a row itself can go out of a row that stays.
+      else state.answers[group] = (state.answers[group] as IndexedGroupElement[]).flatMap((row) => {
+        if (row._index !== index) return [row]
+        const { [key]: _left, ...others } = row
+        return isRemoved(markerOf(address)) ? [] : [others as IndexedGroupElement]
+      })
+    }
+    return state
   }
 
   /** The markers of the rows that may not go, because somebody filled something in there. */
@@ -141,8 +207,11 @@ export function createFormSync({ client, stores, isOver, onMissingRows }: FormSy
     const key = editFieldKey(address)
     const at = places.get(key) ?? new Set()
     const held = readAnswer(client.doc, address)
-    if (held === undefined || held.kind === 'raw') at.delete(address)
-    else at.add(address)
+    const isLeft = held !== undefined && isLeftBehind(address)
+    if (isLeft) leftBehind.add(address)
+    else leftBehind.delete(address)
+    if (held !== undefined && held.kind !== 'raw' && !isLeft) at.add(address)
+    else at.delete(address)
     if (at.size > 0) places.set(key, at)
     else places.delete(key)
     return key
@@ -200,7 +269,7 @@ export function createFormSync({ client, stores, isOver, onMissingRows }: FormSy
 
   /** Gives the form the rows that a load of the document gives it, and touches no other. */
   function showRows(): void {
-    const { groups, missing } = readRows(stateFromDoc(client.doc) as unknown as AssessmentState)
+    const { groups, missing } = readRows(readState())
     for (const [taskId, rows] of groups) {
       for (const { id, parentInstanceId } of taskStore.getInstancesForTask(taskId)) {
         if (rows.get(id) !== parentInstanceId) taskStore.removeRepeatableTaskInstance(id)
@@ -214,17 +283,44 @@ export function createFormSync({ client, stores, isOver, onMissingRows }: FormSy
     const rows = rowsInStore()
     leftovers.push(...missingFrom(shownRows.keys(), rows))
     shownRows = rows
+    // The form has a first row by itself, and that one can be used again.
+    for (const row of removedRows.keys()) if (!isGone(row) && rows.has(row)) removedRows.delete(row)
     if (missing.length > 0) onMissingRows(missing)
   }
 
-  function showEverything(): void {
+  function findPlaces(): void {
     places.clear()
+    leftBehind.clear()
     for (const [key, held] of Object.entries(stateFromDoc(client.doc).answers)) {
       if (!Array.isArray(held)) place(key)
       else for (const { _index, ...answers } of held) {
         for (const child of Object.keys(answers)) place(answerAddress(child, { group: key, index: _index }))
       }
     }
+  }
+
+  /**
+   * Whether an open text only stands where no editor of this form looks for
+   * it. The editor would be empty, and typing in it would replace that text.
+   */
+  function isOutOfSight(key: string, questions = tasks()): boolean {
+    const task = questions[parseInstanceId(key).taskId]
+    if (!task || !taskIsOfTaskType(task, 'open_text')) return false
+    const filled = [...places.get(key) ?? []].filter((address) => hasValue(heldIn(address)))
+    return filled.length > 0 && !filled.includes(addressOf(key, questions))
+  }
+
+  /** Stops following the document when the form cannot show these answers. */
+  function stillFits(keys: Iterable<string>): boolean {
+    if (![...keys].some((key) => isOutOfSight(key))) return true
+    isUnfit = true
+    onUnfit()
+    return false
+  }
+
+  function showEverything(): void {
+    findPlaces()
+    if (!stillFits(places.keys())) return
     follow(() => {
       for (const key of new Set([...places.keys(), ...Object.keys(answerStore.answers[form])])) showAnswer(key)
       showCompleted()
@@ -249,12 +345,22 @@ export function createFormSync({ client, stores, isOver, onMissingRows }: FormSy
   }
 
   /** For `changed` of the client. */
-  function changed({ answers, instances, completed }: DocChanges, origin: unknown): void {
+  function changed({ answers: touched, instances, completed }: DocChanges, origin: unknown): void {
     if (!isActive()) return
+    const answers = new Set(touched)
+    if (instances.size > 0) {
+      for (const [, held] of places) for (const address of held) if (isIn(address, instances)) answers.add(address)
+      leftBehind.forEach((address) => answers.add(address))
+      for (const row of instances) {
+        if (client.doc.getMap('instances').has(row)) removedRows.delete(row)
+        else removedRows.set(row, Date.now())
+      }
+    }
+    // An answer can go from one place to another in one change.
+    forEachAnswer(answers, place)
+    if (!stillFits([...answers].map(editFieldKey))) return
     follow(() => {
       let hasOtherRows = instances.size > 0
-      // An answer can go from one place to another in one change.
-      forEachAnswer(answers, place)
       forEachAnswer(answers, (address) => {
         const key = editFieldKey(address)
         const before = shown.get(key)
@@ -262,39 +368,59 @@ export function createFormSync({ client, stores, isOver, onMissingRows }: FormSy
         const after = shown.get(key)
         // A row can be there for its answers alone, and without an answer this is the link to the row around it.
         hasOtherRows ||= address.includes('[') && (before === undefined || after === undefined || hasValue(before) !== hasValue(after))
+        const isOfOther = origin !== FORM && !editors.has(origin) && key in taskStore.taskInstances[form]
+        if (isOfOther && after !== undefined && !sameValue(before, after)) onOtherAnswer(key)
       })
       if (completed.size > 0) showCompleted()
       // What the form does itself can be half done here.
       if (hasOtherRows && origin !== FORM) showRows()
     })
+    lateEditors.forEach((catchUp) => catchUp())
+  }
+
+  /** This page has what is stored now. What is still in a removed row then, the server left there. */
+  function heard(): void {
+    const isStored = [...removedRows].filter(([, at]) => Date.now() - at >= STORED_AFTER_MS)
+    for (const [row] of isStored) removedRows.delete(row)
+    if (!isActive() || isStored.length === 0 || leftBehind.size === 0) return
+    const keys = [...leftBehind].map(place)
+    follow(() => {
+      keys.forEach(showAnswer)
+      showRows()
+    })
+    lateEditors.forEach((catchUp) => catchUp())
   }
 
   // ---- From the stores to the document
 
   const write = (work: () => void) => client.doc.transact(work, FORM)
 
-  function writeAnswer(key: string, value: AnswerValue): void {
+  /** With `isForEditor` also in a text that an editor shows, which follows it. */
+  function writeAnswer(key: string, value: AnswerValue, isForEditor = false): void {
     const task = tasks()[parseInstanceId(key).taskId]
     if (task === undefined) return
     const address = addressOf(key)
-    const row = task.repeatable ? key : markerOf(address)
+    const row = rowOf(key)
     // The server refuses a row that did not come from the document.
     const isInRow = task.repeatable || row !== address
-    if (isInRow && row in taskStore.taskInstances[form] && !shownRows.has(row)) return
+    if (isGone(row) || (isInRow && row in taskStore.taskInstances[form] && !shownRows.has(row))) return
 
     const storable = storableValue(value)
     const isText = typeof storable === 'string'
       && (taskIsOfTaskType(task, 'open_text') || readAnswer(client.doc, address)?.kind === 'text')
-    if (isText && bound.has(address)) return
+    if (isText && !isForEditor && bound.has(address)) return
     for (const other of missingFrom(places.get(key) ?? [], new Set([address]))) removeAnswer(client.doc, other)
     if (isText) setText(client.doc, address, storable)
     else setValue(client.doc, address, storable)
   }
 
   function carryAnswers(): void {
+    isEditing = true
+    queueMicrotask(() => { isEditing = false })
     const answers = answerStore.answers[form]
     const edited = Object.keys(answers).filter((key) => !shown.has(key) || !sameValue(answers[key].value, shown.get(key)))
     const removed = [...shown.keys()].filter((key) => !(key in answers))
+    for (const key of edited) if (isGone(rowOf(key)) && hasValue(answers[key].value)) onRowGone(key, { kind: 'value', value: copyOf(answers[key].value) as Json })
     if (edited.length + removed.length === 0) return
     write(() => {
       for (const key of removed) places.get(key)?.forEach((address) => removeAnswer(client.doc, address))
@@ -357,7 +483,8 @@ export function createFormSync({ client, stores, isOver, onMissingRows }: FormSy
 
   /** The person is about to write here. */
   function bringRows(key: string): void {
-    const rows = rowsToBring(tasks()[parseInstanceId(key).taskId]?.repeatable ? key : markerOf(addressOf(key)))
+    if (isGone(rowOf(key))) return
+    const rows = rowsToBring(rowOf(key))
     for (const row of rows) {
       const { group, index } = parseInstanceAddress(row)!
       addInstance(client.doc, group, index)
@@ -399,14 +526,19 @@ export function createFormSync({ client, stores, isOver, onMissingRows }: FormSy
     const inUse = filledRows()
     // On its own, so that the empty answers in those rows are out of `places` below.
     write(() => {
-      for (const marker of missingFrom(leftovers.splice(0), shownRows)) if (!inUse.has(marker)) removeRow(marker)
+      for (const marker of missingFrom(leftovers.splice(0), shownRows)) if (!inUse.has(marker) && !isRemoved(marker)) removeRow(marker)
     })
+    const sizes = new Map<string, number>()
+    for (const { group } of [...shownRows.keys()].map((row) => parseInstanceAddress(row)!)) {
+      sizes.set(group, (sizes.get(group) ?? 0) + 1)
+    }
     write(() => {
       for (const [row, parent] of shownRows) {
         const { group, index } = parseInstanceAddress(row)!
         const around = groupAround(tasks(), tasks()[group])
         const parentIndex = around && parseInstanceId(parent!).index!
-        const isNeeded = index !== 0 && (hasInstanceMapping(tasks()[group]) || parentIndex === index)
+        // A form has the first row by itself as long as there is no other.
+        const isNeeded = (index !== 0 || sizes.get(group)! > 1) && (hasInstanceMapping(tasks()[group]) || parentIndex === index)
         if (doc.getMap('instances').has(row) || (isNeeded && rowsToBring(row).length === 0)) {
           addInstance(doc, group, index, around && { group: around.id, index: parentIndex! })
         }
@@ -422,12 +554,16 @@ export function createFormSync({ client, stores, isOver, onMissingRows }: FormSy
     /** Whether the form can write in this document what it shows of it. */
     fits(): boolean {
       try {
-        return !readRows(stateFromDoc(client.doc) as unknown as AssessmentState).hasLooseAnswers
+        findPlaces()
+        // The form itself has no questions yet.
+        const { hasLooseAnswers, tasks: questions } = readRows(stateFromDoc(client.doc) as unknown as AssessmentState)
+        return !hasLooseAnswers && ![...places.keys()].some((key) => isOutOfSight(key, questions))
       } catch {
         return false
       }
     },
     changed,
+    heard,
     /** Leaves the rows that wait for somebody to write in them out of a state of the form, as the document does. */
     withoutWaitingRows(state: Record<string, unknown>): Record<string, unknown> {
       const isWaiting = (group: string, { _index }: { _index: number }) => rowsToBring(instanceAddress(group, _index)).length > 0
@@ -436,7 +572,12 @@ export function createFormSync({ client, stores, isOver, onMissingRows }: FormSy
       return { ...state, answers: Object.fromEntries(answers) }
     },
     /** For `replaced` of the client. */
-    replaced: () => { if (isActive()) showEverything() },
+    replaced: () => {
+      removedRows.clear()
+      if (!isActive()) return
+      showEverything()
+      lateEditors.forEach((catchUp) => catchUp())
+    },
     complete,
 
     /** From here on the stores follow the document. The form has filled them. */
@@ -462,25 +603,71 @@ export function createFormSync({ client, stores, isOver, onMissingRows }: FormSy
      */
     bindText(instanceId: string, show: ShowChanges): Pick<TextBinding, 'address' | 'text' | 'type' | 'release'> {
       const address = addressOf(instanceId)
-      const binding = client.bindText(address, show)
+      const row = rowOf(instanceId)
+      let visible = ''
+      /** What the editor shows of a row that is gone: all that stood there, and what somebody still types after it. */
+      let late: string | undefined
+      const binding = client.bindText(address, (changes) => {
+        // This comes before the form knows which rows went.
+        if (client.doc.getMap('instances')._map.get(row)?.deleted) late ??= visible
+        if (late !== undefined) return
+        show(changes)
+        visible = binding.text
+      })
+      visible = binding.text
+      const catchUp = () => {
+        if (late === undefined || isGone(row)) return
+        const before = late
+        // `show` can read the text.
+        late = undefined
+        show(diffText(before, binding.text))
+        visible = binding.text
+      }
+      lateEditors.add(catchUp)
+      editors.add(binding)
       bound.set(address, (bound.get(address) ?? 0) + 1)
       return {
         address,
-        get text() { return binding.text },
+        get text() { return late ?? binding.text },
         type(value, caret) {
-          if (isOver()) return
+          if (isUnfit || isOver()) return
           const storable = withoutUnstorableCharacters(value)
           if (storable !== value) show(diffText(value, storable))
+          if (isGone(row)) {
+            late = storable
+            onRowGone(instanceId, { kind: 'text', value: storable })
+            return
+          }
           if (storable !== binding.text) write(() => bringRows(instanceId))
           binding.type(storable, withoutUnstorableCharacters(value.slice(0, caret)).length)
+          visible = binding.text
         },
         release() {
           binding.release()
+          editors.delete(binding)
+          lateEditors.delete(catchUp)
           const others = bound.get(address)! - 1
           if (others > 0) bound.set(address, others)
           else bound.delete(address)
         },
       }
+    },
+
+    addressOf,
+
+    /** Whether the person is giving an answer in the form at this very moment. */
+    isEditing: (): boolean => isEditing,
+
+    /** Give a question an answer from outside its field. */
+    answer: (instanceId: string, value: AnswerValue): void => write(() => {
+      bringRows(instanceId)
+      writeAnswer(instanceId, value, true)
+    }),
+
+    /** Somebody else's answer hides this question. What was typed here goes on the list of the client. */
+    hide(instanceId: string, by: string): void {
+      client.setAside({ address: addressOf(instanceId), reason: 'hidden', by }, FORM)
+      planCheck()
     },
 
     /** Take everything out of the document that somebody can fill in. */
