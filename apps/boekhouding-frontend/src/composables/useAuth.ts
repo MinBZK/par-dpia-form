@@ -1,10 +1,11 @@
 import { ref, computed } from 'vue'
 import Keycloak from 'keycloak-js'
 import { getConfig } from '../config'
+import { closeForms } from '../documents/inUse'
 import {
   COMMENT_ANCHORS_STORAGE_KEY,
+  isUnsentWork,
   KEYCLOAK_CALLBACK_PREFIX,
-  PENDING_STORAGE_PREFIX,
   RELOGIN_STORAGE_KEY,
   UI_STORAGE_PREFIX,
 } from '../storageKeys'
@@ -104,6 +105,7 @@ export function useAuth() {
       clearInterval(refreshInterval)
       refreshInterval = null
     }
+    closeForms()
     clearAssessmentStorage()
     // Responds with Clear-Site-Data, which also wipes keys this code misses.
     // Bounded: a stalled request must not leave the user on a page that looks
@@ -130,7 +132,7 @@ export function useAuth() {
       key.startsWith(UI_STORAGE_PREFIX) || key.startsWith(KEYCLOAK_CALLBACK_PREFIX)
       || key === COMMENT_ANCHORS_STORAGE_KEY)
     removeMatchingKeys(sessionStorage, key =>
-      key.startsWith(PENDING_STORAGE_PREFIX) || key === RELOGIN_STORAGE_KEY)
+      isUnsentWork(key) || key === RELOGIN_STORAGE_KEY)
   }
 
   return {

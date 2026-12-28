@@ -30,6 +30,7 @@ export default defineConfig({
   resolve: {
     alias: {
       '@overheid-assessment/core': fileURLToPath(new URL('../../packages/assessment-core/src/index.ts', import.meta.url)),
+      '@overheid-assessment/sync': fileURLToPath(new URL('../../packages/assessment-sync/src/index.ts', import.meta.url)),
     },
   },
   server: {

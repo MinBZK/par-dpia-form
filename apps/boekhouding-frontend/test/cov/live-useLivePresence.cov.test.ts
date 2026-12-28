@@ -212,6 +212,15 @@ describe('the connection of an open assessment', () => {
     provider.receiveSignal({ type: 'changed' })
     expect(changed).toHaveBeenCalledTimes(1)
   })
+
+  it('hands on what the connection knows of the session, and sends over it', async () => {
+    const provider = await openEditor()
+    provider.receiveSignal({ type: 'session', userId: 'user-7', role: 'editor', road: { maxBytes: 1000 } })
+    live.send({ type: 'write' })
+
+    expect(live.session.value).toEqual({ userId: 'user-7', role: 'editor', maxUpdateBytes: 1000 })
+    expect(provider.sendStateless).toHaveBeenCalledExactlyOnceWith('{"type":"write"}')
+  })
 })
 
 describe('where this tab is', () => {

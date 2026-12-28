@@ -2,9 +2,11 @@
   "extends": "@vue/tsconfig/tsconfig.dom.json",
   "include": ["env.d.ts", "src/**/*", "src/**/*.vue"],
   "compilerOptions": {
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.app.tsbuildinfo",
     "paths": {
-      "@overheid-assessment/core": ["../../packages/assessment-core/src/index.ts"]
+      "@overheid-assessment/core": ["../../packages/assessment-core/src/index.ts"],
+      "@overheid-assessment/sync": ["../../packages/assessment-sync/src/index.ts"]
     }
   },
   "references": [

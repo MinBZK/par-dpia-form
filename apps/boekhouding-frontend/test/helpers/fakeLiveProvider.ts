@@ -17,6 +17,7 @@ export class FakeLiveProvider implements LiveProvider {
     },
   }
   authenticate = vi.fn(async () => {})
+  sendStateless = vi.fn<(payload: string) => void>()
   disconnect = vi.fn()
   destroy = vi.fn()
 

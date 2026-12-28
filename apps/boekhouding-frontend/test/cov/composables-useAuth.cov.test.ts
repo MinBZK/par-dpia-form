@@ -346,6 +346,7 @@ describe('logout()', () => {
     localStorage.setItem('unrelated', 'keep-me')
     sessionStorage.setItem('pending:assessment-1', '[]')
     sessionStorage.setItem('pending:assessment-2', '[]')
+    sessionStorage.setItem('document:user-123:assessment-1', '{}')
     sessionStorage.setItem('auth:relogin', '{"userId":"user-123"}')
     sessionStorage.setItem('unrelated', 'keep-me-too')
 
@@ -359,10 +360,31 @@ describe('logout()', () => {
     expect(localStorage.getItem('comment-anchors')).toBeNull()
     expect(sessionStorage.getItem('pending:assessment-1')).toBeNull()
     expect(sessionStorage.getItem('pending:assessment-2')).toBeNull()
+    expect(sessionStorage.getItem('document:user-123:assessment-1')).toBeNull()
     expect(sessionStorage.getItem('auth:relogin')).toBeNull()
 
     expect(localStorage.getItem('unrelated')).toBe('keep-me')
     expect(sessionStorage.getItem('unrelated')).toBe('keep-me-too')
+  })
+
+  it('closes an open form first, and clears what that left in the storage after it', async () => {
+    const { registerForm } = await import('../../src/documents/inUse')
+    const key = 'document:user-123:assessment-1'
+    const removed = vi.spyOn(Storage.prototype, 'removeItem')
+    const close = vi.fn(() => {
+      expect(removed).not.toHaveBeenCalled()
+      sessionStorage.setItem(key, '{}')
+    })
+    registerForm({ isSaved: () => false, close })
+    sessionStorage.setItem(key, '{}')
+
+    const { init, logout } = useAuth()
+    await init()
+    await logout()
+
+    expect(close).toHaveBeenCalledOnce()
+    expect(sessionStorage.getItem(key)).toBeNull()
+    removed.mockRestore()
   })
 
   it('is a no-op on storage when there is nothing to clear', async () => {

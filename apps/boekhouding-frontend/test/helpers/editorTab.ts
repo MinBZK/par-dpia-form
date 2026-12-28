@@ -25,6 +25,7 @@ const stateOf = (definition: { urn: string; version: string }) => (answers: Stat
 })
 export const dpiaState = stateOf(dpia)
 export const iamaState = stateOf(iama)
+export const preScanState = stateOf(preScan)
 
 // An editor that stays open keeps its clocks, and a save of it would land on
 // the server of the next test.
@@ -36,7 +37,7 @@ export function closeEditors() {
 export type EditorTab = Awaited<ReturnType<typeof openEditor>>
 
 // The stores of a form, and how a load fills them.
-function storesOf(form: FormType) {
+export function storesOf(form: FormType) {
   const pinia = createPinia()
   setActivePinia(pinia)
   const schemaStore = useSchemaStore()

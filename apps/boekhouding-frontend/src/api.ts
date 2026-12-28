@@ -10,7 +10,7 @@ function errorMessage(data: { detail?: string; error?: string }): string {
 
 // RFC 9110 also allows Retry-After as an HTTP-date; callers only use the delta
 // form, so anything non-numeric is treated as absent.
-function retryAfterSeconds(res: Response): number | undefined {
+export function retryAfterSeconds(res: Response): number | undefined {
   const raw = res.headers.get('Retry-After')
   if (raw === null) return undefined
   const seconds = Number(raw)
@@ -250,6 +250,25 @@ export const assessments = {
     request<AssessmentVersion>(`/api/v1/assessments/${assessmentId}/versions/${version}`, {
       method: 'PATCH',
       body: JSON.stringify({ changeDescription }),
+    }),
+}
+
+// The document of an assessment. A call gives the response itself: what an answer
+// means follows from its status too, and what stands in between answers without JSON.
+export const documentApi = {
+  open: (assessmentId: string, options: RequestInit) =>
+    sendRequest(`/api/v1/assessments/${assessmentId}/document`, options),
+  exchange: (assessmentId: string, body: unknown, options: RequestInit) =>
+    sendRequest(`/api/v1/assessments/${assessmentId}/document/_sync`, {
+      ...options,
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  addRow: (assessmentId: string, body: unknown, options: RequestInit) =>
+    sendRequest(`/api/v1/assessments/${assessmentId}/document/rows`, {
+      ...options,
+      method: 'POST',
+      body: JSON.stringify(body),
     }),
 }
 

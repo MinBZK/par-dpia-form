@@ -1,0 +1,498 @@
+import { nextTick, toRaw, watch, type WatchHandle } from 'vue'
+import {
+  addInstance,
+  answerAddress,
+  diffText,
+  editFieldKey,
+  instanceAddress,
+  parseAnswerAddress,
+  parseInstanceAddress,
+  readAnswer,
+  removeAnswer,
+  removeInstance,
+  setCompleted,
+  setText,
+  setValue,
+  stateFromDoc,
+  type DocChanges,
+  type DocumentClient,
+  type ShowChanges,
+  type TextBinding,
+} from '@overheid-assessment/sync'
+import {
+  hasInstanceMapping,
+  hasValue,
+  migrateOptionValueAnswers,
+  parseInstanceId,
+  taskIsOfTaskType,
+  useAnswerStore,
+  useTaskDependencies,
+  useTaskStore,
+  type AnswerValue,
+  type AssessmentState,
+} from '@overheid-assessment/core'
+import type { useEditorStores } from '../editorStores'
+import { createRowReader, groupAround, groupFollowed, type MissingRow } from './formRows'
+import { storableValue, withoutUnstorableCharacters } from './storableText'
+
+export interface FormSyncOptions {
+  client: DocumentClient
+  stores: ReturnType<typeof useEditorStores>
+  /** Whether the form is gone. Nothing goes into the document then. */
+  isOver: () => boolean
+  /** Rows that the form needs and that only the server can give a number. */
+  onMissingRows: (rows: MissingRow[]) => void
+}
+
+/** The origin of what the form writes in the document. */
+const FORM = { by: 'the form' }
+
+const copyOf = (value: AnswerValue): AnswerValue => {
+  if (Array.isArray(value)) return [...value]
+  return typeof value === 'object' && value !== null ? { ...value } : value
+}
+
+// Images are large, so no comparing by their JSON.
+function sameValue(a: AnswerValue | undefined, b: AnswerValue | undefined): boolean {
+  if (a === b) return true
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false
+  const [fields, others] = [Object.entries(a), Object.entries(b)]
+  return fields.length === others.length && fields.every(([name, held]) => held === b[name as keyof typeof b])
+}
+
+const missingFrom = <Item>(items: Iterable<Item>, others: { has: (item: Item) => boolean }): Item[] =>
+  [...items].filter((item) => !others.has(item))
+
+/** Of two places for one answer the form shows a row before a loose key, and the nearest group before another. */
+function isNearer(address: string, other: string): boolean {
+  const [group, otherGroup] = [address, other].map((each) => parseAnswerAddress(each)!.group ?? '')
+  return group.length === otherGroup.length ? group > otherGroup : group.length > otherGroup.length
+}
+
+/**
+ * Keeps the stores of a form and the document of its assessment equal, in both
+ * directions and at once. The document has the last word: what it does not
+ * take goes out of the stores again.
+ */
+export function createFormSync({ client, stores, isOver, onMissingRows }: FormSyncOptions) {
+  const answerStore = useAnswerStore()
+  const taskStore = useTaskStore()
+  const { syncInstances } = useTaskDependencies()
+  const form = stores.editedNamespace()
+  const readRows = createRowReader(form)
+  const tasks = () => stores.definedTasks()
+
+  /** Per answer where the document holds it. In an old state that can be more than one place. */
+  const places = new Map<string, Set<string>>()
+  /** How many editors write a text in the document themselves. */
+  const bound = new Map<string, number>()
+
+  // What the stores held after the last step. What differs from it, the form did.
+  const shown = new Map<string, AnswerValue>()
+  let shownRows = new Map<string, string | null>()
+  let shownCompleted = new Set<string>()
+  /**
+   * Rows that the form does not show, or no longer because of a row that they
+   * followed. A row of a colleague can also be here before what it follows, so
+   * these are all that may go.
+   */
+  let leftovers: string[] = []
+
+  let isFollowing = false
+  /** What looks whether the form changed. That walks through everything the form holds. */
+  let watchers: WatchHandle[] = []
+  let isCheckPlanned = false
+  let filled: { answers: object; rows: object } | null = null
+
+  // Whoever puts other stores in place, for another page or another form, edits nothing.
+  const isActive = () => filled !== null && !isOver() && stores.ownsStores()
+    && toRaw(answerStore.answers[form]) === filled.answers
+    && toRaw(taskStore.taskInstances[form]) === filled.rows
+
+  // ---- Where things are
+
+  /** Where the document has the answer to an instance of a question. */
+  function addressOf(instanceId: string): string {
+    const { taskId, index } = parseInstanceId(instanceId)
+    const task = tasks()[taskId]
+    const group = task && groupAround(tasks(), task)
+    return group && index !== undefined ? answerAddress(taskId, { group: group.id, index }) : instanceId
+  }
+
+  /** The marker of the row that an address is in, or the address itself. */
+  function markerOf(address: string): string {
+    const { key, group, index } = parseAnswerAddress(address)!
+    return group === undefined ? key : instanceAddress(group, index)
+  }
+
+  /** The markers of the rows that may not go, because somebody filled something in there. */
+  function filledRows(): Set<string> {
+    const addresses = [...places.values()].flatMap((held) => [...held])
+    return new Set(addresses.filter((address) => hasValue(heldIn(address))).map(markerOf))
+  }
+
+  function removeRow(marker: string): void {
+    const { group, index } = parseInstanceAddress(marker)!
+    removeInstance(client.doc, group, index)
+  }
+
+  /** Keeps up where an answer is. Gives back which one it is about. */
+  function place(address: string): string {
+    const key = editFieldKey(address)
+    const at = places.get(key) ?? new Set()
+    const held = readAnswer(client.doc, address)
+    if (held === undefined || held.kind === 'raw') at.delete(address)
+    else at.add(address)
+    if (at.size > 0) places.set(key, at)
+    else places.delete(key)
+    return key
+  }
+
+  /** The value at one of the places. */
+  const heldIn = (address: string) => (readAnswer(client.doc, address) as { value: AnswerValue }).value
+
+  function heldAt(key: string): { address: string; value: AnswerValue } | undefined {
+    const [first, ...others] = places.get(key) ?? []
+    if (first === undefined) return undefined
+    const address = others.reduce((best, other) => (isNearer(other, best) ? other : best), first)
+    return { address, value: heldIn(address) }
+  }
+
+  // ---- From the document to the stores
+
+  /** Changes the stores, which is no change of the form: that is looked at once, at the end. */
+  function follow(work: () => void): void {
+    isFollowing = true
+    watchers.forEach((watcher) => watcher.pause())
+    try {
+      work()
+    } finally {
+      watchers.forEach((watcher) => watcher.resume())
+      isFollowing = false
+    }
+  }
+
+  function showAnswer(key: string): void {
+    const answers = answerStore.answers[form]
+    const held = heldAt(key)
+    if (held === undefined) {
+      delete answers[key]
+      shown.delete(key)
+      return
+    }
+    const answer = { value: held.value, lastEditedAt: new Date().toISOString() }
+    const { value } = migrateOptionValueAnswers({ [key]: answer }, tasks())[key]
+    if (!sameValue(answers[key]?.value, value)) answers[key] = { ...answer, value }
+    shown.set(key, copyOf(value))
+  }
+
+  function showCompleted(): void {
+    const held = new Set(client.doc.getMap('completed').keys())
+    const current = taskStore.completedRootTaskIds[form]
+    if (held.size !== current.size || missingFrom(held, current).length > 0) taskStore.completedRootTaskIds[form] = held
+    shownCompleted = new Set(held)
+  }
+
+  function rowsInStore(): Map<string, string | null> {
+    const rows = Object.values(toRaw(taskStore.taskInstances[form])).filter(({ taskId }) => tasks()[taskId]?.repeatable)
+    return new Map(rows.map(({ id, parentInstanceId }) => [id, parentInstanceId]))
+  }
+
+  /** Gives the form the rows that a load of the document gives it, and touches no other. */
+  function showRows(): void {
+    const { groups, missing } = readRows(stateFromDoc(client.doc) as unknown as AssessmentState)
+    for (const [taskId, rows] of groups) {
+      for (const { id, parentInstanceId } of taskStore.getInstancesForTask(taskId)) {
+        if (rows.get(id) !== parentInstanceId) taskStore.removeRepeatableTaskInstance(id)
+      }
+      for (const [id, parent] of rows) {
+        if (taskStore.getInstanceById(id)) continue
+        taskStore.addRepeatableTaskInstance(taskId, parent!, parseInstanceId(id).index)
+      }
+    }
+    syncInstances.value(true)
+    const rows = rowsInStore()
+    leftovers.push(...missingFrom(shownRows.keys(), rows))
+    shownRows = rows
+    if (missing.length > 0) onMissingRows(missing)
+  }
+
+  function showEverything(): void {
+    places.clear()
+    for (const [key, held] of Object.entries(stateFromDoc(client.doc).answers)) {
+      if (!Array.isArray(held)) place(key)
+      else for (const { _index, ...answers } of held) {
+        for (const child of Object.keys(answers)) place(answerAddress(child, { group: key, index: _index }))
+      }
+    }
+    follow(() => {
+      for (const key of new Set([...places.keys(), ...Object.keys(answerStore.answers[form])])) showAnswer(key)
+      showCompleted()
+      showRows()
+    })
+    noteLeftovers()
+  }
+
+  function noteLeftovers(): void {
+    leftovers = missingFrom(client.doc.getMap('instances').keys(), shownRows)
+  }
+
+  /** What goes wrong with one answer does not keep the others from the screen. */
+  function forEachAnswer(addresses: Iterable<string>, work: (address: string) => void): void {
+    for (const address of addresses) {
+      try {
+        work(address)
+      } catch (error) {
+        console.error('Failed to follow an answer in the document:', error)
+      }
+    }
+  }
+
+  /** For `changed` of the client. */
+  function changed({ answers, instances, completed }: DocChanges, origin: unknown): void {
+    if (!isActive()) return
+    follow(() => {
+      let hasOtherRows = instances.size > 0
+      // An answer can go from one place to another in one change.
+      forEachAnswer(answers, place)
+      forEachAnswer(answers, (address) => {
+        const key = editFieldKey(address)
+        const before = shown.get(key)
+        showAnswer(key)
+        const after = shown.get(key)
+        // A row can be there for its answers alone, and without an answer this is the link to the row around it.
+        hasOtherRows ||= address.includes('[') && (before === undefined || after === undefined || hasValue(before) !== hasValue(after))
+      })
+      if (completed.size > 0) showCompleted()
+      // What the form does itself can be half done here.
+      if (hasOtherRows && origin !== FORM) showRows()
+    })
+  }
+
+  // ---- From the stores to the document
+
+  const write = (work: () => void) => client.doc.transact(work, FORM)
+
+  function writeAnswer(key: string, value: AnswerValue): void {
+    const task = tasks()[parseInstanceId(key).taskId]
+    if (task === undefined) return
+    const address = addressOf(key)
+    const row = task.repeatable ? key : markerOf(address)
+    // The server refuses a row that did not come from the document.
+    const isInRow = task.repeatable || row !== address
+    if (isInRow && row in taskStore.taskInstances[form] && !shownRows.has(row)) return
+
+    const storable = storableValue(value)
+    const isText = typeof storable === 'string'
+      && (taskIsOfTaskType(task, 'open_text') || readAnswer(client.doc, address)?.kind === 'text')
+    if (isText && bound.has(address)) return
+    for (const other of missingFrom(places.get(key) ?? [], new Set([address]))) removeAnswer(client.doc, other)
+    if (isText) setText(client.doc, address, storable)
+    else setValue(client.doc, address, storable)
+  }
+
+  function carryAnswers(): void {
+    const answers = answerStore.answers[form]
+    const edited = Object.keys(answers).filter((key) => !shown.has(key) || !sameValue(answers[key].value, shown.get(key)))
+    const removed = [...shown.keys()].filter((key) => !(key in answers))
+    if (edited.length + removed.length === 0) return
+    write(() => {
+      for (const key of removed) places.get(key)?.forEach((address) => removeAnswer(client.doc, address))
+      edited.forEach(bringRows)
+      for (const key of edited) writeAnswer(key, answers[key].value)
+    })
+    follow(() => [...edited, ...removed].forEach(showAnswer))
+    // A row without a marker is only there for its answer.
+    if (removed.some((key) => key.includes('['))) planCheck()
+  }
+
+  function carryRows(): void {
+    const rows = rowsInStore()
+    const removed = missingFrom(shownRows.keys(), rows)
+    if (removed.length === 0 && rows.size === shownRows.size) return
+    const inUse = filledRows()
+    write(() => {
+      for (const marker of removed) {
+        shownRows.delete(marker)
+        if (!inUse.has(marker)) removeRow(marker)
+        // The answer of a question that is a row itself stood in a row of the group around it, under the same number.
+        const { group, index } = parseInstanceAddress(marker)!
+        const around = groupAround(tasks(), tasks()[group])
+        const other = around && instanceAddress(around.id, index)
+        if (other && !inUse.has(other) && !rows.has(other)) removeRow(other)
+      }
+    })
+    planCheck()
+  }
+
+  /**
+   * Whether the form shows this row as the first one of the row with its
+   * number, while it was in another row before. Yjs keeps the name of a link
+   * that is gone.
+   */
+  function isFirstElsewhere(row: string, parent: string | null): boolean {
+    const { group, index } = parseInstanceAddress(row)!
+    const around = groupAround(tasks(), tasks()[group])
+    return around !== undefined && parseInstanceId(parent!).index === index && !client.doc.getMap('instances').has(row)
+      && client.doc.getMap('answers')._map.has(answerAddress(around.id, { group, index }))
+  }
+
+  /**
+   * The rows that the document needs before something can stand in this one:
+   * itself, what it is in and what it follows, as far as those are here as the
+   * first of another row. What a colleague still writes in the row that went
+   * would land there, so they wait for somebody to write in this one.
+   */
+  function rowsToBring(row: string): string[] {
+    const parent = shownRows.get(row)
+    if (parent === undefined) return []
+    const { group, index } = parseInstanceAddress(row)!
+    const followed = groupFollowed(tasks(), tasks()[group])
+    return [
+      ...(followed ? rowsToBring(instanceAddress(followed.id, index)) : []),
+      ...rowsToBring(parent!),
+      ...(isFirstElsewhere(row, parent) ? [row] : []),
+    ]
+  }
+
+  /** The person is about to write here. */
+  function bringRows(key: string): void {
+    const rows = rowsToBring(tasks()[parseInstanceId(key).taskId]?.repeatable ? key : markerOf(addressOf(key)))
+    for (const row of rows) {
+      const { group, index } = parseInstanceAddress(row)!
+      addInstance(client.doc, group, index)
+    }
+    // The rows that follow these can be in the document too now.
+    if (rows.length > 0) planCheck()
+  }
+
+  /** The form is in the middle of it now, and the rows that follow come with its next update. */
+  function planCheck(): void {
+    if (isCheckPlanned) return
+    isCheckPlanned = true
+    void nextTick(() => {
+      isCheckPlanned = false
+      complete()
+    })
+  }
+
+  function carryCompleted(): void {
+    const completed = taskStore.completedRootTaskIds[form]
+    write(() => {
+      for (const id of missingFrom(completed, shownCompleted)) setCompleted(client.doc, id, true)
+      for (const id of missingFrom(shownCompleted, completed)) setCompleted(client.doc, id, false)
+    })
+    shownCompleted = new Set(completed)
+  }
+
+  /**
+   * Bring the document to what a save of the whole form would store: the rows
+   * that follow another row by themselves, the row that each one is in, and
+   * values as the form writes them today. `isCaughtUp` says that the document
+   * has what the server has, so that every row is here with what it follows.
+   */
+  function complete(isCaughtUp = false): void {
+    if (!isActive()) return
+    follow(showRows)
+    if (isCaughtUp) noteLeftovers()
+    const { doc } = client
+    const inUse = filledRows()
+    // On its own, so that the empty answers in those rows are out of `places` below.
+    write(() => {
+      for (const marker of missingFrom(leftovers.splice(0), shownRows)) if (!inUse.has(marker)) removeRow(marker)
+    })
+    write(() => {
+      for (const [row, parent] of shownRows) {
+        const { group, index } = parseInstanceAddress(row)!
+        const around = groupAround(tasks(), tasks()[group])
+        const parentIndex = around && parseInstanceId(parent!).index!
+        const isNeeded = index !== 0 && (hasInstanceMapping(tasks()[group]) || parentIndex === index)
+        if (doc.getMap('instances').has(row) || (isNeeded && rowsToBring(row).length === 0)) {
+          addInstance(doc, group, index, around && { group: around.id, index: parentIndex! })
+        }
+      }
+      for (const [key, value] of shown) {
+        const held = heldAt(key)!
+        if (held.address === addressOf(key) && !sameValue(held.value, value)) writeAnswer(key, value)
+      }
+    })
+  }
+
+  return {
+    /** Whether the form can write in this document what it shows of it. */
+    fits(): boolean {
+      try {
+        return !readRows(stateFromDoc(client.doc) as unknown as AssessmentState).hasLooseAnswers
+      } catch {
+        return false
+      }
+    },
+    changed,
+    /** Leaves the rows that wait for somebody to write in them out of a state of the form, as the document does. */
+    withoutWaitingRows(state: Record<string, unknown>): Record<string, unknown> {
+      const isWaiting = (group: string, { _index }: { _index: number }) => rowsToBring(instanceAddress(group, _index)).length > 0
+      const answers = Object.entries(state.answers as AssessmentState['answers']).map(([key, held]) =>
+        [key, Array.isArray(held) ? held.filter((row) => Object.keys(row).length > 1 || !isWaiting(key, row)) : held])
+      return { ...state, answers: Object.fromEntries(answers) }
+    },
+    /** For `replaced` of the client. */
+    replaced: () => { if (isActive()) showEverything() },
+    complete,
+
+    /** From here on the stores follow the document. The form has filled them. */
+    start(): void {
+      filled = { answers: toRaw(answerStore.answers[form]), rows: toRaw(taskStore.taskInstances[form]) }
+      showEverything()
+    },
+
+    /** From here on the document follows the stores, until the scope around this ends. */
+    watchForm(): void {
+      const whenEdited = (carry: () => void) => () => { if (!isFollowing && isActive()) carry() }
+      const options = { deep: true, flush: 'sync' } as const
+      watchers = [
+        watch(() => answerStore.answers[form], whenEdited(carryAnswers), options),
+        watch(() => Object.keys(taskStore.taskInstances[form]), whenEdited(carryRows), options),
+        watch(() => taskStore.completedRootTaskIds[form], whenEdited(carryCompleted), options),
+      ]
+    },
+
+    /**
+     * Keep an editor equal to the text of a question. From then on that text
+     * goes past the stores into the document, and they follow it.
+     */
+    bindText(instanceId: string, show: ShowChanges): Pick<TextBinding, 'address' | 'text' | 'type' | 'release'> {
+      const address = addressOf(instanceId)
+      const binding = client.bindText(address, show)
+      bound.set(address, (bound.get(address) ?? 0) + 1)
+      return {
+        address,
+        get text() { return binding.text },
+        type(value, caret) {
+          if (isOver()) return
+          const storable = withoutUnstorableCharacters(value)
+          if (storable !== value) show(diffText(value, storable))
+          if (storable !== binding.text) write(() => bringRows(instanceId))
+          binding.type(storable, withoutUnstorableCharacters(value.slice(0, caret)).length)
+        },
+        release() {
+          binding.release()
+          const others = bound.get(address)! - 1
+          if (others > 0) bound.set(address, others)
+          else bound.delete(address)
+        },
+      }
+    },
+
+    /** Take everything out of the document that somebody can fill in. */
+    clear(): void {
+      const { doc } = client
+      doc.transact(() => {
+        for (const address of doc.getMap('answers').keys()) removeAnswer(doc, address)
+        for (const marker of doc.getMap('instances').keys()) removeRow(marker)
+        for (const id of doc.getMap('completed').keys()) setCompleted(doc, id, false)
+      })
+    },
+  }
+}
+
+export type FormSync = ReturnType<typeof createFormSync>

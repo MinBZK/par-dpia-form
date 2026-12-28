@@ -122,6 +122,9 @@ importers:
       '@overheid-assessment/core':
         specifier: workspace:*
         version: link:../../packages/assessment-core
+      '@overheid-assessment/sync':
+        specifier: workspace:*
+        version: link:../../packages/assessment-sync
       keycloak-js:
         specifier: ^26.2.5
         version: 26.2.5

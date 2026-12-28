@@ -1,0 +1,527 @@
+import { effectScope } from 'vue'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { FormType } from '@overheid-assessment/core'
+import { removeInstance } from '@overheid-assessment/sync'
+import { versionHash } from '../../../boekhouding-backend/src/utils/versionHash'
+import { assessments } from '../../src/api'
+import { createDocPersistence } from '../../src/documents/docPersistence'
+import { UI_STORAGE_PREFIX } from '../../src/storageKeys'
+import { DocumentServer } from '../helpers/documentServer'
+import { closeTabs, openTab as open, stopTheClock, type DocumentTab } from '../helpers/documentTab'
+import { answer, dpiaState, iamaState, storesOf } from '../helpers/editorTab'
+
+const network = vi.hoisted(() => ({ server: null as unknown as DocumentServer }))
+vi.mock('../../src/documents/transport', async (original) => ({
+  ...(await original<object>()),
+  createTransport: (id: string) => network.server.transport(id),
+}))
+
+const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms)
+const { DPIA, IAMA } = FormType
+const MINE = 'a1:sam'
+
+let server: DocumentServer
+const serve = (state: object) => { network.server = server = new DocumentServer(state) }
+const openTab = (form: FormType, id = MINE) => open(server, id, form, () => pass(1))
+const stored = () => server.state.answers as Record<string, any>
+
+beforeEach(() => {
+  stopTheClock()
+  sessionStorage.clear()
+  localStorage.clear()
+})
+
+afterEach(() => {
+  closeTabs()
+  vi.restoreAllMocks()
+  vi.useRealTimers()
+})
+
+describe('opening', () => {
+  const begin = (state: unknown = server.state) => {
+    storesOf(IAMA)
+    const persistence = createDocPersistence({ assessmentId: MINE, userId: 'sam', form: IAMA, live: server.live(MINE), loaded: { state } })
+    return { persistence, opened: persistence.open() }
+  }
+
+  it('says why a form has to do without the document', async () => {
+    serve(iamaState())
+    server.tab(MINE).isOnline = false
+    const offline = begin()
+    await pass(1)
+    expect(await offline.opened).toBe('no-answer')
+    offline.persistence.close()
+
+    server.tab(MINE).isOnline = true
+    server.problem = { status: 'refused', problem: 'forbidden' }
+    const forbidden = begin()
+    await pass(1)
+    expect(await forbidden.opened).toBe('forbidden')
+    forbidden.persistence.close()
+  })
+
+  it('does not wait for a server that takes too long', async () => {
+    serve(iamaState())
+    server.holdsBack = true
+    const { persistence, opened } = begin()
+    await pass(10_000)
+    expect(await opened).toBe('no-answer')
+    persistence.close()
+  })
+
+  it('does not take a document in which the form cannot write what it shows', async () => {
+    serve(dpiaState({ '3.1': [{ _index: 0 }], '3.1.1[3]': answer('Los') }))
+    await expect(openTab(DPIA)).rejects.toThrow('unreadable')
+  })
+
+  it('gives the state of the document, with what only the loaded state has', async () => {
+    serve(dpiaState({ '0': answer('Tekst') }))
+    server.state._prescanAnswers = { '0.1': { value: 'x' } } as any
+    const { persistence, opened } = begin()
+    await pass(1)
+    expect(await opened).toBeNull()
+    const state = persistence.loadAppState() as any
+    expect(state.answers['0']).toEqual(stored()['0'])
+    expect(state).not.toHaveProperty('_prescanAnswers')
+    persistence.close()
+  })
+
+  it('gives the state without that when the loaded one is of another form', async () => {
+    vi.setSystemTime('2027-01-04T09:00:00.000Z')
+    serve(iamaState({ '1.1.1': answer('Tekst') }))
+    const { persistence, opened } = begin({ metadata: { urn: 5 }, answers: [] })
+    await pass(1)
+    await opened
+    expect((persistence.loadAppState() as any).answers['1.1.1']).toEqual({ value: 'Tekst', lastEditedAt: new Date().toISOString() })
+    persistence.close()
+  })
+})
+
+describe('what the form is told', () => {
+  it('is saved once the server has it, and when that was', async () => {
+    serve(iamaState())
+    const { persistence, set } = await openTab(IAMA)
+    const { sync, saveStatus } = persistence
+    expect(saveStatus.value).toEqual({ state: 'saved', savedAt: undefined })
+    server.holdsBack = true
+    set('1.1.1', 'x')
+    await pass(10)
+    expect(saveStatus.value).toEqual({ state: 'saving' })
+    expect([sync.hasUnsavedChanges.value, sync.saveFailing.value]).toEqual([true, false])
+    server.holdsBack = false
+    while (server.carry());
+    await pass(1)
+    expect(saveStatus.value).toEqual({ state: 'saved', savedAt: new Date(Date.now() - 1) })
+    expect(sync.hasUnsavedChanges.value).toBe(false)
+    expect(sync.knownVersion.value).toBe(2)
+  })
+
+  it('is the document of that moment', async () => {
+    serve(iamaState({ '1.1.1': answer('x') }))
+    const { persistence } = await openTab(IAMA)
+    server.connect(MINE)
+    const { doc } = persistence
+    server.rebuild(iamaState({ '1.1.2': answer('y') }))
+    await pass(1_000)
+    expect(persistence.doc).not.toBe(doc)
+    expect(persistence.doc.getMap('answers').has('1.1.2')).toBe(true)
+  })
+
+  it('is not saved when that keeps failing, until it is asked to try again', async () => {
+    serve(iamaState())
+    const { persistence, set } = await openTab(IAMA)
+    server.tab(MINE).isOnline = false
+    set('1.1.1', 'x')
+    await pass(10)
+    expect(persistence.saveStatus.value).toEqual({ state: 'saving' })
+    await pass(20_000)
+    expect(persistence.saveStatus.value).toEqual({ state: 'unsaved' })
+    expect(persistence.sync.saveFailing.value).toBe(true)
+
+    server.tab(MINE).isOnline = true
+    await persistence.sync.retrySaveNow()
+    await pass(1)
+    expect(persistence.saveStatus.value.state).toBe('saved')
+
+    server.tab(MINE).isOnline = false
+    set('1.1.1', 'y')
+    await pass(1_000)
+    server.tab(MINE).isOnline = true
+    await persistence.saveAppState()
+    await pass(1)
+    expect(stored()['1.1.1'].value).toBe('y')
+  })
+
+  it('is not saved while the server has no place for something', async () => {
+    serve(iamaState())
+    const { persistence, set } = await openTab(IAMA)
+    server.problem = { status: 'refused', problem: 'forbidden' }
+    set('1.1.1', 'x')
+    await pass(10)
+    expect(persistence.saveStatus.value).toEqual({ state: 'unsaved' })
+    expect(persistence.status.value.stopped).toBe('forbidden')
+    const [item] = persistence.unplaced.value
+    expect(item).toMatchObject({ entry: { address: '1.1.1' } })
+    persistence.dismiss(item.id)
+    await pass(1)
+    expect(persistence.unplaced.value).toEqual([])
+  })
+
+  it('has nothing to do for a change of a colleague but to fetch it', async () => {
+    serve(iamaState())
+    const { persistence, valueOf } = await openTab(IAMA)
+    const { sync, conflictState } = persistence
+    server.answer('1.1.1', 'Van Noor')
+    expect(await sync.handleRemoteChange('1')).toMatchObject({ backgroundMerged: 0, activeSectionChanges: [] })
+    await sync.waitForSaveComplete()
+    await pass(10)
+    expect(valueOf('1.1.1')).toBe('Van Noor')
+    expect(sync.hasDeferredChanges()).toBe(false)
+    expect(await sync.applyDeferredChanges({} as any)).toBe('stale')
+    sync.applyDeferredOnNavigate('1')
+    conflictState.resolve({} as any)
+    expect(conflictState.active).toBe(false)
+  })
+
+  it('names the answers that were put together from two versions, until somebody looked', async () => {
+    serve(iamaState({ '1.1.1': answer('Een antwoord') }))
+    const { persistence, set, valueOf } = await openTab(IAMA)
+    server.tab(MINE).isOnline = false
+    set('1.1.1', 'Een antwoord van mij')
+    await pass(1_000)
+    server.rebuild(iamaState({ '1.1.1': answer('Nog een antwoord') }))
+    server.tab(MINE).isOnline = true
+    await persistence.sync.retrySaveNow()
+    await pass(20_000)
+    expect(valueOf('1.1.1')).toContain('van mij')
+    expect([...persistence.toCheck.value]).toEqual(['1.1.1'])
+    persistence.checked('1.1.1')
+    expect([...persistence.toCheck.value]).toEqual([])
+  })
+
+  it('remembers the chapter that is open, and forgets it with the answers', async () => {
+    serve(iamaState({ '1.1.1': answer('x') }))
+    const first = await openTab(IAMA)
+    first.taskStore.currentRootTaskId[IAMA] = '3'
+    await pass(1)
+    first.close()
+    const again = await openTab(IAMA)
+    again.persistence.restoreUiState()
+    expect(again.taskStore.currentRootTaskId[IAMA]).toBe('3')
+    again.persistence.clearSavedState()
+    expect(localStorage.getItem(UI_STORAGE_PREFIX + MINE)).toBeNull()
+    expect(again.answers()).toEqual({})
+  })
+
+  it('hands over what is not stored to another way to save', async () => {
+    serve(iamaState())
+    const { persistence, set } = await openTab(IAMA)
+    server.tab(MINE).isOnline = false
+    set('1.1.1', 'x')
+    await pass(1)
+    persistence.close()
+    expect(persistence.unsentWork()).toMatchObject([{ address: '1.1.1' }])
+    persistence.discard()
+    expect(sessionStorage).toHaveLength(0)
+  })
+
+  it('fills the stores the way the form does', async () => {
+    serve(iamaState())
+    const { persistence, answers } = await openTab(IAMA)
+    persistence.applyAppState(iamaState({ '1.1.1': answer('x') }) as any)
+    expect(answers()['1.1.1'].value).toBe('x')
+  })
+})
+
+describe('a row', () => {
+  const rowsIn = (tab: DocumentTab, parent: string) =>
+    tab.rowsOf('6.1.1').filter((id) => tab.taskStore.getInstanceById(id)?.parentInstanceId === parent)
+
+  it('is in the form once it has a number', async () => {
+    serve(dpiaState({ '3.1': [{ _index: 0, '3.1.1': answer('A') }] }))
+    const tab = await openTab(DPIA)
+    const [top, inside] = [tab.addRow('3.1', '3'), tab.addRow('6.1.1', '6.1[0]')]
+    await pass(1)
+    expect(tab.rowsOf('3.1')).toContain(`3.1[${await top}]`)
+    expect(rowsIn(tab, '6.1[0]')).toContain(`6.1.1[${await inside}]`)
+  })
+
+  it('has none when the row around it is gone', async () => {
+    serve(dpiaState({ '3.1': [{ _index: 0 }, { _index: 1 }] }))
+    const tab = await openTab(DPIA)
+    server.write((doc) => removeInstance(doc, '3.1', 1))
+    const added = tab.addRow('6.1.1', '6.1[1]')
+    await pass(1)
+    expect(await added).toBeNull()
+    expect(tab.rowsOf('6.1')).toEqual(['6.1[0]'])
+  })
+
+  it('is the same one when it is asked for again after no answer', async () => {
+    serve(iamaState())
+    const tab = await openTab(IAMA)
+    const group = '1.actiepunten.tekst'
+    server.holdsBack = true
+    const lost = tab.addRow(group).catch((error: Error) => error)
+    server.carry()
+    server.tab(MINE).isOnline = false
+    while (server.carry());
+    expect(await lost).toBeInstanceOf(Error)
+
+    server.holdsBack = false
+    server.tab(MINE).isOnline = true
+    const [again] = [tab.addRow(group)]
+    await pass(1)
+    const index = await again
+    expect(tab.rowsOf(group)).toEqual([`${group}[0]`, `${group}[${index}]`])
+    const another = tab.addRow(group)
+    await pass(1)
+    expect(await another).not.toBe(index)
+  })
+
+  describe('that a form starts with, where its number is taken', () => {
+    const START = {
+      '3.1': [{ _index: 0 }, { _index: 4 }],
+      '6.1.1': [{ _index: 0 }, { _index: 4, '6.1.1.1': answer('x'), '6.1': 0 }],
+    }
+    const asked = () => server.requests.filter((kind) => kind === 'row').length
+
+    it('comes from the server, one for everybody', async () => {
+      serve(dpiaState(START))
+      server.problem = { status: 'busy', afterMs: 1, kind: 'row' }
+      const [mine, theirs] = [await openTab(DPIA), await openTab(DPIA, 'a1:noor')]
+      await pass(10)
+      expect(rowsIn(mine, '6.1[4]')).toEqual([])
+
+      server.problem = null
+      await pass(20_000)
+      expect(asked()).toBe(4)
+      expect(rowsIn(mine, '6.1[4]')).toHaveLength(1)
+      expect(rowsIn(theirs, '6.1[4]')).toEqual(rowsIn(mine, '6.1[4]'))
+      expect(rowsIn(mine, '6.1[0]')).toEqual(['6.1.1[0]', '6.1.1[4]'])
+    })
+
+    it('is another one when the one before it was removed', async () => {
+      serve(dpiaState(START))
+      const tab = await openTab(DPIA)
+      await pass(1_000)
+      const [first] = rowsIn(tab, '6.1[4]')
+      tab.removeRow(first)
+      await pass(20_000)
+      expect(asked()).toBeLessThan(5)
+      expect(rowsIn(tab, '6.1[4]')).toHaveLength(1)
+      expect(rowsIn(tab, '6.1[4]')).not.toEqual([first])
+    })
+
+    it.each([
+      ['before the answer comes', 0],
+      ['before it asks again', 10],
+    ])('is not asked for again when the form goes %s', async (_when, ms) => {
+      serve(dpiaState(START))
+      const tab = await openTab(DPIA)
+      server.tab(MINE).isOnline = false
+      await pass(ms)
+      tab.close()
+      server.tab(MINE).isOnline = true
+      const { length } = server.requests
+      await pass(60_000)
+      expect(server.requests.slice(length)).not.toContain('row')
+    })
+  })
+})
+
+describe('the version of an export', () => {
+  /** The server names version 3 when it holds what the form shows. */
+  const compare = () => vi.spyOn(assessments, 'closeVersion').mockImplementation(async (_id, state) => {
+    const stateMatches = versionHash(state) === server.hash
+    return { version: stateMatches ? 3 : null, contentHash: server.hash, currentVersion: server.revision, stateMatches }
+  })
+  const search = (tab: DocumentTab, signal = new AbortController().signal) =>
+    tab.persistence.sync.versionForExport(signal, () => {})
+
+  it('is the one that holds what was just written', async () => {
+    serve(iamaState())
+    compare()
+    const tab = await openTab(IAMA)
+    tab.set('1.1.1', 'x')
+    const found = search(tab)
+    await pass(1_000)
+    expect(await found).toEqual({ stamp: { version: 3, versionHash: server.hash } })
+    expect(stored()['1.1.1'].value).toBe('x')
+  })
+
+  it('is there after a retry when saving failed before', async () => {
+    serve(iamaState())
+    compare()
+    const tab = await openTab(IAMA)
+    server.tab(MINE).isOnline = false
+    tab.set('1.1.1', 'x')
+    await pass(1_000)
+    server.tab(MINE).isOnline = true
+    const found = search(tab)
+    await pass(10)
+    expect(await found).toMatchObject({ stamp: { version: 3 } })
+  })
+
+  it('is not there for work that does not get stored', async () => {
+    serve(iamaState())
+    const closeVersion = compare()
+    const tab = await openTab(IAMA)
+    server.tab(MINE).isOnline = false
+    tab.set('1.1.1', 'x')
+    const found = search(tab)
+    await pass(1_000)
+    expect(await found).toEqual({ reason: 'unsaved' })
+
+    server.tab(MINE).isOnline = true
+    server.problem = { status: 'refused', problem: 'forbidden' }
+    const refused = search(tab)
+    await pass(1_000)
+    expect(await refused).toEqual({ reason: 'unsaved' })
+    expect(closeVersion).not.toHaveBeenCalled()
+  })
+
+  it('takes over what a colleague saved, and looks again', async () => {
+    serve(iamaState())
+    const closeVersion = compare()
+    const tab = await openTab(IAMA)
+    server.answer('1.1.1', 'Van Noor')
+    const found = search(tab)
+    await pass(1_000)
+    expect(await found).toEqual({ stamp: { version: 3, versionHash: server.hash } })
+    expect(tab.valueOf('1.1.1')).toBe('Van Noor')
+    expect(closeVersion).toHaveBeenCalledTimes(2)
+  })
+
+  it('looks no further when colleagues keep saving', async () => {
+    serve(iamaState())
+    let count = 0
+    const closeVersion = vi.spyOn(assessments, 'closeVersion').mockImplementation(async () => {
+      server.answer('1.1.1', `Van Noor ${++count}`)
+      return { version: null, contentHash: 'x', currentVersion: server.revision, stateMatches: false }
+    })
+    const tab = await openTab(IAMA)
+    const found = search(tab)
+    await pass(10_000)
+    expect(await found).toEqual({ reason: 'behind' })
+    expect(closeVersion).toHaveBeenCalledTimes(3)
+  })
+
+  it('is asked for again when somebody typed in the meantime', async () => {
+    serve(iamaState())
+    const tab = await openTab(IAMA)
+    const closeVersion = compare()
+    closeVersion.mockImplementationOnce(async () => {
+      tab.set('1.1.1', 'Nog iets')
+      return { version: 2, contentHash: 'x', currentVersion: 1, stateMatches: true }
+    })
+    const found = search(tab)
+    await pass(5_000)
+    expect(await found).toEqual({ stamp: { version: 3, versionHash: server.hash } })
+  })
+
+  it.each([
+    ['a colleague gives an answer', () => server.answer('1.1.1', 'Van Noor')],
+    ['the document is built anew', () => server.rebuild(iamaState({ '1.1.1': answer('Van Noor') }))],
+  ])('is asked for again when %s during the request', async (_what, happens) => {
+    serve(iamaState())
+    server.connect(MINE)
+    const tab = await openTab(IAMA)
+    const answered = compare().getMockImplementation()!
+    const closeVersion = compare().mockImplementationOnce(async (...asked) => {
+      const found = await answered(...asked)
+      happens()
+      await pass(1)
+      expect(tab.valueOf('1.1.1')).toBe('Van Noor')
+      return found
+    })
+    const found = search(tab)
+    await pass(1_000)
+    expect(await found).toEqual({ stamp: { version: 3, versionHash: versionHash(tab.state()) } })
+    expect(closeVersion).toHaveBeenCalledTimes(2)
+  })
+
+  it('is not there when changes keep coming in during the request', async () => {
+    serve(iamaState())
+    server.connect(MINE)
+    const tab = await openTab(IAMA)
+    const answered = compare().getMockImplementation()!
+    let count = 0
+    const closeVersion = compare().mockImplementation(async (...asked) => {
+      const found = await answered(...asked)
+      server.answer('1.1.1', `Van Noor ${++count}`)
+      await pass(1)
+      return found
+    })
+    const found = search(tab)
+    await pass(1_000)
+    expect(await found).toEqual({ reason: 'none' })
+    expect(closeVersion).toHaveBeenCalledTimes(3)
+  })
+
+  it('is not there when no version holds what the form shows', async () => {
+    serve(iamaState())
+    vi.spyOn(assessments, 'closeVersion').mockImplementation(async () =>
+      ({ version: null, contentHash: 'x', currentVersion: 1, stateMatches: false }))
+    const tab = await openTab(IAMA)
+    const found = search(tab)
+    await pass(1_000)
+    expect(await found).toEqual({ reason: 'none' })
+  })
+
+  it('is looked for no longer once nobody waits for it', async () => {
+    serve(iamaState())
+    const closeVersion = compare()
+    const tab = await openTab(IAMA)
+    const controller = new AbortController()
+    controller.abort()
+    expect(await search(tab, controller.signal)).toEqual({ reason: 'unsaved' })
+
+    server.holdsBack = true
+    tab.set('1.1.1', 'x')
+    const later = new AbortController()
+    const found = search(tab, later.signal)
+    await pass(10)
+    later.abort()
+    await pass(1)
+    expect(await found).toEqual({ reason: 'unsaved' })
+    expect(closeVersion).not.toHaveBeenCalled()
+  })
+
+  it('says nothing about another assessment that is open by then', async () => {
+    serve(iamaState())
+    const tab = await openTab(IAMA)
+    vi.spyOn(assessments, 'closeVersion').mockImplementation(async () => {
+      tab.persistence.close()
+      return { version: 3, contentHash: 'x', currentVersion: 1, stateMatches: true }
+    })
+    const found = search(tab)
+    await pass(1)
+    expect(await found).toEqual({ reason: 'unsaved' })
+  })
+
+  it('stops between two rounds as well', async () => {
+    serve(iamaState())
+    const controller = new AbortController()
+    vi.spyOn(assessments, 'closeVersion').mockImplementation(async () => {
+      server.holdsBack = true
+      return { version: null, contentHash: 'x', currentVersion: 9, stateMatches: false }
+    })
+    const tab = await openTab(IAMA)
+    const found = search(tab, controller.signal)
+    await pass(10)
+    controller.abort()
+    await pass(1)
+    expect(await found).toEqual({ reason: 'behind' })
+  })
+})
+
+it('stops with the scope of the form', async () => {
+  serve(iamaState())
+  const tab = await openTab(IAMA)
+  const scope = effectScope()
+  scope.run(() => tab.persistence.setupWatchers())!()
+  scope.stop()
+  tab.set('1.1.1', 'x')
+  await pass(5_000)
+  expect(server.requests).not.toContain('write')
+})
