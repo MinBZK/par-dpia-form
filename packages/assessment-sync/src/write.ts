@@ -1,6 +1,6 @@
 import * as Y from 'yjs'
-import { assertAnswerAddress, instanceAddress, isTaskId } from './address.js'
-import type { ParsedAnswerAddress } from './address.js'
+import { answerAddress, assertAnswerAddress, instanceAddress, isTaskId } from './address.js'
+import type { ParsedAnswerAddress, Row } from './address.js'
 import { applyChanges } from './diff.js'
 import { InvalidAddressError } from './errors.js'
 import { docJson, jsonEqual, toWellFormed } from './json.js'
@@ -74,12 +74,30 @@ export function dropAnswer(doc: Y.Doc, address: string): boolean {
   return true
 }
 
-export function addInstance(doc: Y.Doc, group: string, index: number): boolean {
+// A row without a link is in the row with its own number, as in a state.
+function linkRow(doc: Y.Doc, row: Row, around: Row): boolean {
+  const address = answerAddress(around.group, row)
+  if (around.index !== row.index) return putRaw(doc, address, around.index)
+  const isLinked = parseEntry(address, rootsOf(doc).answers.get(address))?.kind === 'raw'
+  return isLinked && dropAnswer(doc, address)
+}
+
+/**
+ * Add a row. For a group in another group `around` is the row that it stands
+ * in. A row that is there already goes to that one, and stays where it is
+ * without it.
+ */
+export function addInstance(doc: Y.Doc, group: string, index: number, around?: Row): boolean {
   const marker = instanceAddress(group, index)
-  const { instances } = rootsOf(doc)
-  if (instances.has(marker)) return false
-  instances.set(marker, true)
-  return true
+  // Both are checked before the first write: an error halfway leaves what was written.
+  if (around !== undefined) instanceAddress(around.group, around.index)
+  return doc.transact(() => {
+    const { instances } = rootsOf(doc)
+    const isNew = !instances.has(marker)
+    if (isNew) instances.set(marker, true)
+    const isMoved = around !== undefined && linkRow(doc, { group, index }, around)
+    return isNew || isMoved
+  })
 }
 
 // An answer under a row without a marker is an orphan, which the server

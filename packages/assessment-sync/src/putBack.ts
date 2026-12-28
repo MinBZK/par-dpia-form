@@ -108,7 +108,7 @@ export function putBack(
     if (base !== undefined && sameHeld(theirs, base)) {
       const delta = typed.get(entry)
       write(entry, () => {
-        if (delta === undefined) return writeHeld(doc, address, mine)
+        if (delta === undefined || theirs?.kind !== 'text') return writeHeld(doc, address, mine)
         answerText(doc, address).applyDelta([...delta])
         return false
       })

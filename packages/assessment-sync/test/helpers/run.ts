@@ -8,10 +8,13 @@ import { rawText, rootsOf } from '../../src/layout.js'
 import type { Unplaced } from '../../src/putBack.js'
 import { removeInstance, setCompleted, setValue } from '../../src/write.js'
 import { DAMAGED, MISFIT } from './damaged.js'
+import type { Part, RoomModel } from './roomModel.js'
+import type { StoredValue } from './serverModel.js'
 import { answer, stateOf } from './states.js'
 import { TabStorage } from './tabStorage.js'
+import { settled } from './virtualClock.js'
 import { vectorOf, World } from './world.js'
-import type { Page, Travelling } from './world.js'
+import type { Connection, Page, Travelling } from './world.js'
 
 const TEXT = '9.1'
 const ROW_TEXT = '2.1[1]/2.1.t'
@@ -46,7 +49,7 @@ interface Typed {
 
 /** A world, and what its people did in it, to compare with what is stored in the end. */
 export class Run {
-  readonly world = new World(start)
+  readonly world: World
   /** Every character that was typed. No two are the same. */
   readonly typed = new Map<string, Typed>()
   /** Characters that were stored twice at some time. */
@@ -57,19 +60,39 @@ export class Run {
   readonly erased = new Map<string, TabStorage>()
   /** Characters that stood in a row when someone removed it. */
   readonly removed = new Set<string>()
+  /** Characters of an answer that someone cleared when their page did not show its row any more. */
+  readonly cleared = new Set<string>()
   /** Characters nobody had stored when the person who typed them removed the row they stood in. */
   readonly tookOut = new Map<string, TabStorage>()
-  /** Characters that went with their page: its last request did not arrive, and its storage did not have them. */
+  /** Characters that went with their page: nobody stored them, and its tab is closed or its storage did not have them. */
   readonly forgiven = new Set<string>()
   /** Characters whose page went the same way while its last request did arrive: nobody hears that a row was gone. */
   private readonly unheard = new Set<string>()
   /** Items on a list that a person is done with, or that went with their page. */
   private readonly dismissed = new Map<number, KeptEntry>()
+  /** Work that only the last requests of its page had: its storage had no room. */
+  private readonly entrusted: { work: readonly KeptEntry[]; last: readonly Travelling[] }[] = []
   /** Where and when a value was chosen, and what the person saw there. */
   readonly chosen = new Map<unknown, { on: Page; at: number; seen: unknown[] }>()
   /** Whether some timer ran late, or a clock was set. */
   isSlow = false
+  /** Whether two tabs hold the same unsent work. */
+  isDuplicated = false
   private next = 0x4e00
+
+  private constructor(rooms: number) {
+    this.world = new World(start, rooms)
+  }
+
+  /** Everyone has a page, and with live servers a connection to one of them. */
+  static async start(users: string[], rooms: number): Promise<Run> {
+    const run = new Run(rooms)
+    for (const [at, user] of users.entries()) {
+      const page = await run.world.page(user, TEXTS)
+      if (rooms > 0) run.world.connect(page, at % rooms)
+    }
+    return run
+  }
 
   get alive(): Page[] {
     return this.world.pages.filter((page) => page.isAlive)
@@ -85,11 +108,25 @@ export class Run {
     return this.listed.some(({ reason }) => reason === 'update-refused')
   }
 
+  private get mayDouble(): boolean {
+    const { hasLostWork, hasStoredLate } = this.world
+    return this.hasGivenUp || hasStoredLate || (this.isDuplicated && hasLostWork)
+  }
+
   type(page: Page, address: string, at: number): void {
     if (!page.editors.has(address)) return
     const character = String.fromCodePoint(this.next++)
     this.typed.set(character, { address, on: page, at: this.world.clock.time })
     page.type(address, at, character)
+  }
+
+  /** The first character that was there from the start goes. */
+  erase(page: Page): void {
+    const text = page.editors.get(TEXT)?.value ?? ''
+    const at = text.search(/[a-z ]/)
+    if (at < 0) return
+    this.erased.set(text[at] as string, page.storage)
+    page.type(TEXT, at, '', 1)
   }
 
   choose(page: Page, address: string): void {
@@ -145,34 +182,75 @@ export class Run {
   /** The page goes away. What it sent last arrives before the next one opens, after it, much later, or never. */
   async reload(page: Page, arrival: Arrival): Promise<Page> {
     const { world } = this
-    const last = this.leave(page, arrival !== 'never')
-    if (arrival === 'before') for (const travelling of last) world.arrive(travelling)
-    if (arrival === 'late') world.late.push(...last)
+    const room = page.connection?.room
+    const last = this.leave(page)
+    const arrive = async (): Promise<void> => {
+      await world.cut(page, true)
+      for (const travelling of last) world.arrive(travelling)
+    }
+    if (arrival === 'before') await arrive()
+    if (arrival === 'never') await world.cut(page)
+    if (arrival === 'late') {
+      await world.leaveBehind(page)
+      world.late.push(...last)
+    }
     const next = world.visit(page.user, TEXTS, page.storage)
+    if (room !== undefined && arrival !== 'never') world.connect(next, world.rooms.indexOf(room))
     await world.clock.advance(0)
     const open = world.of(next)
     if (open !== undefined) await world.deliver(open)
-    if (arrival === 'after') for (const travelling of last) world.arrive(travelling)
+    if (arrival === 'after') await arrive()
     return next
   }
 
   /** What the page sent last. The work goes with the page when neither that nor the storage has it. */
-  leave(page: Page, willArrive: boolean): Travelling[] {
+  leave(page: Page): Travelling[] {
     const work = page.client.unsentWork()
     const last = page.end()
     if (page.client.status.kept) return last
+    this.takeAlong(page)
+    this.entrusted.push({ work, last })
+    return last
+  }
+
+  /** The list of a page goes with it. */
+  private takeAlong(page: Page): void {
     for (const { id, entry } of page.list) this.dismissed.set(id, entry)
-    const gone = willArrive && last.length > 0 ? this.unheard : this.forgiven
+  }
+
+  private forgiveWork(work: readonly KeptEntry[], gone = this.forgiven): void {
     for (const entry of work) {
       for (const character of textOf(entry)) if (!baseOf(entry).includes(character)) gone.add(character)
     }
-    return last
+  }
+
+  /** A tab is closed for good. What it sent last arrives, or not. */
+  async close(page: Page, arrives: boolean): Promise<void> {
+    const work = page.client.unsentWork()
+    const last = page.end()
+    this.takeAlong(page)
+    await this.world.cut(page, arrives)
+    if (arrives) for (const travelling of last) this.world.arrive(travelling)
+    const isStored = areStored(last)
+    // Nobody hears it when the row of a text turns out to be gone.
+    this.forgiveWork(work.filter(({ address }) => !isStored || !hasRow(this.world.server.doc, address)))
+    for (const [character, tab] of this.erased) if (tab === page.storage) this.erased.delete(character)
+  }
+
+  /** What a server could not store comes again from the tab that sent it, also after a reload. Unless that tab is gone. */
+  forgive(parts: readonly Part[]): void {
+    for (const { tab, message } of parts) {
+      const { storage } = (tab as Connection).page
+      if (this.alive.some((page) => page.storage === storage)) continue
+      for (const character of charactersIn(message.update)) this.forgiven.add(character)
+    }
   }
 
   /** The browser ends a page. What was not in the storage yet goes with it, unless a request brings it. */
   async kill(page: Page, arrives: boolean): Promise<void> {
     const { world } = this
     const { storage } = page
+    const room = page.connection?.room
     const there = charactersKept(storage)
     const { unplaced } = readKept(storage.text, Infinity)
     for (const [character, { on }] of this.typed) {
@@ -183,8 +261,10 @@ export class Run {
       if (!unplaced.some((item) => item.id === id)) this.dismissed.set(id, entry)
     }
     const sent = page.kill()
+    await world.cut(page, arrives)
     if (arrives) for (const travelling of sent) world.arrive(travelling)
-    world.visit(page.user, TEXTS, storage)
+    const next = world.visit(page.user, TEXTS, storage)
+    if (room !== undefined) world.connect(next, world.rooms.indexOf(room))
     await world.clock.advance(0)
   }
 
@@ -192,6 +272,9 @@ export class Run {
   async finish(): Promise<void> {
     const { world } = this
     while (world.late.length > 0) world.arriveLate(0)
+    for (const { work, last } of this.entrusted) this.forgiveWork(work, areStored(last) ? this.unheard : this.forgiven)
+    while (world.ghosts.length > 0) world.haunt(0)
+    for (const room of world.rooms) this.forgive(await world.flush(room))
     for (const page of this.alive) {
       page.isHidden = false
       page.storage.room = Infinity
@@ -205,6 +288,8 @@ export class Run {
       while (world.server.relayed.length > 0) await world.relay()
       for (const page of this.alive) page.client.retry()
       await world.quiet()
+      // Long enough to see that what a colleague did is not going to be stored.
+      if (world.rooms.length > 0) await world.pass(15)
     }
   }
 
@@ -247,7 +332,8 @@ export class Run {
   private isHandled(character: string): boolean {
     const { seen, dropped } = this.world.server
     const isGone = [seen, dropped, this.removed, this.forgiven].some((characters) => characters.has(character))
-    return isGone || [...this.dismissed.values()].some((entry) => textOf(entry).includes(character))
+    const gone = [...this.dismissed.values(), ...this.entrusted.flatMap(({ work }) => work)]
+    return isGone || gone.some((entry) => textOf(entry).includes(character))
   }
 
   /** Everyone holds what is stored, and nothing waits for anything. */
@@ -270,23 +356,34 @@ export class Run {
    * or that was refused twice, is in the list of whoever typed it. Unless it
    * was stored before the row went, or the remover had it in sight. After the
    * second refusal what is typed next goes with updates nobody has, so the
-   * texts are put together by their words.
+   * texts are put together by their words. It can stand there twice too when
+   * two tabs hold it and what it builds on got lost, because each writes it
+   * anew, and when a server stored it after its page had done so.
    */
-  expectNothingLost(mayDouble = this.hasGivenUp): void {
+  expectNothingLost(mayDouble = this.mayDouble): void {
     this.expectListsKept()
     this.expectRowsListed()
     this.expectListTrue()
-    const listed = [...this.alive.flatMap(({ list }) => list.map(({ entry }) => entry)), ...this.dismissed.values()]
-      .map(textOf)
-      .join('')
-    for (const [character, { address, at }] of this.typed) {
+    const dismissed = [...this.dismissed.values()].map(textOf).join('')
+    // A list that someone else has says nothing to whoever typed it.
+    const isListed = (character: string, { storage }: Page): boolean =>
+      this.alive.some(
+        (page) => page.storage === storage && page.list.some(({ entry }) => textOf(entry).includes(character)),
+      )
+    for (const [character, { address, on, at }] of this.typed) {
       const times = this.world.server.text(address).split(character).length - 1
+      const { seen, dropped, goneRows } = this.world.server
+      // Whoever removes a row takes along what is stored in it only when that is stored too.
+      const wasStoredInRow = address === ROW_TEXT && seen.has(character)
+      const isRowGone = goneRows.has('2.1[1]')
       const isElsewhere =
-        listed.includes(character) ||
-        this.removed.has(character) ||
+        dismissed.includes(character) ||
+        isListed(character, on) ||
+        this.cleared.has(character) ||
+        (this.removed.has(character) && (isRowGone || !wasStoredInRow)) ||
         this.forgiven.has(character) ||
-        (this.unheard.has(character) && this.world.server.dropped.has(character)) ||
-        (address === ROW_TEXT && this.world.server.seen.has(character))
+        (this.unheard.has(character) && dropped.has(character)) ||
+        (wasStoredInRow && isRowGone)
       if (times === 0) expect(isElsewhere, `${character} is gone`).toBe(true)
       if (!this.doubled.has(character)) continue
       const isMarked = this.world.pages.some(({ checkedAt }) => (checkedAt.get(address) ?? 0) >= at)
@@ -309,6 +406,8 @@ export class Run {
         for (const character of textOf(entry)) {
           const typed = this.typed.get(character)
           if (typed === undefined || baseOf(entry).includes(character) || !stored.includes(character)) continue
+          // A removed row is listed as the person saw it, with what a colleague had typed in it.
+          if (isOfRow && typed.on.storage !== page.storage) continue
           const isMarked = this.world.pages.some(({ storage, checkedAt }) => {
             const isOwn = storage === page.storage && !this.twice.has(character)
             return (checkedAt.get(entry.address) ?? 0) >= (isOwn ? entry.since : typed.at)
@@ -374,7 +473,9 @@ export class Run {
       const replaced = values.slice(0, at).findLast((other) => other.address === address)
       if (replaced !== undefined && replaced.by === by && replaced.from === to) continue
       const what = `${String(to)} over ${String(from)}`
-      expect(replaced === undefined || sender.heard.has(replaced), what).toBe(false)
+      const hasHeard = (value: StoredValue): boolean =>
+        sender.heard.has(value) || sender.parts?.some((part) => part.values.includes(value)) === true
+      expect(replaced === undefined || hasHeard(replaced), what).toBe(false)
       expect(sender.sentAt - sender.lookedAt, what).toBeLessThanOrEqual(STALE_MS)
     }
   }
@@ -385,6 +486,9 @@ const textOf = (entry: KeptEntry): string =>
 
 const baseOf = (entry: KeptEntry): string =>
   entry.kind === 'answer' && entry.base?.kind === 'text' ? entry.base.value : ''
+
+const areStored = (last: readonly Travelling[]): boolean =>
+  last.length > 0 && last.every(({ answer }) => answer?.status === 'ok')
 
 const charactersIn = (update: Uint8Array): string[] =>
   Y.decodeUpdate(update).structs.flatMap((struct) =>
@@ -405,11 +509,7 @@ type Act = (run: Run, page: Page, a: number, b: number) => void | Promise<void>
 const acts = {
   type: (run, page, a, b) => run.type(page, b % 4 === 0 ? ROW_TEXT : TEXT, a),
   erase: (run, page, a) => {
-    const text = page.editors.get(TEXT)?.value ?? ''
-    const at = text.search(/[a-z ]/)
-    if (at < 0 || a % 2 !== 0) return
-    run.erased.set(text[at] as string, page.storage)
-    page.type(TEXT, at, '', 1)
+    if (a % 2 === 0) run.erase(page)
   },
   choose: (run, page, _a, b) => run.choose(page, VALUES[b % 2] as string),
   complete: (_run, page) => {
@@ -417,6 +517,9 @@ const acts = {
   },
   removeRow: (run, page) => {
     if (!page.isOpen) return
+    // Without the row this clears the whole answer, also what came in from others since.
+    if (!hasRow(page.client.doc, ROW_TEXT))
+      for (const [character, { address }] of run.typed) if (address === ROW_TEXT) run.cleared.add(character)
     // The document can hold a text of the row that no editor shows any more.
     for (const character of rawText(page.client.doc, ROW_TEXT)) {
       run.removed.add(character)
@@ -459,7 +562,8 @@ const acts = {
   garble: async (run, page, a, b) => {
     const update = pick([...DAMAGED.map(([, damaged]) => damaged), MISFIT], a) as Uint8Array
     const { lineage, seq } = run.world.server
-    if (b % 2 === 0) page.client.receive({ lineage, seq: seq + (b % 3), update })
+    if (b % 4 === 0) page.client.receive({ lineage, seq: seq + (b % 3), update })
+    if (b % 4 === 2 && page.connection !== null) page.hearRoad({ type: 'update', lineage, update })
     const travelling = run.world.of(page)
     if (b % 2 === 0 || travelling === undefined) return
     run.world.arrive(travelling)
@@ -502,18 +606,23 @@ const acts = {
   block: (_run, page) => void (page.storage.isBlocked = true),
   duplicate: async (run, page, a) => {
     run.type(page, TEXT, a)
-    if (run.alive.length < 5) run.world.visit(page.user, TEXTS, new TabStorage(page.storage.text))
+    if (run.alive.length >= 5) return
+    run.world.visit(page.user, TEXTS, new TabStorage(page.storage.text))
+    run.isDuplicated ||= page.storage.text !== null
   },
   back: async (run, page, a, b) => {
     run.type(page, TEXT, a)
+    const hadRoad = page.connection !== null
     const between = await run.reload(page, pick(ARRIVALS, b) as Arrival)
     if (a % 2 === 0) run.type(between, TEXT, a)
     await run.world.clock.advance(800)
     const travelling = run.world.of(between)
     if (travelling !== undefined && a % 3 !== 0) await run.world.deliver(travelling)
-    for (const last of run.leave(between, b % 2 === 0)) if (b % 2 === 0) run.world.arrive(last)
+    for (const last of run.leave(between)) if (b % 2 === 0) run.world.arrive(last)
+    await run.world.cut(between, b % 2 === 0)
     page.isAlive = true
     page.client.open()
+    if (hadRoad) page.hearRoad({ type: 'closed' })
     run.type(page, TEXT, b)
   },
   expire: (_run, page) => {
@@ -524,6 +633,130 @@ const acts = {
     page.hasSession = true
     if (a % 2 === 0) page.client.open()
     else await run.reload(page, 'never')
+  },
+  /** Two people in one place: the second one types right behind what the first one just did. */
+  together: async (run, page, a, b) => {
+    const other = pick(run.alive, a + 1) as Page
+    run.type(page, TEXT, a)
+    const character = [...run.typed.keys()].at(-1) as string
+    await run.world.clock.advance(100)
+    while (page.connection?.carry());
+    while (other.connection?.deliver());
+    await settled()
+    run.type(other, TEXT, (other.editors.get(TEXT)?.value ?? '').indexOf(character) + 1)
+    await run.world.clock.advance(b % 3 === 0 ? 0 : 100)
+    if (b % 2 === 0) while (other.connection?.carry());
+  },
+  /** The answer to a pull says that work is stored before the road does. */
+  overtake: async (run, page, a, b) => {
+    run.type(page, TEXT, a)
+    await run.world.clock.advance(0)
+    run.type(page, TEXT, a + 1)
+    run.erase(page)
+    if (b % 3 > 0) page.client.keep()
+    await run.world.clock.advance(100)
+    run.type(page, TEXT, b)
+    await run.world.clock.advance(100)
+    const { connection } = page
+    while (connection?.carry());
+    if (connection !== null) run.forgive(await run.world.flush(connection.room))
+    page.client.pull()
+    await run.world.clock.advance(0)
+    const travelling = run.world.of(page)
+    if (travelling !== undefined) await run.world.deliver(travelling)
+  },
+  /** Someone removes a row while two others type in it. The server stores what the first of them typed, and refuses the removal. */
+  refuseRemoval: async (run, page, a, b) => {
+    const { alive, world } = run
+    const [remover, third] = alive.filter((one) => one !== page)
+    const room = page.connection?.room
+    if (remover === undefined || third === undefined || room === undefined) return
+    // Nobody can remove a row that their page does not show.
+    if (!remover.isOpen || !hasRow(remover.client.doc, ROW_TEXT)) return
+    acts.removeRow(run, remover)
+    run.type(page, ROW_TEXT, a)
+    await world.clock.advance(100)
+    while (page.connection?.carry());
+    run.forgive(await world.flush(room))
+    while (third.connection?.deliver());
+    await settled()
+    run.type(third, ROW_TEXT, b)
+    while (remover.connection?.carry());
+    for (const part of room.queue) if (part.tab === remover.connection) part.problem = 'update-refused'
+    while (third.connection?.deliver());
+    await settled()
+  },
+  /** A colleague hears that the row is gone before the one who types in it does, and hands on what that clears. */
+  clearAfter: async (run, page, a, b) => {
+    const { world } = run
+    const others = run.alive.filter((one) => one !== page && one.connection?.room === page.connection?.room)
+    const other = pick(others, a)
+    if (other === undefined) return
+    const hear = async (one: Page): Promise<void> => {
+      while (one.connection?.deliver());
+      await world.clock.advance(0)
+      const travelling = world.of(one)
+      if (travelling !== undefined) await world.deliver(travelling)
+    }
+    for (const one of [page, other]) await hear(one)
+    run.type(page, ROW_TEXT, a)
+    await world.clock.advance(100)
+    while (page.connection?.carry());
+    await hear(other)
+    world.server.write((doc) => removeInstance(doc, '2.1', 1))
+    other.client.pull()
+    await hear(other)
+    await world.clock.advance(100)
+    while (other.connection?.carry());
+    while (page.connection?.deliver());
+    await settled()
+    if (b % 2 === 0) run.type(page, ROW_TEXT, b)
+  },
+  carry: (_run, page) => void page.connection?.carry(),
+  hear: async (_run, page) => {
+    page.connection?.deliver()
+    await settled()
+  },
+  flush: async (run, _page, a) => run.forgive(await run.world.flush(pick(run.world.rooms, a) as RoomModel)),
+  connect: (run, page, a) => {
+    if (page.connection === null) run.world.connect(page, a % run.world.rooms.length)
+  },
+  cut: (run, page, a) => run.world.cut(page, a % 2 === 0),
+  /** The page has another connection, or none, while the server still reads the previous one. */
+  leaveBehind: async (run, page, a, b) => {
+    const { connection } = page
+    if (connection === null) return
+    const again = (): void => run.world.connect(page, run.world.rooms.indexOf(connection.room))
+    if (a % 3 === 0) {
+      // Nobody told the page that the previous one closed.
+      run.world.ghosts.push(connection)
+      again()
+    } else {
+      await run.world.leaveBehind(page)
+      if (b % 2 === 0) again()
+    }
+  },
+  haunt: (run, _page, a) => run.world.haunt(a),
+  /** A server stops, sometimes after it stored a part of what waited. */
+  crash: async (run, _page, a, b) => {
+    run.forgive(await run.world.crash(pick(run.world.rooms, a) as RoomModel, b % 4))
+  },
+  /** One of the messages that wait is not going to be stored. */
+  reject: (run, _page, a, b) => {
+    const part = pick((pick(run.world.rooms, a) as RoomModel).queue, b)
+    if (part !== undefined) part.problem = 'update-refused'
+  },
+  /** Someone sends an update that says it comes from this tab. */
+  impostor: (run, page, a, b) => {
+    if (!page.isOpen || page.connection === null) return
+    const doc = b % 2 === 0 ? run.world.server.doc : new Y.Doc()
+    doc.clientID = page.client.doc.clientID
+    doc.getText(`t:${TEXT}`).insert(0, 'abcdefgh'.slice(a % 8))
+    page.hearRoad({ type: 'update', lineage: run.world.server.lineage, update: Y.encodeStateAsUpdate(doc) })
+  },
+  close: async (run, page, a, b) => {
+    run.type(page, TEXT, a)
+    if (run.alive.length > 1) await run.close(page, b % 2 === 0)
   },
   rebuild: async (run, page, a, b) => {
     run.type(page, TEXT, a)
@@ -536,13 +769,13 @@ const acts = {
   },
 } satisfies Record<string, Act>
 
+type Step = [act: keyof typeof acts, who: number, a: number, b: number]
 export type Weights = Partial<Record<keyof typeof acts, number>>
 
 const usual: Weights = { type: 9, erase: 2, choose: 2, complete: 1, wait: 6, arrive: 2, deliver: 7, relay: 3, pull: 1 }
 
-export async function play(users: string[], steps: [keyof typeof acts, number, number, number][]): Promise<Run> {
-  const run = new Run()
-  for (const user of users) await run.world.page(user, TEXTS)
+export async function play(users: string[], steps: Step[], rooms = 0): Promise<Run> {
+  const run = await Run.start(users, rooms)
   for (const [act, who, a, b] of steps) {
     await acts[act](run, pick(run.alive, who) as Page, a, b)
     run.expectInStep()
@@ -554,7 +787,81 @@ export async function play(users: string[], steps: [keyof typeof acts, number, n
   return run
 }
 
-export const stepsWith = (more: Weights): fc.Arbitrary<[keyof typeof acts, number, number, number][]> => {
+/** Who types where, and which of the others hear of it before they type themselves. */
+export type Turn = [who: number, at: number, heardBy: number]
+
+/**
+ * People type through each other, and a server stops after it stored a part of
+ * that. Everyone is still there, so nobody waits for what never comes.
+ */
+export async function playStop(users: string[], turns: Turn[], stored: number, seconds: number): Promise<Run> {
+  const run = await Run.start(users, 1)
+  const { world, alive } = run
+  // Past the looks that a page takes after an open.
+  await world.pass(12)
+  for (const [who, at, heardBy] of turns) {
+    const page = pick(alive, who) as Page
+    run.type(page, TEXT, at)
+    await world.clock.advance(100)
+    while (page.connection?.carry());
+    for (const [number, other] of alive.entries()) {
+      if ((heardBy >> number) % 2 === 1) while (other.connection?.deliver());
+    }
+    await settled()
+  }
+  await world.crash(world.rooms[0] as RoomModel, stored)
+  await world.pass(seconds)
+  return run
+}
+
+/** What one person does: type at some place, or reload the page, or choose something. */
+export type Beat = [who: number, at: number, what: number]
+
+/**
+ * People type through each other without a pause, reload and choose, while
+ * nothing can be stored for the first `failing` milliseconds. Gives back how long the
+ * slowest character took to get stored, from the moment that storing worked.
+ */
+export async function playFailing(users: string[], beats: Beat[], failing: number): Promise<number> {
+  const run = await Run.start(users, 1)
+  const { world } = run
+  const room = world.rooms[0] as RoomModel
+  await world.pass(12)
+  const from = world.clock.time + failing
+  const waiting = new Map<string, number>()
+  let slowest = 0
+  for (const [beat, [who, at, what]] of beats.entries()) {
+    const page = pick(run.alive, who) as Page
+    if (what === 0) await run.reload(page, 'never')
+    else if (what === 1) run.choose(page, VALUES[at % 2] as string)
+    else run.type(page, TEXT, at)
+    await world.clock.advance(125)
+    const isFailing = world.clock.time < from
+    for (const one of run.alive) {
+      if (one.connection === null) world.connect(one)
+      while (one.connection?.carry());
+    }
+    if (isFailing) await world.failToStore(room)
+    else if (beat % 8 === 0) room.flush()
+    for (const one of run.alive) while (one.connection?.deliver());
+    await settled()
+    for (const travelling of beat % 4 === 0 ? [...world.requests] : []) {
+      if (isFailing && travelling.request?.update !== undefined) await world.lose(travelling)
+      else await world.deliver(travelling)
+    }
+    while (world.server.relayed.length > 0) await world.relay()
+    for (const [character, typed] of run.typed) {
+      if (world.server.seen.has(character)) waiting.delete(character)
+      else waiting.set(character, Math.max(typed.at, from))
+    }
+    for (const since of waiting.values()) slowest = Math.max(slowest, world.clock.time - since)
+  }
+  await run.finish()
+  run.expectNothingLost(true)
+  return slowest
+}
+
+export const stepsWith = (more: Weights): fc.Arbitrary<Step[]> => {
   const kinds = Object.entries({ ...usual, ...more }).map(([act, weight]) => ({
     weight,
     arbitrary: fc.constant(act as keyof typeof acts),

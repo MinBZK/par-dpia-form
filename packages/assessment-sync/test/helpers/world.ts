@@ -7,10 +7,20 @@ import { applyChanges } from '../../src/diff.js'
 import { hasRow, heldAt } from '../../src/entries.js'
 import type { Held } from '../../src/entries.js'
 import { heldAddresses, rawText } from '../../src/layout.js'
-import type { ExchangeAnswer, ExchangeRequest, OpenedDocument, Reply } from '../../src/protocol.js'
+import type {
+  ExchangeAnswer,
+  ExchangeRequest,
+  OpenedDocument,
+  Reply,
+  Road,
+  RoadEvent,
+  RoadMessage,
+} from '../../src/protocol.js'
 import type { Unplaced } from '../../src/putBack.js'
 import type { AssessmentState, DocChanges } from '../../src/types.js'
 import { viewOf } from '../../src/view.js'
+import { GIVE_UP_MS, RoomModel } from './roomModel.js'
+import type { Part, Tab } from './roomModel.js'
 import { ServerModel } from './serverModel.js'
 import type { Sender, StoredValue } from './serverModel.js'
 import { TabStorage } from './tabStorage.js'
@@ -32,18 +42,70 @@ export interface Travelling {
   reject(error: Error): void
 }
 
+/** A page that starts over waits this long after its last message. Nothing of it should get stored after that. */
+const SETTLED_MS = 5_000
+
+/** An update of more bytes does not fit in a message. */
+const MAX_MESSAGE_BYTES = 500
+
+/** A live connection of a page. What travels on it keeps its order, in both directions. */
+export class Connection implements Tab {
+  private readonly world: World
+  readonly page: Page
+  readonly room: RoomModel
+  up: { message: RoadMessage; sender: Sender }[] = []
+  down: { event: RoadEvent; part?: Part }[] = [{ event: { type: 'opened' } }]
+
+  constructor(world: World, page: Page, room: RoomModel) {
+    this.world = world
+    this.page = page
+    this.room = room
+    room.tabs.add(this)
+  }
+
+  tell(event: RoadEvent, part?: Part): void {
+    this.down.push({ event, part })
+  }
+
+  /** The next message reaches the server, however long it was on its way. */
+  carry(): boolean {
+    const next = this.up.shift()
+    if (next === undefined) return false
+    this.room.write(this, next.message, next.sender, this.world.clock.time)
+    return true
+  }
+
+  /** The page hears the next event. */
+  deliver(): boolean {
+    const next = this.down.shift()
+    if (next === undefined) return false
+    if (next.part !== undefined) this.page.parts = [...this.page.parts, next.part]
+    this.page.hearRoad(next.event)
+    return true
+  }
+}
+
 /** A server, a clock and the network between the server and any number of pages. */
 export class World {
   readonly clock = new VirtualClock()
   readonly server: ServerModel
   readonly pages: Page[] = []
+  /** Live servers next to the one stored document. Without any there are only requests. */
+  readonly rooms: RoomModel[]
+  /** Connections their page no longer has, while the server still reads what is on them. */
+  ghosts: Connection[] = []
+  /** Whether a live server stopped with work it had handed on and not stored. */
+  hasLostWork = false
+  /** Whether a live server stored something when its page could have written it anew already. */
+  hasStoredLate = false
   requests: Travelling[] = []
   /** Requests that are still on their way after their page gave up on them. */
   late: Travelling[] = []
   private ids = 100_000
 
-  constructor(state: AssessmentState) {
+  constructor(state: AssessmentState, rooms = 0) {
     this.server = new ServerModel(state)
+    this.rooms = Array.from({ length: rooms }, () => new RoomModel(this.server))
   }
 
   nextId(): number {
@@ -112,19 +174,123 @@ export class World {
     const [relayed] = this.server.relayed.splice(at, 1)
     if (relayed === undefined) return
     for (const page of this.pages) {
-      if (!page.isAlive || page === relayed.from) continue
+      if (!page.isAlive || relayed.except.has(page)) continue
+      if (relayed.change === null) {
+        page.client.pull()
+        continue
+      }
       page.heard = new Set([...page.heard, ...relayed.values])
       page.client.receive(relayed.change)
     }
     await settled()
   }
 
+  connect(page: Page, room = 0): void {
+    page.connection = new Connection(this, page, this.rooms[room] as RoomModel)
+  }
+
+  /** The connection breaks. What was on its way to the page is gone, and the rest arrives or not. */
+  async cut(page: Page, arrives = false): Promise<void> {
+    const { connection } = page
+    if (connection === null) return
+    if (arrives) while (connection.carry());
+    connection.room.tabs.delete(connection)
+    page.connection = null
+    if (page.isAlive) page.hearRoad({ type: 'closed' })
+    await settled()
+  }
+
+  /** The page no longer has its connection, and the server does not know that yet. */
+  async leaveBehind(page: Page): Promise<void> {
+    if (page.connection === null) return
+    this.ghosts.push(page.connection)
+    page.connection = null
+    if (page.isAlive) page.hearRoad({ type: 'closed' })
+    await settled()
+  }
+
+  /** The server reads the next message of a connection that its page no longer has, or sees that it is gone. */
+  haunt(at: number): void {
+    const ghost = this.ghosts[at % Math.max(1, this.ghosts.length)]
+    if (ghost === undefined || ghost.carry()) return
+    ghost.room.tabs.delete(ghost)
+    this.ghosts = this.ghosts.filter((other) => other !== ghost)
+  }
+
+  /** Whether something waited so long that the server may not store it any more. */
+  private isStuck(room: RoomModel): boolean {
+    return room.queue.some(({ receivedAt }) => this.clock.time - receivedAt > GIVE_UP_MS)
+  }
+
+  /** A live server stores its queue, or gives up on it. Gives back what did not get stored. */
+  async flush(room: RoomModel): Promise<Part[]> {
+    return this.isStuck(room) ? this.crash(room) : this.store(room)
+  }
+
+  private store(room: RoomModel, count = Infinity): Part[] {
+    this.hasStoredLate ||= room.queue
+      .slice(0, count)
+      .some(({ sender }) => this.clock.time - sender.sentAt >= SETTLED_MS)
+    return room.flush(count)
+  }
+
+  /** Nothing can be stored for a while. What waits too long is given up: its sender is cut off, the others hear of it. */
+  async failToStore(room: RoomModel): Promise<void> {
+    const isOver = ({ receivedAt }: Part): boolean => this.clock.time - receivedAt > GIVE_UP_MS
+    const lost = room.queue.filter(isOver)
+    if (lost.length === 0) return
+    room.queue = room.queue.filter((part) => !isOver(part))
+    const senders = new Set(lost.map(({ tab }) => tab))
+    for (const tab of room.tabs) if (!senders.has(tab)) tab.tell({ type: 'again' })
+    for (const tab of senders) {
+      const { page } = tab as Connection
+      room.tabs.delete(tab)
+      if (page.connection === tab) await this.cut(page)
+    }
+  }
+
+  /** A live server stops after it stored a part of its queue. Gives back what it had not stored. */
+  async crash(room: RoomModel, stored = 0): Promise<Part[]> {
+    // Nobody hears of what it stored just before.
+    room.tabs.clear()
+    const lost = [...this.store(room, this.isStuck(room) ? 0 : stored), ...room.queue.splice(0)]
+    this.hasLostWork ||= lost.length > 0
+    this.ghosts = this.ghosts.filter((ghost) => ghost.room !== room)
+    for (const page of this.pages) if (page.connection?.room === room) await this.cut(page)
+    return lost
+  }
+
+  /** Everything on the roads arrives, is stored and is answered. */
+  private async moveRoads(): Promise<boolean> {
+    let hasMoved = false
+    for (const [at, page] of this.pages.entries()) {
+      if (this.rooms.length > 0 && page.isAlive && page.connection === null) this.connect(page, at % this.rooms.length)
+    }
+    const connections = this.pages.flatMap(({ connection }) => connection ?? [])
+    for (const connection of connections) while (connection.carry()) hasMoved = true
+    for (const room of this.rooms) await this.flush(room)
+    for (const connection of connections) while (connection.deliver()) hasMoved = true
+    await settled()
+    return hasMoved
+  }
+
+  /** Let time pass while everything arrives at once. */
+  async pass(seconds: number): Promise<void> {
+    for (let second = 0; second < seconds; second++) {
+      await this.clock.advance(1_000)
+      await this.moveRoads()
+      for (const travelling of [...this.requests]) await this.deliver(travelling)
+    }
+  }
+
   /** Let everything happen that is on its way or waits for a moment. */
   async quiet(): Promise<void> {
     for (let round = 0; round < 200; round++) {
       await this.clock.advance(1_000)
+      const hasMoved = await this.moveRoads()
       const [next] = this.requests
       if (next !== undefined) await this.deliver(next)
+      else if (hasMoved) continue
       else if (this.pages.every((page) => !page.isAlive || page.client.status.saved || page.isStopped)) return
     }
     throw new Error('the pages do not come to rest')
@@ -147,7 +313,11 @@ export class Page implements ClientHost {
   /** The browser runs the timers of this page once a minute. */
   isHidden = false
   heard: ReadonlySet<StoredValue> = new Set()
+  /** What was handed on to this page over the road. */
+  parts: readonly Part[] = []
   lookedAt = 0
+  connection: Connection | null = null
+  hearRoad: (event: RoadEvent) => void = () => {}
   statuses: ClientStatus[] = []
   replacements = 0
   replacedAt = 0
@@ -165,13 +335,24 @@ export class Page implements ClientHost {
     this.user = user
     this.texts = texts
     this.storage = storage
+    const sender = (): Sender => ({
+      sentAt: world.clock.time,
+      lookedAt: this.lookedAt,
+      heard: this.heard,
+      parts: this.parts,
+    })
     const travel = (request: ExchangeRequest | null, last?: { keepalive: boolean }): Promise<never> =>
       new Promise<Answer>((resolve, reject) => {
-        const sender = { sentAt: world.clock.time, lookedAt: this.lookedAt, heard: this.heard }
-        world.requests.push({ page: this, request, last, sender, answer: null, stored: [], resolve, reject })
+        const sent = { page: this, request, last, sender: sender() }
+        world.requests.push({ ...sent, answer: null, stored: [], resolve, reject })
       }) as Promise<never>
+    const road: Road = {
+      maxBytes: MAX_MESSAGE_BYTES,
+      send: (message) => void this.connection?.up.push({ message, sender: sender() }),
+      listen: (hear) => (this.hearRoad = hear),
+    }
     this.client = new DocumentClient({
-      transport: { open: () => travel(null), exchange: travel },
+      transport: { open: () => travel(null), exchange: travel, ...(world.rooms.length > 0 && { road }) },
       storage,
       clock: {
         now: () => world.clock.now(),

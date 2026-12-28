@@ -2,10 +2,23 @@ import * as Y from 'yjs'
 import { TextBinding } from './binding.js'
 import type { ShowChanges } from './binding.js'
 import { changesOf } from './changes.js'
+import {
+  changeBy,
+  clocksOf,
+  extend,
+  fits,
+  isKnownRemoval,
+  isWithin,
+  takenFrom,
+  textWith,
+  textWithout,
+  wasStored,
+} from './clocks.js'
+import type { Clocks } from './clocks.js'
 import { hasRow, heldAt, isInRow, rowContent, sameHeld, sameRow, writerOf } from './entries.js'
-import type { KeptEntry, Stretch } from './entries.js'
-import { readKept, writeKept } from './kept.js'
-import type { KeptWork } from './kept.js'
+import type { Held, KeptEntry, Stretch } from './entries.js'
+import { NOTHING, readKept, writeKept } from './kept.js'
+import type { KeptWork, Relay } from './kept.js'
 import { answerText, LAYOUT_VERSION, rootsOf } from './layout.js'
 import type {
   Clock,
@@ -13,6 +26,8 @@ import type {
   OpenedDocument,
   Refusal,
   Reply,
+  Road,
+  RoadEvent,
   StopReason,
   StoredChange,
   Transport,
@@ -23,21 +38,29 @@ import { howStored, takeTyped } from './takeTyped.js'
 import { isAnswer, touchesOf, touchKey } from './touches.js'
 import type { Touch } from './touches.js'
 import type { AnswerRead, DocChanges } from './types.js'
-import { Unsent } from './unsent.js'
+import { itemFrom, Unsent } from './unsent.js'
+import type { Item } from './unsent.js'
 import type { TextDelta } from './view.js'
 import { dropAnswer } from './write.js'
 
 /** The time between the starts of two writes, until the server names another. */
 const PACE_MS = 750
+/** The time between two messages on the road: what a person types in it goes along. */
+const ROAD_PACE_MS = 100
+/**
+ * Without an answer for this long the road does not work, and a request goes
+ * instead. A server has to give up sooner on what it could not store.
+ */
+const ROAD_WAIT_MS = 5_000
 /** The wait after the first, the second and every later request in a row that got no answer. */
 const RETRY_MS = [5_000, 15_000, 45_000]
 /** The longest wait the server can ask for. */
 const MAX_WAIT_MS = 300_000
 /** The wait before a next write after a second refusal in a row: that one can well be refused too. */
 const REFUSED_MS = 10_000
-/** The wait before the server is asked again for what it did not have. */
+/** The wait before the server is asked again for what it did not have: about the time it takes to store what it handed on. */
 const LOOK_MS = 2_000
-/** What the server does not have after this long, it is not going to have. */
+/** What the server does not have after this long, it is not going to have: the tab that made it is gone. */
 const GONE_MS = 10_000
 /** From this age on unsent work also lies in the storage. */
 const KEEP_AFTER_MS = 2_000
@@ -53,7 +76,6 @@ const REQUEST_OVERHEAD = 300
 
 // Origins of transactions the client makes itself.
 const SERVER = { by: 'the server' }
-const KEPT = { by: 'an earlier page' }
 const CLEAN_UP = { by: 'the client' }
 
 export interface ClientStatus {
@@ -117,6 +139,9 @@ export interface SetAside {
 }
 
 type Failed = { status: 'failed' }
+type Relayed = Extract<RoadEvent, { type: 'update' }>
+/** Something the client can do, and from when on. */
+type Step = { at: number; run: () => void | Promise<void> }
 
 /** A wait the server names, or another one when that is no number or not a sensible one. */
 const waitOf = (ms: number, otherwise: number): number => (ms >= 0 && ms <= MAX_WAIT_MS ? ms : otherwise)
@@ -131,6 +156,22 @@ function isReadable(update: Uint8Array): boolean {
   } catch {
     return false
   }
+}
+
+function copyWith(doc: Y.Doc, updates: readonly Uint8Array[]): Y.Doc {
+  const copy = new Y.Doc()
+  for (const update of [Y.encodeStateAsUpdate(doc), ...updates]) Y.applyUpdate(copy, update)
+  return copy
+}
+
+const isFilled = (entry: KeptEntry): boolean => entry.kind !== 'answer' || !sameHeld(entry.mine, null)
+
+const text = (value: string): Held => ({ kind: 'text', value })
+
+/** What a text answer holds without `updates`: `doc` has them, `before` does not. */
+function heldWithout(updates: readonly Uint8Array[], doc: Y.Doc, before: Y.Doc, address: string): Held {
+  const value = textWithout(updates, doc, before, address)
+  return value === '' ? heldAt(before, address) : text(value)
 }
 
 /**
@@ -148,8 +189,14 @@ export class DocumentClient {
   private readonly host: ClientHost
 
   private replica: Y.Doc | null = null
-  /** Holds what the server acknowledged or sent, and nothing else. */
+  /** Holds everything but the unsent work of this client. A colleague's part may not be stored yet. */
   private acked = new Y.Doc()
+  /** How far the stored document goes, as far as this client knows. */
+  private stored: Clocks = new Map()
+  /** What colleagues did and is not stored yet, as far as this client knows, and when it came in. Oldest first. */
+  private relays: Relay[] = []
+  /** Own answers in rows that are stored by now, while message `n` with them still has to say what was dropped. */
+  private overtaken: { n: number; entry: KeptEntry }[] = []
   private lineage = ''
   private seq = 0
   private unsent = new Unsent()
@@ -171,8 +218,10 @@ export class DocumentClient {
   /** Raised when the answer to a request on its way no longer counts. */
   private epoch = 0
   private isBusy = false
-  /** The number of items on their way. A change that comes in between can show that they are stored. */
-  private sending = 0
+  /** The request on its way is a write. What comes after it waits for the answer. */
+  private isWriting = false
+  /** The number of the last message or write. */
+  private number = 0
   private failures = 0
   private wantsPull = false
   private pace = PACE_MS
@@ -182,6 +231,27 @@ export class DocumentClient {
   private syncedAt = 0
   /** The last change that was handed on during an open. The answer to that open can be older. */
   private early: StoredChange | null = null
+  /** What colleagues did during an open. */
+  private earlyRelays: Relayed[] = []
+
+  private readonly road: Road | undefined
+  private isRoadOpen = false
+  private roadAt = 0
+  /** Since when the road owes an answer. */
+  private waitingSince = 0
+  /** When the last message left. */
+  private sentAt = 0
+  /** From then on nothing gets stored any more of what the road gave no answer about. */
+  private settledAt = 0
+  /** When something of a colleague may have passed by. */
+  private unsureSince: number | null = null
+  private loadedAt = 0
+  /** When the client last asked what is stored, and got an answer. */
+  private lookedAt = 0
+  /** When to start over, because something that was handed on is not going to be stored. */
+  private againAt: number | null = null
+  /** Whether the next replica can take over what colleagues did and is not stored. */
+  private trustsRelays = true
   private cancelNext = (): void => {}
 
   private unplaced: Unplaced[] = []
@@ -199,8 +269,6 @@ export class DocumentClient {
   private cancelKeep: (() => void) | null = null
 
   private isLoading = false
-  /** What an earlier page knew about the updates that are being applied. */
-  private restoring = new Map<string, Touch>()
   /** The touches of the transaction whose update comes next. */
   private noted = new Map<string, Touch>()
   private toldStatus = ''
@@ -210,11 +278,13 @@ export class DocumentClient {
 
   constructor({ transport, storage, clock, randomId, host }: ClientOptions) {
     this.transport = transport
+    this.road = transport.road
     this.storage = storage
     this.clock = clock
     this.randomId = randomId
     this.host = host
     this.inherit()
+    this.road?.listen((event) => this.hear(event))
   }
 
   /** The replica. Read it here each time: the client replaces it. */
@@ -234,7 +304,7 @@ export class DocumentClient {
 
   /** What a request next to the exchange, for a new row or a filled answer, has to name. */
   get position(): { lineage: string; layout: number; seq: number; vector: Uint8Array } {
-    return { lineage: this.lineage, layout: LAYOUT_VERSION, seq: this.seq, vector: Y.encodeStateVector(this.acked) }
+    return { lineage: this.lineage, layout: LAYOUT_VERSION, seq: this.seq, vector: Y.encodeStateVector(this.stored) }
   }
 
   /**
@@ -290,6 +360,7 @@ export class DocumentClient {
     this.inherit()
     this.isListNew ||= this.unplaced.length > 0
     this.phase = 'opening'
+    this.trustsRelays = true
     this.stopped = null
     this.failures = 0
     this.retryAt = 0
@@ -309,8 +380,8 @@ export class DocumentClient {
    */
   leave(): void {
     this.persist()
-    if (this.phase === 'open' && !this.isBlind(0) && !this.hasConflict()) {
-      const updates = this.unsent.updates()
+    if (this.phase === 'open' && !this.isBlind(0) && !this.hasConflict(0)) {
+      const updates = this.unsent.lastUpdates(this.stored)
       const { position } = this
       const size = updates.reduce(
         (total, update) => total + Math.ceil((update.length + position.vector.length) / 3) * 4 + REQUEST_OVERHEAD,
@@ -336,6 +407,7 @@ export class DocumentClient {
   retry(): void {
     this.retryAt = 0
     this.sendAt = 0
+    this.roadAt = 0
     this.pull()
   }
 
@@ -347,7 +419,7 @@ export class DocumentClient {
     if (lineage !== this.lineage) {
       this.fallBehind()
     } else if (seq > this.seq) {
-      if (isReadable(update) && this.take(update) && seq === this.seq + 1 && !hasGap(this.acked)) this.seq = seq
+      if (isReadable(update) && this.take(update, true) && seq === this.seq + 1 && !hasGap(this.acked)) this.seq = seq
       else this.fallBehind()
     }
     this.step()
@@ -407,11 +479,17 @@ export class DocumentClient {
     this.isDirty = true
   }
 
-  private entries(touches: Iterable<Touch>, doc: Y.Doc, acked: Y.Doc): KeptEntry[] {
+  private entries(touches: Iterable<Touch>): KeptEntry[] {
+    const { doc, acked } = this
+    const updates = this.unsent.items.map(({ update }) => update)
+    // A colleague who heard that a row is gone clears what is left in it, before this page heard of that.
+    const taken = takenFrom(updates, doc)
     return Array.from(touches, (touch) => {
       if (touch.kind !== 'text') return touch
       const { address, since } = touch
-      return { kind: 'answer', address, since, base: heldAt(acked, address), mine: heldAt(doc, address) }
+      const base = heldWithout(updates, doc, acked, address)
+      const whole = textWith(taken, doc, address)
+      return { kind: 'answer', address, since, base, mine: whole === '' ? heldAt(doc, address) : text(whole) }
     })
   }
 
@@ -420,30 +498,33 @@ export class DocumentClient {
   }
 
   /** Whether something waited so long without a word from the server that a pull has to come first. */
-  private isBlind(from = this.sending): boolean {
+  private isBlind(from = this.unsent.underWay): boolean {
     if (!this.isStale(this.syncedAt)) return false
     const touched = [...this.unsent.touched(from).values()]
     return touched.some(({ kind, since }) => kind !== 'text' && this.isStale(since))
   }
 
   /** Whether a value or a removed row waited so long that someone else could change the same thing, and did. */
-  private hasConflict(): boolean {
-    return [...this.unsent.touched().values()].some((touch) => {
-      if (!this.isStale(touch.since)) return false
-      if (touch.kind === 'answer') {
-        const theirs = heldAt(this.acked, touch.address)
-        const isAsBefore = touch.base !== undefined && sameHeld(theirs, touch.base)
-        return !isAsBefore && !sameHeld(theirs, touch.mine) && !this.isOwn(touch.address)
-      }
-      if (touch.kind !== 'row' || touch.mine) return false
-      const theirs = rowContent(this.acked, touch.address)
-      return theirs !== null && !sameRow(theirs, touch.base ?? null)
-    })
+  private hasConflict(from = this.unsent.underWay): boolean {
+    return [...this.unsent.touched(from).values()].some((touch) => this.isOvertaken(touch, this.acked))
+  }
+
+  /** The same of one change. `others` holds what everyone else did. */
+  private isOvertaken(change: Touch | KeptEntry, others: Y.Doc): boolean {
+    if (!this.isStale(change.since)) return false
+    if (change.kind === 'answer') {
+      const theirs = heldAt(others, change.address)
+      const isAsBefore = change.base !== undefined && sameHeld(theirs, change.base)
+      return !isAsBefore && !sameHeld(theirs, change.mine) && !this.isOwn(change.address, others)
+    }
+    if (change.kind !== 'row' || change.mine) return false
+    const theirs = rowContent(others, change.address)
+    return theirs !== null && !sameRow(theirs, change.base ?? null)
   }
 
   /** Whether this person stored an answer themselves, behind an answer that got lost. */
-  private isOwn(address: string): boolean {
-    const writer = writerOf(this.acked, address)
+  private isOwn(address: string, doc = this.acked): boolean {
+    const writer = writerOf(doc, address)
     return writer !== null && this.ownIds.has(writer)
   }
 
@@ -487,7 +568,7 @@ export class DocumentClient {
       const unsent = this.unsent.touched()
       for (const touch of touchesOf(transaction, changes, this.acked, this.now(), unsent.values())) {
         const key = touchKey(touch)
-        this.noted.set(key, (origin === KEPT && this.restoring.get(key)) || touch)
+        this.noted.set(key, touch)
         if (this.isLoading) continue
         // Whoever changes what is stored has seen it, also when an older change of theirs still waits.
         if (touch.kind === 'answer' && sameHeld(touch.base ?? null, heldAt(this.acked, touch.address))) {
@@ -507,38 +588,42 @@ export class DocumentClient {
 
   private readonly enqueue = (update: Uint8Array, origin: unknown, _doc: Y.Doc, transaction: Y.Transaction): void => {
     if (origin === SERVER) return
-    const { beforeState, afterState, deleteSet } = transaction
-    const [client, clock] = [...afterState].find(([id, clock]) => (beforeState.get(id) ?? 0) < clock) ?? [null, null]
-    // An update of an earlier page can hold a removal that is younger than a request that stored the rest of it.
-    const end = origin === KEPT && deleteSet.clients.size > 0 ? null : clock
+    const { beforeState, afterState } = transaction
+    const [client, end] = [...afterState].find(([id, clock]) => (beforeState.get(id) ?? 0) < clock) ?? [null, null]
     this.unsent.items.push({ update, client, end, since: this.now(), touches: this.noted })
     this.isDirty = true
     if (!this.isLoading) this.step()
   }
 
   /**
-   * Take a stored change into both replicas. `arrived` is how many items the
-   * server has with it. False when that went wrong: then a new replica comes.
+   * Take a change into both replicas. `n` is the number of the message or the
+   * write the server stored with it. False when that went wrong: then a new
+   * replica comes.
    */
-  private take(update: Uint8Array, arrived = 0, dropped: readonly string[] = []): boolean {
-    const { doc, acked } = this
+  private take(update: Uint8Array, isStored: boolean, n = 0, dropped: readonly string[] = []): boolean {
+    const { doc, acked, stored } = this
     const answers = [...this.unsent.touched().values()].filter(isAnswer)
-    const placed = this.entries(
-      answers.filter(({ address }) => address.includes('[')),
-      doc,
-      acked,
-    ).map((entry) => ({ entry, hadRow: hasRow(doc, entry.address) }))
+    const placed = this.entries(answers.filter(({ address }) => address.includes('['))).map((entry) => ({
+      entry,
+      hadRow: hasRow(doc, entry.address),
+    }))
 
     const { length: waiting } = this.unsent.items
-    const sent = this.unsent.items.splice(0, arrived)
-    for (const item of sent) Y.applyUpdate(acked, item.update)
+    const sent = this.unsent.arrive(n)
+    for (const item of sent) {
+      Y.applyUpdate(acked, item.update)
+      extend(stored, item.update)
+    }
     this.renewRows(sent.flatMap((item) => [...item.touches.values()]))
+    const { items } = this.unsent
     let isWhole = false
     try {
       Y.applyUpdate(acked, update)
-      const { length } = this.unsent.items
-      this.unsent.dropStored((client) => Y.getState(acked.store, client))
-      this.sending = Math.max(0, this.sending - (length - this.unsent.items.length))
+      if (isStored) {
+        extend(stored, update)
+        this.unsent.dropStored((client) => stored.get(client) ?? 0)
+        this.dropRelays(update)
+      }
       this.dropStoredLost()
       Y.applyUpdate(doc, update, SERVER)
       isWhole = true
@@ -550,20 +635,46 @@ export class DocumentClient {
       this.isDirty ||= this.written !== null
     }
 
-    const isLost = ({ address }: KeptEntry, hadRow: boolean): boolean =>
-      dropped.includes(address) || (isWhole && hadRow && !hasRow(doc, address))
-    const lost = placed.filter(({ entry, hadRow }) => isLost(entry, hadRow)).map(({ entry }) => entry)
-    this.leaveOut(this.takeOut(lost), 'gone')
+    const late = this.overtaken.filter((one) => one.n <= n && dropped.includes(one.entry.address))
+    // What was typed since then is not what was dropped.
+    const isDropped = (address: string): boolean =>
+      dropped.includes(address) && !late.some(({ entry }) => entry.address === address)
+    const isLost = ({ entry: { address }, hadRow }: (typeof placed)[number]): boolean =>
+      isDropped(address) || (isWhole && hadRow && !hasRow(doc, address))
+    const lost = placed.filter(isLost)
+    this.overtaken = this.overtaken.filter((one) => one.n > n)
+    const letGo = items.filter((item) => item.n !== undefined && !this.unsent.items.includes(item))
+    for (const { entry } of placed.filter((one) => !lost.includes(one))) {
+      const item = letGo.findLast(({ touches }) => touches.has(touchKey(entry)))
+      if (item !== undefined) this.overtaken.push({ n: item.n as number, entry })
+    }
+    this.leaveOut(late.map(({ entry }) => entry).filter(isFilled), 'gone')
+    this.leaveOut(
+      this.takeOut(
+        lost.map(({ entry }) => entry),
+        isStored,
+      ),
+      'gone',
+    )
     return isWhole
   }
 
-  /** Take what is left of answers without a row out of the document. Gives back the ones that held something. */
-  private takeOut(entries: readonly KeptEntry[]): KeptEntry[] {
+  /** What colleagues did waits no longer when it is stored, as `answer` of the server says. */
+  private dropRelays(answer: Uint8Array): void {
+    this.relays = this.relays.filter(({ update }) => !wasStored(update, this.stored, answer))
+  }
+
+  /**
+   * Stop sending answers without a row, and give back the ones that held
+   * something. What is left of them leaves the document once the removal is
+   * stored. Until then it can be refused, and others would lose what they typed.
+   */
+  private takeOut(entries: readonly KeptEntry[], isGone: boolean): KeptEntry[] {
     for (const { address } of entries) this.unsent.forget(touchKey({ kind: 'answer', address }))
     this.doc.transact(() => {
-      for (const { address } of entries) if (!hasRow(this.doc, address)) dropAnswer(this.doc, address)
+      for (const { address } of isGone ? entries : []) if (!hasRow(this.doc, address)) dropAnswer(this.doc, address)
     }, CLEAN_UP)
-    return entries.filter((entry) => entry.kind !== 'answer' || !sameHeld(entry.mine, null))
+    return entries.filter(isFilled)
   }
 
   /** A removed row is compared with what the person saw. What went out with this answer they wrote themselves. */
@@ -589,7 +700,7 @@ export class DocumentClient {
   }
 
   private howStored(doc: Y.Doc, address: string): ReturnType<typeof howStored> {
-    return howStored(doc, address, this.ownIds, (client) => Y.getState(this.acked.store, client))
+    return howStored(doc, address, this.ownIds, (client) => this.stored.get(client) ?? 0)
   }
 
   // ---- Opening
@@ -605,6 +716,8 @@ export class DocumentClient {
     }
     const { works, unplaced } = readKept(raw, this.now())
     this.inherited = works
+    this.sentAt = Math.max(this.sentAt, ...works.map(({ sentAt }) => sentAt))
+    this.settledAt = Math.max(this.settledAt, this.sentAt + ROAD_WAIT_MS)
     this.written = raw
     // That page may have dismissed what this one still has. It can also have had no room to keep it.
     const more = unplaced.filter(({ id }) => !this.unplaced.some((item) => item.id === id))
@@ -615,14 +728,15 @@ export class DocumentClient {
 
   private works(): KeptWork[] {
     if (this.replica === null || this.unsent.items.length === 0) return this.inherited
-    const { replica, acked, refused, lineage } = this
+    const { refused, lineage, sentAt, aheadSince } = this
     // Under an id of someone else the server holds other things than these updates say.
-    const updates = refused === 'client-id' ? [] : this.unsent.updates()
-    const entries = this.entries(this.unsent.touched().values(), replica, acked)
+    const updates = refused === 'client-id' ? [] : this.unsent.updates(this.stored)
+    const entries = this.entries(this.unsent.touched().values())
     // Also what is stored of it: a next page takes all under an id it finds in the updates for its own.
     const mixed = this.mixed.filter(({ client }) => this.unsent.items.some((item) => item.client === client))
-    const work = { lineage, updates, isRefused: refused !== null, entries, ...(mixed.length > 0 && { mixed }) }
-    return [...this.inherited, work]
+    const ahead = aheadSince !== null && { aheadSince }
+    const work = { lineage, updates, relayed: this.relays, ...ahead, isRefused: refused !== null, sentAt, entries }
+    return [...this.inherited, { ...work, ...(mixed.length > 0 && { mixed }) }]
   }
 
   /** Go on with the document that was fetched. `doc` holds it. */
@@ -634,11 +748,16 @@ export class DocumentClient {
     Y.applyUpdate(this.acked, opened.state)
     this.lineage = opened.lineage
     this.seq = opened.seq
+    this.stored = clocksOf(doc)
+    this.relays = []
     this.unsent = new Unsent()
     this.inherited = []
     this.refused = null
     this.aheadSince = null
+    this.againAt = null
     this.syncedAt = this.now()
+    this.loadedAt = this.syncedAt
+    this.lookedAt = this.syncedAt
     const { early } = this
     this.early = null
     if (early !== null && (early.lineage !== opened.lineage || early.seq > opened.seq)) this.fallBehind()
@@ -656,17 +775,45 @@ export class DocumentClient {
       entries.push(...left)
       if (left.length === 0) applied.push(...work.entries)
     }
+    // The rest comes after what is written anew, which then builds on nothing that is not stored.
+    const relayed = works.flatMap((work) => (work.lineage === opened.lineage ? work.relayed : []))
+    const others = this.trustsRelays ? relayed.filter((relay) => !this.relays.includes(relay)) : []
+    this.trustsRelays = true
+    // What was handed on before this page listened, and is not in this document, is stored a moment later.
+    this.unsureSince = this.isRoadOpen || this.relays.length > 0 ? this.now() : null
     // Also when the server has it already: nobody heard its answer to a last request.
     const answers = applied.filter(({ kind }) => kind === 'answer' || kind === 'left')
-    const gone = this.takeOut(answers.filter(({ address }) => !hasRow(doc, address)))
+    const gone = this.takeOut(
+      answers.filter(({ address }) => !hasRow(doc, address)),
+      this.relays.length === 0,
+    )
     // After the kept updates, because it has to differ from the ids in them.
     let id = 0
     while (id <= 0xffff || doc.store.clients.has(id)) id = this.randomId()
     doc.clientID = id
     this.ownIds.add(id)
     const mixedIn = new Set(works.flatMap(({ mixed = [] }) => mixed.map(({ address }) => address)))
-    const isMixed = ({ address }: KeptEntry): boolean => mixedIn.has(address)
-    const { check, unplaced, mixed } = doc.transact(() => putBack(doc, entries, typed, isMixed))
+    // What `typed` has is only of this person. A comparison can take along what a colleague typed.
+    const hasOthers = works.some(({ relayed }) => relayed.length > 0)
+    const isMixed = (entry: KeptEntry): boolean => mixedIn.has(entry.address) || (hasOthers && !typed.has(entry))
+    // Written anew, it would have to give way again as soon as the rest of the colleagues is there.
+    let ahead = doc
+    try {
+      if (others.length > 0)
+        ahead = copyWith(
+          doc,
+          others.map(({ update }) => update),
+        )
+    } catch {
+      // The one that does not go in starts the page over once more below.
+    }
+    const isLate = (entry: KeptEntry): boolean =>
+      !(entry.kind === 'answer' && entry.mine?.kind === 'text') &&
+      !this.isOvertaken(entry, doc) &&
+      this.isOvertaken(entry, ahead)
+    const late = entries.filter(isLate)
+    const fresh = entries.filter((entry) => !late.includes(entry))
+    const { check, unplaced, mixed } = doc.transact(() => putBack(doc, fresh, typed, isMixed))
     this.mixed.push(...mixed)
     const lost = entries.flatMap((entry) => (entry.kind === 'row' ? Object.keys(entry.lost ?? {}) : []))
     const unsure = unplaced.flatMap(({ entry: { kind, address } }) =>
@@ -674,7 +821,7 @@ export class DocumentClient {
     )
     this.unsent.keepAge(entries)
     this.isLoading = false
-    this.putOnList(unplaced)
+    this.putOnList([...unplaced, ...leftOut(ahead, late, 'changed')])
     this.leaveOut(gone, 'gone')
 
     this.persist()
@@ -682,6 +829,12 @@ export class DocumentClient {
     this.tell(() => this.host.replaced())
     const looks = [...new Set([...check, ...unsure])]
     if (looks.length > 0) this.tell(() => this.host.check(looks))
+    for (const { update, since } of others) {
+      if (fits(update, clocksOf(doc))) this.takeRelayed(update, since)
+    }
+    this.relays.sort((a, b) => a.since - b.since)
+    for (const relayed of this.earlyRelays.splice(0)) this.hearRelayed(relayed)
+    this.dropRelays(opened.state)
   }
 
   /**
@@ -689,70 +842,141 @@ export class DocumentClient {
    * again, because they are of no use. `unstored` gets the answers in a removed
    * row of which nothing is stored.
    */
-  private restore(
-    { updates, isRefused, entries, mixed = [] }: KeptWork,
-    typed: Map<KeptEntry, TextDelta>,
-    unstored: Set<string>,
-  ): KeptEntry[] {
+  private restore(work: KeptWork, typed: Map<KeptEntry, TextDelta>, unstored: Set<string>): KeptEntry[] {
+    const { updates, relayed, aheadSince, isRefused, entries, mixed = [] } = work
     if (updates.length === 0) return entries
-    const trial = new Y.Doc()
-    const deltas = new Map<string, TextDelta>()
+    const { doc } = this
+    const others = relayed.map(({ update }) => update)
+    // Work that is written anew builds on nothing that is not stored.
+    const colleagues = this.trustsRelays && !isRefused ? relayed : []
+    // One that a colleague's other work has to come before can wait. The person's own work cannot.
+    const takes = (copy: Y.Doc): boolean => updates.every((update) => isWithin(update, clocksOf(copy)))
+    let after: Y.Doc
+    let isWhole: boolean
     try {
-      Y.applyUpdate(trial, Y.encodeStateAsUpdate(this.doc))
-      for (const { address } of entries.filter(isAnswer)) {
-        answerText(trial, address).observe((event) => deltas.set(address, event.delta as TextDelta))
-      }
-      trial.transact(() => {
-        for (const update of updates) Y.applyUpdate(trial, update)
-      })
+      after = copyWith(doc, [...others, ...updates])
+      isWhole = takes(copyWith(doc, [...colleagues.map(({ update }) => update), ...updates]))
     } catch {
       return entries
     }
-    if (hasGap(trial)) return entries
+    if (!takes(after)) return entries
+    if (isWhole) {
+      for (const relay of colleagues) {
+        Y.applyUpdate(this.acked, relay.update)
+        Y.applyUpdate(doc, relay.update, SERVER)
+        this.relays.push(relay)
+      }
+    }
     for (const update of updates) for (const id of Y.parseUpdateMeta(update).from.keys()) this.ownIds.add(id)
     const isKnown = (one: Stretch): boolean =>
       this.mixed.some(({ client, from, to }) => client === one.client && from === one.from && to === one.to)
     this.mixed.push(...mixed.filter((stretch) => !isKnown(stretch)))
-    this.restoring = new Map()
+    const rewritten = copyWith(doc, [])
     const compared = entries.map((entry): KeptEntry => {
       if (entry.kind === 'left') return entry
       if (entry.kind === 'answer' && entry.mine?.kind === 'text') {
         const { address } = entry
         // The server took it out with the row, and the answer that says so got lost.
-        if (!hasRow(this.doc, address)) return entry
-        const [base, mine, delta] = [heldAt(this.doc, address), heldAt(trial, address), deltas.get(address)]
-        const text: KeptEntry = { ...entry, base, mine }
-        if (base?.kind === 'text' && delta !== undefined) typed.set(text, delta)
-        return text
+        if (!hasRow(doc, address)) return entry
+        const base = heldAt(doc, address)
+        if (base !== null && base.kind !== 'text') return entry
+        const delta = changeBy(updates, after, doc, address)
+        const text = answerText(rewritten, address)
+        text.applyDelta([...delta])
+        const exact: KeptEntry = { ...entry, base, mine: { kind: 'text', value: text.toString() } }
+        typed.set(exact, delta)
+        return exact
       }
       if (entry.kind === 'row' && entry.lost !== undefined) {
         const lost = Object.entries(entry.lost).filter(([address]) => {
-          const how = this.howStored(trial, address)
+          const how = this.howStored(after, address)
           if (how === 'none') unstored.add(address)
           return how !== 'all'
         })
-        const row: KeptEntry = { ...entry, lost: Object.fromEntries(lost) }
-        this.restoring.set(touchKey(row), row)
-        return row
+        return { ...entry, lost: Object.fromEntries(lost) }
       }
-      this.restoring.set(touchKey(entry), entry)
       return entry.kind === 'answer' && this.isOwn(entry.address)
-        ? { ...entry, base: heldAt(this.doc, entry.address) }
+        ? { ...entry, base: heldAt(doc, entry.address) }
         : entry
     })
-    if (isRefused) return compared
-    for (const update of updates) Y.applyUpdate(this.doc, update, KEPT)
+    if (isRefused || !isWhole) return compared
+    // It still waits for the same.
+    if (colleagues.length > 0 && aheadSince !== undefined) this.aheadSince = aheadSince
+    this.queueAgain(updates, compared)
     return []
+  }
+
+  /**
+   * Apply kept updates and queue what they add. Not what went into the document,
+   * because work of a colleague that waited for them can go in along with them.
+   * The last one has what all of them changed.
+   */
+  private queueAgain(updates: readonly Uint8Array[], entries: readonly KeptEntry[]): void {
+    const { doc, unsent } = this
+    const first = unsent.items.length
+    for (const update of updates) {
+      // The one after it can be stored already. With what is stored of this one, a request would have a hole.
+      const rest = Y.diffUpdate(update, Y.encodeStateVector(doc))
+      const add = (): void => void unsent.items.push(itemFrom(rest, this.now()))
+      doc.on('update', add)
+      Y.applyUpdate(doc, update, SERVER)
+      doc.off('update', add)
+    }
+    const [last] = unsent.items.slice(first).slice(-1)
+    if (last === undefined) return
+    const touches = entries.map((entry): Touch => {
+      if (entry.kind !== 'answer' && entry.kind !== 'left') return entry
+      const { address, since } = entry
+      const mine = heldAt(doc, address)
+      if (mine?.kind === 'text') return { kind: 'text', address, since }
+      return entry.kind === 'answer' ? entry : { kind: 'answer', address, since, mine }
+    })
+    const touched = new Map(touches.map((touch) => [touchKey(touch), touch]))
+    unsent.items[unsent.items.length - 1] = { ...last, touches: touched }
   }
 
   // ---- Requests
 
-  private job(): 'open' | 'send' | 'pull' | null {
-    if (this.isBusy) return null
-    if (this.phase === 'opening') return 'open'
-    if (this.phase !== 'open') return null
-    if (this.unsent.items.length > 0) return this.isBlind() ? 'pull' : 'send'
-    return this.wantsPull ? 'pull' : null
+  /** What can happen next. */
+  private plan(): Step[] {
+    const { unsent, phase, retryAt, againAt } = this
+    const steps: Step[] = []
+    if (phase !== 'open' && phase !== 'opening') return steps
+    const { underWay } = unsent
+    if (underWay > 0 && !this.isWriting) {
+      steps.push({ at: this.waitingSince + ROAD_WAIT_MS, run: () => this.hear({ type: 'closed' }) })
+    }
+    if (phase === 'opening') {
+      // Not before every answer is in: what gets stored after all must not be written again.
+      const isRewriting =
+        this.refused !== null || !this.trustsRelays || this.inherited.some(({ isRefused }) => isRefused)
+      const at = isRewriting ? Math.max(retryAt, this.settledAt) : retryAt
+      if (!this.isBusy && underWay === 0) steps.push({ at, run: () => this.fetch() })
+      return steps
+    }
+    if (againAt !== null) steps.push({ at: Math.max(againAt, retryAt), run: () => this.startOver() })
+    const isBlind = this.isBlind()
+    const [portion] = isBlind || this.hasConflict() ? [] : unsent.portions(underWay)
+    if (portion !== undefined && !this.isWriting) {
+      const size = portion.reduce((total, { update }) => total + update.length, 0)
+      // The road only says that something is stored. What became of work that
+      // was sent before, in a row that is gone by now, stands in the answer to a request.
+      const fitsRoad = !portion.some(({ wasSent }) => wasSent) && size <= (this.road?.maxBytes ?? 0)
+      if (this.isRoadOpen && fitsRoad) {
+        steps.push({ at: this.roadAt, run: () => this.send(portion) })
+      } else if (!this.isBusy && underWay === 0) {
+        steps.push({ at: Math.max(this.sendAt, retryAt), run: () => this.exchange(unsent.first(portion, this.stored)) })
+        return steps
+      }
+    }
+    if (this.isBusy) return steps
+    const lookAt = this.wantsPull || isBlind ? 0 : this.lookAt()
+    if (lookAt !== null) steps.push({ at: Math.max(lookAt, retryAt), run: () => this.exchange() })
+    return steps
+  }
+
+  private next(): Step | undefined {
+    return this.plan().sort((a, b) => a.at - b.at)[0]
   }
 
   /** Tell what changed and plan what comes next. Ends everything that happens to the client. */
@@ -769,18 +993,18 @@ export class DocumentClient {
       this.tell(() => this.host.statusChanged(status))
     }
     this.cancelNext()
-    const job = this.job()
-    if (job === null) return
-    const at = job === 'send' ? Math.max(this.sendAt, this.retryAt) : this.retryAt
-    this.cancelNext = this.clock.after(Math.max(0, at - this.now()), () => void this.run())
+    const next = this.next()
+    if (next === undefined) return
+    this.cancelNext = this.clock.after(Math.max(0, next.at - this.now()), () => this.run())
   }
 
-  private async run(): Promise<void> {
+  private run(): void {
     // Time alone can make that something has to give way.
     this.giveWay()
-    const job = this.job()
-    if (job === 'open') await this.fetch()
-    else await this.exchange(job === 'send')
+    const next = this.next()
+    if (next !== undefined && next.at <= this.now()) void next.run()
+    // The road goes on while a request waits for its answer.
+    this.step()
   }
 
   private async fetch(): Promise<void> {
@@ -804,17 +1028,22 @@ export class DocumentClient {
     this.step()
   }
 
-  private async exchange(isWrite: boolean): Promise<void> {
-    const [portion = []] = isWrite ? this.unsent.portions() : []
-    // Not with what this replica has but with what is acknowledged: work behind
-    // a lost answer comes back in a pull, and counts as stored from then on.
+  /** Ask for what is new, and write a portion when there is one. */
+  private async exchange(portion: readonly Item[] = []): Promise<void> {
+    const isWrite = portion.length > 0
+    // Not with what this replica has but with what is stored: work behind a
+    // lost answer comes back in a pull, and counts as stored from then on.
     const request = {
       ...this.position,
       ...(isWrite && { update: Y.mergeUpdates(portion.map((item) => item.update)) }),
     }
     const startedAt = this.now()
-    if (isWrite) this.sendAt = startedAt + this.pace
-    this.sending = portion.length
+    const n = ++this.number
+    if (isWrite) {
+      this.sendAt = startedAt + this.pace
+      this.unsent.depart(portion.length, n, 'request')
+      this.isWriting = true
+    }
     this.wantsPull = false
     const reply = await this.request(async () => {
       const answer = await this.transport.exchange(request)
@@ -822,8 +1051,8 @@ export class DocumentClient {
       return answer
     })
     if (reply === undefined) return
-    const arrived = this.sending
-    this.sending = 0
+    if (isWrite) this.isWriting = false
+    if (isWrite && reply.status !== 'ok') this.unsent.recall()
     if (reply.status === 'ok') {
       if (isWrite) {
         this.aheadSince = null
@@ -833,20 +1062,23 @@ export class DocumentClient {
       // The server may have written its answer long before it came in. A pull
       // counts all the same: on a slow line nothing would ever be sent.
       this.syncedAt = isWrite ? startedAt : this.now()
-      this.take(reply.update, arrived, reply.dropped)
+      this.take(reply.update, true, isWrite ? n : 0, reply.dropped)
       this.seq = Math.max(this.seq, reply.seq)
+      this.review(startedAt)
       if (reply.unavailable === true) this.stop('document-unavailable')
       else if (this.written !== null) this.persist()
     } else if (reply.status === 'refused') {
       this.refuse(reply.problem, isWrite)
     } else if (reply.status === 'current') {
       this.syncedAt = this.now()
+      this.review(startedAt)
     } else if (!isWrite) {
       this.wantsPull = true
     }
-    // Everything that was handed on before this request is stored, and in its answer.
-    const isAnswered = reply.status === 'ok' || reply.status === 'current'
-    if (isAnswered && this.phase === 'open' && !this.wantsPull && hasGap(this.acked)) this.recover()
+    // Everything that was handed on before this request is stored, and in its
+    // answer. What colleagues did and is not stored yet is another matter.
+    const isAnswered = (reply.status === 'ok' || reply.status === 'current') && this.phase === 'open'
+    if (isAnswered && !this.wantsPull && this.relays.length === 0 && hasGap(this.acked)) this.recover()
     this.step()
   }
 
@@ -881,15 +1113,21 @@ export class DocumentClient {
    */
   private recover(): void {
     this.backOff()
-    this.phase = 'opening'
+    this.startOver()
   }
 
   /** Go on without the answer to a request on its way. */
   private interrupt(): void {
     this.epoch++
     this.isBusy = false
-    this.sending = 0
+    this.isWriting = false
+    this.recall()
     this.cancelNext()
+  }
+
+  /** No answer will come any more to what is on its way, or none that counts. It can still be stored for a while. */
+  private recall(): void {
+    if (!this.isWriting && this.unsent.recall()) this.settledAt = this.sentAt + ROAD_WAIT_MS
   }
 
   private refuse(problem: Refusal, isWrite: boolean): void {
@@ -898,26 +1136,33 @@ export class DocumentClient {
       return
     }
     if (problem === 'ahead') {
-      this.waitForServer()
+      this.waitForOthers()
       return
     }
-    this.phase = 'opening'
+    this.startOver()
     if (!isWrite) return
     // The second time in a row it is the work itself, unless the document was replaced once more.
     const isAgain = this.rescuedFrom !== null && !(problem === 'lineage' && this.rescuedFrom !== this.lineage)
     if (problem === 'forbidden' || isAgain) this.giveUp(problem)
-    if (isAgain) this.sendAt = this.now() + REFUSED_MS
+    if (isAgain) this.sendAt = this.roadAt = this.now() + REFUSED_MS
     // One of them is an id of someone else.
     if (problem === 'client-id') this.ownIds.clear()
     this.rescuedFrom = this.lineage
     this.refused = problem
   }
 
-  /** The unsent work builds on something the server does not have, or not yet. */
-  private waitForServer(): void {
+  /** Fetch the document and put the unsent work in it. What colleagues did and is not stored stays behind. */
+  private startOver(): void {
+    this.phase = 'opening'
+    this.trustsRelays = false
+  }
+
+  /** The unsent work builds on something that is not stored. Whoever made that sends it again, or is gone. */
+  private waitForOthers(): void {
     const now = this.now()
+    this.recall()
     this.aheadSince ??= now
-    if (now - this.aheadSince >= GONE_MS) this.phase = 'opening'
+    if (now - this.aheadSince >= GONE_MS) this.startOver()
     else this.retryAt = now + LOOK_MS
   }
 
@@ -939,6 +1184,96 @@ export class DocumentClient {
     if (looks.size > 0) this.tell(() => this.host.check([...looks]))
     // What the person does before there is a new replica comes on top of it, and must not bring it back.
     if (this.replica !== null) Y.applyUpdate(this.acked, Y.encodeStateAsUpdate(this.replica))
+  }
+
+  // ---- The road
+
+  private send(portion: readonly Item[]): void {
+    const now = this.now()
+    const { lineage } = this
+    const n = ++this.number
+    if (this.unsent.underWay === 0) this.waitingSince = now
+    this.unsent.depart(portion.length, n, 'road')
+    this.sentAt = now
+    this.roadAt = now + ROAD_PACE_MS
+    const update = Y.mergeUpdates(portion.map((item) => item.update))
+    this.tell(() => (this.road as Road).send({ n, lineage, layout: LAYOUT_VERSION, update }))
+  }
+
+  private hear(event: RoadEvent): void {
+    this.isRoadOpen = event.type !== 'closed'
+    if (this.phase !== 'open' && this.phase !== 'opening') return
+    const isOpening = this.phase === 'opening'
+    if (event.type === 'opened' || event.type === 'closed') {
+      // A host can miss that the previous connection went.
+      this.recall()
+      this.unsureSince = this.now()
+      // The server is there again. A wait it asked for itself stays.
+      if (event.type === 'opened' && this.failures > 0) this.retryAt = 0
+    } else if (event.type === 'update') {
+      this.hearRelayed(event)
+    } else if (event.type === 'stored') {
+      this.takeStored(event.n, event.dropped)
+    } else if (event.type === 'refused') {
+      const isCurrent = this.unsent.recall(event.n)
+      if (isCurrent && !isOpening) this.refuse(event.problem, true)
+    } else if (isOpening) {
+      this.earlyRelays = []
+    } else {
+      this.againAt ??= Math.max(this.now(), this.loadedAt + GONE_MS)
+    }
+    this.step()
+  }
+
+  private takeStored(n: number, dropped: readonly string[] = []): void {
+    // An answer can come in after the road counted as closed.
+    if (![...this.unsent.items, ...this.overtaken].some((one) => one.n === n)) return
+    this.waitingSince = this.now()
+    this.take(NOTHING, true, n, dropped)
+    // The row went without a word to this client.
+    if (dropped.length > 0) this.wantsPull = true
+    if (this.written !== null) this.persist()
+  }
+
+  private takeRelayed(update: Uint8Array, since: number): void {
+    if (isKnownRemoval(update, this.doc) || !this.take(update, false)) return
+    this.relays.push({ update, since })
+  }
+
+  private hearRelayed(relayed: Relayed): void {
+    const { lineage, update } = relayed
+    if (this.phase === 'opening') {
+      this.earlyRelays.push(relayed)
+    } else if (lineage !== this.lineage || !isReadable(update) || this.isFromHere(update)) {
+      this.unsureSince = this.now()
+    } else {
+      this.takeRelayed(update, this.now())
+    }
+  }
+
+  /**
+   * Whether this tab made an update, or says it did. The server can hand a
+   * message from an earlier connection to the next one. As the work of a
+   * colleague it would no longer count as unsent.
+   */
+  private isFromHere(update: Uint8Array): boolean {
+    return Y.decodeUpdate(update).structs.some(({ id }) => this.ownIds.has(id.client))
+  }
+
+  /** When to look at what is stored because of what colleagues did, or null when there is no reason to. */
+  private lookAt(): number | null {
+    const at = this.lookedAt + LOOK_MS
+    if (this.unsureSince !== null || hasGap(this.doc)) return at
+    const [oldest] = this.relays
+    return oldest === undefined ? null : Math.max(at, oldest.since + GONE_MS)
+  }
+
+  /** A look that began at `startedAt` says what is stored. What should have been there by then is not going to be. */
+  private review(startedAt: number): void {
+    this.lookedAt = startedAt
+    if (this.unsureSince !== null && startedAt - this.unsureSince >= LOOK_MS) this.unsureSince = null
+    const [oldest] = this.relays
+    if (this.phase === 'open' && oldest !== undefined && startedAt - oldest.since >= GONE_MS) this.startOver()
   }
 
   // ---- The storage
@@ -967,7 +1302,7 @@ export class DocumentClient {
     this.cancelKeep = null
     // Before there is a document the storage holds all there is, unless the list changed.
     if (this.phase === 'away' || !this.hasSomething || (this.replica === null && !this.isDirty)) return
-    this.unsent.compact(this.sending)
+    this.unsent.compact(this.unsent.underWay, this.stored)
     const written = writeKept(this.storage, { works: this.works(), unplaced: this.unplaced })
     this.keptAt = this.now()
     this.hasRoom = written?.isWhole === true

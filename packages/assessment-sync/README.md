@@ -237,6 +237,18 @@ Wat daaruit volgt:
   Hetzelfde adres is een los antwoord in een state die uit de edits is
   herbouwd, en een marker zou van zijn sleutel een groep maken.
 
+### Een rij in een andere rij
+
+Een groep kan in een andere groep staan, zoals `6.1.1` in `6.1` van de DPIA.
+`addInstance(doc, groep, index, { group, index })` zet de marker, en in de rij
+het nummer van de rij waar ze in staat: `{ "r": 0 }` op `6.1.1[4]/6.1` voor rij 4
+van `6.1.1` in rij 0 van `6.1`. Zo staat het ook in de JSON-state. Hebben de twee
+hetzelfde nummer, dan staat er niets, want dat betekent hetzelfde.
+
+Bestaat de rij al, dan verhuist ze naar de rij die genoemd is. Wordt er geen
+genoemd, dan blijft ze staan waar ze staat. Het pakket kent de vragenlijst niet:
+welke groep om een andere heen staat, zegt de aanroeper.
+
 ## Tekst of waarde
 
 De aanroeper zegt met `isText(taakId)` of een antwoord open tekst is. De
@@ -468,9 +480,10 @@ tekst.release()                                   // als het veld verdwijnt
    daar iets op, dan is dus niet alles opgeslagen.
 3. **Eén verzoek tegelijk**, in het tempo dat de server noemt (`nextAfterMs`).
    Komt er geen antwoord, dan probeert de client het na 5, na 15 en daarna
-   steeds na 45 seconden opnieuw. De tijd loopt in de client alleen vooruit,
-   dus een klok die teruggaat houdt niets op. Een wachttijd die geen zinnig getal
-   is, telt niet.
+   steeds na 45 seconden opnieuw. Berichten over [de snelle weg](#de-snelle-weg)
+   wachten niet op elkaar, en ook niet op een vraag naar nieuws. De tijd loopt in
+   de client alleen vooruit, dus een klok die teruggaat houdt niets op. Een
+   wachttijd die geen zinnig getal is, telt niet.
 4. **Niet-opgeslagen werk overleeft een herlaadbeurt.** Het ligt na twee
    seconden in de opslag van het tabblad, en bij `keep` en `leave` meteen. De
    volgende pagina stuurt dezelfde updates, dus de server herkent wat hij al
@@ -616,6 +629,77 @@ weigering is daar een promise die faalt.
   het adres in `dropped`. Anders merkt niemand dat die tekst weg is.
 - Een update die er al is, telt als opgeslagen.
 
+### De snelle weg
+
+Een transport kan naast de verzoeken een weg hebben (`transport.road`),
+bijvoorbeeld een websocket. Dit pakket kent alleen de vorm ervan. Zonder weg, of
+als hij dicht is, gaat alles per verzoek.
+
+- Wat iemand doet, gaat binnen ongeveer een tiende seconde weg, zonder op het
+  vorige bericht te wachten. De server geeft het meteen door aan de anderen en
+  slaat het daarna op.
+- Het telt pas als opgeslagen na `stored`. Tot dan is `status.saved` `false` en
+  ligt het werk in de opslag van het tabblad.
+- Per verzoek gaat wat groter is dan `maxBytes`, wat na vijf seconden nog geen
+  antwoord heeft, en wat eerder is verstuurd zonder dat de afloop bekend is. Zo'n
+  verzoek houdt tegen wat erna komt.
+- Weigert de server werk in een verzoek, dan schrijft de client het pas opnieuw
+  als het laatste bericht over de weg vijf seconden oud is. Dat tijdstip ligt bij
+  het werk in de opslag, dus een volgende pagina wacht even lang.
+- Wat een collega doet, is meteen te zien en telt nog niet als opgeslagen.
+  `client.position` noemt alleen wat opgeslagen is. Na tien seconden kijkt de
+  client of het er staat. Zo niet, dan haalt hij het document opnieuw op en zet
+  hij alleen het eigen werk terug. Wat in een opgehaald document al staat, wacht
+  niet meer. Een herlaadbeurt begint die tien seconden niet opnieuw, ook niet na
+  `ahead`.
+- Eigen werk kan bouwen op werk van een collega dat nog niet is opgeslagen. In
+  een verzoek gaat eerst wat past op wat er is opgeslagen, en de rest daarna. Zo
+  wachten mensen die door elkaar typten na een storing niet op elkaar.
+- Een collega kan eerder horen dat een rij weg is. De tekst die er nog stond ruimt
+  hij pas op als het verwijderen is opgeslagen, want de server kan het nog
+  weigeren. Wat iemand daar typte en nog niet was opgeslagen, blijft bewaard. Het
+  komt helemaal op de lijst van `unplaced` van wie het typte.
+- Eigen werk telt nooit als werk van een collega, ook niet als de server het over
+  een volgende verbinding teruggeeft. Een update met het client-id van deze
+  pagina die iemand anders maakte, slaat de client over. Bij twijfel kijkt hij wat
+  er is opgeslagen.
+
+De host opent de weg, opent hem weer na een storing, en vertaalt wat er
+binnenkomt. Een weg hoort bij één client, want bij een volgende beginnen de
+nummers opnieuw. Maak bij een nieuwe `DocumentClient` dus ook een nieuwe weg.
+
+| Gebeurtenis | Betekenis |
+|---|---|
+| `opened`, `closed` | De weg is te gebruiken of niet. Hij is dicht tot de eerste `opened`. Nog een `opened` is een nieuwe verbinding, ook zonder `closed` ertussen. Na mislukte verzoeken probeert de client het bij `opened` meteen weer, behalve als de server zelf om een wachttijd vroeg |
+| `update` | Werk van een collega, misschien nog niet opgeslagen |
+| `stored` | Bericht `n` is opgeslagen. `dropped` zoals bij een verzoek |
+| `refused` | Bericht `n` is niet opgeslagen, met de reden. Het telt als een geweigerde schrijfactie: na de tweede achter elkaar wacht ook het volgende bericht tien seconden |
+| `again` | Iets wat is doorgegeven, is niet opgeslagen. De client begint opnieuw met het eigen werk, hoogstens eens in de tien seconden. Tot die tijd gaat het typen gewoon door |
+
+Wat de server voor deze weg moet doen:
+
+1. **De volgorde bewaren**, in beide richtingen.
+2. **Een update decoderen en keuren voordat hij hem doorgeeft.** De client rekent
+   daar niet op: wat hij niet kan overnemen, laat hij liggen.
+3. **Binnen vier seconden na binnenkomst opslaan, of nooit meer.** Lukt het niet,
+   dan vergeet de server wat er wacht en sluit hij de verbindingen. De client
+   gaat er na vijf seconden van uit dat hij het opnieuw mag schrijven. Wordt het
+   oude bericht dan alsnog opgeslagen, dan staat de tekst er dubbel.
+4. **Ook hier `ahead` antwoorden** als een bericht bouwt op iets wat het document
+   niet heeft. Na een storing kan dat eerder werk van dezelfde pagina zijn. Met
+   twee servers kan het ook zonder storing: de ene heeft nog niet opgeslagen waar
+   een bericht bij de andere op bouwt. De client neemt dan terug wat nog onderweg
+   is, en gaat verder zoals bij een verzoek.
+5. **`again` sturen naar iedereen** die een update kreeg die niet is opgeslagen.
+   Niet na `ahead`: de afzender stuurt die update opnieuw, en wat eraan ontbreekt
+   kreeg al `again` of ging bij een storing verloren. Een pagina die wacht op iets
+   wat niet meer komt, merkt dat na tien seconden zelf.
+6. **Bij een verzoek met een update eerst opslaan wat er al wacht.** Anders kan
+   het laatste verzoek van een pagina `ahead` krijgen, en dat antwoord leest
+   niemand.
+7. **Berichten met een update een eigen, ruime grens geven**, los van de andere
+   berichten. Een client stuurt er hoogstens tien per seconde.
+
 ### Wat er mis kan gaan
 
 Een tekst die er dubbel staat, noemt `check` altijd.
@@ -624,6 +708,7 @@ Een tekst die er dubbel staat, noemt `check` altijd.
 |---|---|
 | Het document is opnieuw gebouwd en het antwoord op het laatste verzoek ging verloren | De client kan niet zien of zijn tekst al was opgeslagen. Ze kan er dubbel staan |
 | Een verzoek komt aan nadat de client het opgaf, en intussen schreef de client de tekst opnieuw: de server weigerde de herhaling, of een waarde ernaast moest wijken | De tekst kan er dubbel staan |
+| Een bericht van de snelle weg wordt pas meer dan vijf seconden na het versturen opgeslagen, en intussen schreef de client de tekst opnieuw. Of de server weigerde dezelfde tekst in een verzoek van de volgende pagina, en die wist niet van het bericht omdat de browser de vorige pagina meteen na het versturen afbrak | De tekst kan er dubbel staan |
 | Twee tabbladen hebben hetzelfde werk (een tabblad is gedupliceerd) en schrijven het allebei opnieuw, om een van die twee redenen | De tekst staat er dubbel |
 | De opslag had alleen ruimte voor de antwoorden, het antwoord van de server ging verloren en een collega schreef in dezelfde tekst | Na een herlaadbeurt kan de tekst er dubbel staan |
 | Een pagina komt terug uit de geschiedenis van de browser nadat een volgende pagina haar werk opnieuw schreef, en er is meteen in getypt | Een woord waarin op twee plekken is getypt kan er dubbel staan |
@@ -631,15 +716,19 @@ Een tekst die er dubbel staat, noemt `check` altijd.
 | Een tabblad is gedupliceerd, of een pagina komt terug uit de geschiedenis van de browser, en in de andere pagina is iets van de lijst van `unplaced` gehaald | Het kan op de lijst terugkomen. Verloren gaat er niets |
 | De pagina gaat weg terwijl een waarde te lang wachtte, of terwijl de client het document opnieuw ophaalt | Er gaat geen laatste verzoek uit. Het werk ligt in de opslag voor de volgende pagina van dit tabblad |
 | Een tabblad wordt voorgoed gesloten en het laatste verzoek komt niet aan | Dat werk is weg: de opslag hoort bij het tabblad |
+| De server valt uit voordat hij iets opsloeg, en het tabblad van wie het typte is ook weg | Dat werk is weg, ook bij de collega die het al zag |
+| De server valt uit en verliest iets waar het werk van een gedupliceerd tabblad op bouwt | Beide tabbladen schrijven hun werk opnieuw. Het staat er dubbel |
+| Iemand kiest een waarde over die van een collega heen, en die van de collega wordt nooit opgeslagen | De keuze kan in `unplaced` komen (`changed`), met wat er is opgeslagen ernaast |
 | Twee mensen wijzigen een waarde binnen tien seconden | Een van de twee blijft. Bij wie verliest springt het veld om |
+| Een collega verwijdert een rij en voegt haar opnieuw toe terwijl iemand erin typt. De client haalt net het document op, en het antwoord op diens bericht komt daarna niet meer of de pagina herlaadt | De tekst van voor het verwijderen staat niet in `unplaced`. De geschiedenis van het assessment heeft haar nog |
 | Iemand typt in een rij, het antwoord daarop gaat verloren en hij verwijdert de rij meteen daarna | Duurt het langer dan tien seconden, dan ziet de client de eigen tekst voor die van een ander aan. De rij blijft staan en `unplaced` noemt haar |
 | De klok gaat terug terwijl een waarde wacht | De client telt te weinig tijd, dus de waarde kan zonder eerst te kijken over die van een ander gaan |
-| De host zet na een herlaadbeurt, of nadat het document opnieuw is gebouwd, apart wat dit tabblad typte | Tekst die daarvoor al was opgeslagen, telt niet meer als van dit tabblad en blijft in het document. Dat geldt ook voor tekst die de client samen met woorden van een ander terugzette |
+| De host zet na een herlaadbeurt, of nadat het document opnieuw is gebouwd, apart wat dit tabblad typte | Tekst die daarvoor al was opgeslagen, telt niet meer als van dit tabblad en blijft in het document. Dat geldt ook voor tekst die de client samen met woorden van een ander terugzette, of terwijl werk van een ander nog niet was opgeslagen |
 | De host zette tekst apart, en het document wordt opnieuw gebouwd voordat dat was opgeslagen | De tekst staat op de lijst en kan ook nog in het document staan. `check` noemt het antwoord |
 | De browser breekt een pagina af direct nadat de host in `changed` tekst apart zette | De lijst is bewaard en het weghalen niet. De tekst staat op de lijst en ook in het document |
 | De browser breekt een pagina af zonder `pagehide` | Wat in de laatste twee seconden is getypt en niet was opgeslagen, is weg |
 | De opslag is vol | Eerst vervallen de grote antwoorden, dan de updates, en als laatste de grote antwoorden op de lijst van `unplaced`. Is van een groot antwoord alleen het adres nog bewaard, dan is `status.kept` `false`. Gaat de pagina dan weg, dan is de tekst weg en noemt `unplaced` alleen het adres (`not-kept`). Staat het nog in de updates, dan gebeurt dat alleen als het document intussen opnieuw is gebouwd of de rij is verwijderd |
-| De opslag is niet te gebruiken, en de pagina herlaadt | Wat niet was opgeslagen en niet met het laatste verzoek meekwam, is weg. Dat geldt ook voor wat meekwam voor een rij die er niet meer is, en voor de lijst van `unplaced` |
+| De opslag is niet te gebruiken, en de pagina herlaadt | Wat niet was opgeslagen en niet met het laatste verzoek meekwam, is weg. Dat geldt ook voor wat meekwam voor een rij die er niet meer is, voor wat bouwt op werk dat nog niet is opgeslagen (`ahead`), en voor de lijst van `unplaced` |
 
 ## API
 
@@ -654,7 +743,7 @@ setValue(doc, adres, waarde): boolean                      // zet ook de marker 
 setText(doc, adres, tekst): boolean                        // idem
 typeInText(doc, adres, waarde, cursor): boolean            // idem, wat een invoerveld toont na een bewerking
 removeAnswer(doc, adres): boolean
-addInstance(doc, groep, index): boolean
+addInstance(doc, groep, index, { group, index }?): boolean  // met de rij waar ze in staat
 removeInstance(doc, groep, index): boolean
 setCompleted(doc, taakId, voltooid): boolean
 
@@ -1079,6 +1168,11 @@ bewaakt deze getallen:
   dat opnieuw gebouwd wordt. Na elke stap klopt wat `saved` en `kept` zeggen,
   en zit er in geen verzoek een gat (`test/exchange.test.ts` en
   `test/putBackProperties.test.ts`)
+- hetzelfde over de snelle weg: wegen die breken, een server die uitvalt met werk
+  dat nog niet of voor een deel is opgeslagen, twee servers op één document,
+  berichten van een oude verbinding, een verzoek dat eerder antwoord krijgt dan
+  een bericht, en berichten die geweigerd worden of beschadigd zijn
+  (`test/road.test.ts`)
 - de kosten uit `test/size.test.ts`
 - dat de adressen dezelfde veld-id's geven als de backend en dezelfde patronen
   gebruiken als het schema, en dat geen verschil van `diffStates` buiten de
@@ -1123,6 +1217,7 @@ bewaakt deze getallen:
   en een echt invoerveld koppelen. De tests gebruiken een nagemaakt veld
 - het pakket gebruiken vanuit de frontends, en `DocumentClient` met een echt
   transport, een echte opslag en een echte server
+- de snelle weg over een echte websocket
 - het gedrag achter een websocket-server: of die garbage collection aan laat,
   en hoe groot een bericht mag zijn
 - de drie uitwegen voor rijen. Geen van de drie is gebouwd
@@ -1153,6 +1248,8 @@ De tests hebben geen database en geen browser nodig.
 - `test/exchange.test.ts` speelt willekeurige stappen van een paar tabbladen na
   en vergelijkt wat er getypt is met wat er opgeslagen staat. De nagemaakte
   server, de klok en de tabbladen staan in `test/helpers/`.
+- `test/road.test.ts` doet dat met tabbladen die verbonden zijn met een of twee
+  nagemaakte live-servers.
 - `test/updates.test.ts` legt vast wat een met de hand gemaakte update doet en
   wat het pakket daarvan ziet.
 - `test/size.test.ts` bewaakt de kosten.
