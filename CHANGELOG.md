@@ -17,6 +17,10 @@ build) staan kort onder "Onder de motorkap".
 
 ### Opgelost
 
+* Het venster dat om bevestiging vraagt bij het verwijderen van een rij, noemt nu
+  de rij zelf, zoals "Actiepunt 2". Eerder stond er de naam van het hele
+  onderdeel, zoals "Actiepunten Deel 1". Bij het IAMA staat eronder ook de juiste
+  naam van het deel.
 * Een rij, actiepunt of afbeelding die een collega toevoegt, verschijnt nu ook
   bij jou en verdwijnt niet meer als jij daarna iets opslaat. Heeft een collega
   iets verwijderd, dan komt het niet meer leeg terug.

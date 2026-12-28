@@ -201,4 +201,23 @@ describe('summariseImpact', () => {
     expect(summary.total).toBe(2)
     expect(summary.bySection.map((s) => s.sectionId)).toEqual(['3', '5'])
   })
+
+  it('names an unnumbered chapter by its title, also when its id is not the first part of the question id', () => {
+    taskStore.init([
+      {
+        id: '1.0',
+        task: 'Deel 1 – Waarom?',
+        type: ['task_group'],
+        is_official_id: false,
+        tasks: [{ id: '1.actiepunten.tekst', task: 'Actiepunt', type: ['open_text'], repeatable: true }],
+      },
+    ], true)
+    const summary = summariseImpact(
+      [{ instanceId: '1.actiepunten.tekst[1]', taskId: '1.actiepunten.tekst', value: 'A', reason: 'sync_cascade' }],
+      taskStore,
+    )
+    expect(summary.bySection).toEqual([
+      { sectionId: '1.0', sectionLabel: 'Deel 1 – Waarom?', count: 1, fieldNames: ['Actiepunt'] },
+    ])
+  })
 })

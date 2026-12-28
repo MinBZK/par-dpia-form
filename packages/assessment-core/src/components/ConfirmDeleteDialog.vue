@@ -62,7 +62,7 @@ onBeforeUnmount(() => {
     </p>
     <ul v-if="summary.total > 0" class="confirm-delete-dialog__list">
       <li v-for="section in summary.bySection" :key="section.sectionId">
-        Sectie {{ section.sectionId }}. {{ section.sectionLabel }} -
+        {{ section.sectionLabel }} -
         {{ section.count }} antwoord{{ section.count === 1 ? '' : 'en' }}
         <span v-if="section.fieldNames.length > 0">({{ section.fieldNames.join(', ') }})</span>
       </li>
