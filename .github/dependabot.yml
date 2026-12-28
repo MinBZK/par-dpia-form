@@ -2,7 +2,10 @@ version: 2
 updates:
   # GitHub Actions — also bumps hash-pinned actions
   - package-ecosystem: "github-actions"
-    directory: "/"
+    # The local composite actions are not under .github/workflows
+    directories:
+      - "/"
+      - "/.github/actions/*"
     schedule:
       interval: "weekly"
     groups:
@@ -29,10 +32,19 @@ updates:
       # vue-tsc 2.2.x sets a TypeScript peer ceiling; let bumps go via a
       # deliberate PR instead of an automatic major TypeScript update.
       - dependency-name: "typescript"
-      # RVO 5 drops the Utrecht base styles and the 2.6 tokens drop names the
-      # 4.x CSS still reads; RVO is on its way out for NLDD (#537).
-      - dependency-name: "@nl-rvo/component-library-css"
-      - dependency-name: "@nl-rvo/design-tokens"
+
+  # npm: the pnpm that the Containerfiles and CI install (containers/package.json)
+  - package-ecosystem: "npm"
+    directory: "/containers"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 3
+      semver-major-days: 7
+    groups:
+      toolchain:
+        patterns:
+          - "*"
 
   # Python build pipeline (uv lockfile)
   - package-ecosystem: "uv"

@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest'
+import { nextTick } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { useTaskStore } from '../../src/stores/tasks'
-import { useTaskNavigation } from '../../src/composables/useTaskNavigation'
+import { STEP_HEADING_ID, focusStepHeading, useTaskNavigation } from '../../src/composables/useTaskNavigation'
 import { FormType, type Task } from '../../src/models/dpia'
 
 const taskTree: Task[] = [
@@ -142,5 +143,57 @@ describe('useTaskNavigation', () => {
       expect(nav.isFirstTask.value).toBe(false)
       expect(nav.isLastTask.value).toBe(false)
     })
+  })
+})
+
+describe('focus on the step heading', () => {
+  let heading: HTMLElement
+  let focusSpy: ReturnType<typeof vi.spyOn>
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    const taskStore = useTaskStore()
+    taskStore.setActiveNamespace(FormType.DPIA)
+    taskStore.init(taskTree, true)
+    vi.stubGlobal('window', { ...window, scrollTo: vi.fn() })
+
+    heading = document.createElement('h1')
+    heading.id = STEP_HEADING_ID
+    heading.tabIndex = -1
+    document.body.appendChild(heading)
+    focusSpy = vi.spyOn(heading, 'focus')
+  })
+
+  afterEach(() => {
+    heading.remove()
+    vi.unstubAllGlobals()
+  })
+
+  it.each([
+    ['goToNext', (nav: ReturnType<typeof useTaskNavigation>) => nav.goToNext()],
+    ['goToPrevious', (nav: ReturnType<typeof useTaskNavigation>) => nav.goToPrevious()],
+    ['goToTask', (nav: ReturnType<typeof useTaskNavigation>) => nav.goToTask('2')],
+  ])('%s focuses the heading once the step has rendered, without a second scroll', async (_name, navigate) => {
+    navigate(useTaskNavigation())
+
+    expect(focusSpy).not.toHaveBeenCalled()
+    await nextTick()
+
+    expect(focusSpy).toHaveBeenCalledWith({ preventScroll: true })
+    expect(document.activeElement).toBe(heading)
+  })
+
+  it('does not focus anything by merely setting up the composable', async () => {
+    useTaskNavigation()
+    await nextTick()
+
+    expect(focusSpy).not.toHaveBeenCalled()
+  })
+
+  it('does nothing when no step heading is on the page', async () => {
+    heading.remove()
+
+    await expect(focusStepHeading()).resolves.toBeUndefined()
+    expect(focusSpy).not.toHaveBeenCalled()
   })
 })

@@ -1,11 +1,17 @@
 <script setup lang="ts">
-import { ref, computed, watch, nextTick } from 'vue'
-import { autoGrowTextarea } from '../../utils/autoGrowTextarea'
+import { ref, computed, inject, nextTick } from 'vue'
+import { CONTENT_READONLY_KEY } from '../../injectionKeys'
 import { useAnswerStore, isImageValue, type ImageValue } from '../../stores/answers'
 import { type FlatTask, useTaskStore } from '../../stores/tasks'
 import { useTaskDependencies } from '../../composables/useTaskDependencies'
 import { resizeImageToDataUri } from '../../utils/imageResize'
-import UiButton from '../ui/UiButton.vue'
+import { focusWhenReady } from '../../utils/focus'
+import '@nldd/design-system/banner'
+import '@nldd/design-system/button'
+import '@nldd/design-system/container'
+import '@nldd/design-system/form-field'
+import '@nldd/design-system/text-field'
+import '@nldd/design-system/multi-line-text-field'
 
 const props = defineProps<{
   task: FlatTask
@@ -15,9 +21,14 @@ const props = defineProps<{
 }>()
 
 const answerStore = useAnswerStore()
+// Read-only role: the image and its texts stay readable, the controls that
+// upload, replace or remove are left out.
+const readonly = inject(CONTENT_READONLY_KEY, ref(false))
 const taskStore = useTaskStore()
 const { canUserCreateInstances } = useTaskDependencies()
 const fileInput = ref<HTMLInputElement | null>(null)
+const dropzone = ref<HTMLElement | null>(null)
+const replaceButton = ref<HTMLElement | null>(null)
 const isProcessing = ref(false)
 const errorMessage = ref<string | null>(null)
 const isDragging = ref(false)
@@ -55,9 +66,12 @@ const canRemove = computed(() => {
   return taskStore.getInstancesForTask(group.taskId, group.parentInstanceId ?? undefined).length <= 1
 })
 
-function removeImage() {
+// The remove button leaves with the image; focus goes to where a new one starts.
+async function removeImage() {
   answerStore.removeAnswer(props.instanceId)
   errorMessage.value = null
+  await nextTick()
+  dropzone.value?.focus()
 }
 
 function saveImageValue(updates: Partial<ImageValue>) {
@@ -71,10 +85,17 @@ function saveImageValue(updates: Partial<ImageValue>) {
   answerStore.setAnswer(props.instanceId, merged)
 }
 
+// NLDD fields deliver the committed value in event.detail; fall back to
+// target.value for native inputs.
+function fieldValue(event: Event): string {
+  const detail = (event as CustomEvent<{ value?: string }>).detail
+  return detail?.value ?? (event.target as HTMLInputElement).value
+}
+
 function updateMetadata(field: 'title' | 'description' | 'source', value: string) {
   const trimmed = value.trim()
   const current = imageData.value
-  if (!current) return
+  if (!current || readonly.value) return
 
   const updated: ImageValue = { ...current }
   if (trimmed) {
@@ -86,16 +107,24 @@ function updateMetadata(field: 'title' | 'description' | 'source', value: string
 }
 
 async function processFile(file: File) {
+  if (readonly.value || isProcessing.value) return
   isProcessing.value = true
   errorMessage.value = null
 
   try {
     const dataUri = await resizeImageToDataUri(file)
     const source = (legacyIsUrl.value ? legacyValue.value : null) || imageData.value?.source
+    // The dropzone makes way for the preview; a keyboard user who uploaded
+    // from it continues on the replace button.
+    const fromDropzone = dropzone.value !== null && document.activeElement === dropzone.value
     saveImageValue({
       data: dataUri,
       ...(source ? { source } : {}),
     })
+    if (fromDropzone) {
+      await nextTick()
+      await focusWhenReady(replaceButton.value)
+    }
   } catch (err) {
     errorMessage.value = err instanceof Error ? err.message : 'Er is een fout opgetreden.'
   } finally {
@@ -119,7 +148,7 @@ function handleDrop(event: DragEvent) {
 }
 
 function handleDragOver() {
-  isDragging.value = true
+  isDragging.value = !readonly.value
 }
 
 function handleDragLeave() {
@@ -127,23 +156,21 @@ function handleDragLeave() {
 }
 
 function triggerFileSelect() {
-  fileInput.value?.click()
+  if (!isProcessing.value) fileInput.value?.click()
 }
 
-const descriptionRef = ref<HTMLTextAreaElement | null>(null)
-
-watch(() => imageData.value?.description, () => {
-  nextTick(() => {
-    if (descriptionRef.value) {
-      autoGrowTextarea(descriptionRef.value)
-    }
-  })
+const dropzoneDescribedBy = computed(() => {
+  if (!props.label) return undefined
+  const ids = [`label-${props.task.id}-${props.instanceId}`]
+  if (props.description) ids.push(`description-${props.task.id}-${props.instanceId}`)
+  return ids.join(' ')
 })
 </script>
 
 <template>
-  <div class="field-group rvo-margin-block-end--md">
+  <div class="field-group">
     <input
+      v-if="!readonly"
       ref="fileInput"
       type="file"
       accept="image/jpeg,image/png,image/webp,image/gif,image/svg+xml"
@@ -154,26 +181,22 @@ watch(() => imageData.value?.description, () => {
     />
 
     <!-- Legacy string/URL reference -->
-    <div v-if="legacyValue" class="rvo-alert rvo-alert--warning rvo-alert--padding-sm rvo-margin-block-end--md">
+    <nldd-banner v-if="legacyValue" variant="warning" class="image-field__block">
       <p>Bestaande referentie:
         <a v-if="legacyIsUrl" :href="legacyValue" target="_blank" rel="noopener noreferrer">{{ legacyValue }}</a>
         <span v-else>{{ legacyValue }}</span>
       </p>
-      <p>Upload een afbeelding om deze referentie te vervangen.</p>
-    </div>
+      <p v-if="!readonly">Upload een afbeelding om deze referentie te vervangen.</p>
+    </nldd-banner>
 
     <!-- Processing indicator -->
     <p v-if="isProcessing" role="status" aria-live="polite">Bezig met verwerken...</p>
 
     <!-- Error message -->
-    <div v-if="errorMessage" class="rvo-alert rvo-alert--warning rvo-alert--inline rvo-margin-block-end--md" role="alert">
-      <span class="utrecht-icon rvo-icon rvo-icon-waarschuwing rvo-icon--xl rvo-status-icon-waarschuwing"
-        role="img" aria-hidden="true"></span>
-      {{ errorMessage }}
-    </div>
+    <nldd-banner v-if="errorMessage" variant="critical" :text="errorMessage" class="image-field__block"></nldd-banner>
 
     <!-- Image preview (also accepts drag & drop to replace) -->
-    <div v-if="hasImage" class="rvo-margin-block-end--md"
+    <div v-if="hasImage" class="image-field__block"
       @dragover.prevent="handleDragOver"
       @dragleave.prevent="handleDragLeave"
       @drop.prevent="handleDrop"
@@ -187,58 +210,57 @@ watch(() => imageData.value?.description, () => {
         <div v-if="isDragging" class="image-replace-overlay">Sleep een afbeelding hierheen om de huidige afbeelding te vervangen</div>
       </div>
 
-      <div class="image-actions rvo-margin-block-end--md">
-        <UiButton variant="secondary" label="Vervang afbeelding" @click="triggerFileSelect" />
-        <UiButton v-if="canRemove" variant="tertiary" icon="verwijderen" label="Verwijder afbeelding" @click="removeImage" />
-      </div>
+      <nldd-container v-if="!readonly" layout="wrap" gap="8" class="image-field__block">
+        <nldd-button ref="replaceButton" appearance="secondary" text="Vervang afbeelding" @click="triggerFileSelect"></nldd-button>
+        <nldd-button v-if="canRemove" appearance="destructive" start-icon="trash"
+          text="Verwijder afbeelding" @click="removeImage"></nldd-button>
+      </nldd-container>
 
       <!-- Metadata fields (only shown when an image is uploaded) -->
-      <div class="rvo-layout-column rvo-layout-gap--xs">
-        <div class="rvo-form-field__label">
-          <label class="rvo-label" :for="`image-title-${instanceId}`">Titel (optioneel)</label>
-        </div>
-        <input
-          :id="`image-title-${instanceId}`"
-          type="text"
-          class="utrecht-textbox utrecht-textbox--html-input utrecht-textbox--lg"
-          dir="auto"
-          placeholder="Bijv. Architectuurdiagram gegevensverwerking"
-          :value="imageData!.title || ''"
-          @change="updateMetadata('title', ($event.target as HTMLInputElement).value)"
-        />
+      <nldd-container gap="8">
+        <nldd-form-field v-if="!readonly || imageData!.title" label="Titel" :optional="!readonly || undefined">
+          <nldd-text-field
+            :readonly="readonly || undefined"
+            :input-id="`image-title-${instanceId}`"
+            dir="auto"
+            placeholder="Bijv. Architectuurdiagram gegevensverwerking"
+            :value="imageData!.title || ''"
+            @change="updateMetadata('title', fieldValue($event))"
+          ></nldd-text-field>
+        </nldd-form-field>
 
-        <div class="rvo-form-field__label">
-          <label class="rvo-label" :for="`image-description-${instanceId}`">Omschrijving (optioneel)</label>
-        </div>
-        <textarea
-          ref="descriptionRef"
-          :id="`image-description-${instanceId}`"
-          class="utrecht-textarea utrecht-textarea--html-textarea"
-          dir="auto"
-          rows="2"
-          placeholder="Bijv. Overzicht van datastromen tussen systemen"
-          :value="imageData!.description || ''"
-          @change="updateMetadata('description', ($event.target as HTMLTextAreaElement).value)"
-          @input="autoGrowTextarea($event.target as HTMLTextAreaElement)"
-        ></textarea>
+        <nldd-form-field v-if="!readonly || imageData!.description" label="Omschrijving" :optional="!readonly || undefined">
+          <nldd-multi-line-text-field
+            :readonly="readonly || undefined"
+            :input-id="`image-description-${instanceId}`"
+            dir="auto"
+            rows="2"
+            resize="auto"
+            placeholder="Bijv. Overzicht van datastromen tussen systemen"
+            :value="imageData!.description || ''"
+            @change="updateMetadata('description', fieldValue($event))"
+          ></nldd-multi-line-text-field>
+        </nldd-form-field>
 
-        <div class="rvo-form-field__label">
-          <label class="rvo-label" :for="`image-source-${instanceId}`">Bron (optioneel)</label>
-        </div>
-        <input
-          :id="`image-source-${instanceId}`"
-          type="text"
-          class="utrecht-textbox utrecht-textbox--html-input utrecht-textbox--lg"
-          dir="auto"
-          placeholder="Bijv. Projectplan v3, SharePoint"
-          :value="imageData!.source || ''"
-          @change="updateMetadata('source', ($event.target as HTMLInputElement).value)"
-        />
-      </div>
+        <nldd-form-field v-if="!readonly || imageData!.source" label="Bron" :optional="!readonly || undefined">
+          <nldd-text-field
+            :readonly="readonly || undefined"
+            :input-id="`image-source-${instanceId}`"
+            dir="auto"
+            placeholder="Bijv. Projectplan v3, SharePoint"
+            :value="imageData!.source || ''"
+            @change="updateMetadata('source', fieldValue($event))"
+          ></nldd-text-field>
+        </nldd-form-field>
+      </nldd-container>
     </div>
 
-    <!-- Upload dropzone (shown when no image) -->
-    <div v-if="!hasImage && !isProcessing"
+    <p v-if="readonly && !hasImage && !legacyValue">Geen afbeelding toegevoegd.</p>
+
+    <!-- Upload dropzone (shown when no image). It stays while a file is being
+         processed, so keyboard focus has somewhere to be. -->
+    <div v-if="!hasImage && !readonly"
+      ref="dropzone"
       class="image-dropzone"
       :class="{ 'image-dropzone--active': isDragging }"
       @click="triggerFileSelect"
@@ -247,7 +269,8 @@ watch(() => imageData.value?.description, () => {
       @drop.prevent="handleDrop"
       role="button"
       tabindex="0"
-      :aria-describedby="label ? `label-${task.id}-${instanceId}` : undefined"
+      :aria-describedby="dropzoneDescribedBy"
+      :aria-disabled="isProcessing || undefined"
       @keydown.enter="triggerFileSelect"
       @keydown.space.prevent="triggerFileSelect"
     >

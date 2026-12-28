@@ -1,0 +1,16 @@
+name: Set up Node.js and pnpm
+description: Node.js from .node-version and pnpm from containers/package-lock.json
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Node.js
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version-file: .node-version
+
+    - name: Install pnpm
+      shell: bash
+      run: |
+        npm ci --prefix containers --ignore-scripts --no-audit --no-fund
+        echo "$GITHUB_WORKSPACE/containers/node_modules/.bin" >> "$GITHUB_PATH"

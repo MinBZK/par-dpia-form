@@ -374,6 +374,38 @@ describe('getters', () => {
     expect(store.getParentTaskId('missing')).toBeNull()
   })
 
+  it('getRootTaskId walks up from a task, instance or completion id to its root', () => {
+    const store = freshStore()
+    expect(store.getRootTaskId('2')).toBe('2')
+    expect(store.getRootTaskId('2.1.1')).toBe('2')
+    expect(store.getRootTaskId('2.1.1[0]')).toBe('2')
+    expect(store.getRootTaskId('completed.2')).toBe('2')
+  })
+
+  it('getRootTaskId follows the parent chain when the root id is not the first segment', () => {
+    setActivePinia(createPinia())
+    const store = useTaskStore()
+    store.init(
+      [
+        {
+          id: '1.0',
+          task: 'Deel 1',
+          type: ['task_group'],
+          tasks: [{ id: '1.1', task: 'Vraag', type: ['text_input'] }],
+        },
+      ],
+      true,
+    )
+    expect(store.getRootTaskId('1.1')).toBe('1.0')
+    expect(store.getRootTaskId('completed.1.0')).toBe('1.0')
+  })
+
+  it('getRootTaskId falls back to the first segment for an unknown task', () => {
+    const store = freshStore()
+    expect(store.getRootTaskId('7.3.1[2]')).toBe('7')
+    expect(store.getRootTaskId('completed.9')).toBe('9')
+  })
+
   it('getChildTaskIds returns children, or [] for missing tasks', () => {
     const store = freshStore()
     expect(store.getChildTaskIds('2')).toEqual(['2.1'])

@@ -122,15 +122,8 @@ jobs:
             --output-md docs/questions/questions_IAMA.md \
             --definitions-once-per-page
 
-      - name: Set up Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: '22'
-
-      - name: Enable corepack & pin pnpm
-        run: |
-          corepack enable
-          corepack prepare pnpm@11.23.0+sha512.f00082e5b283a199b74e079da28d155c008fe232f44c8a06ea7ddfa014ecf719fc362f790ecc67b28106ddac2afb24c49a9a079159da560b2ce7d1e98efd11af --activate
+      - name: Set up Node.js and pnpm
+        uses: ./.github/actions/setup-toolchain
 
       - name: Install Node dependencies
         run: pnpm install --frozen-lockfile

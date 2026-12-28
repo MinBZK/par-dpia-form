@@ -551,6 +551,44 @@ describe('exportToMarkdown', () => {
   })
 })
 
+describe('exportToMarkdown headings in an answer', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  // The editor's "Kop" is `##` wherever the question sits.
+  it('puts the headings of an answer below the question it answers', async () => {
+    const tasks: Record<string, FlatTask> = {
+      '19': { id: '19', task: 'Metadata', type: ['text_input'], parentId: null, childrenIds: [] },
+      '18': { id: '18', task: 'Samenvatting', type: ['text_input'], parentId: null, childrenIds: [] },
+      '1': {
+        id: '1', task: 'Sectie', type: ['task_group'], parentId: null, childrenIds: ['1.1'],
+        is_official_id: true,
+      },
+      '1.1': { id: '1.1', task: 'Vraag', type: ['text_input'], parentId: '1', childrenIds: [] },
+    }
+    const instance = (id: string, parentInstanceId: string | null = null): TaskInstance =>
+      ({ id, taskId: id, groupId: `g${id}`, parentInstanceId, childInstanceIds: [] })
+    const setup = seed(FormType.DPIA, tasks, ['19', '18', '1'], {
+      '19': instance('19'), '18': instance('18'), '1': instance('1'), '1.1': instance('1.1', '1'),
+    }, {
+      '19': answer('#### Al diep genoeg\ntekst'),
+      '18': answer('## Kop\ntekst\n### Subkop'),
+      '1.1': answer('## Kop\n```\n# geen kop in code\n```\n###### Diep\n#hashtag'),
+    })
+
+    const md = await runExport(setup)
+
+    expect(md).toContain('## Metadata\n\n#### Al diep genoeg\ntekst')
+    expect(md).toContain('## Samenvatting\n\n### Kop\ntekst\n#### Subkop')
+    expect(md).toContain('### Vraag\n\n#### Kop\n```\n# geen kop in code\n```\n###### Diep\n#hashtag')
+  })
+})
+
 describe('exportToMarkdown text blocks', () => {
   beforeEach(() => {
     setActivePinia(createPinia())

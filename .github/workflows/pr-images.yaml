@@ -1,14 +1,15 @@
 name: PR images
 
-# Every pull request builds and scans both images, including bot and fork ones.
-# Publishing to GHCR and deploying a preview happen on top of that same build
-# and only when the `preview` label is present, so anything that reaches the
-# registry has passed the scan.
+# Every pull request to main or to a feature branch builds and scans both
+# images, including bot and fork ones. Publishing to GHCR and deploying a
+# preview happen on top of that same build and only when the `preview` label is
+# present, so anything that reaches the registry has passed the scan.
 
 on:
   pull_request:
     branches:
       - main
+      - 'feature/**'
     types:
       - opened
       - reopened
@@ -66,7 +67,7 @@ jobs:
       url: ${{ steps.deploy.outputs.url }}
     steps:
       - id: deploy
-        uses: RijksICTGilde/zad-actions/deploy@0b604742a137d43f6fe8fceb06bdffeb0a1665db # v4.4.1
+        uses: RijksICTGilde/zad-actions/deploy@2c99d4ac120597e1184450241d6948d148fad0fe # v4.5.2
         with:
           api-key: ${{ secrets.ZAD_API_KEY }}
           project-id: ${{ env.PROJECT_ID }}
@@ -99,7 +100,7 @@ jobs:
       pull-requests: write
       deployments: write
     steps:
-      - uses: RijksICTGilde/zad-actions/cleanup@0b604742a137d43f6fe8fceb06bdffeb0a1665db # v4.4.1
+      - uses: RijksICTGilde/zad-actions/cleanup@2c99d4ac120597e1184450241d6948d148fad0fe # v4.5.2
         with:
           api-key: ${{ secrets.ZAD_API_KEY }}
           project-id: ${{ env.PROJECT_ID }}

@@ -127,11 +127,16 @@ tests need no database.
 
 ## Gotcha: pnpm version in the Containerfiles
 
-The Containerfiles pin pnpm by integrity hash
-(`corepack prepare pnpm@10.32.1+sha512.<hash> --activate`). This is
-deliberate: `pnpm@latest` (11.x) **hard-fails** the image build on ignored
-build scripts (`ERR_PNPM_IGNORED_BUILDS`, e.g. `esbuild`), whereas 10.32.1
-only warns. esbuild's binary ships via platform optional-deps, so the ignored
-build script is harmless at runtime. Bump the pin with
-`corepack use pnpm@<version>` (it writes the `+sha512.` hash) — don't revert
-to `@latest`.
+pnpm is pinned in `containers/package.json` and its integrity hash in
+`containers/package-lock.json`. The Containerfiles and CI install it with
+`npm ci --prefix <dir> --ignore-scripts` and put `node_modules/.bin` on PATH.
+There is no corepack: Node 25+ no longer ships it. Dependabot bumps the pin
+(the `/containers` npm entry). To bump by hand, edit the version in
+`containers/package.json` and run
+`npm install --package-lock-only --prefix containers`. Never switch to
+`pnpm@latest`: an unreviewed pnpm major can change how the build handles
+dependency build scripts (see `allowBuilds` in `pnpm-workspace.yaml`).
+
+Locally, run `npm ci --prefix containers` and put
+`containers/node_modules/.bin` on PATH, or install that same pnpm version
+globally.

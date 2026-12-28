@@ -1,5 +1,14 @@
 import { useTaskStore } from '../stores/tasks'
-import { computed } from 'vue'
+import { computed, nextTick } from 'vue'
+
+export const STEP_HEADING_ID = 'current-section-heading'
+
+// A step change swaps the content under a focus that stays behind, or drops it
+// along with a button that disappears. preventScroll: scrollToTop does the scrolling.
+export const focusStepHeading = async (): Promise<void> => {
+  await nextTick()
+  document.getElementById(STEP_HEADING_ID)?.focus({ preventScroll: true })
+}
 
 export function useTaskNavigation() {
   const taskStore = useTaskStore()
@@ -11,16 +20,19 @@ export function useTaskNavigation() {
   const goToNext = () => {
     taskStore.nextRootTask()
     scrollToTop()
+    void focusStepHeading()
   }
 
   const goToPrevious = () => {
     taskStore.previousRootTask()
     scrollToTop()
+    void focusStepHeading()
   }
 
   const goToTask = (taskId: string) => {
     taskStore.setRootTask(taskId)
     scrollToTop()
+    void focusStepHeading()
   }
 
   const scrollToTop = () => {

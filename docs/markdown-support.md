@@ -2,76 +2,58 @@
 
 ## Overzicht
 
-Open tekstvelden (`open_text` type) ondersteunen markdown-opmaak via [marked](https://marked.js.org/). Gebruikers schakelen tussen een bewerkbare textarea en een opgemaakte leesweergave via een toggle-button ("Lezen" / "Bewerken") naast het label van het veld.
+Open tekstvelden (`open_text` type) bewaren hun waarde als markdown. Het invoerveld is `nldd-text-editor` uit het NLDD Design System: dat toont de opmaak terwijl je typt, met de markeringen gedimd, dus er is geen aparte leesweergave en geen schakelaar tussen bewerken en lezen. Boven het veld staat een werkbalk met de opmaakknoppen (`OpenTextToolbar.vue`).
 
-Markdown-opmaak wordt op twee manieren verwerkt:
+Wat de editor opmaakt, bepaalt het design system. De omzetting die deze repo zelf doet, is er nog één:
 
-- **HTML-preview** in de browser via `renderMarkdownToHtml()` — voor de leesweergave in het formulier
-- **PDF-export** via `markdownToPdfContent()` — zet markdown om naar pdfmake Content-objecten
+- **PDF-export** via `markdownToPdfContent()` in `packages/assessment-core/src/utils/markdown.ts` — zet markdown om naar pdfmake Content-objecten, aangeroepen vanuit `pdfExport.ts`
 
-Beide functies staan in `packages/assessment-core/src/utils/markdown.ts` en worden geëxporteerd via de core package.
+De Markdown-export schrijft de opgeslagen markdown ongewijzigd weg en heeft dus geen omzetting nodig.
 
-## Ondersteunde opmaak
+## Ondersteunde opmaak in de PDF
 
-| Markdown | Voorbeeld | HTML-preview | PDF-export |
-|----------|-----------|:---:|:---:|
-| Paragrafen | Tekst met lege regel ertussen | ✅ | ✅ |
-| **Vet** | `**vet**` | ✅ | ✅ |
-| *Cursief* | `*cursief*` | ✅ | ✅ |
-| ~~Doorgehaald~~ | `~~doorgehaald~~` | ✅ | Als platte tekst |
-| Kopjes | `## Kop 2` | ✅ | ✅ |
-| Ongeordende lijsten | `- item` | ✅ | ✅ |
-| Geordende lijsten | `1. item` | ✅ | ✅ |
-| Task lists | `- [x] klaar` | ✅ (unicode ☑/☐) | Niet ondersteund |
-| Links | `[tekst](url)` | ✅ (nieuw tabblad) | ✅ (klikbaar) |
-| Code (inline) | `` `code` `` | ✅ | ✅ (grijze achtergrond) |
-| Code (blok) | ` ``` code ``` ` | ✅ | ✅ (grijze achtergrond) |
-| Blockquotes | `> citaat` | ✅ | ✅ (grijze achtergrond) |
-| Horizontale lijn | `---` | ✅ | ✅ |
-| Tabellen | GFM tabel-syntax | ✅ (via default renderer) | Niet ondersteund |
-| Afbeeldingen | `![alt](url)` | Gestript | Gestript |
+| Markdown | Voorbeeld | PDF-export |
+|----------|-----------|:---|
+| Paragrafen | Tekst met lege regel ertussen | ✅ |
+| **Vet** | `**vet**` | ✅ |
+| *Cursief* | `*cursief*` | ✅ |
+| ~~Doorgehaald~~ | `~~doorgehaald~~` | Als platte tekst |
+| Kopjes | `## Kop 2` | ✅ |
+| Ongeordende lijsten | `- item` | ✅ |
+| Geordende lijsten | `1. item` | ✅ |
+| Task lists | `- [x] klaar` | Als gewone lijst, het vakje gaat verloren |
+| Links | `[tekst](url)` | ✅ (klikbaar) |
+| Code (inline) | `` `code` `` | ✅ (grijze achtergrond) |
+| Code (blok) | ` ``` code ``` ` | ✅ (grijze achtergrond) |
+| Blockquotes | `> citaat` | ✅ (grijze achtergrond) |
+| Horizontale lijn | `---` | ✅ |
+| Tabellen | GFM tabel-syntax | Verdwijnt |
+| Afbeeldingen | `![alt](url)` | Alleen de alt-tekst blijft |
 
 ## Beveiliging
 
-De markdown-renderer gebruikt een **allowlist-aanpak**: een custom renderer op de `Marked` instantie bepaalt welke HTML-tags geproduceerd worden. Alleen veilige tags worden gegenereerd. Er is geen post-processing sanitizer (zoals DOMPurify) nodig, omdat onveilige output in deze opzet nooit geproduceerd wordt.
+**1. Raw HTML wordt gedropt**
 
-### Maatregelen
+HTML-tags in de invoer komen niet in de PDF terecht, ook niet als letterlijke tekst. Zowel het `html`-bloktoken als het inline `html`-token wordt overgeslagen.
 
-**1. Raw HTML wordt gestript**
+**2. Afbeeldingen leveren geen externe request op**
 
-Alle HTML-tags in de invoer worden genegeerd. De `html()` renderer retourneert een lege string:
-
-```markdown
-Invoer:  <script>alert('xss')</script>
-Output:  (niets)
-```
-
-**2. Afbeeldingen worden gestript**
-
-Zowel HTML `<img>` tags als markdown `![alt](url)` afbeeldingen worden verwijderd. Dit is een beveiligingsmaatregel om te voorkomen dat externe afbeeldingen geladen worden die tracking-pixels of andere payloads bevatten.
+pdfmake krijgt geen afbeelding aangereikt, alleen de alt-tekst. De URL verdwijnt, dus er wordt niets geladen dat een tracking-pixel of andere payload kan zijn.
 
 **3. Link-protocollen zijn beperkt tot een allowlist**
 
-Alleen `https:`, `http:` en `mailto:` links zijn toegestaan. Alle andere protocollen (waaronder `javascript:`, `data:`, `vbscript:`) worden gestript — de link-tekst blijft zichtbaar, maar de `<a>` tag wordt niet gerenderd. Dit geldt zowel voor de HTML-preview als de PDF-export.
+Alleen `https:`, `http:` en `mailto:` worden een klikbare link. Elk ander protocol (waaronder `javascript:`, `data:` en `vbscript:`) wordt gestript: de link-tekst blijft staan, de link zelf niet.
 
 ```markdown
 Invoer:  [klik hier](javascript:alert(1))
-Output:  klik hier              (geen link)
+PDF:     klik hier              (geen link)
 
 Invoer:  [website](https://example.com)
-Output:  <a href="https://example.com" ...>website</a>
+PDF:     website                (klikbaar, onderstreept)
 ```
-
-**4. Links openen in een nieuw tabblad**
-
-Alle links krijgen `target="_blank"` en `rel="noopener noreferrer"` om tab-napping te voorkomen.
-
-**5. Task list checkboxes zijn geen interactieve elementen**
-
-GFM task lists produceren standaard `<input type="checkbox">` elementen. De renderer vervangt deze door unicode tekens (☐ en ☑) om ongewenste interactie in de preview te voorkomen.
 
 ## Bekende beperkingen
 
-- **Tabellen** verschijnen in de HTML-preview (GFM is standaard ingeschakeld in marked) maar worden niet omgezet naar PDF-tabellen — ze vallen terug op platte tekst
-- **Afbeeldingen** worden bewust gestript als beveiligingsmaatregel
-- **Unicode checkboxes** (☐ vs ☑) renderen op macOS in subtiel verschillende stijlen doordat ☑ door het systeem als emoji-karakter behandeld wordt
+- **Tabellen** verdwijnen uit de PDF: er is geen pdfmake-equivalent aangemaakt, en het onbekende blok-token valt in de `default`-tak van `processBlockTokens`
+- **Task lists** verliezen hun vakje, waardoor afgevinkt en niet-afgevinkt in de PDF identiek zijn
+- **Een regel die met vier spaties inspringt** wordt in de PDF een codeblok, terwijl de editor hem als gewone tekst toont

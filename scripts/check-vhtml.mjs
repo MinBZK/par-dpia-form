@@ -5,9 +5,9 @@
 // policy: Vue registers its own no-op `vue` policy and routes every innerHTML
 // assignment through it, so the browser never falls back to the default policy
 // for v-html sinks. Every v-html therefore relies on the *call site* sanitising
-// its input (escapeHtml/stripHtml or the markdown allowlist renderer). The same
-// applies to raw `innerHTML`/`outerHTML`/`insertAdjacentHTML` assignments in
-// plain `.ts` code, which is why those are scanned here too.
+// its input (escapeHtml/stripHtml). The same applies to raw
+// `innerHTML`/`outerHTML`/`insertAdjacentHTML` assignments in plain `.ts` code,
+// which is why those are scanned here too.
 //
 // This guard pins the set of reviewed HTML sinks to a committed baseline. Any
 // NEW sink - a site not in the baseline - fails CI. Adding one is then a
@@ -228,8 +228,8 @@ function main() {
 
   console.error(`✗ v-html guard: ${unlisted.length} new HTML sink(s) not in the baseline.\n`)
   console.error('v-html/innerHTML is NOT sanitised by Trusted Types here - the call site must')
-  console.error('sanitise its input (escapeHtml/stripHtml or the markdown allowlist). Once you')
-  console.error('have, run `pnpm check:vhtml --write-baseline` and review the baseline diff.\n')
+  console.error('sanitise its input (escapeHtml/stripHtml). Once you have, run')
+  console.error('`pnpm check:vhtml --write-baseline` and review the baseline diff.\n')
   for (const key of unlisted) {
     const [file, kind, ...rest] = key.split('::')
     console.error(`  ${file}  ${kind}="${rest.join('::')}"`)

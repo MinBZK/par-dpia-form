@@ -12,18 +12,15 @@ const taskStore = useTaskStore()
 </script>
 
 <template>
-  <div class="utrecht-form-fieldset rvo-form-fieldset">
-    <fieldset
-      class="utrecht-form-fieldset__fieldset utrecht-form-fieldset--html-fieldset rvo-margin-block-start--xs rvo-margin-inline-start--xs"
-    >
-      <div role="group" class="utrecht-form-field utrecht-form-field--text rvo-form-field">
-        <FormField
-          :task="taskStore.taskById(taskId)"
-          :instanceId="instanceId"
-          :label="taskStore.taskById(taskId).task"
-          :description="showDescription ? taskStore.taskById(taskId).description : ''"
-        />
-      </div>
-    </fieldset>
+  <div class="task-fieldset">
+    <!-- One question is not a group: its label names the control directly. -->
+    <div class="task-fieldset__content">
+      <FormField
+        :task="taskStore.taskById(taskId)"
+        :instanceId="instanceId"
+        :label="taskStore.taskById(taskId).task"
+        :description="showDescription ? taskStore.taskById(taskId).description : ''"
+      />
+    </div>
   </div>
 </template>
