@@ -28,6 +28,11 @@ build) staan kort onder "Onder de motorkap".
   formulier zolang je de pagina niet opnieuw laadde. Nu zijn ze meteen weg, ook
   voor wie na jou op een gedeelde computer verdergaat.
 
+### Beveiliging
+
+* De server controleert of je bent ingelogd voordat hij de inhoud van een
+  verzoek leest.
+
 ### Onder de motorkap
 
 * De tests en builds in CI draaien nu op dezelfde Node-versie (26) als
