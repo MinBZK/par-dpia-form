@@ -661,6 +661,7 @@ describe('ProjectMembers — load more', () => {
 
       expect(projectsGet).toHaveBeenCalledWith('p1')
       expect(wrapper.find('h1').text()).toBe('Leden')
+      expect(document.title).toBe('Leden - Invulhulpen')
       expect(wrapper.find('nldd-list').attributes('type')).toBe('list')
       expect(wrapper.findAll('.member-row .member-col--role').map((cell) => cell.attributes('text')))
         .toEqual(['Project eigenaar', 'Bewerker'])
@@ -677,6 +678,7 @@ describe('ProjectMembers — load more', () => {
       const wrapper = await mountPage()
 
       expect(wrapper.find('h1').text()).toBe('Leden beheren')
+      expect(document.title).toBe('Leden beheren - Invulhulpen')
       expect(wrapper.find('nldd-list').attributes('type')).toBe('form')
       expect(wrapper.find('select').exists()).toBe(true)
       expect(wrapper.find('form').exists()).toBe(true)
@@ -717,9 +719,10 @@ describe('ProjectMembers — load more', () => {
       expect(wrapper.find('select').exists()).toBe(false)
     })
 
-    it('drops the management controls once an owner makes themselves editor', async () => {
+    it('drops the management controls once an owner makes themselves editor, and keeps focus on the list', async () => {
       membersList.mockResolvedValue([owner, owner2])
-      const wrapper = await mountPage()
+      const wrapper = mount(ProjectMembers, { props: { projectId: 'p1' }, attachTo: document.body })
+      await flushPromises()
       expect(wrapper.find('form').exists()).toBe(true)
 
       projectsGet.mockResolvedValue({ id: 'p1', role: 'editor' })
@@ -730,6 +733,8 @@ describe('ProjectMembers — load more', () => {
       expect(membersUpdate).toHaveBeenCalledWith('p1', 'owner1', 'editor')
       expect(wrapper.find('h1').text()).toBe('Leden')
       expect(wrapper.find('form').exists()).toBe(false)
+      expect(document.activeElement).toBe(wrapper.find('nldd-list').element)
+      wrapper.unmount()
     })
   })
 })

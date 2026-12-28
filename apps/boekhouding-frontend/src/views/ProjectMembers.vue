@@ -5,6 +5,7 @@ import { members as membersApi, projects as projectsApi, type Member } from '../
 import { usePaginatedList } from '../composables/usePaginatedList'
 import { useBackLink } from '../composables/useBackLink'
 import KebabMenu from '../components/KebabMenu.vue'
+import { usePageTitle } from '../composables/usePageTitle'
 import '@nldd/design-system/banner'
 import '@nldd/design-system/simple-section'
 import '@nldd/design-system/button'
@@ -43,6 +44,10 @@ const listRef = ref<HTMLElement | null>(null)
 // Every member may see who else is in the project; only owners manage it. The
 // API enforces the same split, this only decides what the page offers.
 const canManage = ref(false)
+// The tab says what the heading says. The route's own "Leden" stands until the
+// role is known.
+const pageName = computed(() => (canManage.value ? 'Leden beheren' : 'Leden'))
+usePageTitle(() => (loading.value ? null : pageName.value))
 
 const ROLE_LABELS: Record<string, string> = {
   owner: 'Project eigenaar',
@@ -151,6 +156,13 @@ const saveRole = async (member: Member, newRole: string) => {
     notice.value = `De rol van ${whoLabel(member)} is nu ${ROLE_LABELS[newRole]}.`
   } catch (e: any) {
     error.value = e.message
+    return
+  }
+  // An owner who made themselves editor loses the control they used, so focus
+  // goes to the list instead of falling back to the top of the page.
+  if (!canManage.value) {
+    await nextTick()
+    listRef.value?.focus()
   }
 }
 
@@ -236,7 +248,7 @@ const supportingText = (member: Member) => {
 <template>
   <div>
   <nldd-simple-section width="52rem" padding-top="24">
-    <nldd-title size="display-3"><h1>{{ canManage ? 'Leden beheren' : 'Leden' }}</h1></nldd-title>
+    <nldd-title size="display-3"><h1>{{ pageName }}</h1></nldd-title>
 
     <div v-if="loading" role="status"><p>Laden...</p></div>
 
