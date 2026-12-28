@@ -67,6 +67,9 @@ build) staan kort onder "Onder de motorkap".
   de geschiedenis.
 * De versiegeschiedenis legt een afbeelding alleen nog vast als je haar
   verandert.
+* Maak je in de DPIA een antwoord leeg dat uit de pre-scan was overgenomen, dan
+  blijft het leeg. Eerst leek het veld leeg, maar stond het antwoord uit de
+  pre-scan nog in de opgeslagen gegevens en in de export.
 
 ### Onder de motorkap
 

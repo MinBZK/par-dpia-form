@@ -774,7 +774,9 @@ describe('FormField.vue', () => {
       },
     ]
 
-    it('stores and returns the referenced pre-scan value when no DPIA answer exists', () => {
+    const field = { task: flatTask({ id: '1.1', type: ['open_text'] }), instanceId: '1.1', label: 'Naam' }
+
+    beforeEach(() => {
       taskStore.setActiveNamespace(FormType.PRE_SCAN)
       answerStore.setActiveNamespace(FormType.PRE_SCAN)
       taskStore.init(prescanTree, true)
@@ -782,7 +784,9 @@ describe('FormField.vue', () => {
 
       taskStore.setActiveNamespace(FormType.DPIA)
       answerStore.setActiveNamespace(FormType.DPIA)
+    })
 
+    it('stores and returns the referenced pre-scan value when no DPIA answer exists', () => {
       const wrapper = mountField({
         task: flatTask({ id: '1.1', type: ['text_input'] }),
         instanceId: '1.1',
@@ -790,6 +794,24 @@ describe('FormField.vue', () => {
       })
       expect(wrapper.find('nldd-text-field').attributes('value')).toBe('Geref. waarde')
       expect(answerStore.getAnswer('1.1')).toBe('Geref. waarde')
+    })
+
+    it('leaves the answer empty once the user has emptied it', async () => {
+      const wrapper = mountField(field)
+      dispatchNlddInput(wrapper.find('nldd-rich-text-editor').element, '')
+      await nextTick()
+      expect(answerStore.answers[FormType.DPIA]['1.1'].value).toBe('')
+      expect(wrapper.find('nldd-rich-text-editor').attributes('value')).toBe('')
+
+      wrapper.unmount()
+      expect(mountField(field).find('nldd-rich-text-editor').attributes('value')).toBe('')
+      expect(answerStore.answers[FormType.DPIA]['1.1'].value).toBe('')
+    })
+
+    it('leaves an answer alone that was loaded as emptied', () => {
+      answerStore.answers[FormType.DPIA] = { '1.1': { value: null, lastEditedAt: '2026-01-01T00:00:00Z' } }
+      expect(mountField(field).find('nldd-rich-text-editor').attributes('value')).toBe('')
+      expect(answerStore.answers[FormType.DPIA]['1.1'].value).toBeNull()
     })
   })
 
