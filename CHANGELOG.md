@@ -38,15 +38,6 @@ build) staan kort onder "Onder de motorkap".
   verwijderen" en "Versie herstellen" ontbraken ze helemaal, in andere dialogen
   soms de tweede knop, zoals "Annuleer" als je bij het starten van een DPIA voor
   importeren kiest.
-### Beveiliging
-
-* De versiegeschiedenis toont een tekst die op een datum lijkt altijd als
-  gewone tekst, ook als er HTML-code in staat.
-
-### Beveiliging
-
-* De server controleert of je bent ingelogd voordat hij de inhoud van een
-  verzoek leest.
 * Het eerste antwoord in de eerste rij van een herhaalbare groep, zoals de
   eerste categorie persoonsgegevens, komt nu in de versiegeschiedenis. Eerder
   werd het opgeslagen zonder dat de geschiedenis het vastlegde. Een collega die
@@ -75,6 +66,13 @@ build) staan kort onder "Onder de motorkap".
   kwamen ze ongezien in de DPIA terecht en stonden stappen op afgerond die je
   nog moest invullen. De startpagina van de pre-scan weigert nu een DPIA, en de
   samenwerkomgeving leest ook oudere pre-scan- en IAMA-bestanden in.
+
+### Beveiliging
+
+* De versiegeschiedenis toont een tekst die op een datum lijkt altijd als
+  gewone tekst, ook als er HTML-code in staat.
+* De server controleert of je bent ingelogd voordat hij de inhoud van een
+  verzoek leest.
 
 ### Onder de motorkap
 
