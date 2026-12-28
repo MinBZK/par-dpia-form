@@ -8,7 +8,7 @@ import { diffStates } from '../utils/diffStates.js'
 import { rebuildState } from '../utils/rebuildState.js'
 import { hasOnlyAllowedImages } from '../utils/imageValidator.js'
 import { validateState } from '../utils/validateState.js'
-import { stripUnknownStateKeys } from '../utils/sanitizeState.js'
+import { restoreRowLinks, stripUnknownStateKeys } from '../utils/sanitizeState.js'
 import { dropRepeatedAnswers, REPEATED_PLACES_LOGGED } from '../utils/answersById.js'
 import { parsePagination, pageQuerySchema, type PageQuery } from '../utils/pagination.js'
 import { assessmentParams, assessmentVersionParams, dutchSchemaErrorFormatter, STATE_BODY_LIMIT } from '../utils/routeSchemas.js'
@@ -109,7 +109,8 @@ export async function assessmentRoutes(app: FastifyInstance) {
 
     // Strip before validating, never reject: a legacy row can still carry keys
     // the v2 schema dropped, and its owner must stay able to save.
-    const { state: strippedState, dropped } = stripUnknownStateKeys(state)
+    const { state: knownState, dropped } = stripUnknownStateKeys(state)
+    const strippedState = restoreRowLinks(knownState, assessment.cachedState)
     if (dropped.length > 0) {
       request.log.warn({ dropped }, 'Assessment state carried keys the schema does not define')
     }

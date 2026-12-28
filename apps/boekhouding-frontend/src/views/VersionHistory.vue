@@ -472,7 +472,8 @@ function getRepeatableParentLabel(formType: FormType, taskId: string, index: num
 
 function formatInstanceFields(fields: unknown, formType: FormType): string {
   if (!fields || typeof fields !== 'object') return ''
-  const entries = Object.entries(fields as Record<string, unknown>)
+  // A number is not an answer but the link to a parent row.
+  const entries = Object.entries(fields as Record<string, unknown>).filter(([, value]) => typeof value !== 'number')
   if (entries.length === 0) return ''
 
   const parts: string[] = []
@@ -656,6 +657,8 @@ function mapEditsToDiffFields(
   // If the net result is no change, skip the field entirely.
   const relevant = edits.filter(edit =>
     edit.editType !== 'initial_state' &&
+    // Which parent row a row belongs to: follows from adding rows, no answer.
+    edit.editType !== 'instance_moved' &&
     edit.editType !== 'task_instance_add' &&
     edit.editType !== 'task_instance_remove',
   )

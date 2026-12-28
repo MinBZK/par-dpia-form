@@ -1028,6 +1028,36 @@ describe('VersionHistory — mapEditsToDiffFields branches', () => {
     expect(wrapper.find('.diff-new').text()).toContain('Type')
   })
 
+  it('leaves the link to a parent row out of the changes', async () => {
+    setTasks({
+      [FormType.DPIA]: {
+        '6.1': { id: '6.1', task: 'Gegevensverwerking' },
+        '6.1.1': { id: '6.1.1', task: 'Betrokken partij' },
+        '6.1.1.1': { id: '6.1.1.1', task: 'Naam partij', options: [] },
+      },
+      [FormType.PRE_SCAN]: {},
+    })
+    const edit = { oldValue: null, editedBy: 'sam@example.com', editedAt: 't', version: 2 }
+    const wrapper = await expandWithEdits([
+      {
+        ...edit,
+        id: 'e1',
+        fieldId: 'urn:nl:dpia:3.0?=task_id=6.1.1&task_index=1',
+        editType: 'instance_added',
+        newValue: { '6.1': 0, '6.1.1.1': { value: 'Partij twee' } },
+      },
+      {
+        ...edit,
+        id: 'e2',
+        fieldId: 'urn:nl:dpia:3.0?=task_id=6.1.1&task_index=2',
+        editType: 'instance_moved',
+        newValue: { '6.1': 0 },
+      },
+    ])
+    expect(wrapper.findAll('.diff-field')).toHaveLength(1)
+    expect(wrapper.find('.diff-new').text()).toBe('Naam partij: Partij twee')
+  })
+
   it('renders instance_added with empty fields → "Toegevoegd" placeholder', async () => {
     setTasks({
       [FormType.DPIA]: { '2.1': { id: '2.1', task: '<p>Gegevens</p>' } },

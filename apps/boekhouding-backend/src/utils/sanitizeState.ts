@@ -49,3 +49,43 @@ export function stripUnknownStateKeys(state: unknown): { state: unknown; dropped
   }
   return { state: result, dropped }
 }
+
+/**
+ * Accept a save from a tab that predates the links between rows, and keep them.
+ *
+ * Such a tab takes the link of a nested row (`"6.1": 0` in row 2 of `6.1.1`) for
+ * an answer. It sends the row back without it, plus a loose `"6.1[2]": 0` that the
+ * schema rejects, so every save from that tab would fail. The loose number is
+ * dropped and the row gets the link it has in the stored state.
+ */
+export function restoreRowLinks(state: unknown, previousState: unknown): unknown {
+  if (!isPlainObject(state) || !isPlainObject(state.answers)) return state
+
+  const entries = Object.entries(state.answers)
+  const looseLinks = new Set(entries
+    .filter(([key, value]) => typeof value === 'number' && key.endsWith(']'))
+    .map(([key]) => key))
+  if (looseLinks.size === 0) return state
+
+  const previousAnswers = isPlainObject(previousState) && isPlainObject(previousState.answers)
+    ? previousState.answers
+    : {}
+  const rowsByIndex = (groupId: string) => {
+    const rows = previousAnswers[groupId]
+    return new Map(Array.isArray(rows) ? rows.filter(isPlainObject).map((row) => [row._index, row]) : [])
+  }
+
+  const answers = entries
+    .filter(([key]) => !looseLinks.has(key))
+    .map(([key, value]) => {
+      if (!Array.isArray(value)) return [key, value]
+      const previousRows = rowsByIndex(key)
+      return [key, value.map((row) => {
+        if (!isPlainObject(row)) return row
+        const links = Object.entries(previousRows.get(row._index) ?? {})
+          .filter(([parentId, link]) => typeof link === 'number' && looseLinks.has(`${parentId}[${row._index}]`))
+        return { ...Object.fromEntries(links), ...row }
+      })]
+    })
+  return { ...state, answers: Object.fromEntries(answers) }
+}
