@@ -753,6 +753,14 @@ describe('diffStates', () => {
         { fieldId: buildFieldUrn(URN, '2.1[1]'), editType: 'instance_removed', editedBy: USER, oldValue: fields, newValue: null },
       ])
     })
+
+    it('merges thousands of them in time that grows with their number', () => {
+      const rows = Array.from({ length: 8000 }, (_, i) => ({ _index: 1, [`2.1.${i}`]: answer('x') }))
+      const start = performance.now()
+      const edits = diffStates(state({ answers: { '2.1': [{ _index: 1 }] } }), state({ answers: { '2.1': rows } }), USER)
+      expect(performance.now() - start).toBeLessThan(2000)
+      expect(edits).toHaveLength(8000)
+    })
   })
 
   // A tab holds the fields of a value in the order they were filled in, and

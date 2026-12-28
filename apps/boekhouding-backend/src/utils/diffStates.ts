@@ -57,6 +57,19 @@ function sameValue(a: unknown, b: unknown): boolean {
     && fields.every(field => Object.hasOwn(b, field) && sameValue((a as Record<string, unknown>)[field], (b as Record<string, unknown>)[field]))
 }
 
+// Rows that repeat a number are one row, in which a later answer replaces
+// an earlier one: answersById and the editor read them that way. Merged in
+// place: a new copy per row takes time quadratic in the rows.
+function rowsByIndex(rows: GroupRow[] = []): Map<number, Record<string, unknown>> {
+  const byIndex = new Map<number, Record<string, unknown>>()
+  for (const row of rows) {
+    const merged = byIndex.get(row._index)
+    if (merged) Object.assign(merged, row)
+    else byIndex.set(row._index, { ...row })
+  }
+  return byIndex
+}
+
 /**
  * Compare two grouped arrays element by element, matching on _index.
  */
@@ -68,13 +81,8 @@ function diffGroupedArrays(
 ): EditRecord[] {
   const { urn, editedBy, oldHeld, newHeld, compared, changed } = comparison
   const edits: EditRecord[] = []
-  const oldByIndex = new Map<number, Record<string, unknown>>()
-  const newByIndex = new Map<number, Record<string, unknown>>()
-
-  // Rows that repeat a number are one row, in which a later answer replaces
-  // an earlier one: answersById and the editor read them that way.
-  for (const el of oldArr ?? []) oldByIndex.set(el._index, { ...oldByIndex.get(el._index), ...el })
-  for (const el of newArr ?? []) newByIndex.set(el._index, { ...newByIndex.get(el._index), ...el })
+  const oldByIndex = rowsByIndex(oldArr)
+  const newByIndex = rowsByIndex(newArr)
 
   const allIndices = new Set([...oldByIndex.keys(), ...newByIndex.keys()])
 
