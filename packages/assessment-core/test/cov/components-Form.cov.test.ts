@@ -845,6 +845,20 @@ describe('Form.vue handleStart (FileUploadPage)', () => {
     expect(rebuildMock).toHaveBeenCalledWith(expect.anything(), expect.anything(), fileData.answers)
     expect(wrapper.find('.stub-tasksection').exists()).toBe(true)
   })
+
+  it('takes a pre-scan along with an empty DPIA, without its completed steps', async () => {
+    const { wrapper, persistence } = await mountForm({ autoStart: false })
+    const metadata = { createdAt: '2026-03-20T12:00:00Z', urn: 'urn:nl:prescan:2.0', completedTasks: ['0'] }
+    const answers = { '0.2': { value: 'Naam', lastEditedAt: '2026-03-20T12:00:00Z' } }
+
+    wrapper.findComponent({ name: 'FileUploadPage' }).vm.$emit('start', { metadata, answers })
+    await wrapper.vm.$nextTick()
+
+    expect(persistence.applyAppState).toHaveBeenCalledWith({
+      metadata: { createdAt: metadata.createdAt }, answers: {}, _prescanAnswers: answers,
+    })
+    expect(rebuildMock).toHaveBeenCalledWith(expect.anything(), expect.anything(), {})
+  })
 })
 
 describe('Form.vue handleReset', () => {
