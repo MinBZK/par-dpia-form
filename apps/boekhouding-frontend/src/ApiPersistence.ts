@@ -388,14 +388,16 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
 
       try {
         const mergedState = buildApiState()
+        const sentState = JSON.parse(JSON.stringify(buildState()))
         const updated = await assessments.update(assessmentId, mergedState, {
           expectedVersion: knownVersion.value,
         })
         if (updated?.currentVersion) {
           knownVersion.value = updated.currentVersion
         }
-        lastSavedState = JSON.parse(JSON.stringify(buildState()))
+        lastSavedState = sentState
         pendingChanges.clear()
+        instancesDirty = false
         clearSaveFailure()
       } catch (retryError) {
         if (retryError instanceof SessionExpiredError) return
@@ -433,14 +435,16 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
 
       try {
         const resolvedState = buildApiState()
+        const sentState = JSON.parse(JSON.stringify(buildState()))
         const updated = await assessments.update(assessmentId, resolvedState, {
           expectedVersion: knownVersion.value,
         })
         if (updated?.currentVersion) {
           knownVersion.value = updated.currentVersion
         }
-        lastSavedState = JSON.parse(JSON.stringify(buildState()))
+        lastSavedState = sentState
         pendingChanges.clear()
+        instancesDirty = false
         clearSaveFailure()
       } catch (retryError) {
         if (retryError instanceof SessionExpiredError) return
