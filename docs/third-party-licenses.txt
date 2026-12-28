@@ -557,7 +557,7 @@ fast-uri@3.1.9 [license(s): BSD-3-Clause]
 ├── package.json:  BSD-3-Clause
 └── license files: BSD-3-Clause
 
-fastify@5.12.9 [license(s): MIT]
+fastify@5.12.10 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
@@ -741,7 +741,7 @@ node-html-better-parser@1.5.9 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
-nostics@1.2.0 [license(s): MIT]
+nostics@1.4.0 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
@@ -793,7 +793,7 @@ picomatch@4.0.7 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
-pinia@4.1.0 [license(s): MIT]
+pinia@4.1.1 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
@@ -865,7 +865,7 @@ rfdc@1.4.1 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
-rolldown@1.4.0 [license(s): MIT]
+rolldown@1.5.1 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
@@ -977,7 +977,7 @@ unplugin-utils@0.3.2 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
-vite@8.4.3 [license(s): MIT]
+vite@8.4.4 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
@@ -985,7 +985,7 @@ vue@3.5.47 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 
-vue-router@5.7.1 [license(s): MIT]
+vue-router@5.7.2 [license(s): MIT]
 ├── package.json:  MIT
 └── license files: MIT
 

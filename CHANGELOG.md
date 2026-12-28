@@ -17,8 +17,23 @@ build) staan kort onder "Onder de motorkap".
 
 ### Opgelost
 
+* Een rij, actiepunt of afbeelding die een collega toevoegt, verschijnt nu ook
+  bij jou en verdwijnt niet meer als jij daarna iets opslaat. Heeft een collega
+  iets verwijderd, dan komt het niet meer leeg terug.
+* Een nieuwe rij van een collega verschijnt direct, ook in het onderdeel dat je
+  open hebt. Voeg je daarna zelf een rij toe, dan komt die eronder in plaats van
+  in de rij van je collega.
+* Koos je in het standalone formulier (zonder account) voor "Start nieuwe ..."
+  of "Wis alle opgeslagen gegevens", dan kwamen je oude antwoorden terug in het
+  formulier zolang je de pagina niet opnieuw laadde. Nu zijn ze meteen weg, ook
+  voor wie na jou op een gedeelde computer verdergaat.
 * Een screenreader leest de stand van een hoofdstuk in de inhoudsopgave nog
   maar één keer voor.
+
+### Beveiliging
+
+* De server controleert of je bent ingelogd voordat hij de inhoud van een
+  verzoek leest.
 
 ### Onder de motorkap
 
@@ -26,7 +41,7 @@ build) staan kort onder "Onder de motorkap".
   productie. Een controle voorkomt dat die twee weer uit elkaar lopen.
 * pnpm wordt nu geïnstalleerd vanuit een lockfile met een gecontroleerde
   hash, in CI en in de containers. Dependabot houdt de versie bij.
-* Diverse dependency-updates (o.a. Vite 8.4.3, vue-router 5.7, Fastify 5.12.9,
+* Diverse dependency-updates (o.a. Vite 8.4.4, vue-router 5.7, Fastify 5.12.10,
   Playwright 1.66, marked 18.4.2, pyyaml 6.0.5, zad-actions 4.5.1).
 * De markdown-renderer van de verdwenen leesweergave is opgeruimd. De
   PDF-export verandert niet.

@@ -68,7 +68,7 @@ function groupRepliesByParent(replies: CommentRow[]) {
 export async function commentRoutes(app: FastifyInstance) {
   app.setSchemaErrorFormatter(dutchSchemaErrorFormatter)
 
-  app.addHook('preHandler', requireAuth)
+  app.addHook('preParsing', requireAuth)
 
   // GET /assessments/:assessmentId/comments — bulk load, optional ?since=ISO8601
   app.get<{
