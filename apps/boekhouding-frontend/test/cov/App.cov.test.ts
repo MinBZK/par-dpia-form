@@ -1,9 +1,9 @@
 /**
  * @vitest-environment jsdom
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { reactive, ref } from 'vue'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 
 const isAuthenticated = ref(false)
 const user = ref<{ id: string; email: string; displayName: string } | null>(null)
@@ -48,6 +48,24 @@ vi.mock('@overheid-assessment/core', () => ({
   useTheme: vi.fn(() => ({ theme: ref('auto'), setTheme: vi.fn() })),
 }))
 
+// The list comes in a chunk of its own.
+const loadLeftAnswers = vi.fn()
+vi.mock('../../src/components/LeftAnswers.vue', () => {
+  loadLeftAnswers()
+  return { __esModule: true, default: { emits: ['emptied'], template: '<div class="left-answers-stub" @click="$emit(\'emptied\')" />' } }
+})
+
+vi.mock('../../src/components/KeptWork.vue', () => ({ __esModule: true, default: { template: '<div class="kept-work-stub" />' } }))
+
+vi.mock('../../src/components/LogoutDialog.vue', () => ({
+  __esModule: true,
+  default: {
+    props: ['open'],
+    emits: ['cancel', 'logout'],
+    template: '<div v-if="open" class="logout-stub" @click="$emit(\'cancel\')" @dblclick="$emit(\'logout\')" />',
+  },
+}))
+
 let App: typeof import('../../src/App.vue').default
 
 beforeEach(async () => {
@@ -60,6 +78,8 @@ beforeEach(async () => {
   routerPush.mockClear()
   routerBack.mockClear()
   routerAfterEach.mockClear()
+  loadLeftAnswers.mockClear()
+  sessionStorage.clear()
   App = (await import('../../src/App.vue')).default
 })
 
@@ -192,6 +212,99 @@ describe('App.vue', () => {
       afterEachHook()({ path: '/project/p1' }, { path: '/project/p1', matched: [{}] })
       await wrapper.vm.$nextTick()
       expect(wrapper.find('.app-banner-stub').attributes('data-back-text')).toBe('Terug')
+    })
+  })
+
+  describe('answers that are not stored', () => {
+    const item = { id: 1, assessmentId: 'a1' }
+
+    it('loads the list with the first form that uses the document, and not before', async () => {
+      const wrapper = mountApp()
+      await flushPromises()
+      expect(loadLeftAnswers).not.toHaveBeenCalled()
+      const { useLeftAnswers } = await import('../../src/documents/leftAnswers')
+      const stop = useLeftAnswers().follow({ assessmentId: 'a1', storedNow: () => null, unsent: () => [] })
+      await vi.waitFor(() => expect(wrapper.find('.left-answers-stub').exists()).toBe(true))
+      stop()
+      await wrapper.vm.$nextTick()
+      expect(wrapper.find('.left-answers-stub').exists()).toBe(true)
+    })
+
+    it('shows what an earlier page left, and gives the focus a place after the last one', async () => {
+      user.value = { id: 'sam', email: '', displayName: 'Sam' }
+      sessionStorage.setItem('left-answers:sam', JSON.stringify([item]))
+      const wrapper = mount(App, { ...mountOptions(), attachTo: document.body })
+      await vi.waitFor(() => expect(wrapper.find('.left-answers-stub').exists()).toBe(true))
+      await wrapper.find('.left-answers-stub').trigger('click')
+      expect(document.activeElement).toBe(wrapper.find('main#main-content').element)
+      wrapper.unmount()
+    })
+  })
+
+  describe('logging out with answers that are not stored', () => {
+    const logoutItem = (wrapper: ReturnType<typeof mountApp>) =>
+      wrapper.findAll('nldd-menu-item').find((each) => each.attributes('text') === 'Uitloggen')!
+    const isHeld = () => {
+      const event = new Event('beforeunload', { cancelable: true })
+      window.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+
+    it('asks first, and holds nobody after that', async () => {
+      isAuthenticated.value = true
+      user.value = { id: 'sam', email: '', displayName: 'Sam' }
+      sessionStorage.setItem('left-answers:sam', JSON.stringify([{ id: 1, assessmentId: 'a1' }]))
+      const wrapper = mountApp()
+      await vi.waitFor(() => expect(wrapper.find('.left-answers-stub').exists()).toBe(true))
+      const { holdPage } = await import('../../src/leavingPage')
+      const release = holdPage(() => true)
+
+      await logoutItem(wrapper).trigger('select')
+      await vi.waitFor(() => expect(wrapper.find('.logout-stub').exists()).toBe(true))
+      await wrapper.find('.logout-stub').trigger('click')
+      expect(wrapper.find('.logout-stub').exists()).toBe(false)
+      expect([logout.mock.calls.length, isHeld()]).toEqual([0, true])
+
+      await logoutItem(wrapper).trigger('select')
+      await wrapper.vm.$nextTick()
+      await wrapper.find('.logout-stub').trigger('dblclick')
+      expect([logout.mock.calls.length, isHeld()]).toEqual([1, false])
+      release()
+    })
+  })
+
+  describe('an assessment that is closed and has something left to store', () => {
+    const logOut = (wrapper: ReturnType<typeof mountApp>) => wrapper.find('nldd-menu-item[text="Uitloggen"]').trigger('select')
+    beforeEach(() => {
+      vi.useFakeTimers()
+      isAuthenticated.value = true
+      user.value = { id: 'sam', email: '', displayName: 'Sam' }
+    })
+    afterEach(() => { vi.useRealTimers() })
+
+    it('is on the page, and logging out asks about it at once', async () => {
+      sessionStorage.setItem('document:sam:a1', 'dpia Toets\nwerk')
+      const wrapper = mountApp()
+      await vi.waitFor(() => expect(wrapper.find('.kept-work-stub').exists()).toBe(true))
+      await logOut(wrapper)
+      await vi.waitFor(() => expect(wrapper.find('.logout-stub').exists()).toBe(true))
+      expect(logout).not.toHaveBeenCalled()
+    })
+
+    it('gets the time for its last request', async () => {
+      const wrapper = mountApp()
+      const { holdKeptWork } = await import('../../src/documents/keptWork')
+      const { createStorage } = await import('../../src/documents/storage')
+      const storage = createStorage('sam', { id: 'a1', name: 'Toets', form: 'dpia' as any })
+      const letGo = holdKeptWork('a1', storage)
+      storage.write('werk')
+      void letGo(new Promise((resolve) => { setTimeout(() => resolve(true), 500) }))
+      await logOut(wrapper)
+      await vi.advanceTimersByTimeAsync(400)
+      expect(logout).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(300)
+      expect(logout).toHaveBeenCalledOnce()
+      expect(wrapper.find('.logout-stub').exists()).toBe(false)
     })
   })
 

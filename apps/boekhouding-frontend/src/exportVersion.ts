@@ -7,10 +7,11 @@ export const EXPORT_ROUNDS = 3
 // The version an export names, or why it names none: this tab holds work the
 // server does not have, the server did not answer or answered with an error, a
 // change of a colleague is not in the form, or not all of it shows before a
-// reload, or no version holds what the file will hold.
+// reload, or no version holds what the file will hold. `changed` is for a form
+// that shows what others type: it changed again each time the version was found.
 export type ExportVersion =
   | { stamp: VersionStamp }
-  | { reason: 'unsaved' | 'unanswered' | 'failed' | 'behind' | 'reload' | 'none' }
+  | { reason: 'unsaved' | 'unanswered' | 'failed' | 'behind' | 'reload' | 'changed' | 'none' }
 
 /**
  * Ask which version holds what the file will hold, once all of that is stored.

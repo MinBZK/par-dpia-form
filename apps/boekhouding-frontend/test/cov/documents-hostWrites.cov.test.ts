@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FormType } from '@overheid-assessment/core'
 import { removeInstance } from '@overheid-assessment/sync'
+import { useLeftAnswers } from '../../src/documents/leftAnswers'
 import { DocumentServer } from '../helpers/documentServer'
 import { closeTabs, openTab as open, stopTheClock, type DocumentTab } from '../helpers/documentTab'
 import { answer, dpiaState, iamaState } from '../helpers/editorTab'
@@ -25,11 +26,12 @@ async function openTab(id = SAM, form: FormType = IAMA) {
   server.connect(id)
   return tab
 }
+const CHANGED = 'Iemand anders heeft dit intussen ook gewijzigd. Die wijziging is blijven staan.'
 const writes = (tab: DocumentTab) => {
   const { prefill, requestRow, hiddenAnswers } = tab.persistence.hostWrites
   return { prefill: prefill!, requestRow: requestRow!, ...hiddenAnswers! }
 }
-const left = (tab: DocumentTab) => tab.persistence.unplaced.value
+const left = (tab: DocumentTab) => tab.left()
 
 beforeEach(() => {
   stopTheClock()
@@ -170,7 +172,8 @@ describe('a row that somebody asks for', () => {
       await pass(0)
     }
     const inner = tab.addRow('6.1.1', `6.1[${index}]`)
-    expect(tab.persistence.unsentWork().map(({ kind }) => kind)).toContain('row')
+    expect(tab.doc().getMap('instances').has(`3.1[${index}]`)).toBe(true)
+    expect(tab.persistence.saveStatus.value.state).toBe('saving')
     await pass(1_000)
     expect(asked('row')).toBe(1)
     server.holdsBack = false
@@ -212,9 +215,9 @@ describe('an answer that comes back when its question shows again', () => {
     putBack(CHOICE, back('ja'))
     putBack('4.1.1.1', back(['y']))
     expect(left(tab)).toMatchObject([
-      { reason: 'changed', stored: { kind: 'text', value: 'Van Noor' }, entry: { kind: 'answer', address: TEXT, mine: { kind: 'text', value: 'Van mij' } } },
-      { reason: 'changed', stored: { kind: 'value', value: 'nee' }, entry: { address: CHOICE, mine: { kind: 'value', value: 'ja' } } },
-      { reason: 'changed', entry: { mine: { kind: 'value', value: ['y'] } } },
+      { address: TEXT, mine: 'Van mij', stored: 'Van Noor', why: CHANGED },
+      { address: CHOICE, mine: 'ja', stored: 'nee' },
+      { address: '4.1.1.1', mine: 'y', stored: 'x' },
     ])
     expect(tab.persistence.saveStatus.value).toEqual({ state: 'unsaved' })
     expect(tab.valueOf(TEXT)).toBe('Van Noor')
@@ -260,7 +263,7 @@ describe('an answer that comes back when its question shows again', () => {
     writes(tab).putBack(TEXT, back('Mijn tekst'))
     await pass(1_000)
     expect(tab.valueOf(TEXT)).toBe('Van Noor')
-    expect(left(tab)).toMatchObject([{ reason: 'changed', stored: { value: 'Van Noor' }, entry: { mine: { value: 'Mijn tekst' } } }])
+    expect(left(tab)).toMatchObject([{ mine: 'Mijn tekst', stored: 'Van Noor', why: CHANGED }])
   })
 
   it('is written here at once without a connection, and when its removal is not stored yet', async () => {
@@ -318,7 +321,7 @@ describe('an answer that a colleague hides', () => {
     expect(tab.valueOf(TEXT)).toBe('Van Noor')
     expect(tab.valueOf(OTHER)).toBe('Ook van Noor')
     expect(left(tab)).toMatchObject([
-      { reason: 'hidden', by: CHOICE, entry: { address: TEXT, mine: { kind: 'text', value: ' en Sam' } } },
+      { address: TEXT, mine: ' en Sam', why: expect.stringContaining('Een ander antwoord verbergt deze vraag nu.') },
     ])
 
     tab.set(THIRD, 'Alles van mij')
@@ -326,5 +329,148 @@ describe('an answer that a colleague hides', () => {
     expect(tab.valueOf(THIRD)).toBeUndefined()
     expect(tab.doc().getMap('answers').has(THIRD)).toBe(false)
     expect(left(tab)).toHaveLength(2)
+  })
+})
+
+describe('a question that a colleague hides under somebody who types in it', () => {
+  const [ASKED, REASON] = ['15.1.1', '15.1.2']
+  const WHY = expect.stringContaining('Een ander antwoord verbergt deze vraag nu.')
+
+  async function openBoth() {
+    serve(dpiaState({ [ASKED]: answer('true'), [REASON]: answer('Zo.') }))
+    const [noor, sam] = [await openTab(NOOR, DPIA), await openTab(SAM, DPIA)]
+    const { editor } = sam.edit(REASON)
+    editor.type(' En dit typte Sam')
+    await pass(2_000)
+    return { noor, sam, editor }
+  }
+
+  /** As the form of Noor does it: the choice and the text go together. */
+  function hide(noor: DocumentTab) {
+    noor.set(ASKED, 'false')
+    noor.answerStore.removeAnswer(REASON)
+  }
+
+  it('leaves all that was typed on the list, until the text is back in the form', async () => {
+    const { noor, sam } = await openBoth()
+    hide(noor)
+    await pass(2_000)
+    expect(sam.valueOf(REASON)).toBeUndefined()
+    expect(left(sam)).toMatchObject([{ address: REASON, mine: ' En dit typte Sam', why: WHY }])
+
+    noor.set(ASKED, 'true')
+    await pass(2_000)
+    expect(left(sam)).toHaveLength(1)
+    const { isShown } = useLeftAnswers()
+    isShown.value = true
+    noor.set(REASON, 'Zo. En dit typte Sam')
+    await pass(2_000)
+    expect(left(sam)).toHaveLength(1)
+    isShown.value = false
+    noor.set('1.1', 'Een ander antwoord')
+    await pass(2_000)
+    expect(left(sam)).toEqual([])
+  })
+
+  it('does that too when the last letters come after it', async () => {
+    const { noor, sam, editor } = await openBoth()
+    server.tab(SAM).isOnline = false
+    server.disconnect(SAM)
+    hide(noor)
+    await pass(2_000)
+    editor.type('p')
+    server.tab(SAM).isOnline = true
+    server.connect(SAM)
+    await pass(20_000)
+    expect(left(sam)).toMatchObject([{ address: REASON, mine: ' En dit typte Samp', why: WHY }])
+    expect(stored()[REASON]).toBeUndefined()
+  })
+
+  it('leaves nothing for a text that a colleague takes out while the question stays', async () => {
+    const { noor, sam } = await openBoth()
+    noor.answerStore.removeAnswer(REASON)
+    await pass(2_000)
+    expect(sam.valueOf(REASON)).toBeUndefined()
+    expect(left(sam)).toEqual([])
+  })
+
+  it('keeps words from two places apart, and an item that is only a letter until the whole text is back', async () => {
+    const { noor, sam, editor } = await openBoth()
+    editor.type('O. ', 0)
+    await pass(2_000)
+    hide(noor)
+    await pass(2_000)
+    expect(left(sam)).toMatchObject([{ mine: 'O. \n En dit typte Sam' }])
+    noor.set(ASKED, 'true')
+    noor.set(REASON, 'O. Zo.')
+    await pass(2_000)
+    expect(left(sam)).toHaveLength(1)
+    noor.set(REASON, 'O. Zo. En dit typte Sam')
+    await pass(2_000)
+    expect(left(sam)).toEqual([])
+  })
+
+  it.each([
+    ['nothing', '', []],
+    ['only what they typed after that', ' Ja.', [{ address: REASON, mine: ' Ja.' }]],
+  ])('leaves %s with somebody who only brought the text back', async (_what, more, expected) => {
+    const { noor, sam } = await openBoth()
+    const text = noor.valueOf(REASON)
+    server.tab(NOOR).isOnline = false
+    server.disconnect(NOOR)
+    hide(noor)
+    await pass(5_000)
+    noor.set(ASKED, 'true')
+    writes(noor).putBack(REASON, answer(text))
+    const { editor } = noor.edit(REASON)
+    if (more) editor.type(more)
+    server.tab(NOOR).isOnline = true
+    server.connect(NOOR)
+    await pass(20_000)
+    expect(stored()[REASON].value).toBe(text + more)
+    server.disconnect(NOOR)
+    writes(noor).onHidden(REASON, ASKED)
+    expect(left(noor)).toMatchObject(expected)
+    expect(noor.valueOf(REASON)).toBe(text)
+    server.connect(NOOR)
+    hide(sam)
+    await pass(2_000)
+    expect(left(noor)).toHaveLength(expected.length)
+  })
+
+  it('leaves no empty answer behind when everything in it was typed after that', async () => {
+    const { noor } = await openBoth()
+    server.tab(NOOR).isOnline = false
+    hide(noor)
+    await pass(5_000)
+    noor.set(ASKED, 'true')
+    writes(noor).putBack(REASON, answer('Terug.'))
+    const { editor } = noor.edit(REASON)
+    editor.type('Nieuw', 0, 6)
+    writes(noor).onHidden(REASON, ASKED)
+    expect(left(noor)).toMatchObject([{ mine: 'Nieuw' }])
+    expect(noor.valueOf(REASON)).toBeUndefined()
+  })
+
+  it('puts no words of a colleague on the list with a text that was put together', async () => {
+    const { noor, sam, editor } = await openBoth()
+    server.tab(SAM).isOnline = false
+    server.disconnect(SAM)
+    editor.type('.')
+    await pass(1_000)
+    server.rebuild(dpiaState({ [ASKED]: answer('true'), [REASON]: answer('Zo is dat. En dit typte Sam') }))
+    server.tab(SAM).isOnline = true
+    server.connect(SAM)
+    await pass(20_000)
+    expect([...sam.persistence.toCheck.value]).toEqual([REASON])
+    server.disconnect(SAM)
+    server.tab(SAM).isOnline = false
+    hide(noor)
+    editor.type('!')
+    await pass(2_000)
+    server.tab(SAM).isOnline = true
+    server.connect(SAM)
+    await pass(20_000)
+    expect(left(sam)).toMatchObject([{ address: REASON, mine: '!', why: WHY }])
   })
 })

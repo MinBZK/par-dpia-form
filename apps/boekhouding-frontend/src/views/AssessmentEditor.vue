@@ -21,9 +21,9 @@ import {
   type ExportFormat,
   type PreparedExport,
 } from '@overheid-assessment/core'
-import { assessments as assessmentsApi, type AssessmentInstance } from '../api'
+import { ApiError, assessments as assessmentsApi, type AssessmentInstance } from '../api'
 import { createApiPersistence } from '../ApiPersistence'
-import { openDocument, type DocPersistence } from '../documents'
+import { leaveKeptWork, openDocument, type DocPersistence } from '../documents'
 import type { ExportVersion } from '../exportVersion'
 // The form in core draws presence with the avatar, the group, the badge and
 // the cell, and leaves registering them to the host that switches it on.
@@ -59,8 +59,13 @@ import { useBackLink } from '../composables/useBackLink'
 import { usePageTitle } from '../composables/usePageTitle'
 import { useFieldCommentIndicators } from '../composables/useFieldCommentIndicators'
 import { pendingAnchor, useCommentAnchors } from '../composables/useCommentAnchors'
+import { useAssessmentAccess } from '../composables/useAssessmentAccess'
 import { useOtherAnswers } from '../composables/useOtherAnswers'
+import { useLostFocus } from '../composables/useLostFocus'
+import { useAnswersToCheck } from '../composables/useAnswersToCheck'
+import { useLeftAnswers } from '../documents/leftAnswers'
 import { clearCommentDrafts } from '../commentDrafts'
+import { holdPage, reloadPage } from '../leavingPage'
 import { useLivePresence } from '../live/useLivePresence'
 import { summarizeNames } from '../live/presence'
 import { useLiveRefresh } from '../live/useLiveRefresh'
@@ -79,7 +84,6 @@ const assessment = ref<(AssessmentInstance & { role?: string }) | null>(null)
 const loading = ref(true)
 const error = ref<string | null>(null)
 const canEdit = computed(() => assessment.value?.role === 'owner' || assessment.value?.role === 'editor')
-const isReadonly = computed(() => !canEdit.value)
 
 // Comment system
 const collaborationStore = useCollaborationStore()
@@ -89,7 +93,7 @@ const canComment = computed(() =>
   assessment.value?.role === 'commenter' || assessment.value?.role === 'editor' || assessment.value?.role === 'owner',
 )
 
-const live = useLivePresence(props.assessmentId, isReadonly)
+const live = useLivePresence(props.assessmentId, computed(() => !canEdit.value))
 const { people: colleagues, presentInRootTasks, announcement: presenceAnnouncement } = live
 const colleagueNames = computed(() => summarizeNames(colleagues.value.map((person) => person.name)))
 // The control that names them stays while the reader is in it or has its list
@@ -197,10 +201,14 @@ interface SyncToast {
   action?: () => void
   actionLabel?: string
   kind?: 'failure' | 'offer'
+  staysUp?: boolean
 }
 let unmounted = false
 const syncToast = ref<SyncToast | null>(null)
 const syncNotification = useNotification(() => { syncToast.value = null })
+// A notice lies on top of the title of that list, and of what closes it.
+const { isShown: isListShown } = useLeftAnswers()
+watch(isListShown, (isShown) => { if (isShown && syncToast.value?.staysUp) dismissSyncToast() })
 
 function showSyncToast(message: string, action?: () => void, options: Omit<SyncToast, 'message' | 'action'> = {}) {
   syncToast.value = { message, action, ...options }
@@ -208,7 +216,7 @@ function showSyncToast(message: string, action?: () => void, options: Omit<SyncT
   syncNotification.show({
     text: message,
     variant: failure ? 'critical' : 'accent',
-    duration: action || failure ? 0 : 3000,
+    duration: action || failure || options.staysUp ? 0 : 3000,
     actions: action ? [{ text: options.actionLabel ?? 'Bijwerken', onClick: action }] : undefined,
     keepOpen: failure,
   })
@@ -280,7 +288,38 @@ const sharedDocument = shallowRef<DocPersistence>()
 const saving = computed(() => sharedDocument.value ?? ordinarySave)
 const sync = computed(() => saving.value.sync)
 const conflictState = computed(() => saving.value.conflictState)
-const formPersistence = computed(() => ({ ...saving.value, prepareExport }))
+/** Gives the ordinary save what an earlier page of this tab did not get into the document. */
+let handOver: (() => void) | undefined
+const formPersistence = computed(() => ({
+  ...saving.value,
+  prepareExport,
+  snapshotBaseline() {
+    handOver?.()
+    saving.value.snapshotBaseline!()
+  },
+}))
+
+const { mayWrite, closed, close, refused: onForbidden } = useAssessmentAccess({
+  assessmentId: props.assessmentId,
+  assessment,
+  live,
+  isPollFailing: () => collaborationStore.syncFailing,
+  isFollowed: () => sharedDocument.value !== undefined,
+  tell: (message) => showSyncToast(message, undefined, { staysUp: true }),
+  onAllowed: () => sharedDocument.value!.reopen(),
+  onClosed: (isDeleted) => {
+    sharedDocument.value!.giveUp(isDeleted)
+    collaborationStore.stopPolling()
+    dismissSyncToast()
+  },
+})
+const closedHeading = ref<HTMLElement | null>(null)
+// The section has to draw it first.
+watch(closedHeading, async (heading) => {
+  await nextTick()
+  heading?.focus()
+})
+const isReadonly = computed(() => (sharedDocument.value ? !mayWrite.value : !canEdit.value))
 useLiveRefresh(live, computed(() => sync.value.knownVersion.value), () => sync.value.waitForSaveComplete())
 
 const { changed: onOtherAnswer, announcement: otherAnswerAnnouncement } = useOtherAnswers({
@@ -291,6 +330,37 @@ const { changed: onOtherAnswer, announcement: otherAnswerAnnouncement } = useOth
     taskIsOfTaskType(taskStore.taskById(parseInstanceId(instanceId).taskId), 'open_text'),
 })
 
+useLostFocus({
+  containerRef: formContainerRef,
+  isShared: () => sharedDocument.value !== undefined,
+  isReadonly: () => isReadonly.value,
+})
+
+const hasStarted = ref(false)
+function onStarted() {
+  live.formStarted()
+  hasStarted.value = true
+}
+
+const NOTHING: ReadonlySet<string> = new Set()
+useAnswersToCheck({
+  containerRef: formContainerRef,
+  toCheck: computed(() => {
+    // Before the form has started no question has a name.
+    if (!hasStarted.value || !sharedDocument.value) return NOTHING
+    // A question that is hidden gets its mark once it shows again.
+    const shown = [...sharedDocument.value.toCheck.value]
+      .filter((instanceId) => shouldShowTask(parseInstanceId(instanceId).taskId, instanceId, taskStore, answerStore))
+    return shown.length > 0 ? new Set(shown) : NOTHING
+  }),
+  lineOf: (instanceId) => buttonFor(instanceId)?.closest('.form-field__footer, .comment-field-row'),
+  questionOf,
+  stepOf: (instanceId) => getPlainTextWithoutDefinitions(
+    taskStore.getTaskByIdFromNamespace(taskStore.activeNamespace, taskStore.getRootTaskId(instanceId))?.task ?? ''),
+  isCovered: isListShown,
+  onChecked: (instanceId) => sharedDocument.value?.checked(instanceId),
+})
+
 async function openSharedDocument(loaded: AssessmentInstance, form: FormType) {
   const opened = await openDocument({
     assessmentId: props.assessmentId,
@@ -299,11 +369,38 @@ async function openSharedDocument(loaded: AssessmentInstance, form: FormType) {
     loaded,
     tell: showSyncToast,
     onOtherAnswer,
+    mayWrite: () => mayWrite.value,
+    onForbidden,
   })
-  if (!opened?.persistence) return
-  if (unmounted) opened.persistence.close()
-  else sharedDocument.value = opened.persistence
+  if (!opened) return
+  if (opened.persistence === null) {
+    handOver = opened.handOver
+    if (opened.reason === 'reload') offerReload(NEW_VERSION, true)
+    else if (opened.reason && !['forbidden', 'session'].includes(opened.reason)) showSyncToast(NOT_TOGETHER, undefined, { staysUp: true })
+  } else if (unmounted) {
+    opened.persistence.close()
+  } else {
+    sharedDocument.value = opened.persistence
+  }
 }
+
+const NEW_VERSION = 'Er is een nieuwe versie van Invulhulpen.'
+const NOT_TOGETHER = 'Samen in hetzelfde antwoord typen kan nu niet in dit assessment. Je antwoorden worden wel opgeslagen.'
+const NO_ROOM = 'Je browser heeft geen ruimte om je tekst te bewaren.'
+
+function offerReload(why: string, isKept: boolean) {
+  const what = isKept
+    ? 'Laad de pagina opnieuw, je tekst blijft bewaard.'
+    : `${NO_ROOM} Kopieer eerst wat je wilt bewaren en laad daarna de pagina opnieuw.`
+  showSyncToast(`${why} ${what}`, () => reloadPage(isKept), { actionLabel: 'Opnieuw laden', kind: 'failure' })
+}
+
+/** The document does not take anything any more, and a new page finds another way. */
+const documentStop = computed(() => {
+  const stopped = sharedDocument.value?.status.value.stopped
+  return stopped === 'reload' || stopped === 'document-unavailable' ? stopped : null
+})
+const keepsText = computed(() => sharedDocument.value?.status.value.kept !== false)
 
 // An export names the version it was made from. Finding that version saves,
 // closes and may fetch, and an export must not wait on a server that is slow
@@ -315,6 +412,7 @@ const WHY_NO_VERSION: Record<Extract<ExportVersion, { reason: string }>['reason'
   failed: 'Het versienummer kon niet worden opgehaald. Probeer het later opnieuw.',
   behind: 'Dit assessment is intussen ergens anders gewijzigd. Die wijziging staat niet in de export.',
   reload: 'Dit assessment is ergens anders gewijzigd. Je ziet dat pas als je de pagina opnieuw laadt. Exporteer daarna nog een keer.',
+  changed: 'Er wordt nu veel gewijzigd in dit assessment. Probeer het straks opnieuw.',
   none: 'Er is nog geen versie met precies deze inhoud. Na de volgende wijziging in dit assessment staat het versienummer er wel in.',
 }
 const exportNotification = useNotification()
@@ -485,6 +583,32 @@ const navigationFunctions: NavigationFunctions = {
   goToDPIA: () => {},
 }
 
+async function loadQuestions() {
+  if (schemaStore.isInitialized) return
+  const [preScanModule, dpiaModule, iamaModule] = await Promise.all([
+    import('../../../../sources/generated/PreScanDPIA.json'),
+    import('../../../../sources/generated/DPIA.json'),
+    import('../../../../sources/generated/IAMA.json'),
+  ])
+  schemaStore.init({ preScan: preScanModule.default, dpia: dpiaModule.default, iama: iamaModule.default })
+}
+
+/** Nobody can store what this tab kept of an assessment that this person does not get any more. */
+async function leaveWhatIsKept(e: unknown) {
+  const status = e instanceof ApiError ? e.status : undefined
+  if (status !== 403 && status !== 404) return
+  const isListed = await leaveKeptWork(
+    { assessmentId: props.assessmentId, live, tell: showSyncToast, onOtherAnswer, onForbidden },
+    status === 404 ? 'deleted' : 'forbidden',
+    async () => {
+      await loadQuestions()
+      // The stores can be of another form by then.
+      return !unmounted
+    },
+  ).catch((error) => console.error('Failed to list what this tab kept:', error))
+  if (isListed) close(status)
+}
+
 onMounted(async () => {
   try {
     // Reset stores to clear state from any previously opened assessment
@@ -499,14 +623,7 @@ onMounted(async () => {
     // The back target is only known once the assessment (and its projectId) loads.
     useBackLink().set({ text: 'Project', to: `/project/${assessment.value.projectId}` })
 
-    if (!schemaStore.isInitialized) {
-      const [preScanModule, dpiaModule, iamaModule] = await Promise.all([
-        import('../../../../sources/generated/PreScanDPIA.json'),
-        import('../../../../sources/generated/DPIA.json'),
-        import('../../../../sources/generated/IAMA.json'),
-      ])
-      schemaStore.init({ preScan: preScanModule.default, dpia: dpiaModule.default, iama: iamaModule.default })
-    }
+    await loadQuestions()
 
     const namespace = assessmentTypeMap[assessment.value.assessmentType] || FormType.DPIA
     taskStore.setActiveNamespace(namespace)
@@ -540,7 +657,7 @@ onMounted(async () => {
     // Load comments and sync state
     await Promise.all([
       collaborationStore.load(props.assessmentId),
-      canEdit.value && openSharedDocument(assessment.value, namespace),
+      openSharedDocument(assessment.value, namespace),
     ])
     if (unmounted) return
     // Now that knownVersion is populated, it's safe to enable the remote-change watcher
@@ -548,7 +665,8 @@ onMounted(async () => {
     collaborationStore.startPolling()
     void live.connect()
   } catch (e: any) {
-    error.value = e.message
+    if (!assessment.value) await leaveWhatIsKept(e)
+    if (!closed.value) error.value = e.message
   } finally {
     loading.value = false
   }
@@ -563,11 +681,15 @@ watch(
     () => sync.value.saveFailing.value,
     () => collaborationStore.syncFailing,
     () => collaborationStore.commentActionError,
+    documentStop,
+    keepsText,
   ],
-  ([saveFailing, syncFailing, commentActionError]) => {
-    if (saveFailing) {
+  ([saveFailing, syncFailing, commentActionError, stopped, isKept]) => {
+    if (stopped) {
+      offerReload(stopped === 'reload' ? NEW_VERSION : 'Opslaan lukt nu niet.', isKept)
+    } else if (saveFailing) {
       showSyncToast(
-        'Geen verbinding met de server. Opslaan lukt even niet, we proberen het opnieuw.',
+        `Geen verbinding met de server. Opslaan lukt even niet, we proberen het opnieuw.${isKept ? '' : ` ${NO_ROOM} Sluit dit tabblad niet.`}`,
         () => { sync.value.retrySaveNow() },
         { actionLabel: 'Opnieuw proberen', kind: 'failure' },
       )
@@ -591,19 +713,13 @@ watch(
   },
 )
 
-function handleBeforeUnload(event: BeforeUnloadEvent) {
-  if (!sync.value.hasUnsavedChanges.value) return
-  event.preventDefault()
-  // Some browsers still only honour the legacy returnValue.
-  event.returnValue = ''
-}
-window.addEventListener('beforeunload', handleBeforeUnload)
+const releasePage = holdPage(() => sync.value.hasUnsavedChanges.value)
 
 onUnmounted(() => {
   unmounted = true
   sharedDocument.value?.close()
   stopWaitingNotice()
-  window.removeEventListener('beforeunload', handleBeforeUnload)
+  releasePage()
   collaborationStore.reset()
   clearCommentDrafts()
 })
@@ -718,14 +834,23 @@ const confirmDelete = async () => {
     ></nldd-button>
   </nldd-simple-section>
 
+  <nldd-simple-section v-else-if="closed">
+    <h1 ref="closedHeading" tabindex="-1">{{ closed.title }}</h1>
+    <p>{{ closed.text }}</p>
+    <nldd-button appearance="primary" text="Naar je projecten" @click="router.push('/projecten')"></nldd-button>
+  </nldd-simple-section>
+
   <nldd-simple-section v-else-if="isReplaced">
     <h1 ref="replacedHeading" tabindex="-1">De antwoorden zijn vervangen</h1>
-    <p>De antwoorden in dit assessment zijn vervangen, bijvoorbeeld door een eerdere versie. Laad de pagina opnieuw om ze te zien.</p>
-    <nldd-button appearance="primary" text="Opnieuw laden" @click="router.go(0)"></nldd-button>
+    <p>
+      De antwoorden in dit assessment zijn vervangen, bijvoorbeeld door een eerdere versie. Laad de pagina opnieuw om ze te zien.
+      <template v-if="keepsText">Wat je nog niet had opgeslagen, blijft bewaard.</template>
+    </p>
+    <nldd-button appearance="primary" text="Opnieuw laden" @click="reloadPage(keepsText)"></nldd-button>
   </nldd-simple-section>
 
   <template v-else-if="assessment">
-    <div ref="formContainerRef" class="assessment-editor__form">
+    <div ref="formContainerRef" class="assessment-editor__form" @focusout="sharedDocument?.leftField()">
       <FormSaving :persistence="formPersistence" :hostWrites="sharedDocument?.hostWrites">
         <Form
           :navigation="navigationFunctions"
@@ -739,7 +864,7 @@ const confirmDelete = async () => {
           :commentedRootTaskIds="commentedRootTaskIds"
           :presentInRootTasks="live.enabled ? presentInRootTasks : undefined"
           :headingLevel="2"
-          @started="live.formStarted"
+          @started="onStarted"
         >
           <template #header="{ tocCollapsed, tocOpen, toggleToc, exportAs }">
           <!-- The toolbar is the one thing at the end of the title line; its

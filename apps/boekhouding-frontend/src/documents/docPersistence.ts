@@ -1,9 +1,10 @@
-import { computed, nextTick, reactive, readonly, ref, shallowRef, watch } from 'vue'
-import { editFieldKey, stateFromDoc, type AnswerRead, type AssessmentState as DocState, type ReadOptions, type StopReason } from '@overheid-assessment/sync'
+import { computed, nextTick, reactive, readonly, ref, watch } from 'vue'
+import { editFieldKey, stateFromDoc, type AssessmentState as DocState, type KeptEntry, type ReadOptions, type StopReason, type Unplaced } from '@overheid-assessment/sync'
 import {
   applyStateToStores,
   parseInstanceId,
   useAnswerStore,
+  useSchemaStore,
   useTaskStore,
   type AssessmentState,
   type FormType,
@@ -14,10 +15,15 @@ import {
 import type { ConflictState, createApiPersistence } from '../ApiPersistence'
 import { useEditorStores } from '../editorStores'
 import { EXPORT_ROUNDS, findVersion, type ExportVersion } from '../exportVersion'
-import { UI_STORAGE_PREFIX } from '../storageKeys'
+import { PENDING_STORAGE_PREFIX, UI_STORAGE_PREFIX } from '../storageKeys'
+import { createChecks } from './checks'
+import { createDescriber, WHY, type LeftOut } from './describeLeft'
 import type { MissingRow } from './formRows'
 import { createFormSync } from './formSync'
+import { editsForOrdinarySave } from './handOver'
 import { createHostWrites } from './hostWrites'
+import { registerForm } from './inUse'
+import { useLeftAnswers } from './leftAnswers'
 import type { DocumentConnection } from './road'
 import { createDocumentSession } from './session'
 
@@ -27,11 +33,15 @@ export interface DocumentOptions {
   form: FormType
   live: DocumentConnection
   /** The assessment as it was loaded: what the document does not hold, such as when an answer was given. */
-  loaded: { state?: unknown; updatedAt?: string }
+  loaded: { name: string; state?: unknown; updatedAt?: string }
   /** Says something to the person about what they just did. */
   tell: (message: string) => void
   /** A colleague changed an answer, or this person did in another tab. For a text that is at every letter. */
   onOtherAnswer: (instanceId: string) => void
+  /** Whether this person may change answers now. */
+  mayWrite: () => boolean
+  /** The server refuses what this person does, or the whole document. */
+  onForbidden: () => void
 }
 
 /** Why a form has to save the ordinary way: the server says so or does not answer, or the form cannot write in what is there. */
@@ -62,56 +72,94 @@ async function firstRowId({ group, parent }: MissingRow, attempt: number): Promi
  * writes in. Gives what `createApiPersistence` gives, and what a form that
  * uses the document needs next to that. `open` comes before everything else.
  */
-export function createDocPersistence({ assessmentId, userId, form, live, loaded, tell, onOtherAnswer }: DocumentOptions) {
+export function createDocPersistence({ assessmentId, userId, form, live, loaded, tell, onOtherAnswer, mayWrite, onForbidden }: DocumentOptions) {
   const taskStore = useTaskStore()
   const stores = useEditorStores(assessmentId, form)
-  /** The answers that were put together from two versions, and that nobody looked at since. */
-  const toCheck = shallowRef<ReadonlySet<string>>(new Set())
+  const list = useLeftAnswers()
+  const { describe, storedNow, noteRows } = createDescriber(form, { id: assessmentId, name: loaded.name })
+  const leaveOut = (work: readonly KeptEntry[], reason: LeftOut['reason']) =>
+    list.add(work.flatMap((entry) => describe({ id: crypto.getRandomValues(new Uint32Array(1))[0]!, entry, stored: null, reason })))
+  const hasLeftAnswers = computed(() => list.items.value.some((item) => item.assessmentId === assessmentId))
+  const checks = createChecks(userId, assessmentId)
   let whenOpen: (() => void) | undefined
+  /** What came before the form had its questions, without which nothing can be said about it. */
+  let waiting: readonly Unplaced[] = []
+  let hasQuestions = false
+
+  function moveToList(items: readonly Unplaced[]): void {
+    // The client tells this in the middle of a step.
+    if (list.add(items.map(formSync.withWholeText).flatMap(describe))) queueMicrotask(() => items.forEach(({ id }) => client.dismiss(id)))
+  }
+
+  /** Whoever hid a question can show it again, with the text that was in it. */
+  function clearList(): void {
+    // Nothing goes from under the eyes of somebody who reads the list.
+    if (list.isShown.value) return
+    list.items.value.filter(({ id }) => formSync.isBack(id)).forEach(({ id }) => list.remove(id))
+  }
+
   /** Moves on with everything that changes in the document, whoever did it. */
   let changeCount = 0
 
   const session = createDocumentSession({
     assessmentId,
+    assessmentName: loaded.name,
+    form,
     userId,
     live,
     host: {
       changed: (changes, origin) => {
         changeCount++
+        if (changes.instances.size > 0) noteRows()
         formSync.changed(changes, origin)
+        clearList()
       },
       replaced: () => {
         changeCount++
         whenOpen?.()
+        noteRows()
         formSync.replaced()
+        clearList()
       },
-      check: (addresses) => { toCheck.value = new Set([...toCheck.value, ...addresses.map(editFieldKey)]) },
+      check: (addresses) => {
+        formSync.noteMixed(addresses)
+        checks.add(addresses.map(editFieldKey))
+      },
+      unplaced: (items) => {
+        if (!hasQuestions) {
+          waiting = items
+          return
+        }
+        moveToList(items)
+        if (!session.isOver && items.some(({ reason }) => reason === 'forbidden')) onForbidden()
+      },
+      forbidden: onForbidden,
       heard: () => formSync.heard(),
     },
   })
-  const { client, status, unplaced } = session
+  const { client, status } = session
   /** The answers were replaced by some that this form cannot show. A new one finds another way to save. */
   const isUnfit = ref(false)
   const formSync = createFormSync({
     client,
     stores,
     isOver: () => session.isOver,
-    onMissingRows: (rows) => rows.forEach((row) => void requestFirstRow(row)),
     onUnfit: () => { isUnfit.value = true },
-    onOtherAnswer: (instanceId) => { if (!host.isFilling(instanceId)) onOtherAnswer(instanceId) },
-    onRowGone,
+    mayWrite,
+    onMissingRows: (rows) => { if (mayWrite()) rows.forEach((row) => void requestFirstRow(row)) },
+    onOtherAnswer: (instanceId) => {
+      if (host.isFilling(instanceId)) return
+      if (session.interruptions.isPutTogether(formSync.addressOf(instanceId))) checks.add([instanceId])
+      onOtherAnswer(instanceId)
+    },
+    onOvertaken: (instanceId, mine) => host.keepAside(instanceId, mine),
+    onRowGone: (instanceId, mine) => leaveOut([{ kind: 'answer', address: formSync.addressOf(instanceId), since: Date.now(), mine }], 'gone'),
+    onOwnAnswer: (instanceId) => {
+      session.interruptions.edited(formSync.addressOf(instanceId))
+      checks.edited(instanceId)
+    },
   })
-
-  /** Somebody who goes on typing has one item on the list, with all of it. */
-  function onRowGone(instanceId: string, mine: AnswerRead): void {
-    const address = formSync.addressOf(instanceId)
-    const begun = unplaced.value.filter(({ entry }) => entry.kind === 'answer' && entry.address === address
-      && entry.mine?.kind === 'text' && mine.kind === 'text' && mine.value.startsWith(entry.mine.value))
-    client.setAside({ address, reason: 'changed', mine })
-    begun.forEach(({ id }) => client.dismiss(id))
-  }
-
-  const host = createHostWrites({ form, session, formSync, addRow, tell })
+  const host = createHostWrites({ form, session, formSync, addRow, leaveOut, mayWrite, tell })
 
   /** Fetch the document. Null when it is there, or else why the form has to do without. */
   function open(): Promise<NoDocument | null> {
@@ -205,16 +253,73 @@ export function createDocPersistence({ assessmentId, userId, form, live, loaded,
 
   // ---- What the form asks
 
+  /** Whether there is text that the document does not hold: it is coming back, or somebody still types it. */
+  const isBusy = () => host.isBusy() || formSync.isAhead()
+  const stopWaiting = registerForm({ isSaved: () => !isBusy(), close() {} })
+  // The page can go in the middle of a word.
+  window.addEventListener('pagehide', formSync.stopTyping)
+  const stopFollowing = list.follow({
+    assessmentId,
+    storedNow,
+    unsent: () => notStored().flatMap((entry, at) => describe({ id: -1 - at, entry, stored: null, reason: 'unsent' })),
+  })
+
+  const notStored = () => [...client.unsentWork(), ...host.busyWith()]
+
+  /** The person has no access any more: what is not stored goes on the list, as nobody can store it later. */
+  function giveUp(isDeleted = false): void {
+    formSync.stopTyping()
+    leaveOut(notStored(), isDeleted ? 'deleted' : 'forbidden')
+    session.discard()
+    // The document only heard that this person has no access.
+    if (isDeleted) list.explain(assessmentId, WHY.forbidden, WHY.deleted)
+  }
+
+  /**
+   * There is a form, and it saves the ordinary way. What this tab did not get
+   * into the document goes to that save, which looks for it next, or on the
+   * list. Call it after `close`, once the form has its answers.
+   */
+  function handOver(refused: 'forbidden' | 'deleted' = 'forbidden'): void {
+    hasQuestions = true
+    const work = client.unsentWork()
+    moveToList(waiting)
+    session.forgetKept()
+    if (!mayWrite()) {
+      leaveOut(work, refused)
+      return
+    }
+    const { edits, left } = editsForOrdinarySave(work, form)
+    left.forEach(({ entry, reason }) => leaveOut([entry], reason))
+    if (edits.length === 0) return
+    try {
+      sessionStorage.setItem(PENDING_STORAGE_PREFIX + assessmentId, JSON.stringify({ userId, entries: edits.map((edit) => [edit.key, edit]) }))
+    } catch {
+      leaveOut(work.filter((entry) => !left.some((item) => item.entry === entry)), 'unsent')
+    }
+  }
+
+  /** The person has access after all, or again. */
+  function reopen(): void {
+    if (status.value.stopped === 'forbidden') client.open()
+  }
+
   function close(): void {
+    formSync.stopTyping()
+    window.removeEventListener('pagehide', formSync.stopTyping)
+    // The storage has no room, so after this form the text is nowhere else.
+    if (!status.value.kept) leaveOut(notStored(), 'unsent')
     retries.forEach(clearTimeout)
     host.stop()
+    stopFollowing()
+    stopWaiting()
     session.close()
   }
 
   const saveStatus = computed<SaveStatus>(() => {
     const { failures, stopped } = status.value
-    const saved = status.value.saved && !host.isBusy()
-    if (stopped !== null || unplaced.value.length > 0 || (!saved && failures > 1)) return { state: 'unsaved' }
+    const saved = status.value.saved && !isBusy()
+    if (stopped !== null || hasLeftAnswers.value || (!saved && failures > 1)) return { state: 'unsaved' }
     return saved ? { state: 'saved', savedAt: session.savedAt.value } : { state: 'saving' }
   })
 
@@ -233,10 +338,13 @@ export function createDocPersistence({ assessmentId, userId, form, live, loaded,
     snapshotBaseline() {
       stores.claimStores()
       formSync.start()
+      hasQuestions = true
+      moveToList(waiting)
     },
     setupWatchers() {
       formSync.watchForm()
       watch(() => taskStore.currentRootTaskId, stores.saveUiState, { deep: true })
+      watch(() => status.value.stopped, (stopped) => { if (stopped === 'forbidden') onForbidden() })
       return close
     },
     clearSavedState() {
@@ -251,6 +359,8 @@ export function createDocPersistence({ assessmentId, userId, form, live, loaded,
   // holds. Colleagues' changes show in the form at once, so there is none to
   // take over first, but one that comes in during the request is not in the version.
   async function versionForExport(signal: AbortSignal): Promise<ExportVersion> {
+    // After a stop the form can still show what the server refused.
+    const isStored = () => session.isSaved() && status.value.stopped === null
     const stopped = () => signal.aborted || session.isOver || !stores.ownsStores()
     const aborted = new Promise<void>((resolve) => { signal.addEventListener('abort', () => resolve(), { once: true }) })
     let why: 'unsaved' | 'behind' | 'changed' = 'unsaved'
@@ -260,23 +370,24 @@ export function createDocPersistence({ assessmentId, userId, form, live, loaded,
       await nextTick()
       if (stopped()) break
       formSync.complete(why === 'behind')
-      if (!await session.becomesStored(aborted) || !session.isSaved()) return { reason: 'unsaved' }
+
+      if (!await session.becomesStored(aborted) || !isStored()) return { reason: 'unsaved' }
 
       const asked = changeCount
       const found = await findVersion(assessmentId, formSync.withoutWaitingRows(stores.buildApiState()), ({ stateMatches, currentVersion }) => {
         if (stopped()) return 'stopped'
-        if (!session.isSaved()) return 'unsaved'
+        if (!isStored()) return 'unsaved'
         const isOther = stateMatches === false && currentVersion !== comparedWith
         comparedWith = currentVersion
         if (isOther) return 'behind'
-        return changeCount === asked ? null : 'changed'
+        return changeCount !== asked || (stateMatches === false && session.othersWrite()) ? 'changed' : null
       })
       // What still differs is in something that no form shows, and a reload changes nothing about that.
       if (!('overtaken' in found)) return 'reason' in found && found.reason === 'reload' ? { reason: 'none' } : found
       if (found.overtaken === 'stopped') break
       why = found.overtaken
     }
-    return { reason: why === 'changed' ? 'none' : why }
+    return { reason: why === 'unsaved' ? 'unsaved' : 'changed' }
   }
 
   const sync: Sync = {
@@ -292,7 +403,7 @@ export function createDocPersistence({ assessmentId, userId, form, live, loaded,
     hasDeferredChanges: () => false,
     heldBackDropped: ref(0),
     saveFailing: computed(() => !status.value.saved && status.value.failures > 1),
-    hasUnsavedChanges: computed(() => !session.isSaved() || host.isBusy()),
+    hasUnsavedChanges: computed(() => !session.isSaved() || isBusy()),
     retrySaveNow: async () => client.retry(),
     versionForExport,
     ownsStores: stores.ownsStores,
@@ -304,23 +415,35 @@ export function createDocPersistence({ assessmentId, userId, form, live, loaded,
     sync,
     conflictState: reactive<ConflictState>({ active: false, fields: [], resolve() {} }),
     open,
+    reopen,
+    giveUp,
+    handOver,
     close,
+    /** Nobody is in a field of the form any more. */
+    leftField: formSync.stopTyping,
     /** The document of this moment. Read it here each time: it can be replaced. */
     get doc() { return client.doc },
     status,
     isUnfit: readonly(isUnfit),
-    unplaced,
-    toCheck,
-    /** Somebody looked at this answer. */
-    checked(instanceId: string): void {
-      toCheck.value = new Set([...toCheck.value].filter((other) => other !== instanceId))
-    },
+    toCheck: checks.toCheck,
+    checked: checks.checked,
     hostWrites: host.hostWrites as HostWrites,
-    /** What is not stored, for the ordinary save to take over. `discard` it after that. */
-    unsentWork: () => client.unsentWork(),
-    discard: session.discard,
-    dismiss: (id: number) => client.dismiss(id),
   }
+}
+
+/**
+ * The server does not give this person the assessment any more. What an earlier
+ * page of this tab kept goes on the list, with the questions of its form.
+ */
+export function leaveKept(options: Omit<DocumentOptions, 'mayWrite'>, refused: 'forbidden' | 'deleted'): void {
+  const taskStore = useTaskStore()
+  taskStore.setActiveNamespace(options.form)
+  taskStore.init(useSchemaStore().getSchema(options.form)!.tasks, true)
+  // Without the answers nothing can be said about what is stored.
+  taskStore.taskInstances[options.form] = {}
+  const persistence = createDocPersistence({ ...options, mayWrite: () => false })
+  persistence.close()
+  persistence.handOver(refused)
 }
 
 export type DocPersistence = ReturnType<typeof createDocPersistence>

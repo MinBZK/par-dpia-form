@@ -7,9 +7,8 @@ import { mount as mountUntracked, flushPromises, DOMWrapper, type VueWrapper } f
 import { keepCommentDraft, takeCommentDraft } from '../../src/commentDrafts'
 
 const routerPush = vi.fn()
-const routerGo = vi.fn()
 vi.mock('vue-router', () => ({
-  useRouter: () => ({ push: routerPush, go: routerGo }),
+  useRouter: () => ({ push: routerPush }),
 }))
 
 const backLinkSet = vi.fn()
@@ -190,6 +189,7 @@ const { livePresence, useLivePresence } = vi.hoisted(() => {
   const livePresence = {
     enabled: false,
     state: ref('off'),
+    session: ref(null as { role: string } | null),
     people: shallowRef([] as Array<{ id: string; name: string; places: unknown[] }>),
     presentInRootTasks: ref({} as Record<string, string[]>),
     announcement: ref(''),
@@ -213,6 +213,7 @@ const { PERSISTENCE_KEY, HOST_WRITES_KEY } = vi.hoisted(() => ({
 }))
 
 vi.mock('@overheid-assessment/core', async () => ({
+  STEP_HEADING_ID: 'current-section-heading',
   // The real one: it raises notifications through the NLDD stub, into the body.
   useNotification: (await vi.importActual<typeof import('../../../../packages/assessment-core/src/composables/useNotification')>(
     '../../../../packages/assessment-core/src/composables/useNotification',
@@ -220,7 +221,7 @@ vi.mock('@overheid-assessment/core', async () => ({
   focusWhenReady: async (el?: HTMLElement | null) => { el?.focus() },
   Form: {
     name: 'Form',
-    props: ['navigation', 'namespace', 'validData', 'showBanner', 'showNavHeader', 'showFileActions', 'autoStart', 'commentedRootTaskIds', 'presentInRootTasks', 'headingLevel'],
+    props: ['navigation', 'contentInert', 'namespace', 'validData', 'showBanner', 'showNavHeader', 'showFileActions', 'autoStart', 'commentedRootTaskIds', 'presentInRootTasks', 'headingLevel'],
     emits: ['started'],
     // The editor puts its title bar in Form's header slot, where the section
     // lines it up with the two columns; render it so it stays assertable. The
@@ -267,7 +268,13 @@ vi.mock('@overheid-assessment/core', async () => ({
   },
 }))
 
+const { ApiError } = vi.hoisted(() => ({
+  ApiError: class extends Error {
+    constructor(message: string, readonly status: number) { super(message) }
+  },
+}))
 vi.mock('../../src/api', () => ({
+  ApiError,
   assessments: assessmentsApi,
 }))
 
@@ -275,8 +282,11 @@ vi.mock('../../src/ApiPersistence', () => ({
   createApiPersistence,
 }))
 
-const { openDocument } = vi.hoisted(() => ({ openDocument: vi.fn() }))
-vi.mock('../../src/documents', () => ({ openDocument }))
+const { reloadPage } = vi.hoisted(() => ({ reloadPage: vi.fn() }))
+vi.mock('../../src/leavingPage', async (original) => ({ ...(await original<object>()), reloadPage }))
+
+const { leaveKeptWork, openDocument } = vi.hoisted(() => ({ leaveKeptWork: vi.fn(), openDocument: vi.fn() }))
+vi.mock('../../src/documents', () => ({ leaveKeptWork, openDocument }))
 
 vi.mock('../../src/stores/collaboration', () => ({
   useCollaborationStore: () => collaborationStore,
@@ -300,6 +310,7 @@ vi.mock('../../../../sources/generated/PreScanDPIA.json', () => ({
 }))
 
 import AssessmentEditor from '../../src/views/AssessmentEditor.vue'
+import { useLeftAnswers } from '../../src/documents/leftAnswers'
 
 const stubs = {
   ConflictResolutionDialog: {
@@ -421,12 +432,15 @@ beforeEach(async () => {
   collaborationStore.load.mockResolvedValue(undefined)
   livePresence.enabled = false
   livePresence.state.value = 'off'
+  livePresence.session.value = null
   livePresence.people.value = []
   livePresence.presentInRootTasks.value = {}
   livePresence.announcement.value = ''
   livePresence.connect.mockResolvedValue(undefined)
 
   openDocument.mockReset()
+  leaveKeptWork.mockReset().mockResolvedValue(false)
+  reloadPage.mockReset()
   assessmentsApi.get.mockResolvedValue(makeAssessment())
   assessmentsApi.rename.mockResolvedValue(makeAssessment({ name: 'DPIA: Nieuw' }))
   assessmentsApi.delete.mockResolvedValue(undefined)
@@ -471,6 +485,48 @@ describe('AssessmentEditor — loading and error states', () => {
     expect(backBtn.attributes('text')).toBe('Terug naar project')
     await backBtn.trigger('click')
     expect(routerPush).toHaveBeenCalledWith('/projecten')
+    wrapper.unmount()
+  })
+
+  it.each([[403, 'forbidden'], [404, 'deleted']])('leaves what the tab kept when the server says %i', async (status, refused) => {
+    assessmentsApi.get.mockRejectedValueOnce(new ApiError('Geen toegang', status))
+    const wrapper = await mountEditor()
+    expect(leaveKeptWork).toHaveBeenCalledWith(expect.objectContaining({ assessmentId: 'a1' }), refused, expect.any(Function))
+    expect(wrapper.text()).toContain('Geen toegang')
+
+    const prepare = leaveKeptWork.mock.calls[0][2] as () => Promise<boolean>
+    expect(await prepare()).toBe(true)
+    expect(schemaStore.init).toHaveBeenCalledOnce()
+    wrapper.unmount()
+    expect(await prepare()).toBe(false)
+  })
+
+  it.each([
+    [403, 'Je hebt geen toegang meer tot dit assessment'],
+    [404, 'Dit assessment is er niet meer'],
+  ])('says what happened to an assessment that this tab has work of when the server says %i', async (status, title) => {
+    leaveKeptWork.mockResolvedValue(true)
+    assessmentsApi.get.mockRejectedValueOnce(new ApiError('Mag niet', status))
+    const wrapper = mount(AssessmentEditor, { props: { assessmentId: 'a1' }, global: { stubs }, attachTo: document.body })
+    await vi.waitFor(() => expect(document.activeElement!.textContent).toBe(title))
+    expect(wrapper.text()).not.toContain('Foutmelding')
+    await wrapper.find('nldd-button[text="Naar je projecten"]').trigger('click')
+    expect(routerPush).toHaveBeenCalledWith('/projecten')
+    wrapper.unmount()
+  })
+
+  it('keeps it in the tab when the server only does not answer, or when the list fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    assessmentsApi.get.mockRejectedValueOnce(new ApiError('Storing', 503))
+    const failed = await mountEditor()
+    expect(leaveKeptWork).not.toHaveBeenCalled()
+    failed.unmount()
+
+    leaveKeptWork.mockRejectedValue(new Error('a new version was deployed'))
+    assessmentsApi.get.mockRejectedValueOnce(new ApiError('Geen toegang', 403))
+    const wrapper = await mountEditor()
+    expect(wrapper.text()).toContain('Geen toegang')
+    expect(console.error).toHaveBeenCalledOnce()
     wrapper.unmount()
   })
 
@@ -1452,6 +1508,7 @@ describe('AssessmentEditor — overflow menu', () => {
     ['failed', 'Het versienummer kon niet worden opgehaald. Probeer het later opnieuw.'],
     ['behind', 'Dit assessment is intussen ergens anders gewijzigd. Die wijziging staat niet in de export.'],
     ['reload', 'Dit assessment is ergens anders gewijzigd. Je ziet dat pas als je de pagina opnieuw laadt. Exporteer daarna nog een keer.'],
+    ['changed', 'Er wordt nu veel gewijzigd in dit assessment. Probeer het straks opnieuw.'],
     ['none', 'Er is nog geen versie met precies deze inhoud. Na de volgende wijziging in dit assessment staat het versienummer er wel in.'],
   ])('still exports when no version can be named (%s), and says why', async (reason, why) => {
     schemaStore.isInitialized = true
@@ -2533,20 +2590,29 @@ describe('AssessmentEditor - saving in the document that everybody writes in', (
     saveFailing: ref(false),
     hasUnsavedChanges: ref(false),
   }
+  const toCheck = ref<ReadonlySet<string>>(new Set())
+  const status = ref({ saved: true, failures: 0, kept: true, stopped: null as string | null })
   const persistence = {
     isUnfit: ref(false),
     conflictState: { active: false, fields: [], resolve: vi.fn() },
     sync: docSync,
+    status,
+    toCheck,
+    checked: vi.fn(),
     saveAppState: vi.fn(),
     hostWrites: { bindText: vi.fn() },
+    reopen: vi.fn(),
+    giveUp: vi.fn(),
+    leftField: vi.fn(),
     close: vi.fn(),
   }
-  type Asked = { tell: (message: string) => void; onOtherAnswer: (id: string) => void }
+  type Asked = { mayWrite: () => boolean; onForbidden: () => void; tell: (message: string) => void; onOtherAnswer: (id: string) => void }
   const asked = () => openDocument.mock.calls[0][0] as Asked
   const form = (wrapper: VueWrapper) => wrapper.findComponent({ name: 'Form' }).vm as any
 
   beforeEach(() => {
     persistence.isUnfit.value = false
+    status.value = { saved: true, failures: 0, kept: true, stopped: null }
     openDocument.mockResolvedValue({ persistence })
     docSync.handleRemoteChange.mockResolvedValue(
       { backgroundMerged: 0, activeSectionChanges: [], backgroundSectionLabels: [], activeSectionFieldLabels: [], changeId: 0 })
@@ -2560,10 +2626,22 @@ describe('AssessmentEditor - saving in the document that everybody writes in', (
     expect(wrapper.findComponent({ name: 'Form' }).exists()).toBe(false)
     expect(wrapper.get('h1').text()).toBe('De antwoorden zijn vervangen')
     expect(document.activeElement).toBe(wrapper.get('h1').element)
+    expect(wrapper.text()).toContain('Wat je nog niet had opgeslagen, blijft bewaard.')
     expect(collaborationStore.stopPolling).toHaveBeenCalled()
     await wrapper.get('nldd-button[text="Opnieuw laden"]').trigger('click')
-    expect(routerGo).toHaveBeenCalledWith(0)
+    expect(reloadPage).toHaveBeenLastCalledWith(true)
+    status.value = { ...status.value, kept: false }
+    await nextTick()
+    expect(wrapper.text()).not.toContain('blijft bewaard')
+    await wrapper.get('nldd-button[text="Opnieuw laden"]').trigger('click')
+    expect(reloadPage).toHaveBeenLastCalledWith(false)
     wrapper.unmount()
+  })
+
+  it('tells that document when somebody leaves a field', async () => {
+    const wrapper = await mountEditor()
+    wrapper.find('.assessment-editor__form').element.dispatchEvent(new FocusEvent('focusout'))
+    expect(persistence.leftField).toHaveBeenCalledOnce()
   })
 
   it.each(['owner', 'editor'])('gives the form of an %s that document, before it is on screen', async (role) => {
@@ -2585,17 +2663,123 @@ describe('AssessmentEditor - saving in the document that everybody writes in', (
   })
 
   it.each(['viewer', 'commenter'])('leaves a %s the ordinary way', async (role) => {
+    openDocument.mockResolvedValue(null)
     assessmentsApi.get.mockResolvedValue(makeAssessment({ role }))
     const wrapper = await mountEditor()
-    expect(openDocument).not.toHaveBeenCalled()
+    expect(asked().mayWrite()).toBe(false)
     expect(form(wrapper).hostWrites).toBeNull()
   })
 
-  it.each([[null], [{ reason: 'no-answer' }]])('saves the ordinary way without it: %j', async (outcome) => {
-    openDocument.mockResolvedValue(outcome)
+  it('saves the ordinary way without it', async () => {
+    openDocument.mockResolvedValue(null)
     const wrapper = await mountEditor()
-    expect(form(wrapper).persistence.saveAppState).toBe(createApiPersistence.mock.results[0].value.saveAppState)
+    const ordinary = createApiPersistence.mock.results[0].value
+    expect(form(wrapper).persistence.saveAppState).toBe(ordinary.saveAppState)
     expect(form(wrapper).hostWrites).toBeNull()
+    form(wrapper).persistence.snapshotBaseline()
+    expect(ordinary.snapshotBaseline).toHaveBeenCalledOnce()
+  })
+
+  describe('and there is no document', () => {
+    const NOT_TOGETHER = 'Samen in hetzelfde antwoord typen kan nu niet in dit assessment. Je antwoorden worden wel opgeslagen.'
+    const without = async (reason: string | null) => {
+      const handOver = vi.fn()
+      openDocument.mockResolvedValue({ persistence: null, reason, handOver })
+      return { wrapper: await mountEditor(), handOver }
+    }
+
+    it('gives the ordinary save what this tab still had, before that looks for it', async () => {
+      const { wrapper, handOver } = await without('no-answer')
+      const ordinary = createApiPersistence.mock.results[0].value
+      expect(handOver).not.toHaveBeenCalled()
+      form(wrapper).persistence.snapshotBaseline()
+      expect(handOver).toHaveBeenCalledBefore(ordinary.snapshotBaseline)
+    })
+
+    it.each(['no-answer', 'document-unavailable', 'unreadable'])('says so: %s', async (reason) => {
+      const { wrapper } = await without(reason)
+      expect(inBody('nldd-notification').attributes()).toMatchObject({ text: NOT_TOGETHER, variant: 'accent' })
+      wrapper.unmount()
+    })
+
+    it.each([null, 'forbidden', 'session'])('says nothing where something else does: %s', async (reason) => {
+      await without(reason)
+      expect(document.body.textContent + document.body.innerHTML).not.toContain('Samen in hetzelfde antwoord')
+    })
+
+    it('offers to load the page again for a newer version', async () => {
+      const { wrapper } = await without('reload')
+      expect(inBody('nldd-notification').attributes('text'))
+        .toBe('Er is een nieuwe versie van Invulhulpen. Laad de pagina opnieuw, je tekst blijft bewaard.')
+      wrapper.unmount()
+    })
+  })
+
+  describe('and it stops', () => {
+    const message = () => inBody('nldd-notification').attributes('text')
+
+    it.each([
+      ['reload', 'Er is een nieuwe versie van Invulhulpen. Laad de pagina opnieuw, je tekst blijft bewaard.'],
+      ['document-unavailable', 'Opslaan lukt nu niet. Laad de pagina opnieuw, je tekst blijft bewaard.'],
+    ])('offers to load the page again: %s', async (stopped, text) => {
+      const wrapper = await mountEditor()
+      status.value = { ...status.value, saved: false, stopped }
+      docSync.saveFailing.value = true
+      await nextTick()
+      expect(message()).toBe(text)
+      inBody('nldd-notification nldd-button').trigger('click')
+      expect(reloadPage).toHaveBeenCalledExactlyOnceWith(true)
+      docSync.saveFailing.value = false
+      wrapper.unmount()
+    })
+
+    it('asks to copy first when the browser keeps nothing', async () => {
+      const wrapper = await mountEditor()
+      status.value = { ...status.value, kept: false, stopped: 'reload' }
+      await nextTick()
+      expect(message()).toBe('Er is een nieuwe versie van Invulhulpen. Je browser heeft geen ruimte om je tekst te bewaren. '
+        + 'Kopieer eerst wat je wilt bewaren en laad daarna de pagina opnieuw.')
+      inBody('nldd-notification nldd-button').trigger('click')
+      expect(reloadPage).toHaveBeenCalledExactlyOnceWith(false)
+      wrapper.unmount()
+    })
+
+    it('leaves it to the login and to the rights of this person otherwise', async () => {
+      await mountEditor()
+      status.value = { ...status.value, stopped: 'session' }
+      await nextTick()
+      expect(document.body.querySelector('nldd-notification')).toBeNull()
+    })
+  })
+
+  it.each([
+    ['says so when somebody else takes away the question that a person is in', true],
+    ['leaves that to a form of one person', false],
+  ])('%s', async (_what, isShared) => {
+    if (!isShared) openDocument.mockResolvedValue(null)
+    const wrapper = mount(AssessmentEditor, { props: { assessmentId: 'a1' }, global: { stubs }, attachTo: document.body })
+    await vi.waitFor(() => expect(wrapper.find('.assessment-editor__form').exists()).toBe(true))
+    await flushPromises()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const field = wrapper.get('.assessment-editor__form').element.appendChild(document.createElement('input'))
+    field.focus()
+    field.remove()
+    await Promise.resolve()
+    await vi.advanceTimersByTimeAsync(100)
+    vi.useRealTimers()
+    expect(useLeftAnswers().happened.value !== null).toBe(isShared)
+    wrapper.unmount()
+  })
+
+  it('says without a connection that the tab has to stay open when the browser keeps nothing', async () => {
+    const wrapper = await mountEditor()
+    docSync.saveFailing.value = true
+    status.value = { ...status.value, kept: false }
+    await nextTick()
+    expect(inBody('nldd-notification').attributes('text')).toBe('Geen verbinding met de server. Opslaan lukt even niet, '
+      + 'we proberen het opnieuw. Je browser heeft geen ruimte om je tekst te bewaren. Sluit dit tabblad niet.')
+    docSync.saveFailing.value = false
+    wrapper.unmount()
   })
 
   it('lets go of it when the page is gone by the time it is there', async () => {
@@ -2635,6 +2819,58 @@ describe('AssessmentEditor - saving in the document that everybody writes in', (
     wrapper.unmount()
   })
 
+  it('turns read-only at once when somebody may only read, and says it until that is closed', async () => {
+    const wrapper = await mountEditor()
+    expect(form(wrapper).contentInert).toBe(false)
+    assessmentsApi.get.mockResolvedValue(makeAssessment({ role: 'viewer' }))
+    livePresence.session.value = { role: 'viewer' }
+    await nextTick()
+    expect(form(wrapper).contentInert).toBe(true)
+    expect(asked().mayWrite()).toBe(false)
+    await flushPromises()
+    expect(wrapper.html()).toContain('Je hebt alleen leesrechten')
+    expect(inBody('nldd-notification').html()).toContain('Je kunt dit assessment alleen nog lezen.')
+    expect(persistence.reopen).toHaveBeenCalled()
+  })
+
+  it('takes a notice away that would lie on top of the list of answers', async () => {
+    const { isShown } = useLeftAnswers()
+    onTestFinished(() => { isShown.value = false })
+    const openList = async () => {
+      isShown.value = false
+      await nextTick()
+      isShown.value = true
+      await nextTick()
+    }
+    const wrapper = await mountEditor()
+    await openList()
+    assessmentsApi.get.mockResolvedValue(makeAssessment({ role: 'viewer' }))
+    livePresence.session.value = { role: 'viewer' }
+    await flushPromises()
+    expect(inBody('nldd-notification').exists()).toBe(true)
+    await openList()
+    expect(document.querySelector('nldd-notification')).toBeNull()
+    asked().tell('Net gebeurd')
+    await openList()
+    expect(document.querySelector('nldd-notification')).not.toBeNull()
+    wrapper.unmount()
+  })
+
+  it('closes for somebody who is no member any more, with the answers on the list', async () => {
+    const wrapper = mount(AssessmentEditor, { props: { assessmentId: 'a1' }, global: { stubs }, attachTo: document.body })
+    mounted.push(wrapper)
+    await vi.waitFor(() => expect(wrapper.findComponent({ name: 'Form' }).exists()).toBe(true))
+    assessmentsApi.get.mockRejectedValue(new ApiError('Geen toegang', 403))
+    asked().onForbidden()
+    await flushPromises()
+    expect(persistence.giveUp.mock.calls).toEqual([[false]])
+    expect(collaborationStore.stopPolling).toHaveBeenCalledOnce()
+    expect(wrapper.findComponent({ name: 'Form' }).exists()).toBe(false)
+    expect(document.activeElement!.textContent).toBe('Je hebt geen toegang meer tot dit assessment')
+    await wrapper.get('nldd-button[text="Naar je projecten"]').trigger('click')
+    expect(routerPush).toHaveBeenCalledWith('/projecten')
+  })
+
   it('shows at a question that a colleague changed the answer, and says it', async () => {
     const wrapper = await mountEditor()
     vi.useFakeTimers()
@@ -2655,6 +2891,41 @@ describe('AssessmentEditor - saving in the document that everybody writes in', (
     expect(wrapper.findAll('p[role="status"]').map((region) => region.text()))
       .toContain('Noor de Vries heeft het antwoord gewijzigd bij: Wat is het doel?')
     expect(livePresence.peopleAt).toHaveBeenCalledWith('2.1')
+  })
+
+  it('marks an answer to check once the form has started, until somebody says it is right', async () => {
+    toCheck.value = new Set(['2.1'])
+    // jsdom has no CSS.escape, which finds the question of a field.
+    vi.stubGlobal('CSS', { escape: (text: string) => text })
+    onTestFinished(() => {
+      toCheck.value = new Set()
+      vi.unstubAllGlobals()
+    })
+    taskStore.getRootTaskId.mockReturnValue('2')
+    const wrapper = await mountEditor()
+    const row = document.createElement('div')
+    row.className = 'form-field__footer'
+    row.append(document.createElement('nldd-button'))
+    wrapper.get('.assessment-editor__form').element.append(row)
+    buttonFor.mockReturnValue(row.firstElementChild)
+    expect(wrapper.find('.answer-to-check').exists()).toBe(false)
+
+    taskStore.getTaskByIdFromNamespace.mockReturnValue(undefined)
+    shouldShowTask.mockReturnValue(false)
+    wrapper.findComponent({ name: 'Form' }).vm.$emit('started')
+    await nextTick()
+    expect(wrapper.find('.answer-to-check').exists()).toBe(false)
+    shouldShowTask.mockReturnValue(true)
+    toCheck.value = new Set(['2.1'])
+    await nextTick()
+    expect(wrapper.get('.answer-to-check').element.nextElementSibling).toBe(row)
+    expect(inBody('nldd-notification').html()).toContain('Controleer een antwoord')
+    taskStore.getTaskByIdFromNamespace.mockReturnValue({ task: 'Persoonsgegevens' })
+    toCheck.value = new Set(['2.1', '2.2'])
+    await nextTick()
+    expect(inBody('nldd-notification').html()).toContain('Persoonsgegevens')
+    await wrapper.get('.answer-to-check nldd-button').trigger('click')
+    expect(persistence.checked).toHaveBeenCalledWith('2.1')
   })
 
   it('shows nothing at a question that is not on screen', async () => {

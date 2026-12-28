@@ -11,6 +11,7 @@ import { stateFromDoc } from '@overheid-assessment/sync'
 import { collectDeletedInstances } from '../../../../packages/assessment-core/src/utils/impactedAnswers'
 import { versionContent } from '../../../boekhouding-backend/src/utils/versionHash'
 import { createDocPersistence } from '../../src/documents/docPersistence'
+import { useLeftAnswers } from '../../src/documents/leftAnswers'
 import { useEditorStores } from '../../src/editorStores'
 import type { DocumentServer } from './documentServer'
 import { storesOf } from './editorTab'
@@ -26,6 +27,8 @@ export function stopTheClock() {
 const open = new Set<DocumentTab>()
 export function closeTabs() {
   for (const tab of open) tab.close()
+  const { items, remove } = useLeftAnswers()
+  for (const { id } of items.value) remove(id)
 }
 
 export type DocumentTab = Awaited<ReturnType<typeof openTab>>
@@ -53,9 +56,11 @@ const contentOf = ({ taskStore, answerStore }: Stores, form: FormType) => ({
 
 export async function openTab(server: DocumentServer, id: string, form: FormType, wait: () => Promise<unknown> = nextTick) {
   const { pinia, taskStore, answerStore, syncInstances, fill } = storesOf(form)
-  const [tell, onOtherAnswer] = [vi.fn(), vi.fn()]
+  const [tell, onOtherAnswer, onForbidden] = [vi.fn(), vi.fn(), vi.fn()]
+  const rights = { mayWrite: true }
   const persistence = createDocPersistence({
-    assessmentId: id, userId: server.tab(id).user, form, live: server.live(id), loaded: { state: server.state }, tell, onOtherAnswer,
+    assessmentId: id, userId: server.tab(id).user, form, live: server.live(id), loaded: { name: 'Toets', state: server.state }, tell, onOtherAnswer,
+    mayWrite: () => rights.mayWrite, onForbidden,
   })
   const opening = persistence.open()
   await wait()
@@ -75,10 +80,10 @@ export async function openTab(server: DocumentServer, id: string, form: FormType
 
   const doc = () => persistence.doc
   const tab = {
-    id, form, persistence, taskStore, answerStore, tell, onOtherAnswer,
+    id, form, persistence, taskStore, answerStore, tell, onOtherAnswer, onForbidden, rights,
     doc,
     /** What this tab has on the list of answers that are not stored. */
-    left: () => persistence.unplaced.value.map(({ entry }) => entry.kind === 'answer' && entry.mine && 'value' in entry.mine ? entry.mine.value : null),
+    left: () => useLeftAnswers().items.value.filter(({ assessmentId }) => assessmentId === id),
     answers: () => answerStore.answers[form],
     valueOf: (key: string) => answerStore.answers[form][key]?.value,
     set: (key: string, value: any) => answerStore.setAnswer(key, value),

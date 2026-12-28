@@ -17,6 +17,14 @@ export function registerForm(form: KeptForm): () => void {
 /** Whether somebody who logs out now leaves answers behind that the server does not have. */
 export const hasUnsavedForm = (): boolean => [...inUse].some((form) => !form.isSaved())
 
+/** Give what somebody did just now the time to get stored. Says whether all of it is. */
+export async function becomesSaved(limitMs = 2000): Promise<boolean> {
+  for (const end = Date.now() + limitMs; hasUnsavedForm() && Date.now() < end;) {
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+  return !hasUnsavedForm()
+}
+
 /** Before the storage is cleared: whoever still uses it would write in it again. */
 export function closeForms(): void {
   for (const form of [...inUse]) form.close()

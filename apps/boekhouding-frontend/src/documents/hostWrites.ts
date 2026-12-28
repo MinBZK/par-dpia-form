@@ -1,6 +1,6 @@
 import { shallowReactive } from 'vue'
 import { hasValue, taskIsOfTaskType, useAnswerStore, useTaskStore, type AnswerValue, type FormType, type HostWrites } from '@overheid-assessment/core'
-import type { AnswerRead } from '@overheid-assessment/sync'
+import type { AnswerRead, KeptEntry } from '@overheid-assessment/sync'
 import { bindEditor } from './bindEditor'
 import { sameValue, type FormSync } from './formSync'
 import { NotDoneError, type DocumentSession } from './session'
@@ -10,6 +10,10 @@ export interface HostWritesOptions {
   session: DocumentSession
   formSync: FormSync
   addRow: (group: string, parentInstanceId?: string) => Promise<number | null>
+  /** What this person typed or chose has no place in the document. */
+  leaveOut: (work: AnswerWork[], reason: 'forbidden') => void
+  /** Whether this person may change answers now. */
+  mayWrite: () => boolean
   /** Says something to the person about what they just did. */
   tell: (message: string) => void
 }
@@ -21,8 +25,10 @@ const ROW_NEEDS_CONNECTION = 'Een rij toevoegen kan alleen met verbinding. Typen
 const ROW_NOT_ADDED = 'De rij is niet toegevoegd. Probeer het opnieuw.'
 const ROW_WITHOUT_PLACE = 'De rij is niet toegevoegd. Het onderdeel waar die in hoort, is intussen verwijderd.'
 
+type AnswerWork = Extract<KeptEntry, { kind: 'answer' }>
+
 /** What a form leaves to the document, because several people work in the same answers. */
-export function createHostWrites({ form, session, formSync, addRow, tell }: HostWritesOptions) {
+export function createHostWrites({ form, session, formSync, addRow, leaveOut, mayWrite, tell }: HostWritesOptions) {
   const answerStore = useAnswerStore()
   const taskStore = useTaskStore()
   const { client } = session
@@ -30,12 +36,15 @@ export function createHostWrites({ form, session, formSync, addRow, tell }: Host
   const answerTo = (instanceId: string) => answerStore.answers[form][instanceId]
   const isInForm = (instanceId: string) => instanceId in taskStore.taskInstances[form]
   /** Whether something can still give this question its answer. */
-  const isOpen = (instanceId: string) => !session.isOver && isInForm(instanceId) && !answerTo(instanceId)
+  const isOpen = (instanceId: string) => !session.isOver && mayWrite() && isInForm(instanceId) && !answerTo(instanceId)
   const isOpenText = (instanceId: string) => {
     const { taskId } = taskStore.taskInstances[form][instanceId]
     return taskIsOfTaskType(taskStore.flatTasks[form][taskId], 'open_text')
   }
 
+  const valueHeld = (value: AnswerValue): AnswerRead => ({ kind: 'value', value: JSON.parse(JSON.stringify(value)) })
+  const textWork = (instanceId: string, value: string): AnswerWork =>
+    ({ kind: 'answer', address: formSync.addressOf(instanceId), since: Date.now(), mine: { kind: 'text', value } })
   /** Somebody else answered this question. */
   const setAside = (instanceId: string, mine: AnswerRead) =>
     client.setAside({ address: formSync.addressOf(instanceId), reason: 'changed', mine })
@@ -85,7 +94,7 @@ export function createHostWrites({ form, session, formSync, addRow, tell }: Host
   // ---- Hidden answers
 
   /** Texts that this tab brings back, and that are nowhere else until the server has them. */
-  const comingBack = shallowReactive(new Set<string>())
+  const comingBack = shallowReactive(new Map<string, string>())
 
   /**
    * Several tabs can have the same text to put back, and the letters of each
@@ -99,11 +108,12 @@ export function createHostWrites({ form, session, formSync, addRow, tell }: Host
       formSync.answer(instanceId, value)
       return
     }
-    comingBack.add(instanceId)
+    comingBack.set(instanceId, value)
     const isFilled = await (isOwnChoice ? session.fill({ address, value }).catch(() => false) : fill(instanceId, value))
     comingBack.delete(instanceId)
     const held = answerTo(instanceId)
-    if (held && !isFilled && held.value !== value) setAside(instanceId, { kind: 'text', value })
+    if (!mayWrite() && !isFilled) leaveOut([textWork(instanceId, value)], 'forbidden')
+    else if (held && !isFilled && held.value !== value) setAside(instanceId, { kind: 'text', value })
     else if (isOwnChoice && isOpen(instanceId)) formSync.answer(instanceId, value)
   }
 
@@ -112,8 +122,7 @@ export function createHostWrites({ form, session, formSync, addRow, tell }: Host
     const isText = isOpenText(instanceId) && typeof value === 'string' && value !== ''
     if (held) {
       if (!hasValue(value) || sameValue(held.value, value)) return
-      const mine = isText ? { kind: 'text' as const, value } : { kind: 'value' as const, value: JSON.parse(JSON.stringify(value)) }
-      setAside(instanceId, mine)
+      setAside(instanceId, isText ? { kind: 'text', value } : valueHeld(value))
     } else if (isText) {
       void bringBack(instanceId, value)
     } else {
@@ -155,8 +164,11 @@ export function createHostWrites({ form, session, formSync, addRow, tell }: Host
     hostWrites,
     /** Whether the server gives this question its answer, so that nobody else did. */
     isFilling: (instanceId: string) => filling.has(instanceId) || comingBack.has(instanceId),
+    /** An answer of this person had to make way for one that somebody else gave at the same moment. */
+    keepAside: (instanceId: string, mine: AnswerValue): void => setAside(instanceId, valueHeld(mine)),
     /** Whether something that somebody typed is only here for the moment. */
     isBusy: () => comingBack.size > 0,
+    busyWith: (): AnswerWork[] => [...comingBack].map(([instanceId, value]) => textWork(instanceId, value)),
     stop: () => pauses.forEach(clearTimeout),
   }
 }

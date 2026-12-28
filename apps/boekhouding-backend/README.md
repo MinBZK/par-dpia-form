@@ -601,7 +601,7 @@ dezelfde antwoorden, rijen en voltooide secties, in de indeling van
 [`packages/assessment-sync`](../../packages/assessment-sync/README.md). Namen en
 tijdstempels staan er niet in, behalve wat een meegenomen pre-scan-antwoord zelf draagt.
 Een browser kan erin werken waar het [leidend is](#het-document-in-de-browser). De
-frontend doet dat nog niet.
+frontend doet dat met `LIVE_TYPING`.
 
 **Aan- en uitzetten.** Met `DOCUMENTS_ENABLED=true` schrijft elke opslag van antwoorden ook
 het document, in dezelfde transactie. Ook een opslag die geen antwoord wijzigt: het

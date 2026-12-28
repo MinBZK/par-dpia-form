@@ -28,20 +28,23 @@ const EVENTS: Record<string, (signal: LiveSignal) => RoadEvent | null> = {
   again: () => ({ type: 'again' }),
 }
 
+const maxBytesOf = ({ session }: DocumentConnection) => session.value?.maxUpdateBytes ?? null
+
+/** Whether updates go over the connection: it is logged in and takes them, and this person may write. */
+export const isRoadOpen = (connection: DocumentConnection): boolean => connection.state.value === 'connected'
+  && WRITERS.includes(connection.session.value?.role)
+  && maxBytesOf(connection) !== null
+
 /**
- * The road of one client over the live connection. It is open while that
- * connection is logged in and takes updates, and this person may write. It
+ * The road of one client over the live connection, see `isRoadOpen`. It
  * ends with the effect scope in which the client begins to listen.
  */
 export function createRoad(connection: DocumentConnection): Road {
-  const maxBytes = () => connection.session.value?.maxUpdateBytes ?? null
-  const isOpen = () => connection.state.value === 'connected'
-    && WRITERS.includes(connection.session.value?.role)
-    && maxBytes() !== null
+  const isOpen = () => isRoadOpen(connection)
 
   return {
     get maxBytes() {
-      return maxBytes() ?? 0
+      return maxBytesOf(connection) ?? 0
     },
     send({ n, lineage, layout, update }) {
       connection.send({ type: 'write', n, lineage, layout, update: toBase64(update) })
