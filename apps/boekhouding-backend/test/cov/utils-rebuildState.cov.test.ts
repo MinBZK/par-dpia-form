@@ -3,11 +3,17 @@ import { rebuildState, replayRank, replaySave } from '../../src/utils/rebuildSta
 import { db } from '../../src/db/connection.js'
 import {
   assessmentEdits,
-  assessmentInstances,
   assessmentVersions,
 } from '../../src/db/schema.js'
 import { truncateAll } from '../helpers/testDb.js'
 import { createUser, createProject, createAssessment, type SeededUser } from '../helpers/fixtures.js'
+
+type Row = { _index: number; [field: string]: unknown }
+type State = {
+  answers: Record<string, Row[]> & Record<string, unknown>
+  metadata: Record<string, unknown>
+  taskState?: unknown
+}
 
 let user: SeededUser
 let projectId: string
@@ -55,7 +61,7 @@ async function addEdit(
 async function rebuildFromEdits(
   edits: Array<{ fieldId: string; editType: string; newValue: unknown; oldValue?: unknown }>,
   options: { cachedState?: unknown; upToVersion?: number; oneSave?: boolean } = {},
-): Promise<any> {
+): Promise<State> {
   const instance = await createAssessment(projectId, user.id, {
     cachedState: options.cachedState,
   })
@@ -64,19 +70,19 @@ async function rebuildFromEdits(
   for (const e of edits) {
     await addEdit(versionId, e.fieldId, e.editType, e.newValue, new Date(2024, 0, 1, 0, 0, options.oneSave ? 0 : t++), e.oldValue)
   }
-  return rebuildState(instance.id, options.upToVersion ?? 1)
+  return rebuildState(instance.id, options.upToVersion ?? 1) as Promise<State>
 }
 
 // Every save has a time of its own, which its edits share.
 async function rebuildFromSaves(
   saves: Array<Array<{ fieldId: string; editType: string; newValue: unknown; oldValue?: unknown }>>,
-): Promise<any> {
+): Promise<State> {
   const instance = await createAssessment(projectId, user.id, {})
   const versionId = await addVersion(instance.id, 1)
   for (const [at, edits] of saves.entries()) {
     for (const e of edits) await addEdit(versionId, e.fieldId, e.editType, e.newValue, new Date(2024, 0, 1, 0, 0, at), e.oldValue)
   }
-  return rebuildState(instance.id, 1)
+  return rebuildState(instance.id, 1) as Promise<State>
 }
 
 describe('rebuildState — fallback when no edits exist', () => {
@@ -229,9 +235,9 @@ describe('rebuildState — answer_change', () => {
       { fieldId: '__initial__', editType: 'initial_state', newValue: initial },
       { fieldId: '2.1.2[0]', editType: 'answer_change', newValue: { value: 'child' } },
     ])
-    const el = result.answers['2.1'].find((e: any) => e._index === 0)
-    expect(el['2.1.2']).toEqual({ value: 'child' })
-    expect(el['2.1.1']).toEqual({ value: 'old' })
+    const el = result.answers['2.1'].find(e => e._index === 0)
+    expect(el?.['2.1.2']).toEqual({ value: 'child' })
+    expect(el?.['2.1.1']).toEqual({ value: 'old' })
   })
 
   it('creates a new array element when _index is not yet present (push + sort)', async () => {
@@ -252,8 +258,8 @@ describe('rebuildState — answer_change', () => {
       { fieldId: '__initial__', editType: 'initial_state', newValue: initial },
       { fieldId: '2.1.1[0]', editType: 'answer_change', newValue: null },
     ])
-    const el = result.answers['2.1'].find((e: any) => e._index === 0)
-    expect(el['2.1.1']).toBeUndefined()
+    const el = result.answers['2.1'].find(e => e._index === 0)
+    expect(el?.['2.1.1']).toBeUndefined()
   })
 
   it('drops the loose copy once the answer is written into its row', async () => {
@@ -350,7 +356,7 @@ describe('rebuildState — section_complete', () => {
       { fieldId: 'completed.1', editType: 'section_complete', newValue: true },
       { fieldId: 'completed.1', editType: 'section_complete', newValue: true },
     ])
-    expect(result.metadata.completedTasks.filter((t: string) => t === '1')).toHaveLength(1)
+    expect((result.metadata.completedTasks as string[]).filter(t => t === '1')).toHaveLength(1)
   })
 
   it('removes a completed task when newValue is not true and it was present (idx !== -1)', async () => {
@@ -435,7 +441,7 @@ describe('rebuildState — instance_added', () => {
       { fieldId: '2.1[0]', editType: 'instance_added', newValue: null },
     ])
     const arr = result.answers['2.1']
-    expect(arr.map((e: any) => e._index)).toEqual([0, 2])
+    expect(arr.map(e => e._index)).toEqual([0, 2])
   })
 
   // An answer of the row can have made the row before the edit of the row
@@ -610,8 +616,8 @@ describe('rebuildState — parseFieldKey', () => {
         newValue: { value: 'urn-indexed' },
       },
     ])
-    const el = result.answers['2.1'].find((e: any) => e._index === 0)
-    expect(el['2.1.1']).toEqual({ value: 'urn-indexed' })
+    const el = result.answers['2.1'].find(e => e._index === 0)
+    expect(el?.['2.1.1']).toEqual({ value: 'urn-indexed' })
   })
 
   it('returns null and skips the edit for a malformed URN (if (!key) continue)', async () => {
@@ -659,8 +665,8 @@ describe('rebuildState — findGroupedParent', () => {
       { fieldId: '__initial__', editType: 'initial_state', newValue: initial },
       { fieldId: '2.1.4.5[0]', editType: 'answer_change', newValue: { value: 'deep' } },
     ])
-    const el = result.answers['2.1'].find((e: any) => e._index === 0)
-    expect(el['2.1.4.5']).toEqual({ value: 'deep' })
+    const el = result.answers['2.1'].find(e => e._index === 0)
+    expect(el?.['2.1.4.5']).toEqual({ value: 'deep' })
   })
 })
 
@@ -727,7 +733,7 @@ describe('rebuildState, the edits of one save', () => {
     const at = new Date(2024, 0, 1)
     await addEdit(await addVersion(instance.id, 1), came.fieldId, came.editType, came.newValue, at)
     await addEdit(await addVersion(instance.id, 2), went.fieldId, went.editType, went.newValue, at)
-    expect((await rebuildState(instance.id, 2) as any).answers).toEqual({ '5.1': [{ _index: 1 }] })
+    expect((await rebuildState(instance.id, 2) as State).answers).toEqual({ '5.1': [{ _index: 1 }] })
   })
 
   it('ranks the edit types as the query orders them', () => {
@@ -743,21 +749,21 @@ describe('replaySave', () => {
   // A save in which rows take the key of a plain answer records the going of
   // that answer too, and the rows of a save are replayed before its answers.
   it('leaves the rows that took a key alone when the plain answer under that key goes', () => {
-    const after: any = replaySave({ answers: { '2.1': { value: 'plain' } } }, [
+    const after = replaySave({ answers: { '2.1': { value: 'plain' } } }, [
       edit('2.1', 'answer_change', { value: 'plain' }, null),
       edit('2.1[1]', 'instance_added', null, { '2.1.1': { value: 'new' } }),
-    ])
+    ]) as State
     expect(after.answers).toEqual({ '2.1': [{ _index: 1, '2.1.1': { value: 'new' } }] })
   })
 
   it('takes a plain answer and an array without rows away when the answer under their key goes', () => {
     const gone = [edit('2.1', 'answer_change', { value: 'plain' }, null)]
-    expect((replaySave({ answers: { '2.1': { value: 'plain' } } }, gone) as any).answers).toEqual({})
-    expect((replaySave({ answers: { '2.1': [] } }, gone) as any).answers).toEqual({})
+    expect((replaySave({ answers: { '2.1': { value: 'plain' } } }, gone) as State).answers).toEqual({})
+    expect((replaySave({ answers: { '2.1': [] } }, gone) as State).answers).toEqual({})
     // The last row went with an edit of its own, and took the key along.
-    const emptied: any = replaySave({ answers: { '2.1': [{ _index: 1 }] } }, [
+    const emptied = replaySave({ answers: { '2.1': [{ _index: 1 }] } }, [
       edit('2.1[1]', 'instance_removed', null, null), ...gone,
-    ])
+    ]) as State
     expect(emptied.answers).toEqual({})
   })
 
@@ -766,10 +772,10 @@ describe('replaySave', () => {
   // was saved: in a row of an inner group, or under a loose key.
   it('keeps what the rows of a group still hold when a plain answer takes the key of the group', () => {
     const rows = { answers: { '6.1': [{ _index: 0, '6.1.1.3': { value: 'inner' }, '6.1.2': { value: 'gone' } }, { _index: 2, '6.1.2': { value: 'stays' } }] } }
-    const after: any = replaySave(rows, [
+    const after = replaySave(rows, [
       edit('6.1.2[0]', 'answer_change', { value: 'gone' }, null),
       edit('6.1', 'answer_change', null, { value: 'plain' }),
-    ])
+    ]) as State
     expect(after.answers).toEqual({
       '6.1': { value: 'plain' },
       '6.1.1.3[0]': { value: 'inner' },
@@ -778,7 +784,7 @@ describe('replaySave', () => {
     expect(rows.answers['6.1']).toHaveLength(2)
 
     // The answer is found under its loose key by the edits that follow.
-    const later: any = replaySave(after, [edit('6.1.1.3[0]', 'answer_change', { value: 'inner' }, null)])
+    const later = replaySave(after, [edit('6.1.1.3[0]', 'answer_change', { value: 'inner' }, null)]) as State
     expect(later.answers).toEqual({ '6.1': { value: 'plain' }, '6.1.2[2]': { value: 'stays' } })
   })
 
@@ -789,7 +795,7 @@ describe('replaySave', () => {
     const answers: Record<string, unknown> = { 'k0': [{ _index: 0, k1: 'held 1' }] }
     for (let link = 1; link < LINKS; link++) answers[`k${link}[0]`] = [{ _index: 0, [`k${link + 1}`]: `held ${link + 1}` }]
 
-    const after: any = replaySave({ answers }, [edit('k0', 'answer_change', null, { value: 'plain' })])
+    const after = replaySave({ answers }, [edit('k0', 'answer_change', null, { value: 'plain' })]) as State
 
     expect(Object.keys(after.answers)).toHaveLength(LINKS + 1)
     expect(after.answers.k0).toEqual({ value: 'plain' })
@@ -803,12 +809,12 @@ describe('replaySave', () => {
     }
     const copy = structuredClone(before)
 
-    const after: any = replaySave(before, [
+    const after = replaySave(before, [
       edit('2.1.1[1]', 'answer_change', { value: 'old' }, { value: 'outlives the row' }),
       edit('completed.2', 'section_complete', false, true),
       edit('2.1[2]', 'instance_added', null, { '2.1.2': { value: 'new row' } }),
       edit('2.1[1]', 'instance_removed', { '2.1.1': { value: 'old' } }, null),
-    ])
+    ]) as State
 
     expect(after).toEqual({
       metadata: { completedTasks: ['1', '2'] },
@@ -834,11 +840,11 @@ describe('replaySave', () => {
     const initial = { metadata: { completedTasks: ['1'] }, answers: { '0.1': { value: 'first' }, '2.1': [{ _index: 0 }] } }
     const copy = structuredClone(initial)
 
-    const after: any = replaySave({ answers: { '9.9': { value: 'gone' } } }, [
+    const after = replaySave({ answers: { '9.9': { value: 'gone' } } }, [
       edit('__initial__', 'initial_state', null, initial),
       edit('2.1.1[0]', 'answer_change', null, { value: 'in the row' }),
       edit('completed.2', 'section_complete', false, true),
-    ])
+    ]) as State
 
     expect(after).toEqual({
       metadata: { completedTasks: ['1', '2'] },
@@ -858,7 +864,7 @@ describe('replaySave', () => {
     ]
     const copy = structuredClone(edits)
 
-    const after: any = replaySave({ answers: {} }, edits)
+    const after = replaySave({ answers: {} }, edits) as State
 
     expect(after.answers).toEqual({ '2.1': [{ _index: 1, '2.1.1': { value: 'into a row of that group' } }, { _index: 3 }] })
     expect(edits).toEqual(copy)
@@ -874,13 +880,13 @@ describe('replaySave', () => {
       },
     }
 
-    const after: any = replaySave(before, [
+    const after = replaySave(before, [
       edit('2.1[9]', 'instance_added', null, null),
       edit('2.1[0]', 'instance_added', null, { '2.1.1': { value: 'zero' } }),
       edit('2.1[5]', 'instance_added', null, null),
       edit('2.1.1[4]', 'answer_change', null, { value: 'four' }),
       edit('2.1.1[2]', 'answer_change', null, { value: 'two' }),
-    ])
+    ]) as State
 
     expect(after.answers['2.1']).toEqual([
       { _index: 0, '2.1.1': { value: 'zero' } },
@@ -900,12 +906,12 @@ describe('replaySave', () => {
       answers: { '2.1': [{ _index: 0 }, { _index: 1, '2.1.1': { value: 'one' } }, { _index: 2, '2.1.1': { value: 'two' } }] },
     }
 
-    const after: any = replaySave(before, [
+    const after = replaySave(before, [
       edit('2.1[1]', 'instance_removed', { '2.1.1': { value: 'one' } }, null),
       edit('2.1[2]', 'instance_removed', { '2.1.1': { value: 'two' } }, null),
       edit('2.1[1]', 'instance_added', null, { '2.1.2': { value: 'again' } }),
       edit('2.1.1[2]', 'answer_change', null, null),
-    ])
+    ]) as State
 
     expect(after.answers).toEqual({ '2.1': [{ _index: 0 }, { _index: 1, '2.1.2': { value: 'again' } }] })
   })
@@ -918,7 +924,7 @@ describe('replaySave', () => {
       },
     }
 
-    const one: any = replaySave(before, [edit('2.1.1.1[1]', 'answer_change', null, { value: 'new' })])
+    const one = replaySave(before, [edit('2.1.1.1[1]', 'answer_change', null, { value: 'new' })]) as State
     expect(one.answers).toEqual({
       '2.1': [{ _index: 1 }, { _index: 2 }],
       '2.1.1': [{ _index: 1, '2.1.1.1': { value: 'new' } }, { _index: 2 }],
@@ -926,12 +932,12 @@ describe('replaySave', () => {
 
     // The inner row goes with the answer its edit names. The outer row keeps
     // nothing of it either: the edit names the answer, not the place.
-    const two: any = replaySave(before, [edit('2.1.1[1]', 'instance_removed', { '2.1.1.1': { value: 'inner' } }, null)])
+    const two = replaySave(before, [edit('2.1.1[1]', 'instance_removed', { '2.1.1.1': { value: 'inner' } }, null)]) as State
     expect(two.answers).toEqual({ '2.1': [{ _index: 1 }, { _index: 2 }], '2.1.1': [{ _index: 2 }] })
 
     // An answer that the edit of a row does not name stays. The copy in the
     // outer row did not count, and is not the one that is read from now on.
-    const three: any = replaySave(before, [edit('2.1.1[1]', 'instance_removed', null, null)])
+    const three = replaySave(before, [edit('2.1.1[1]', 'instance_removed', null, null)]) as State
     expect(three.answers).toEqual({
       '2.1': [{ _index: 1 }, { _index: 2 }],
       '2.1.1': [{ _index: 2 }],
@@ -952,7 +958,7 @@ describe('replaySave', () => {
       }
       const copy = structuredClone(before)
 
-      const after: any = replaySave(before, [])
+      const after = replaySave(before, []) as State
 
       expect(after.answers).toEqual({
         '2.1': [{ _index: 1, '2.1.2': { value: 'own' } }],
@@ -965,7 +971,7 @@ describe('replaySave', () => {
     it('does not move a loose copy that did not count into the rows of a group that comes', () => {
       const before = { answers: { '6.1.1.3[0]': { value: 'loose' }, '6.1': [{ _index: 0, '6.1.1.3': { value: 'counts' } }] } }
 
-      const after: any = replaySave(before, [edit('6.1.1[1]', 'instance_added', null, null)])
+      const after = replaySave(before, [edit('6.1.1[1]', 'instance_added', null, null)]) as State
 
       expect(after.answers).toEqual({ '6.1': [{ _index: 0, '6.1.1.3': { value: 'counts' } }], '6.1.1': [{ _index: 1 }] })
     })
@@ -979,16 +985,16 @@ describe('replaySave', () => {
         },
       }
 
-      const after: any = replaySave(before, [edit('6.1.1', 'answer_change', null, { value: 'plain' })])
+      const after = replaySave(before, [edit('6.1.1', 'answer_change', null, { value: 'plain' })]) as State
 
       expect(after.answers).toEqual({ '6.1': [{ _index: 0 }], '6.1.1': { value: 'plain' }, '6.1.1.3[0]': { value: 'counts' } })
     })
   })
 
   it('does not take the number of a row from the answers an edit carries', () => {
-    const after: any = replaySave({ answers: { '2.1': [{ _index: 0 }] } }, [
+    const after = replaySave({ answers: { '2.1': [{ _index: 0 }] } }, [
       edit('2.1[1]', 'instance_added', null, { _index: 8, '2.1.1': { value: 'one' } }),
-    ])
+    ]) as State
 
     expect(after.answers).toEqual({ '2.1': [{ _index: 0 }, { _index: 1, '2.1.1': { value: 'one' } }] })
   })
@@ -996,10 +1002,10 @@ describe('replaySave', () => {
   it('leaves alone what is in a group without being a row with a number', () => {
     const before = { answers: { '2.1': [null, { '2.1.1': { value: 'no number' } }, { _index: '1', '2.1.1': { value: 'a text' } }, { _index: 1 }] } }
 
-    const after: any = replaySave(before, [
+    const after = replaySave(before, [
       edit('2.1.1[1]', 'answer_change', null, { value: 'new' }),
       edit('2.2[0]', 'instance_added', null, null),
-    ])
+    ]) as State
 
     expect(after.answers['2.1']).toEqual([
       null,
@@ -1015,25 +1021,25 @@ describe('replaySave', () => {
     it('leaves the rows where they are when the group above them comes', () => {
       const before = { answers: { '2.1.1[1]': [{ _index: 4 }, { _index: 2 }] } }
 
-      const after: any = replaySave(before, [
+      const after = replaySave(before, [
         edit('2.1.1[1][3]', 'instance_added', null, null),
         edit('2.1[1]', 'instance_added', null, null),
-      ])
+      ]) as State
 
       expect(after.answers).toEqual({ '2.1.1[1]': [{ _index: 2 }, { _index: 3 }, { _index: 4 }], '2.1': [{ _index: 1 }] })
     })
 
     it('leaves the rows alone when the answer that had their key goes', () => {
-      const after: any = replaySave({ answers: { '2.1.1[1]': { value: 'los' } } }, [
+      const after = replaySave({ answers: { '2.1.1[1]': { value: 'los' } } }, [
         edit('2.1.1[1]', 'answer_change', { value: 'los' }, null),
         edit('2.1.1[1][1]', 'instance_added', null, { '2.1.1.1': { value: 'in de rij' } }),
-      ])
+      ]) as State
       expect(after.answers).toEqual({ '2.1.1[1]': [{ _index: 1, '2.1.1.1': { value: 'in de rij' } }] })
     })
 
     it('moves the answer that had their key into its row when no edit takes it away', () => {
       const before = { answers: { '2.1': [{ _index: 1 }], '2.1.1[1]': { value: 'stays' } } }
-      const after: any = replaySave(before, [edit('2.1.1[1][2]', 'instance_added', null, null)])
+      const after = replaySave(before, [edit('2.1.1[1][2]', 'instance_added', null, null)]) as State
       expect(after.answers).toEqual({ '2.1': [{ _index: 1, '2.1.1': { value: 'stays' } }], '2.1.1[1]': [{ _index: 2 }] })
     })
 
@@ -1041,37 +1047,37 @@ describe('replaySave', () => {
       const before = { answers: { '2.1': [{ _index: 0 }], '2.1.1[1]': [{ _index: 2, '2.1.1.1': { value: 'x' } }] } }
       const rows = [{ _index: 2, '2.1.1.1': { value: 'x' } }]
 
-      const written: any = replaySave(before, [edit('2.1.1[1]', 'answer_change', null, { value: 'b' })])
+      const written = replaySave(before, [edit('2.1.1[1]', 'answer_change', null, { value: 'b' })]) as State
       expect(written.answers).toEqual({ '2.1': [{ _index: 0 }, { _index: 1, '2.1.1': { value: 'b' } }], '2.1.1[1]': rows })
 
-      const came: any = replaySave(before, [edit('2.1[1]', 'instance_added', null, { '2.1.1': { value: 'b' } })])
+      const came = replaySave(before, [edit('2.1[1]', 'instance_added', null, { '2.1.1': { value: 'b' } })]) as State
       expect(came.answers).toEqual({ '2.1': [{ _index: 0 }, { _index: 1, '2.1.1': { value: 'b' } }], '2.1.1[1]': rows })
     })
 
     // The group above goes, and its row held the answer that now needs the key.
     it('gives the key to the answer when a plain answer takes the key of the group above, and keeps what the rows held', () => {
       const before = { answers: { '2.1': [{ _index: 1, '2.1.1': { value: 'a' } }], '2.1.1[1]': [{ _index: 2, '2.1.1.1': { value: 'c' } }] } }
-      const after: any = replaySave(before, [edit('2.1', 'answer_change', null, { value: 'plain' })])
+      const after = replaySave(before, [edit('2.1', 'answer_change', null, { value: 'plain' })]) as State
       expect(after.answers).toEqual({ '2.1': { value: 'plain' }, '2.1.1[1]': { value: 'a' }, '2.1.1.1[2]': { value: 'c' } })
     })
   })
 
   it('takes an array without rows away that stood under the key of an answer, when that answer is written into its row', () => {
     const before = { answers: { '2.1': [{ _index: 1 }], '2.1.1[1]': [] } }
-    const after: any = replaySave(before, [edit('2.1.1[1]', 'answer_change', null, { value: 'b' })])
+    const after = replaySave(before, [edit('2.1.1[1]', 'answer_change', null, { value: 'b' })]) as State
     expect(after.answers).toEqual({ '2.1': [{ _index: 1, '2.1.1': { value: 'b' } }] })
   })
 
   it('moves an array without rows that stood under the key of an answer into its row', () => {
     const before = { answers: { '2.1.1[1]': ['b', 'a'] } }
-    const after: any = replaySave(before, [edit('2.1[1]', 'instance_added', null, null)])
+    const after = replaySave(before, [edit('2.1[1]', 'instance_added', null, null)]) as State
     expect(after.answers).toEqual({ '2.1': [{ _index: 1, '2.1.1': ['b', 'a'] }] })
   })
 
   it('leaves a loose answer where it is when a nearer group than the one that comes holds its rows', () => {
     const before = { answers: { '2.1.1': [{ _index: 0 }], '2.1.1.1[1]': { value: 'of the inner group' }, '2.1.2[1]': { value: 'of the outer group' } } }
 
-    const after: any = replaySave(before, [edit('2.1[0]', 'instance_added', null, null)])
+    const after = replaySave(before, [edit('2.1[0]', 'instance_added', null, null)]) as State
 
     expect(after.answers).toEqual({
       '2.1.1': [{ _index: 0 }],
@@ -1083,7 +1089,7 @@ describe('replaySave', () => {
   it('gives a row the later of two loose answers that are written differently', () => {
     const before = { answers: { '2.1.1[1]': { value: 'first key' }, '2.1.1[01]': { value: 'second key' } } }
 
-    const after: any = replaySave(before, [edit('2.1[0]', 'instance_added', null, null)])
+    const after = replaySave(before, [edit('2.1[0]', 'instance_added', null, null)]) as State
 
     expect(after.answers).toEqual({ '2.1': [{ _index: 0 }, { _index: 1, '2.1.1': { value: 'second key' } }] })
   })
@@ -1093,10 +1099,10 @@ describe('replaySave', () => {
       answers: { '2.1': [{ _index: 0 }, { _index: 1, '2.1.1': { value: 'first' } }, { _index: 1, '2.1.1': { value: 'second' }, '2.1.2': { value: 'only here' } }] },
     }
 
-    const written: any = replaySave(before, [edit('2.1.1[1]', 'answer_change', null, { value: 'new' })])
+    const written = replaySave(before, [edit('2.1.1[1]', 'answer_change', null, { value: 'new' })]) as State
     expect(written.answers['2.1']).toEqual([{ _index: 0 }, { _index: 1, '2.1.1': { value: 'new' } }, { _index: 1, '2.1.2': { value: 'only here' } }])
 
-    const removed: any = replaySave(before, [edit('2.1[1]', 'instance_removed', null, null)])
+    const removed = replaySave(before, [edit('2.1[1]', 'instance_removed', null, null)]) as State
     expect(removed.answers).toEqual({ '2.1': [{ _index: 0 }], '2.1.1[1]': { value: 'first' } })
   })
 
@@ -1124,12 +1130,12 @@ describe('replaySave', () => {
     const segments = (count: number) => `2.1.${Array.from({ length: count - 2 }, () => 'a').join('.')}`
     const long = `2.1.${'a'.repeat(253)}`
 
-    const after: any = replaySave(before, [
+    const after = replaySave(before, [
       edit(`${segments(32)}[0]`, 'answer_change', null, { value: 'as deep as it may be' }),
       edit(`${segments(33)}[0]`, 'answer_change', null, { value: 'too deep' }),
       edit(`${long.slice(0, 256)}[0]`, 'answer_change', null, { value: 'as long as it may be' }),
       edit(`${long}[0]`, 'answer_change', null, { value: 'too long' }),
-    ])
+    ]) as State
 
     expect(after.answers).toEqual({
       '2.1': [{ _index: 0, [segments(32)]: { value: 'as deep as it may be' }, [long.slice(0, 256)]: { value: 'as long as it may be' } }],

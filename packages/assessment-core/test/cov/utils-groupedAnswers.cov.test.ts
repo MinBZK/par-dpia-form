@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { groupAnswers, flattenGroupedAnswers } from '../../src/utils/groupedAnswers'
 import type { FlatTask, TaskInstance } from '../../src/stores/tasks'
 import type { Answer } from '../../src/stores/answers'
+import type { GroupedAnswers, IndexedGroupElement } from '../../src/models/assessmentState'
 
 function answer(value: string): Answer {
   return { value, lastEditedAt: '2026-01-01T00:00:00Z' }
@@ -47,7 +48,7 @@ describe('groupAnswers', () => {
     const grouped = groupAnswers(flat, flatTasks)
 
     expect(grouped['0.1']).toEqual(answer('My project'))
-    const arr = grouped['2.1'] as any[]
+    const arr = grouped['2.1'] as IndexedGroupElement[]
     expect(arr).toHaveLength(2)
     expect(arr[0]._index).toBe(0)
     expect(arr[0]['2.1.1']).toEqual(answer('Email'))
@@ -86,9 +87,9 @@ describe('groupAnswers', () => {
     }
 
     const grouped = groupAnswers(flat, flatTasks)
-    const arr = grouped['2.1'] as any[]
+    const arr = grouped['2.1'] as IndexedGroupElement[]
 
-    expect(arr.map((e: any) => e._index)).toEqual([0, 3, 5])
+    expect(arr.map((e: IndexedGroupElement) => e._index)).toEqual([0, 3, 5])
   })
 
   it('handles empty answers', () => {
@@ -101,7 +102,7 @@ describe('groupAnswers', () => {
     }
 
     const grouped = groupAnswers(flat, flatTasks)
-    const arr = grouped['2.1'] as any[]
+    const arr = grouped['2.1'] as IndexedGroupElement[]
 
     expect(arr).toHaveLength(1)
     expect(arr[0]._index).toBe(0)
@@ -122,7 +123,7 @@ describe('groupAnswers', () => {
     }
 
     const grouped = groupAnswers(flat, flatTasks, taskInstances)
-    const arr = grouped['2.1'] as any[]
+    const arr = grouped['2.1'] as IndexedGroupElement[]
 
     expect(arr).toHaveLength(2)
     expect(arr[0]._index).toBe(0)
@@ -142,9 +143,9 @@ describe('groupAnswers', () => {
     }
 
     const grouped = groupAnswers(flat, flatTasks, taskInstances)
-    const arr = grouped['2.1'] as any[]
+    const arr = grouped['2.1'] as IndexedGroupElement[]
 
-    expect(arr.map((e: any) => e._index)).toEqual([1, 3])
+    expect(arr.map((e: IndexedGroupElement) => e._index)).toEqual([1, 3])
     expect(arr[0]['2.1.1']).toEqual(answer('Phone'))
     expect(Object.keys(arr[1])).toEqual(['_index'])
   })
@@ -160,7 +161,7 @@ describe('groupAnswers', () => {
     }
 
     const grouped = groupAnswers(flat, flatTasks, taskInstances)
-    const arr = grouped['2.1'] as any[]
+    const arr = grouped['2.1'] as IndexedGroupElement[]
 
     expect(arr).toHaveLength(2)
     expect(arr[0]['2.1.1']).toEqual(answer('A'))
@@ -175,9 +176,9 @@ describe('groupAnswers', () => {
     }
 
     const grouped = groupAnswers(flat, flatTasks, taskInstances)
-    const arr = grouped['2.1'] as any[]
+    const arr = grouped['2.1'] as IndexedGroupElement[]
 
-    expect(arr.map((e: any) => e._index)).toEqual([0, 1])
+    expect(arr.map((e: IndexedGroupElement) => e._index)).toEqual([0, 1])
     expect(Object.keys(arr[0])).toEqual(['_index'])
     expect(Object.keys(arr[1])).toEqual(['_index'])
   })
@@ -211,7 +212,7 @@ describe('groupAnswers', () => {
     }
 
     const grouped = groupAnswers(flat, flatTasks)
-    const arr = grouped['2.1'] as any[]
+    const arr = grouped['2.1'] as IndexedGroupElement[]
 
     expect(arr).toHaveLength(1)
     expect(arr[0]._index).toBe(1)
@@ -228,7 +229,7 @@ describe('flattenGroupedAnswers', () => {
       ],
     }
 
-    const flat = flattenGroupedAnswers(grouped as any)
+    const flat = flattenGroupedAnswers(grouped)
 
     expect(flat['0.1']).toEqual(answer('My project'))
     expect(flat['2.1.1[0]']).toEqual(answer('Email'))
@@ -248,7 +249,7 @@ describe('flattenGroupedAnswers', () => {
       '1.2': answer('Description'),
     }
 
-    expect(flattenGroupedAnswers(grouped as any)).toEqual(grouped)
+    expect(flattenGroupedAnswers(grouped)).toEqual(grouped)
   })
 
   it('skips values that are neither arrays nor Answer objects (isAnswer false branches)', () => {
@@ -257,9 +258,9 @@ describe('flattenGroupedAnswers', () => {
       nullValue: null,
       stringValue: 'plain',
       ok: answer('Kept'),
-    }
+    } as unknown as GroupedAnswers
 
-    const flat = flattenGroupedAnswers(grouped as any)
+    const flat = flattenGroupedAnswers(grouped)
 
     expect(flat['ok']).toEqual(answer('Kept'))
     expect(flat['missingValue']).toBeUndefined()
@@ -278,7 +279,7 @@ describe('roundtrip', () => {
       '2.1.2[2]': answer('Customers'),
     }
 
-    const restored = flattenGroupedAnswers(groupAnswers(original, flatTasks) as any)
+    const restored = flattenGroupedAnswers(groupAnswers(original, flatTasks))
     expect(restored).toEqual(original)
   })
 })

@@ -5,6 +5,7 @@
  * not write anything into the first one. The real Form and ApiPersistence run
  * against an in-memory server with the backend's optimistic-lock semantics.
  */
+import type { AssessmentState } from '@overheid-assessment/core'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 import { defineComponent, h, provide } from 'vue'
@@ -18,7 +19,7 @@ import dpia from '../../../sources/generated/DPIA.json'
 import iama from '../../../sources/generated/IAMA.json'
 
 const { db, puts, ApiError } = vi.hoisted(() => ({
-  db: {} as Record<string, { version: number; state: any }>,
+  db: {} as Record<string, { version: number; state: AssessmentState }>,
   puts: [] as string[],
   ApiError: class ApiError extends Error { constructor(public status: number) { super(String(status)) } },
 }))
@@ -30,7 +31,7 @@ vi.mock('../src/api', () => ({
       updatedAt: '2026-11-25T09:00:00.000Z',
       state: JSON.parse(JSON.stringify(db[id].state)),
     }),
-    update: async (id: string, state: any, opts: { expectedVersion: number }) => {
+    update: async (id: string, state: AssessmentState, opts: { expectedVersion: number }) => {
       if (opts.expectedVersion !== db[id].version) throw new ApiError(409)
       db[id].version++
       db[id].state = JSON.parse(JSON.stringify(state))
@@ -61,8 +62,7 @@ function openEditor(assessmentId: string) {
       useAnswerStore().reset()
       useTaskStore().setActiveNamespace(FormType.IAMA)
       useAnswerStore().setActiveNamespace(FormType.IAMA)
-      const { conflictState: _conflict, sync: _sync, ...persistence } = createApiPersistence(assessmentId)
-      provide(PERSISTENCE_KEY, persistence)
+      provide(PERSISTENCE_KEY, createApiPersistence(assessmentId))
       return () => h(Form, {
         navigation: { goToLanding() {}, goToPreScanDPIA() {}, goToDPIA() {} },
         namespace: FormType.IAMA,
@@ -89,7 +89,7 @@ const answersOn = (id: string) =>
 describe('switching to another assessment of the same type', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
-    useSchemaStore().init({ preScan: preScan as any, dpia: dpia as any, iama: iama as any })
+    useSchemaStore().init({ preScan, dpia, iama })
     puts.length = 0
     db.first = { version: 5, state: iamaState({ '1.1.1': 'eerste 1', '1.1.2': 'eerste 2', '1.2.1': 'eerste 3' }) }
     db.second = { version: 3, state: iamaState({ '1.1.1': 'tweede 1' }) }

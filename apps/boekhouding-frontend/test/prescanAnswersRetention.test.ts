@@ -126,12 +126,12 @@ function mountEditor(serverState: Record<string, unknown> | undefined) {
 }
 
 /** The persistence part of Form.vue onMounted (steps 2-7). */
-async function mountForm(persistence: any) {
+async function mountForm(persistence: ReturnType<typeof import('../src/ApiPersistence').createApiPersistence>) {
   const taskStore = useTaskStore()
   const saved = await persistence.loadAppState(FormType.DPIA)
   taskStore.init(DPIA_SCHEMA.tasks as never)
   if (saved) persistence.applyAppState(saved)
-  persistence.snapshotBaseline()
+  persistence.snapshotBaseline?.()
   return persistence.setupWatchers()
 }
 

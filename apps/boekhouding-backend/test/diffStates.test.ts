@@ -4,6 +4,8 @@ import { diffStates } from '../src/utils/diffStates.js'
 import { parseInstanceId, buildFieldUrn } from '../src/utils/fieldId.js'
 import { replaySave } from '../src/utils/rebuildState.js'
 
+type Held = { answers: Record<string, unknown> }
+
 const USER = '00000000-0000-0000-0000-000000000002'
 const URN = 'urn:nl:dpia:3.0'
 
@@ -630,11 +632,11 @@ describe('diffStates', () => {
 
     // What a state holds: every answer by its id, and the rows of a group
     // beyond the first one, which is there without anyone adding it.
-    const held = (of: any) => ({
-      answers: Object.fromEntries([...answersById(of.answers)].map(([id, { value }]) => [id, value])),
-      rows: Object.fromEntries(Object.entries<any>(of.answers)
+    const held = (of: unknown) => ({
+      answers: Object.fromEntries([...answersById((of as Held).answers)].map(([id, { value }]) => [id, value])),
+      rows: Object.fromEntries(Object.entries((of as Held).answers)
         .filter(([, value]) => Array.isArray(value))
-        .map(([key, value]) => [key, value.map((row: any) => row._index).filter((index: number) => index !== 0)])
+        .map(([key, value]) => [key, (value as { _index: number }[]).map(row => row._index).filter(index => index !== 0)])
         .filter(([, later]) => later.length > 0)),
     })
 
@@ -687,7 +689,7 @@ describe('diffStates', () => {
       expect(held(replaySave(before, diffStates(before, after, USER)))).toEqual(held(after))
     })
 
-    it.each<[string, any[]]>([
+    it.each<[string, ReturnType<typeof state>[]]>([
       ['plain, an empty first row, plain', [plain('x'), onlyRow, plain('y')]],
       ['plain, rows with answers, plain', [plain('x'), rows, plain('y')]],
       ['rows with answers, plain, rows with answers', [rows, plain('y'), rows]],
@@ -745,7 +747,7 @@ describe('diffStates', () => {
     it('carries the answers of all of them in the edit of the row that comes or goes', () => {
       const fields = { '2.1.1': answer('een'), '2.1.2': answer('twee') }
       const without = state({ answers: { '2.1': [{ _index: 0 }] } })
-      const withRows = state({ answers: { '2.1': [{ _index: 0 }, ...(twice.answers['2.1'] as any[])] } })
+      const withRows = state({ answers: { '2.1': [{ _index: 0 }, ...(twice.answers['2.1'] as unknown[])] } })
       expect(diffStates(without, withRows, USER)).toEqual([
         { fieldId: buildFieldUrn(URN, '2.1[1]'), editType: 'instance_added', editedBy: USER, oldValue: null, newValue: fields },
       ])

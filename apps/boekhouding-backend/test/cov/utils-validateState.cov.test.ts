@@ -125,7 +125,8 @@ describe('validateState', () => {
   })
 
   it('rejects state missing $schema and reports an error', () => {
-    const { $schema, ...withoutSchema } = validState()
+    const withoutSchema: Partial<ReturnType<typeof validState>> = validState()
+    delete withoutSchema.$schema
     const result = validateState(withoutSchema)
     expect(result.valid).toBe(false)
     expect(result.errors).not.toBe('')

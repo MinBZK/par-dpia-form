@@ -12,6 +12,8 @@ import { flattenGroupedAnswers } from '../../../packages/assessment-core/src/uti
 
 const answer = (value: string) => ({ value, lastEditedAt: '2026-01-01T00:00:00Z' })
 
+type Row = { _index: number; [field: string]: unknown }
+
 // Keys an attacker or an old state can combine: loose keys, the group an
 // answer belongs to, a group around it and groups it has nothing to do with.
 const LOOSE = ['0.1', '2.1.1[0]', '2.1.1[1]', '6.1.1.3[0]']
@@ -68,11 +70,11 @@ describe('which copy of an answer counts, here and in assessment-core', () => {
 
   it('is what is left when the other copies are taken out', () => {
     for (const answers of states) {
-      const { state } = dropRepeatedAnswers({ answers }) as { state: { answers: Record<string, any> } }
+      const { state } = dropRepeatedAnswers({ answers }) as { state: { answers: Record<string, unknown> } }
       expect(read(state.answers), JSON.stringify(answers)).toEqual(read(answers))
 
       const places = Object.entries(state.answers).flatMap(([key, entry]) => Array.isArray(entry)
-        ? entry.flatMap(row => Object.keys(row).filter(child => child !== '_index').map(child => `${child}[${row._index}]`))
+        ? (entry as Row[]).flatMap(row => Object.keys(row).filter(child => child !== '_index').map(child => `${child}[${row._index}]`))
         : [key])
       expect(new Set(places).size, JSON.stringify(answers)).toBe(places.length)
       expect(dropRepeatedAnswers(state).dropped).toEqual([])

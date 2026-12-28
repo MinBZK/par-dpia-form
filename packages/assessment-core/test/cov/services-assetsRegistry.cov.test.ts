@@ -25,7 +25,7 @@ describe('_registerAsset — dev vs production registration', () => {
     _registerAsset('di-dev.ttf', '/src/assets/fonts/di-dev.ttf', true)
     expect(_assetRegistry['di-dev.ttf']).toBe('/src/assets/fonts/di-dev.ttf')
 
-    const fetchMock = vi.fn(async (_url: string) => ({
+    const fetchMock = vi.fn<(url: string) => Promise<{ blob: () => Promise<Blob> }>>(async () => ({
       blob: async () => new Blob(['x'], { type: 'font/ttf' }),
     }))
     vi.stubGlobal('fetch', fetchMock)
@@ -57,7 +57,7 @@ describe('getAsset — unknown asset', () => {
 describe('getAsset — dev asset happy path', () => {
   it('fetches, base64-encodes, rewrites the registry and returns the base64 payload', async () => {
     const devPath = _assetRegistry[BOLD] as string
-    const fetchMock = vi.fn(async (_url: string) => ({
+    const fetchMock = vi.fn<(url: string) => Promise<{ blob: () => Promise<Blob> }>>(async () => ({
       blob: async () => new Blob(['hello'], { type: 'font/ttf' }),
     }))
     vi.stubGlobal('fetch', fetchMock)
@@ -89,7 +89,7 @@ describe('_fetchAndEncode — concurrent calls share one promise', () => {
     const blobReady = new Promise<Blob>((res) => {
       resolveBlob = res
     })
-    const fetchMock = vi.fn(async (_url: string) => ({
+    const fetchMock = vi.fn<(url: string) => Promise<{ blob: () => Promise<Blob> }>>(async () => ({
       blob: () => blobReady,
     }))
     vi.stubGlobal('fetch', fetchMock)

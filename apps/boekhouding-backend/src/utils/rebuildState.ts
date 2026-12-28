@@ -118,7 +118,14 @@ export function replaySave(previousState: unknown, edits: ReplayedEdit[], maxSte
 
 class ReplayTooLong extends Error {}
 
-type Row = Record<string, any>
+type Row = Record<string, unknown>
+
+// The state being rebuilt. It is stored JSON: only what the replay writes is typed.
+type ReplayState = {
+  metadata?: Row & { completedTasks?: string[] }
+  answers?: Record<string, unknown>
+  [key: string]: unknown
+}
 
 function isRow(value: unknown): value is Row {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -147,7 +154,7 @@ function settle(group: Group): void {
     group.left.clear()
   }
   if (group.unsorted) {
-    group.rows.sort((a: any, b: any) => a._index - b._index)
+    group.rows.sort((a, b) => ((a as Row)._index as number) - ((b as Row)._index as number))
     group.unsorted = false
   }
 }
@@ -175,7 +182,7 @@ function* heldAnswers(rows: Row[]): Generator<[string, unknown]> {
  * was given, and no edit changes an answer in place.
  */
 class Replay {
-  private state: any = {}
+  private state: ReplayState = {}
   private readonly groups = new Map<string, Group>()
   // The rows that hold an answer, by the id of that answer ("2.1.1[0]").
   private readonly holders = new Map<string, Row[]>()
@@ -383,7 +390,7 @@ class Replay {
         for (const childKey of childKeys) {
           // answersById reads the rows with a whole number, and no other row.
           const elsewhere = counted && childKey !== '_index' && Number.isInteger(row._index)
-            && counted.get(buildInstanceId(childKey, row._index))!.group !== key
+            && counted.get(buildInstanceId(childKey, row._index as number))!.group !== key
           if (elsewhere) delete row[childKey]
           else this.hold(row, childKey)
         }
@@ -391,7 +398,7 @@ class Replay {
       this.groups.set(key, group)
       value = group.rows
     }
-    this.state.answers[key] = value
+    this.state.answers![key] = value
     const { taskId, index } = parseInstanceId(key)
     if (index === undefined) return
     for (const prefix of this.above(taskId)) {
@@ -428,9 +435,9 @@ class Replay {
   }
 
   private remove(key: string): void {
-    if (!Object.hasOwn(this.state.answers, key)) return
+    if (!Object.hasOwn(this.state.answers!, key)) return
     this.ungroup(key)
-    delete this.state.answers[key]
+    delete this.state.answers![key]
     const { taskId, index } = parseInstanceId(key)
     if (index === undefined) return
     for (const prefix of this.above(taskId)) this.loose.get(prefix)?.delete(key)

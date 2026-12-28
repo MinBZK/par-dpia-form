@@ -3,7 +3,7 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
-import { useTaskStore, useAnswerStore, useSchemaStore, FormType } from '@overheid-assessment/core'
+import { useTaskStore, useAnswerStore, FormType } from '@overheid-assessment/core'
 import { computeFieldDiff } from '../src/utils/fieldDiff'
 
 // Mock API

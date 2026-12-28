@@ -1,27 +1,9 @@
 import { Marked, type Token, type MarkedToken } from 'marked'
-import type { Content } from 'pdfmake/interfaces'
+import type { Content, ContentText, Decoration } from 'pdfmake/interfaces'
 
 // ---------------------------------------------------------------------------
 // Markdown → pdfmake Content
 // ---------------------------------------------------------------------------
-
-type PdfText = string | { text: string | PdfText[]; bold?: boolean; italics?: boolean; link?: string; color?: string; decoration?: string | string[]; background?: string }
-
-// pdfmake 0.3 flattens a node whose `text` is an array and drops that node's
-// styling (bpampuch/pdfmake#1174), so a mark goes onto every leaf instead. A
-// decoration is added to the one a leaf already has, so a link inside a
-// strikethrough keeps its underline.
-function applyMark(parts: PdfText[], mark: { bold?: true; italics?: true; decoration?: string }): PdfText[] {
-  return parts.map(part => {
-    const leaf = typeof part === 'string' ? { text: part } : { ...part }
-    if (mark.bold) leaf.bold = true
-    if (mark.italics) leaf.italics = true
-    if (mark.decoration) {
-      leaf.decoration = leaf.decoration ? ([] as string[]).concat(leaf.decoration, mark.decoration) : mark.decoration
-    }
-    return leaf
-  })
-}
 
 function flattenToString(tokens: Token[]): string {
   return tokens.map(token => {
@@ -32,8 +14,24 @@ function flattenToString(tokens: Token[]): string {
   }).join('')
 }
 
-function processInlineTokens(tokens: Token[]): PdfText[] {
-  const parts: PdfText[] = []
+// pdfmake 0.3 flattens a node whose `text` is an array and drops that node's
+// styling (bpampuch/pdfmake#1174), so a mark goes onto every leaf instead. A
+// decoration is added to the one a leaf already has, so a link inside a
+// strikethrough keeps its underline.
+function applyMark(parts: Content[], mark: { bold?: true; italics?: true; decoration?: Decoration }): Content[] {
+  return parts.map(part => {
+    const leaf: ContentText = typeof part === 'string' ? { text: part } : { ...(part as ContentText) }
+    if (mark.bold) leaf.bold = true
+    if (mark.italics) leaf.italics = true
+    if (mark.decoration) {
+      leaf.decoration = leaf.decoration ? ([] as Decoration[]).concat(leaf.decoration, mark.decoration) : mark.decoration
+    }
+    return leaf
+  })
+}
+
+function processInlineTokens(tokens: Token[]): Content[] {
+  const parts: Content[] = []
   for (const token of tokens) {
     const t = token as MarkedToken
     switch (t.type) {
@@ -47,7 +45,7 @@ function processInlineTokens(tokens: Token[]): PdfText[] {
         parts.push(...applyMark(processInlineTokens(t.tokens), { decoration: 'lineThrough' }))
         break
       case 'codespan':
-        parts.push({ text: t.text, background: '#e8e8e8' } as PdfText)
+        parts.push({ text: t.text, background: '#e8e8e8' })
         break
       case 'link':
         // pdfmake requires link text to be a flat string for clickable links
@@ -87,25 +85,25 @@ function processBlockTokens(tokens: Token[]): Content[] {
     const t = token as MarkedToken
     switch (t.type) {
       case 'paragraph':
-        content.push({ text: processInlineTokens(t.tokens) as any, margin: [0, 0, 0, 5] })
+        content.push({ text: processInlineTokens(t.tokens), margin: [0, 0, 0, 5] })
         break
       case 'heading': {
         const fontSize = Math.max(10, 16 - (t.depth - 1) * 2)
-        content.push({ text: processInlineTokens(t.tokens) as any, bold: true, fontSize, margin: [0, 5, 0, 3] })
+        content.push({ text: processInlineTokens(t.tokens), bold: true, fontSize, margin: [0, 5, 0, 3] })
         break
       }
       case 'list':
         if (t.ordered) {
           content.push({
             ol: t.items.map(item => ({
-              text: processInlineTokens(item.tokens) as any,
+              text: processInlineTokens(item.tokens),
             })),
             margin: [0, 0, 0, 5],
           } as Content)
         } else {
           content.push({
             ul: t.items.map(item => ({
-              text: processInlineTokens(item.tokens) as any,
+              text: processInlineTokens(item.tokens),
             })),
             margin: [0, 0, 0, 5],
           } as Content)

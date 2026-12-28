@@ -27,9 +27,7 @@ vi.mock('../../src/router', () => ({
   router: mockRouter,
 }))
 
-const mockUseSchemaStore = vi.fn(() => ({}))
 vi.mock('@overheid-assessment/core', () => ({
-  useSchemaStore: mockUseSchemaStore,
   installTrustedTypesPolicy: vi.fn(),
 }))
 
@@ -105,7 +103,6 @@ describe('main.ts bootstrap', () => {
       expect(mockApp.mount).toHaveBeenCalledWith('#app')
       expect(mockApp.use).toHaveBeenCalledWith(mockPinia)
       expect(mockApp.use).toHaveBeenCalledWith(mockRouter)
-      expect(mockUseSchemaStore).toHaveBeenCalledWith(mockPinia)
     })
   })
 

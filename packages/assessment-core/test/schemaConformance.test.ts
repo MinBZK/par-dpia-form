@@ -9,7 +9,14 @@ import iama from '../../../sources/generated/IAMA.json' with { type: 'json' }
 
 // The backend reads the schema at startup, the client cannot. These two hold
 // what the client hardcodes against the schema, so the copies cannot drift.
-const schema = outputSchema as any
+interface OutputSchema {
+  $defs: { answerKey: { pattern: string }; indexedGroupElement: { propertyNames: { pattern: string } } }
+  properties: {
+    $schema: { const: string }
+    metadata: { properties: { completedTasks: { items: { pattern: string } } } }
+  }
+}
+const schema = outputSchema as unknown as OutputSchema
 const answerKeyPattern = new RegExp(schema.$defs.answerKey.pattern)
 const groupedChildPattern = new RegExp(schema.$defs.indexedGroupElement.propertyNames.pattern)
 const completedTaskPattern = new RegExp(schema.properties.metadata.properties.completedTasks.items.pattern)

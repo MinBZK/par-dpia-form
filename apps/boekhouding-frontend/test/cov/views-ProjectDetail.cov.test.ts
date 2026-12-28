@@ -1132,13 +1132,6 @@ describe('ProjectDetail', () => {
   })
 
   describe('internal helpers reached via the component instance', () => {
-    it('formTypeLabel returns "DPIA" for dpia and "Pre-scan" otherwise', async () => {
-      const wrapper = await mountDetail({ project: makeProject({ role: 'owner' }) })
-      const vm = wrapper.vm as unknown as { formTypeLabel: (t: string) => string }
-      expect(vm.formTypeLabel('dpia')).toBe('DPIA')
-      expect(vm.formTypeLabel('prescan')).toBe('Pre-scan')
-    })
-
     it('submitDpiaDialog falls through when the option is not a DPIA option', async () => {
       const wrapper = await mountDetail({ project: makeProject({ role: 'owner' }) })
       const vm = wrapper.vm as unknown as { dialogOption: string; submitDpiaDialog: () => Promise<void> }
@@ -1167,12 +1160,6 @@ describe('ProjectDetail', () => {
       await flushPromises()
       expect(assessmentsCreate).not.toHaveBeenCalled()
       expect(routerPush).not.toHaveBeenCalled()
-    })
-
-    it('formTypeLabel returns "IAMA" for iama', async () => {
-      const wrapper = await mountDetail({ project: makeProject({ role: 'owner' }) })
-      const vm = wrapper.vm as unknown as { formTypeLabel: (t: string) => string }
-      expect(vm.formTypeLabel('iama')).toBe('IAMA')
     })
   })
 

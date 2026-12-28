@@ -112,7 +112,31 @@ export type TaskReferences = t.TypeOf<typeof TaskReferences>
 export type ReferenceType = t.TypeOf<typeof ReferenceType>
 export type TaskReference = t.TypeOf<typeof TaskReference>
 
-export const Task: t.RecursiveType<any> = t.recursion('Task', () =>
+// io-ts cannot infer the type of a recursive codec, so it is declared by hand.
+export interface Task {
+  task: string
+  id: string
+  type: TaskTypeValue[]
+  is_official_id?: boolean
+  in_fria?: boolean
+  action_point_group?: boolean
+  action_point_summary?: boolean
+  valueType?: string
+  instance_label_template?: string
+  item_name?: string
+  description?: string
+  category?: string
+  repeatable?: boolean
+  tasks?: Task[]
+  options?: Option[]
+  sources?: Source[]
+  dependencies?: Dependency[]
+  defaultValue?: string | boolean | null
+  calculation?: Calculation
+  references?: TaskReferences
+}
+
+export const Task: t.Type<Task> = t.recursion('Task', () =>
   t.intersection([
     // Required properties
     t.type({
@@ -128,6 +152,7 @@ export const Task: t.RecursiveType<any> = t.recursion('Task', () =>
       action_point_summary: t.boolean,
       valueType: t.string,
       instance_label_template: t.string,
+      item_name: t.string,
       description: t.string,
       category: t.string,
       repeatable: t.boolean,
@@ -141,7 +166,6 @@ export const Task: t.RecursiveType<any> = t.recursion('Task', () =>
     }),
   ]),
 )
-export type Task = t.TypeOf<typeof Task>
 
 export const Tasks = t.array(Task)
 export type Tasks = t.TypeOf<typeof Tasks>

@@ -809,7 +809,7 @@ describe('CommentCard', () => {
 
     it('has nothing to save while no comment is being edited', async () => {
       const { wrapper, spies } = mountCard({ threads: [thread({ id: 'a' })] })
-      const setup = (wrapper.vm.$ as unknown as { setupState: Record<string, any> }).setupState
+      const setup = (wrapper.vm.$ as unknown as { setupState: { submitEdit: () => Promise<void> } }).setupState
 
       await setup.submitEdit()
 

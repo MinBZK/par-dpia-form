@@ -16,8 +16,14 @@ import preScan from '../../../sources/generated/PreScanDPIA.json'
 import dpia from '../../../sources/generated/DPIA.json'
 import iama from '../../../sources/generated/IAMA.json'
 
+// What the in-memory server stores: answers keyed by field or group id, a
+// group being an array of rows.
+type ServerAnswer = { value: unknown }
+type ServerRow = { _index: number; [field: string]: unknown }
+type ServerState = { answers: Record<string, unknown>; [key: string]: unknown }
+
 const { server, ApiError, SessionExpiredError } = vi.hoisted(() => ({
-  server: { version: 1, state: null as any, updatedAt: '', puts: 0, sessionExpired: false },
+  server: { version: 1, state: null as unknown as ServerState, updatedAt: '', puts: 0, sessionExpired: false },
   ApiError: class ApiError extends Error { constructor(public status: number) { super(String(status)) } },
   SessionExpiredError: class extends Error {},
 }))
@@ -29,7 +35,7 @@ vi.mock('../src/api', () => ({
       updatedAt: server.updatedAt,
       state: JSON.parse(JSON.stringify(server.state)),
     }),
-    update: async (_id: string, state: any, opts: { expectedVersion: number }) => {
+    update: async (_id: string, state: unknown, opts: { expectedVersion: number }) => {
       if (server.sessionExpired) throw new SessionExpiredError()
       if (opts.expectedVersion !== server.version) throw new ApiError(409)
       server.version++
@@ -53,15 +59,15 @@ function colleagueSaves(answers: Record<string, unknown>) {
 }
 
 const serverRows = (groupId: string) =>
-  (server.state.answers[groupId] ?? []).map(({ _index, ...fields }: any) =>
-    [_index, ...Object.values(fields).map((a: any) => a.value)])
+  ((server.state.answers[groupId] ?? []) as ServerRow[]).map(({ _index, ...fields }) =>
+    [_index, ...Object.values(fields).map(a => (a as ServerAnswer).value)])
 
 const cleanups: (() => void)[] = []
 
 async function openEditor(ns: FormType) {
   setActivePinia(createPinia())
   const schemaStore = useSchemaStore()
-  schemaStore.init({ preScan: preScan as any, dpia: dpia as any, iama: iama as any })
+  schemaStore.init({ preScan, dpia, iama })
   const tasks = useTaskStore()
   const answers = useAnswerStore()
   tasks.setActiveNamespace(ns)
@@ -139,7 +145,7 @@ describe('rows of a colleague in a DPIA', () => {
     await pastDebounce()
     expect(rows('2.1')).toEqual(['2.1[0]', '2.1[1]'])
     expect(serverRows('2.1')).toEqual([[0], [1]])
-    expect(server.state.answers['1.1'].value).toBe('van Sam')
+    expect((server.state.answers['1.1'] as ServerAnswer).value).toBe('van Sam')
   })
 
   it('does not send a merged row back as a change of its own', async () => {
@@ -281,7 +287,7 @@ describe('action points of a colleague in an IAMA', () => {
     await type('2.1.1', 'van Sam')
     await pastDebounce()
     expect(serverRows(points)).toEqual([[0], [1]])
-    expect(server.state.answers[`${points}[1]`].value).toBe('van Noor')
+    expect((server.state.answers[`${points}[1]`] as ServerAnswer).value).toBe('van Noor')
   })
 
   it('shows an action point again that an earlier save left without its row', async () => {

@@ -3,6 +3,7 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises, type DOMWrapper } from '@vue/test-utils'
+import type { VersionEdit } from '../../src/api'
 
 const routerPush = vi.fn()
 vi.mock('vue-router', () => ({
@@ -42,7 +43,27 @@ enum FormType {
   IAMA = 'iama',
 }
 
-const flatTaskMap: Record<string, Record<string, any>> = {
+type TaskDefinitions = Record<string, Record<string, Record<string, unknown>>>
+type EditFixture = Partial<VersionEdit>
+type MethodNames = 'formatInstanceFields' | 'formatTimestamp' | 'formatValue' | 'getFieldOptions' | 'handleFieldRestore'
+  | 'handleRestore' | 'openDescModal' | 'openFieldRestoreModal' | 'openRestoreModal' | 'saveDescription'
+  | 'toDotFieldId' | 'toggleDiff'
+type StateNames = 'descModalOpen' | 'descModalText' | 'diffFields' | 'fieldRestoreModalOpen' | 'fieldRestoreTarget'
+  | 'restoreConfirmText' | 'restoreModalOpen'
+type ViewVm = Record<MethodNames, (...args: unknown[]) => unknown> & Record<StateNames, unknown> & {
+  getFieldLabel: (fieldId: string) => { label: string; groupLabel?: string }
+  getRepeatableParentLabel: (formType: FormType, taskId: string, index: number) => string | null
+}
+
+interface StoredAnswer { value?: unknown }
+type StoredElement = { _index: number } & Record<string, StoredAnswer>
+interface SavedState {
+  $schema: string
+  metadata: { urn?: string; completedTasks: string[] }
+  answers: Record<string, StoredAnswer & StoredElement[]>
+}
+
+const flatTaskMap: TaskDefinitions = {
   [FormType.DPIA]: {},
   [FormType.PRE_SCAN]: {},
 }
@@ -57,13 +78,13 @@ const taskInitialized = {
 const schemaInit = vi.fn(() => {
   schemaInitialized.value = true
 })
-const getSchema = vi.fn((ns: FormType) => ({ tasks: [], _ns: ns }))
+const getSchema = vi.fn<(ns: FormType) => { tasks: unknown[]; _ns: FormType } | null>((ns) => ({ tasks: [], _ns: ns }))
 const taskInit = vi.fn()
 const setActiveNamespace = vi.fn()
 const taskReset = vi.fn()
 const answerReset = vi.fn()
 
-const getTasksFromNamespace = vi.fn((ns: FormType) => flatTaskMap[ns])
+const getTasksFromNamespace = vi.fn<(ns: FormType) => Record<string, Record<string, unknown>> | undefined>((ns) => flatTaskMap[ns])
 const getTaskByIdFromNamespace = vi.fn(
   (ns: FormType, taskId: string) => flatTaskMap[ns]?.[taskId] ?? null,
 )
@@ -113,7 +134,7 @@ import VersionHistory from '../../src/views/VersionHistory.vue'
 
 const ASSESSMENT_ID = 'assess-1'
 
-function setTasks(tasks: Partial<Record<FormType, Record<string, any>>>) {
+function setTasks(tasks: Partial<Record<FormType, Record<string, Record<string, unknown>>>>) {
   flatTaskMap[FormType.DPIA] = tasks[FormType.DPIA] ?? {}
   flatTaskMap[FormType.PRE_SCAN] = tasks[FormType.PRE_SCAN] ?? {}
   flatTaskMap[FormType.IAMA] = tasks[FormType.IAMA] ?? {}
@@ -222,7 +243,7 @@ describe('VersionHistory — mount & onMounted', () => {
     schemaInitialized.value = false
     taskInitialized[FormType.DPIA] = false
     taskInitialized[FormType.PRE_SCAN] = false
-    getSchema.mockReturnValue(null as any)
+    getSchema.mockReturnValue(null)
     mountView()
     await flush()
 
@@ -594,7 +615,7 @@ describe('VersionHistory — description modal', () => {
     const wrapper = mountView()
     await flushPromises()
 
-    const vm = wrapper.vm as any
+    const vm = wrapper.vm as unknown as ViewVm
     await vm.saveDescription()
     expect(apiUpdateVersionDescription).not.toHaveBeenCalled()
   })
@@ -606,7 +627,7 @@ describe('VersionHistory — description modal', () => {
     ])
     const wrapper = mountView()
     await flushPromises()
-    const vm = wrapper.vm as any
+    const vm = wrapper.vm as unknown as ViewVm
 
     vm.openDescModal(2, 'X')
     await flushPromises()
@@ -637,7 +658,7 @@ describe('VersionHistory — description modal', () => {
     await dialogButton(dialogByTitle(wrapper, 'Beschrijving versie'), 'Annuleer').trigger('click')
     await flushPromises()
     expect(apiUpdateVersionDescription).not.toHaveBeenCalled()
-    expect((wrapper.vm as any).descModalOpen).toBe(false)
+    expect((wrapper.vm as unknown as ViewVm).descModalOpen).toBe(false)
   })
 
   it('opens the description modal from the kebab menu', async () => {
@@ -650,7 +671,7 @@ describe('VersionHistory — description modal', () => {
 
     await menuItem(wrapper, 'Beschrijving bewerken')!.trigger('select')
     await flushPromises()
-    expect((wrapper.vm as any).descModalOpen).toBe(true)
+    expect((wrapper.vm as unknown as ViewVm).descModalOpen).toBe(true)
     expect(dialogByTitle(wrapper, 'Beschrijving versie 2 bewerken').exists()).toBe(true)
   })
 })
@@ -664,7 +685,7 @@ describe('VersionHistory — restore modal & handleRestore', () => {
     return dialogButton(dialogByTitle(wrapper, 'Versie herstellen'), 'Herstellen')
   }
 
-  async function openRestoreFor(_version: number) {
+  async function openRestoreFor() {
     const wrapper = mountView()
     await flushPromises()
     await menuItem(wrapper, 'Herstellen naar deze versie')!.trigger('select')
@@ -680,7 +701,7 @@ describe('VersionHistory — restore modal & handleRestore', () => {
   })
 
   it('disables the destructive Herstellen button until the confirm word is typed', async () => {
-    const wrapper = await openRestoreFor(3)
+    const wrapper = await openRestoreFor()
     expect(restoreButton(wrapper).attributes('appearance')).toBe('destructive')
     expect(restoreButton(wrapper).attributes('disabled')).toBeDefined()
 
@@ -709,7 +730,7 @@ describe('VersionHistory — restore modal & handleRestore', () => {
   })
 
   it('falls back to target.value for a confirm input event without detail', async () => {
-    const wrapper = await openRestoreFor(3)
+    const wrapper = await openRestoreFor()
     const host = restoreInput(wrapper).element as HTMLElement & { value?: string }
     host.value = 'HERSTELLEN'
     host.dispatchEvent(new Event('input'))
@@ -719,7 +740,7 @@ describe('VersionHistory — restore modal & handleRestore', () => {
 
   it('restores: merges metadata/$schema, calls update and navigates', async () => {
     apiVersion.mockResolvedValue({ state: { metadata: { completedTasks: ['1', '2'] }, answers: { b: 2 } } })
-    const wrapper = await openRestoreFor(3)
+    const wrapper = await openRestoreFor()
 
     setNlddValue(restoreInput(wrapper), 'HERSTELLEN')
     await flushPromises()
@@ -728,8 +749,8 @@ describe('VersionHistory — restore modal & handleRestore', () => {
 
     expect(apiVersion).toHaveBeenCalledWith(ASSESSMENT_ID, 3, { includeState: true })
     const [, restoredState, opts] = apiUpdate.mock.calls[0]
-    expect((restoredState as any).metadata).toEqual({ urn: 'x', completedTasks: ['1', '2'] })
-    expect((restoredState as any).$schema).toBe('S')
+    expect((restoredState as SavedState).metadata).toEqual({ urn: 'x', completedTasks: ['1', '2'] })
+    expect((restoredState as SavedState).$schema).toBe('S')
     expect(opts).toEqual({ changeDescription: 'Hersteld naar versie 3', newVersion: true, expectedVersion: 5 })
     expect(routerPush).toHaveBeenCalledWith(`/assessment/${ASSESSMENT_ID}`)
   })
@@ -737,7 +758,7 @@ describe('VersionHistory — restore modal & handleRestore', () => {
   it('restores with defaulted metadata/answers when version & current state are empty', async () => {
     apiGet.mockResolvedValue({ role: 'owner', projectId: 'p', currentVersion: 7, state: {} })
     apiVersion.mockResolvedValue({})
-    const wrapper = await openRestoreFor(3)
+    const wrapper = await openRestoreFor()
 
     setNlddValue(restoreInput(wrapper), 'HERSTELLEN')
     await flushPromises()
@@ -745,16 +766,16 @@ describe('VersionHistory — restore modal & handleRestore', () => {
     await flushPromises()
 
     const [, restoredState] = apiUpdate.mock.calls[0]
-    expect((restoredState as any).metadata).toEqual({ completedTasks: [] })
-    expect((restoredState as any).answers).toEqual({})
+    expect((restoredState as SavedState).metadata).toEqual({ completedTasks: [] })
+    expect((restoredState as SavedState).answers).toEqual({})
     // Even when the current state lacks $schema (legacy data), restore must emit a
     // canonical $schema so the strict backend accepts the save.
-    expect((restoredState as any).$schema).toBe('https://github.com/MinBZK/par-dpia-form/blob/main/schemas/assessment-output.v2.schema.json')
+    expect((restoredState as SavedState).$schema).toBe('https://github.com/MinBZK/par-dpia-form/blob/main/schemas/assessment-output.v2.schema.json')
   })
 
   it('handleRestore returns early when confirm word not matching', async () => {
-    const wrapper = await openRestoreFor(3)
-    const vm = wrapper.vm as any
+    const wrapper = await openRestoreFor()
+    const vm = wrapper.vm as unknown as ViewVm
     await vm.handleRestore()
     expect(apiVersion).not.toHaveBeenCalled()
   })
@@ -762,7 +783,7 @@ describe('VersionHistory — restore modal & handleRestore', () => {
   it('alerts and keeps modal open when restore API fails', async () => {
     const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {})
     apiVersion.mockRejectedValue(new Error('boom'))
-    const wrapper = await openRestoreFor(3)
+    const wrapper = await openRestoreFor()
 
     setNlddValue(restoreInput(wrapper), 'HERSTELLEN')
     await flushPromises()
@@ -775,7 +796,7 @@ describe('VersionHistory — restore modal & handleRestore', () => {
 
   it('Enter key in confirm input triggers restore only when confirmed', async () => {
     apiVersion.mockResolvedValue({ state: { metadata: { completedTasks: [] }, answers: {} } })
-    const wrapper = await openRestoreFor(3)
+    const wrapper = await openRestoreFor()
     const input = restoreInput(wrapper)
 
     await input.trigger('keyup.enter')
@@ -790,12 +811,12 @@ describe('VersionHistory — restore modal & handleRestore', () => {
   })
 
   it('restore modal cancel resets confirm text', async () => {
-    const wrapper = await openRestoreFor(3)
+    const wrapper = await openRestoreFor()
     setNlddValue(restoreInput(wrapper), 'partial')
     await flushPromises()
     await dialogButton(dialogByTitle(wrapper, 'Versie herstellen'), 'Annuleer').trigger('click')
     await flushPromises()
-    expect((wrapper.vm as any).restoreConfirmText).toBe('')
+    expect((wrapper.vm as unknown as ViewVm).restoreConfirmText).toBe('')
   })
 })
 
@@ -826,7 +847,7 @@ describe('VersionHistory — toggleDiff', () => {
     ])
     const wrapper = mountView()
     await flushPromises()
-    const vm = wrapper.vm as any
+    const vm = wrapper.vm as unknown as ViewVm
     await vm.toggleDiff(1)
     await flushPromises()
     expect(apiVersionEdits).not.toHaveBeenCalled()
@@ -883,7 +904,7 @@ describe('VersionHistory — mapEditsToDiffFields branches', () => {
     ])
   })
 
-  async function expandWithEdits(edits: any[], tasks?: Partial<Record<FormType, Record<string, any>>>) {
+  async function expandWithEdits(edits: EditFixture[], tasks?: Partial<Record<FormType, Record<string, Record<string, unknown>>>>) {
     if (tasks) setTasks(tasks)
     apiVersionEdits.mockResolvedValue(edits)
     const wrapper = mountView()
@@ -1129,7 +1150,7 @@ describe('VersionHistory — getFieldLabel branches', () => {
   async function labelFor(fieldId: string) {
     const wrapper = mountView()
     await flushPromises()
-    return (wrapper.vm as any).getFieldLabel(fieldId)
+    return (wrapper.vm as unknown as ViewVm).getFieldLabel(fieldId)
   }
 
   it('returns the fieldId itself when there is no namespace dot', async () => {
@@ -1199,11 +1220,11 @@ describe('VersionHistory — getRepeatableParentLabel edge branches', () => {
   async function call(formType: FormType, taskId: string, index: number) {
     const wrapper = mountView()
     await flushPromises()
-    return (wrapper.vm as any).getRepeatableParentLabel(formType, taskId, index)
+    return (wrapper.vm as unknown as ViewVm).getRepeatableParentLabel(formType, taskId, index)
   }
 
   it('returns null when the namespace has no tasks', async () => {
-    getTasksFromNamespace.mockReturnValueOnce(undefined as any)
+    getTasksFromNamespace.mockReturnValueOnce(undefined)
     expect(await call(FormType.DPIA, '2.1.1', 0)).toBeNull()
   })
 
@@ -1239,13 +1260,13 @@ describe('VersionHistory — getRepeatableParentLabel edge branches', () => {
 })
 
 describe('VersionHistory — formatValue & formatInstanceFields', () => {
-  let vm: any
+  let vm: ViewVm
   beforeEach(async () => {
     apiGet.mockResolvedValue({ role: 'owner', projectId: 'p', currentVersion: 3, state: {} })
     apiVersions.mockResolvedValue([])
     const wrapper = mountView()
     await flushPromises()
-    vm = wrapper.vm
+    vm = wrapper.vm as unknown as ViewVm
   })
 
   it('handles null and undefined → nbsp', () => {
@@ -1419,7 +1440,7 @@ describe('VersionHistory — formatValue & formatInstanceFields', () => {
 })
 
 describe('VersionHistory — getFieldOptions branches', () => {
-  let vm: any
+  let vm: ViewVm
   beforeEach(async () => {
     apiGet.mockResolvedValue({ role: 'owner', projectId: 'p', currentVersion: 3, state: {} })
     apiVersions.mockResolvedValue([])
@@ -1432,7 +1453,7 @@ describe('VersionHistory — getFieldOptions branches', () => {
     })
     const wrapper = mountView()
     await flushPromises()
-    vm = wrapper.vm
+    vm = wrapper.vm as unknown as ViewVm
   })
 
   it('returns null for a fieldId without a namespace dot', () => {
@@ -1454,13 +1475,13 @@ describe('VersionHistory — getFieldOptions branches', () => {
 })
 
 describe('VersionHistory — toDotFieldId', () => {
-  let vm: any
+  let vm: ViewVm
   beforeEach(async () => {
     apiGet.mockResolvedValue({ role: 'owner', projectId: 'p', currentVersion: 3, state: {} })
     apiVersions.mockResolvedValue([])
     const wrapper = mountView()
     await flushPromises()
-    vm = wrapper.vm
+    vm = wrapper.vm as unknown as ViewVm
   })
 
   it('converts a URN and returns the input for an id without a namespace', () => {
@@ -1471,7 +1492,7 @@ describe('VersionHistory — toDotFieldId', () => {
 })
 
 describe('VersionHistory — field-level restore', () => {
-  async function setupFieldDiff(edit: any, tasks?: Partial<Record<FormType, Record<string, any>>>, currentState?: unknown) {
+  async function setupFieldDiff(edit: EditFixture, tasks?: Partial<Record<FormType, Record<string, Record<string, unknown>>>>, currentState?: unknown) {
     apiGet.mockResolvedValue({
       role: 'owner',
       projectId: 'p',
@@ -1518,7 +1539,7 @@ describe('VersionHistory — field-level restore', () => {
     // One per changed answer, so each names the answer it acts on.
     expect(wrapper.find('nldd-icon-button.diff-kebab').attributes('text')).toBe('Acties voor: Naam')
     await openFieldRestore(wrapper)
-    expect((wrapper.vm as any).fieldRestoreModalOpen).toBe(true)
+    expect((wrapper.vm as unknown as ViewVm).fieldRestoreModalOpen).toBe(true)
     expect(fieldRestoreDialog(wrapper).exists()).toBe(true)
   })
 
@@ -1532,9 +1553,9 @@ describe('VersionHistory — field-level restore', () => {
     await confirmFieldRestore(wrapper)
 
     const [, state, opts] = apiUpdate.mock.calls[0]
-    expect((state as any).answers['1.1'].value).toBe('oud')
+    expect((state as SavedState).answers['1.1'].value).toBe('oud')
     // Field restore emits a canonical $schema even though the current state lacked one.
-    expect((state as any).$schema).toBe('https://github.com/MinBZK/par-dpia-form/blob/main/schemas/assessment-output.v2.schema.json')
+    expect((state as SavedState).$schema).toBe('https://github.com/MinBZK/par-dpia-form/blob/main/schemas/assessment-output.v2.schema.json')
     expect(opts.changeDescription).toBe('Antwoord uit versie 1 hersteld')
     expect(opts.newVersion).toBe(true)
     expect(apiVersions).toHaveBeenCalledTimes(2)
@@ -1549,7 +1570,7 @@ describe('VersionHistory — field-level restore', () => {
     await openFieldRestore(wrapper)
     await confirmFieldRestore(wrapper)
     const [, state] = apiUpdate.mock.calls[0]
-    expect((state as any).answers['1.1']).toBeUndefined()
+    expect((state as SavedState).answers['1.1']).toBeUndefined()
   })
 
   it('restores a completed-section field (re-adds the completed task)', async () => {
@@ -1567,7 +1588,7 @@ describe('VersionHistory — field-level restore', () => {
     await openFieldRestore(wrapper)
     await confirmFieldRestore(wrapper)
     const [, state, opts] = apiUpdate.mock.calls[0]
-    expect((state as any).metadata.completedTasks).toContain('2')
+    expect((state as SavedState).metadata.completedTasks).toContain('2')
     expect(opts.changeDescription).toBe('Status uit versie 1 hersteld')
   })
 
@@ -1586,7 +1607,7 @@ describe('VersionHistory — field-level restore', () => {
     await openFieldRestore(wrapper)
     await confirmFieldRestore(wrapper)
     const [, state] = apiUpdate.mock.calls[0]
-    expect((state as any).metadata.completedTasks).not.toContain('2')
+    expect((state as SavedState).metadata.completedTasks).not.toContain('2')
   })
 
   it('completed restore: already-present task is not duplicated', async () => {
@@ -1604,7 +1625,7 @@ describe('VersionHistory — field-level restore', () => {
     await openFieldRestore(wrapper)
     await confirmFieldRestore(wrapper)
     const [, state] = apiUpdate.mock.calls[0]
-    expect((state as any).metadata.completedTasks.filter((t: string) => t === '2').length).toBe(1)
+    expect((state as SavedState).metadata.completedTasks.filter((t: string) => t === '2').length).toBe(1)
   })
 
   it('completed restore: removing an absent task is a no-op', async () => {
@@ -1622,7 +1643,7 @@ describe('VersionHistory — field-level restore', () => {
     await openFieldRestore(wrapper)
     await confirmFieldRestore(wrapper)
     const [, state] = apiUpdate.mock.calls[0]
-    expect((state as any).metadata.completedTasks).toEqual(['9'])
+    expect((state as SavedState).metadata.completedTasks).toEqual(['9'])
   })
 
   it('restores instance_added by removing the instance from the grouped array', async () => {
@@ -1640,7 +1661,7 @@ describe('VersionHistory — field-level restore', () => {
     await openFieldRestore(wrapper)
     await confirmFieldRestore(wrapper)
     const [, state, opts] = apiUpdate.mock.calls[0]
-    expect((state as any).answers['2.1']).toEqual([{ _index: 0, '2.1.1': { value: 'X' } }])
+    expect((state as SavedState).answers['2.1']).toEqual([{ _index: 0, '2.1.1': { value: 'X' } }])
     expect(opts.changeDescription).toBe('Groep uit versie 1 hersteld')
   })
 
@@ -1659,7 +1680,7 @@ describe('VersionHistory — field-level restore', () => {
     await openFieldRestore(wrapper)
     await confirmFieldRestore(wrapper)
     const [, state] = apiUpdate.mock.calls[0]
-    expect((state as any).answers['2.1']).toBeUndefined()
+    expect((state as SavedState).answers['2.1']).toBeUndefined()
   })
 
   it('restores instance_added when the grouped array is not present (no-op array)', async () => {
@@ -1694,9 +1715,9 @@ describe('VersionHistory — field-level restore', () => {
     await openFieldRestore(wrapper)
     await confirmFieldRestore(wrapper)
     const [, state] = apiUpdate.mock.calls[0]
-    const arr = (state as any).answers['2.1']
-    expect(arr.map((e: any) => e._index)).toEqual([0, 1, 2])
-    expect(arr.find((e: any) => e._index === 1)['2.1.1'].value).toBe('Telefoon')
+    const arr = (state as SavedState).answers['2.1']
+    expect(arr.map((e: StoredElement) => e._index)).toEqual([0, 1, 2])
+    expect(arr.find((e: StoredElement) => e._index === 1)?.['2.1.1']?.value).toBe('Telefoon')
   })
 
   it('restores instance_removed creating the array when absent', async () => {
@@ -1714,8 +1735,8 @@ describe('VersionHistory — field-level restore', () => {
     await openFieldRestore(wrapper)
     await confirmFieldRestore(wrapper)
     const [, state] = apiUpdate.mock.calls[0]
-    expect((state as any).answers['2.1']).toHaveLength(1)
-    expect((state as any).answers['2.1'][0]._index).toBe(0)
+    expect((state as SavedState).answers['2.1']).toHaveLength(1)
+    expect((state as SavedState).answers['2.1'][0]._index).toBe(0)
   })
 
   it('restores instance_removed: skips when instance already present', async () => {
@@ -1733,7 +1754,7 @@ describe('VersionHistory — field-level restore', () => {
     await openFieldRestore(wrapper)
     await confirmFieldRestore(wrapper)
     const [, state] = apiUpdate.mock.calls[0]
-    expect((state as any).answers['2.1'][0]['2.1.1'].value).toBe('Already')
+    expect((state as SavedState).answers['2.1'][0]['2.1.1'].value).toBe('Already')
   })
 
   it('restores instance_removed with non-object rawOldValue (no Object.assign)', async () => {
@@ -1751,7 +1772,7 @@ describe('VersionHistory — field-level restore', () => {
     await openFieldRestore(wrapper)
     await confirmFieldRestore(wrapper)
     const [, state] = apiUpdate.mock.calls[0]
-    expect((state as any).answers['2.1'][0]).toEqual({ _index: 0 })
+    expect((state as SavedState).answers['2.1'][0]).toEqual({ _index: 0 })
   })
 
   it('restores instance_added/removed when the index regex does not match (no array touch)', async () => {
@@ -1769,7 +1790,7 @@ describe('VersionHistory — field-level restore', () => {
     await openFieldRestore(wrapper)
     await confirmFieldRestore(wrapper)
     const [, state] = apiUpdate.mock.calls[0]
-    expect((state as any).answers['2.1']).toBeUndefined()
+    expect((state as SavedState).answers['2.1']).toBeUndefined()
   })
 
   it('restores a repeatable answer_change into an existing grouped element', async () => {
@@ -1792,7 +1813,7 @@ describe('VersionHistory — field-level restore', () => {
     await openFieldRestore(wrapper)
     await confirmFieldRestore(wrapper)
     const [, state] = apiUpdate.mock.calls[0]
-    expect((state as any).answers['2.1'][0]['2.1.1'].value).toBe('oud')
+    expect((state as SavedState).answers['2.1'][0]['2.1.1'].value).toBe('oud')
   })
 
   it('restores a repeatable answer_change creating array + element when missing, deleting when no value', async () => {
@@ -1815,9 +1836,9 @@ describe('VersionHistory — field-level restore', () => {
     await openFieldRestore(wrapper)
     await confirmFieldRestore(wrapper)
     const [, state] = apiUpdate.mock.calls[0]
-    const el = (state as any).answers['2.1'].find((e: any) => e._index === 2)
+    const el = (state as SavedState).answers['2.1'].find((e: StoredElement) => e._index === 2)
     expect(el).toBeDefined()
-    expect(el['2.1.1']).toBeUndefined()
+    expect(el?.['2.1.1']).toBeUndefined()
   })
 
   it('restores an indexed field with no repeatable parent → writes as flat key', async () => {
@@ -1837,7 +1858,7 @@ describe('VersionHistory — field-level restore', () => {
     await openFieldRestore(wrapper)
     await confirmFieldRestore(wrapper)
     const [, state] = apiUpdate.mock.calls[0]
-    expect((state as any).answers['5.1[0]'].value).toBe('oud')
+    expect((state as SavedState).answers['5.1[0]'].value).toBe('oud')
   })
 
   it('restores an indexed field, no repeatable parent, no value → deletes flat key', async () => {
@@ -1857,7 +1878,7 @@ describe('VersionHistory — field-level restore', () => {
     await openFieldRestore(wrapper)
     await confirmFieldRestore(wrapper)
     const [, state] = apiUpdate.mock.calls[0]
-    expect((state as any).answers['5.1[0]']).toBeUndefined()
+    expect((state as SavedState).answers['5.1[0]']).toBeUndefined()
   })
 
   it('uses originVersion when provided instead of version-1', async () => {
@@ -1870,7 +1891,7 @@ describe('VersionHistory — field-level restore', () => {
     setTasks({ [FormType.DPIA]: { '1.1': { id: '1.1', task: 'N' } }, [FormType.PRE_SCAN]: {} })
     const wrapper = mountView()
     await flushPromises()
-    const vm = wrapper.vm as any
+    const vm = wrapper.vm as unknown as ViewVm
     await vm.toggleDiff(3)
     await flushPromises()
     vm.openFieldRestoreModal({ fieldId: 'dpia.1.1', label: 'N', rawOldValue: { value: 'oud' }, originVersion: 1 })
@@ -1887,7 +1908,7 @@ describe('VersionHistory — field-level restore', () => {
     apiVersionEdits.mockResolvedValue([])
     const wrapper = mountView()
     await flushPromises()
-    const vm = wrapper.vm as any
+    const vm = wrapper.vm as unknown as ViewVm
     await vm.handleFieldRestore()
     expect(apiUpdate).not.toHaveBeenCalled()
   })
@@ -1898,7 +1919,7 @@ describe('VersionHistory — field-level restore', () => {
     apiVersionEdits.mockResolvedValue([])
     const wrapper = mountView()
     await flushPromises()
-    const vm = wrapper.vm as any
+    const vm = wrapper.vm as unknown as ViewVm
     await vm.toggleDiff(3)
     await flushPromises()
     vm.openFieldRestoreModal({ fieldId: 'nodot', label: 'X', rawOldValue: { value: 'v' } })
@@ -1916,7 +1937,7 @@ describe('VersionHistory — field-level restore', () => {
     await openFieldRestore(wrapper)
     await confirmFieldRestore(wrapper)
     const [, state] = apiUpdate.mock.calls[0]
-    expect((state as any).answers['1.1'].value).toBe('oud')
+    expect((state as SavedState).answers['1.1'].value).toBe('oud')
   })
 
   it('handleFieldRestore handles a null state from the API (defaults to {})', async () => {
@@ -1954,7 +1975,7 @@ describe('VersionHistory — field-level restore', () => {
     await dialogButton(fieldRestoreDialog(wrapper), 'Annuleer').trigger('click')
     await flushPromises()
     expect(apiUpdate).not.toHaveBeenCalled()
-    expect((wrapper.vm as any).fieldRestoreModalOpen).toBe(false)
+    expect((wrapper.vm as unknown as ViewVm).fieldRestoreModalOpen).toBe(false)
   })
 
   it('mirrors the field-restore open state to show()/hide() on the upgraded modal element', async () => {
@@ -1989,7 +2010,7 @@ describe('VersionHistory - modal @close handlers', () => {
   it('description dialog @close resets descModalOpen', async () => {
     const wrapper = mountView()
     await flushPromises()
-    const vm = wrapper.vm as any
+    const vm = wrapper.vm as unknown as ViewVm
     vm.openDescModal(2, 'd')
     await flushPromises()
     expect(vm.descModalOpen).toBe(true)
@@ -2001,7 +2022,7 @@ describe('VersionHistory - modal @close handlers', () => {
     setTasks({ [FormType.DPIA]: {}, [FormType.PRE_SCAN]: {} })
     const wrapper = mountView()
     await flushPromises()
-    const vm = wrapper.vm as any
+    const vm = wrapper.vm as unknown as ViewVm
     vm.openRestoreModal(2)
     await flushPromises()
     vm.restoreConfirmText = 'partial'
@@ -2013,7 +2034,7 @@ describe('VersionHistory - modal @close handlers', () => {
   it('field restore dialog @close resets fieldRestoreModalOpen and target', async () => {
     const wrapper = mountView()
     await flushPromises()
-    const vm = wrapper.vm as any
+    const vm = wrapper.vm as unknown as ViewVm
     vm.openFieldRestoreModal({ fieldId: 'dpia.1.1', label: 'X', rawOldValue: { value: 'v' } })
     await flushPromises()
     expect(vm.fieldRestoreModalOpen).toBe(true)
@@ -2035,7 +2056,7 @@ describe('VersionHistory — remaining branch coverage', () => {
     ])
     const wrapper = mountView()
     await flushPromises()
-    const vm = wrapper.vm as any
+    const vm = wrapper.vm as unknown as ViewVm
     vm.openDescModal(2, null)
     await flushPromises()
     expect(vm.descModalText).toBe('')
@@ -2069,7 +2090,7 @@ describe('VersionHistory — remaining branch coverage', () => {
     setTasks({ [FormType.DPIA]: { '2': { id: '2', task: 'Sectie' } }, [FormType.PRE_SCAN]: {} })
     const wrapper = mountView()
     await flushPromises()
-    const vm = wrapper.vm as any
+    const vm = wrapper.vm as unknown as ViewVm
     await vm.toggleDiff(3)
     await flushPromises()
     vm.openFieldRestoreModal({
@@ -2082,7 +2103,7 @@ describe('VersionHistory — remaining branch coverage', () => {
     await vm.handleFieldRestore()
     await flushPromises()
     const [, state] = apiUpdate.mock.calls[0]
-    expect((state as any).metadata.completedTasks).toEqual(['5'])
+    expect((state as SavedState).metadata.completedTasks).toEqual(['5'])
   })
 
   it('handleRestore tolerates a null current-assessment state (defaults to {})', async () => {
@@ -2093,7 +2114,7 @@ describe('VersionHistory — remaining branch coverage', () => {
     apiVersion.mockResolvedValue({ state: null })
     const wrapper = mountView()
     await flushPromises()
-    const vm = wrapper.vm as any
+    const vm = wrapper.vm as unknown as ViewVm
     vm.openRestoreModal(3)
     vm.restoreConfirmText = 'HERSTELLEN'
     await flushPromises()
@@ -2110,13 +2131,13 @@ describe('VersionHistory — remaining branch coverage', () => {
     })
     const wrapper = mountView()
     await flushPromises()
-    expect((wrapper.vm as any).getFieldOptions('prescan.p1')).toEqual({ x: 'X' })
+    expect((wrapper.vm as unknown as ViewVm).getFieldOptions('prescan.p1')).toEqual({ x: 'X' })
   })
 
   it('formatValue: object-wrapper array with options where an item is missing from the map', async () => {
     const wrapper = mountView()
     await flushPromises()
-    const out = (wrapper.vm as any).formatValue({ value: ['known', 'unknown'] }, { known: 'Bekend' })
+    const out = (wrapper.vm as unknown as ViewVm).formatValue({ value: ['known', 'unknown'] }, { known: 'Bekend' })
     expect(out).toContain('<li>Bekend</li>')
     expect(out).toContain('<li>unknown</li>')
   })
@@ -2124,7 +2145,7 @@ describe('VersionHistory — remaining branch coverage', () => {
   it('formatValue: top-level array with options where an item is missing from the map', async () => {
     const wrapper = mountView()
     await flushPromises()
-    const out = (wrapper.vm as any).formatValue(['known', 'unknown'], { known: 'Bekend' })
+    const out = (wrapper.vm as unknown as ViewVm).formatValue(['known', 'unknown'], { known: 'Bekend' })
     expect(out).toContain('<li>Bekend</li>')
     expect(out).toContain('<li>unknown</li>')
   })
@@ -2132,7 +2153,7 @@ describe('VersionHistory — remaining branch coverage', () => {
   it('formatValue: remaining key with boolean false → "Nee"', async () => {
     const wrapper = mountView()
     await flushPromises()
-    const out = (wrapper.vm as any).formatValue({ value: 'main', flagOff: false }, null)
+    const out = (wrapper.vm as unknown as ViewVm).formatValue({ value: 'main', flagOff: false }, null)
     expect(out).toContain('flagOff: Nee')
   })
 
@@ -2220,9 +2241,9 @@ describe('VersionHistory — remaining branch coverage', () => {
     await flushPromises()
     await fieldRestoreDialogConfirm(wrapper)
     const [, state] = apiUpdate.mock.calls[0]
-    const arr = (state as any).answers['2.1']
-    expect(arr.map((e: any) => e._index)).toEqual([0, 2])
-    expect(arr.find((e: any) => e._index === 2)['2.1.1'].value).toBe('oud')
+    const arr = (state as SavedState).answers['2.1']
+    expect(arr.map((e: StoredElement) => e._index)).toEqual([0, 2])
+    expect(arr.find((e: StoredElement) => e._index === 2)?.['2.1.1']?.value).toBe('oud')
   })
 
   it('handleFieldRestore: originVersion undefined falls back to version-1 (?? branch)', async () => {
@@ -2234,7 +2255,7 @@ describe('VersionHistory — remaining branch coverage', () => {
     setTasks({ [FormType.DPIA]: { '1.1': { id: '1.1', task: 'N' } }, [FormType.PRE_SCAN]: {} })
     const wrapper = mountView()
     await flushPromises()
-    const vm = wrapper.vm as any
+    const vm = wrapper.vm as unknown as ViewVm
     await vm.toggleDiff(3)
     await flushPromises()
     vm.openFieldRestoreModal({ fieldId: 'dpia.1.1', label: 'N', rawOldValue: { value: 'oud' } })
@@ -2269,7 +2290,7 @@ describe('VersionHistory — remaining branch coverage', () => {
     apiVersionEdits.mockResolvedValue([])
     const wrapper = mountView()
     await flushPromises()
-    const vm = wrapper.vm as any
+    const vm = wrapper.vm as unknown as ViewVm
     await vm.toggleDiff(2)
     await flushPromises()
     // mapEditsToDiffFields never sets oldTimestamp nor a nullish originVersion, so craft a diff field directly.
@@ -2292,7 +2313,7 @@ describe('VersionHistory — remaining branch coverage', () => {
   })
 
   describe('IAMA namespace branches', () => {
-    async function setupIama(edit: any, tasks: Partial<Record<FormType, Record<string, any>>>, currentState?: unknown) {
+    async function setupIama(edit: EditFixture, tasks: Partial<Record<FormType, Record<string, Record<string, unknown>>>>, currentState?: unknown) {
       apiGet.mockResolvedValue({
         role: 'owner',
         projectId: 'p',
@@ -2442,7 +2463,7 @@ describe('VersionHistory — remaining branch coverage', () => {
       )
       await fieldRestoreDialogConfirm(wrapper)
       const [, state] = apiUpdate.mock.calls[0]
-      expect((state as any).answers['2.1'][0]['2.1.1'].value).toBe('oud')
+      expect((state as SavedState).answers['2.1'][0]['2.1.1'].value).toBe('oud')
     })
   })
 })

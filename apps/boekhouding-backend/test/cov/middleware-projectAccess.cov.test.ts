@@ -5,7 +5,7 @@ import type { FastifyRequest, FastifyReply } from 'fastify'
 import { randomUUID } from 'node:crypto'
 import { requireProjectAccess, type ProjectRole } from '../../src/middleware/projectAccess.js'
 import { truncateAll } from '../helpers/testDb.js'
-import { createUser, createProject, addMember, type SeededUser } from '../helpers/fixtures.js'
+import { createUser, createProject, addMember } from '../helpers/fixtures.js'
 
 interface CapturedReply {
   statusCode?: number

@@ -54,12 +54,30 @@ import { useAnswerStore } from '../../src/stores/answers'
 import { useCalculationStore } from '../../src/stores/calculations'
 import type { AnswerValue, ImageValue } from '../../src/stores/answers'
 
-function lastDocDefinition(): any {
+interface PdfNode {
+  [key: string]: unknown
+  text?: unknown
+  image?: unknown
+  style?: unknown
+  content?: unknown
+  stack?: unknown
+  ul?: unknown
+  ol?: unknown
+  table?: { body?: unknown }
+}
+
+interface DocDefinition {
+  content: unknown
+  info: { title: string; author: string; creator: string }
+  footer: (currentPage: number, pageCount: number) => { text: string; alignment: string }
+}
+
+function lastDocDefinition(): DocDefinition {
   expect(createPdfMock).toHaveBeenCalled()
   return createPdfMock.mock.calls[createPdfMock.mock.calls.length - 1][0]
 }
 
-function collectTexts(node: any, acc: string[] = []): string[] {
+function collectTexts(node: unknown, acc: string[] = []): string[] {
   if (node == null) return acc
   if (typeof node === 'string') {
     acc.push(node)
@@ -70,13 +88,14 @@ function collectTexts(node: any, acc: string[] = []): string[] {
     return acc
   }
   if (typeof node === 'object') {
-    if (typeof node.text === 'string') acc.push(node.text)
-    else if (node.text !== undefined) collectTexts(node.text, acc)
-    if (node.stack) collectTexts(node.stack, acc)
-    if (node.content) collectTexts(node.content, acc)
-    if (node.ul) collectTexts(node.ul, acc)
-    if (node.ol) collectTexts(node.ol, acc)
-    if (node.table?.body) collectTexts(node.table.body, acc)
+    const pdfNode = node as PdfNode
+    if (typeof pdfNode.text === 'string') acc.push(pdfNode.text)
+    else if (pdfNode.text !== undefined) collectTexts(pdfNode.text, acc)
+    if (pdfNode.stack) collectTexts(pdfNode.stack, acc)
+    if (pdfNode.content) collectTexts(pdfNode.content, acc)
+    if (pdfNode.ul) collectTexts(pdfNode.ul, acc)
+    if (pdfNode.ol) collectTexts(pdfNode.ol, acc)
+    if (pdfNode.table?.body) collectTexts(pdfNode.table.body, acc)
   }
   return acc
 }
@@ -85,7 +104,7 @@ function allTexts(): string[] {
   return collectTexts(lastDocDefinition().content)
 }
 
-function findNode(node: any, pred: (n: any) => boolean): any | undefined {
+function findNode(node: unknown, pred: (n: PdfNode) => boolean): PdfNode | undefined {
   if (node == null) return undefined
   if (Array.isArray(node)) {
     for (const item of node) {
@@ -95,9 +114,9 @@ function findNode(node: any, pred: (n: any) => boolean): any | undefined {
     return undefined
   }
   if (typeof node === 'object') {
-    if (pred(node)) return node
+    if (pred(node as PdfNode)) return node as PdfNode
     for (const key of Object.keys(node)) {
-      const found = findNode(node[key], pred)
+      const found = findNode((node as PdfNode)[key], pred)
       if (found) return found
     }
   }
@@ -175,7 +194,7 @@ describe('exportToPdf (Pre-scan namespace)', () => {
         explanation: 'Niet relevant',
         required: false,
       },
-    ] as any
+    ]
 
     await expect(
       exportToPdf(taskStore, answerStore, calculationStore, 'mijn-bestand.pdf'),
@@ -212,7 +231,7 @@ describe('exportToPdf (Pre-scan namespace)', () => {
       },
     ] as unknown as Task[])
 
-    calculationStore.assessmentResults = [] as any
+    calculationStore.assessmentResults = []
 
     await exportToPdf(taskStore, answerStore, calculationStore)
 
@@ -231,7 +250,7 @@ describe('exportToPdf (Pre-scan namespace)', () => {
         tasks: [{ task: 'Veld', id: '0.1', type: ['text_input'] }],
       },
     ] as unknown as Task[])
-    calculationStore.assessmentResults = [] as any
+    calculationStore.assessmentResults = []
 
     await exportToPdf(taskStore, answerStore, calculationStore)
 
@@ -517,7 +536,7 @@ describe('grouped / repeatable / image content', () => {
     expect(texts).toContain('Bron: bron.png')
     const imgNode = findNode(lastDocDefinition().content, (n) => typeof n.image === 'string')
     expect(imgNode).toBeDefined()
-    expect(imgNode.image).toBe('data:image/png;base64,IMGDATA')
+    expect(imgNode?.image).toBe('data:image/png;base64,IMGDATA')
     expect(texts).toContain('Geneste herhaalbare')
     expect(texts).toContain('Geneste waarde')
     expect(texts).toContain('Diep veld')
@@ -545,7 +564,7 @@ describe('grouped / repeatable / image content', () => {
 
     const imgNode = findNode(lastDocDefinition().content, (n) => typeof n.image === 'string')
     expect(imgNode).toBeDefined()
-    expect(imgNode.image).toBe('data:image/png;base64,SOLO')
+    expect(imgNode?.image).toBe('data:image/png;base64,SOLO')
   })
 
   it('converts a WebP image answer to PNG via the pre-conversion cache', async () => {
@@ -569,7 +588,7 @@ describe('grouped / repeatable / image content', () => {
 
     const imgNode = findNode(lastDocDefinition().content, (n) => typeof n.image === 'string')
     expect(imgNode).toBeDefined()
-    expect(imgNode.image).toBe('data:image/webp;base64,WEBPDATA#converted-png')
+    expect(imgNode?.image).toBe('data:image/webp;base64,WEBPDATA#converted-png')
   })
 
   it('renders an image without optional title/description/source fields', async () => {
@@ -594,7 +613,7 @@ describe('grouped / repeatable / image content', () => {
     const texts = allTexts()
     expect(texts.some((t) => t.startsWith('Bron:'))).toBe(false)
     const imgNode = findNode(lastDocDefinition().content, (n) => typeof n.image === 'string')
-    expect(imgNode.image).toBe('data:image/png;base64,BARE')
+    expect(imgNode?.image).toBe('data:image/png;base64,BARE')
   })
 
   it('renders an image inside a repeatable group table (imageBlocks branch)', async () => {
@@ -937,7 +956,7 @@ describe('grouped / repeatable / image content', () => {
     taskStore.init([] as unknown as Task[], true)
 
     delete (answerStore.answers as Record<string, unknown>)[FormType.PRE_SCAN]
-    calculationStore.assessmentResults = [] as any
+    calculationStore.assessmentResults = []
 
     await expect(
       exportToPdf(taskStore, answerStore, calculationStore),

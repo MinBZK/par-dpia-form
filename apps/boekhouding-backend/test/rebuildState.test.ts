@@ -4,6 +4,17 @@ import { describe, it, expect } from 'vitest'
 // by extracting it into a pure function that we can test without a DB.
 // The actual rebuildState() in production queries edits from DB and replays them.
 
+interface LegacyTaskState {
+  currentRootTaskId: string
+  completedRootTaskIds: string[]
+  taskInstances: Record<string, unknown>
+}
+
+interface LegacyState {
+  answers?: Record<string, Record<string, unknown>>
+  taskState?: Record<string, LegacyTaskState>
+}
+
 interface EditRow {
   fieldId: string
   editType: string
@@ -14,12 +25,12 @@ interface EditRow {
  * Pure replay logic extracted from rebuildState — applies edits to build state.
  * This mirrors the logic in src/utils/rebuildState.ts without the DB dependency.
  */
-function replayEdits(edits: EditRow[]): unknown {
-  let state: any = {}
+function replayEdits(edits: EditRow[]): LegacyState {
+  let state: LegacyState = {}
 
   for (const edit of edits) {
     if (edit.editType === 'initial_state') {
-      state = structuredClone(edit.newValue) ?? {}
+      state = (structuredClone(edit.newValue) ?? {}) as LegacyState
       continue
     }
 
@@ -108,8 +119,8 @@ describe('rebuildState replay logic', () => {
       { fieldId: 'dpia.2.1', editType: 'answer_change', newValue: { value: 'yes' } },
       { fieldId: 'dpia.2.2', editType: 'answer_change', newValue: { value: 'no' } },
     ])
-    expect((result as any).answers.dpia['2.1']).toEqual({ value: 'yes' })
-    expect((result as any).answers.dpia['2.2']).toEqual({ value: 'no' })
+    expect(result.answers!.dpia['2.1']).toEqual({ value: 'yes' })
+    expect(result.answers!.dpia['2.2']).toEqual({ value: 'no' })
   })
 
   it('rebuild with answer_change null deletes the field', () => {
@@ -121,7 +132,7 @@ describe('rebuildState replay logic', () => {
       { fieldId: '__initial__', editType: 'initial_state', newValue: stateWithAnswer },
       { fieldId: 'dpia.2.1', editType: 'answer_change', newValue: null },
     ])
-    expect((result as any).answers.dpia['2.1']).toBeUndefined()
+    expect(result.answers!.dpia['2.1']).toBeUndefined()
   })
 
   it('rebuild with section_complete toggles correctly', () => {
@@ -131,7 +142,7 @@ describe('rebuildState replay logic', () => {
       { fieldId: 'dpia.completed.2', editType: 'section_complete', newValue: true },
       { fieldId: 'dpia.completed.1', editType: 'section_complete', newValue: false },
     ])
-    const completed = (result as any).taskState.dpia.completedRootTaskIds
+    const completed = result.taskState!.dpia.completedRootTaskIds
     expect(completed).not.toContain('1')
     expect(completed).toContain('2')
   })
@@ -142,7 +153,7 @@ describe('rebuildState replay logic', () => {
       { fieldId: '__initial__', editType: 'initial_state', newValue: initialState },
       { fieldId: 'dpia.2.1.3[1]', editType: 'task_instance_add', newValue: instance },
     ])
-    expect((result as any).taskState.dpia.taskInstances['2.1.3[1]']).toEqual(instance)
+    expect(result.taskState!.dpia.taskInstances['2.1.3[1]']).toEqual(instance)
 
     // Now remove it
     const result2 = replayEdits([
@@ -150,7 +161,7 @@ describe('rebuildState replay logic', () => {
       { fieldId: 'dpia.2.1.3[1]', editType: 'task_instance_add', newValue: instance },
       { fieldId: 'dpia.2.1.3[1]', editType: 'task_instance_remove', newValue: null },
     ])
-    expect((result2 as any).taskState.dpia.taskInstances['2.1.3[1]']).toBeUndefined()
+    expect(result2.taskState!.dpia.taskInstances['2.1.3[1]']).toBeUndefined()
   })
 
   it('rebuild through multiple versions is cumulative', () => {
@@ -165,9 +176,9 @@ describe('rebuildState replay logic', () => {
       { fieldId: 'dpia.2.1', editType: 'answer_change', newValue: { value: 'updated' } },
       { fieldId: 'dpia.2.2', editType: 'answer_change', newValue: { value: 'new' } },
     ])
-    expect((result as any).answers.dpia['2.1']).toEqual({ value: 'updated' })
-    expect((result as any).answers.dpia['2.2']).toEqual({ value: 'new' })
-    expect((result as any).taskState.dpia.completedRootTaskIds).toContain('1')
+    expect(result.answers!.dpia['2.1']).toEqual({ value: 'updated' })
+    expect(result.answers!.dpia['2.2']).toEqual({ value: 'new' })
+    expect(result.taskState!.dpia.completedRootTaskIds).toContain('1')
   })
 
   it('rebuild with same field edited multiple times in a consolidated version uses last value', () => {
@@ -183,7 +194,7 @@ describe('rebuildState replay logic', () => {
       { fieldId: 'dpia.1.1', editType: 'answer_change', newValue: { value: 'citroen' } },
     ])
     // Final state should have the last value
-    expect((result as any).answers.dpia['1.1']).toEqual({ value: 'citroen' })
+    expect(result.answers!.dpia['1.1']).toEqual({ value: 'citroen' })
   })
 
   it('rebuild with field added then removed in same consolidated version results in no field', () => {
@@ -192,7 +203,7 @@ describe('rebuildState replay logic', () => {
       { fieldId: 'dpia.1.1', editType: 'answer_change', newValue: { value: 'temp' } },
       { fieldId: 'dpia.1.1', editType: 'answer_change', newValue: null },
     ])
-    expect((result as any).answers.dpia['1.1']).toBeUndefined()
+    expect(result.answers!.dpia['1.1']).toBeUndefined()
   })
 
   it('handles URN-based field IDs', () => {
@@ -201,7 +212,7 @@ describe('rebuildState replay logic', () => {
       { fieldId: 'urn:nl:dpia:3.0?=task_id=2.1.3', editType: 'answer_change', newValue: { value: 'test' } },
       { fieldId: 'urn:nl:dpia:3.0?=task_id=2.1.3&task_index=0', editType: 'answer_change', newValue: { value: 'indexed' } },
     ])
-    expect((result as any).answers.dpia['2.1.3']).toEqual({ value: 'test' })
-    expect((result as any).answers.dpia['2.1.3[0]']).toEqual({ value: 'indexed' })
+    expect(result.answers!.dpia['2.1.3']).toEqual({ value: 'test' })
+    expect(result.answers!.dpia['2.1.3[0]']).toEqual({ value: 'indexed' })
   })
 })

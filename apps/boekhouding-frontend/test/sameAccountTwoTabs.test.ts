@@ -6,6 +6,7 @@
  * not make it must still take the content over before its next save, or that
  * save overwrites the other tab's work while passing the version check.
  */
+import type { AssessmentState } from '@overheid-assessment/core'
 import { describe, it, expect, vi } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 import { nextTick } from 'vue'
@@ -18,7 +19,7 @@ import dpia from '../../../sources/generated/DPIA.json'
 import iama from '../../../sources/generated/IAMA.json'
 
 const { server, ApiError } = vi.hoisted(() => ({
-  server: { version: 1, state: null as any, updatedAt: '2026-11-25T09:00:00.000Z' },
+  server: { version: 1, state: null as unknown as AssessmentState, updatedAt: '2026-11-25T09:00:00.000Z' },
   ApiError: class ApiError extends Error { constructor(public status: number) { super(String(status)) } },
 }))
 
@@ -29,7 +30,7 @@ vi.mock('../src/api', () => ({
       updatedAt: server.updatedAt,
       state: JSON.parse(JSON.stringify(server.state)),
     }),
-    update: async (_id: string, state: any, opts: { expectedVersion: number }) => {
+    update: async (_id: string, state: AssessmentState, opts: { expectedVersion: number }) => {
       if (opts.expectedVersion !== server.version) throw new ApiError(409)
       server.version++
       server.state = JSON.parse(JSON.stringify(state))
@@ -48,7 +49,7 @@ async function openTab() {
   const pinia = createPinia()
   setActivePinia(pinia)
   const schemaStore = useSchemaStore()
-  schemaStore.init({ preScan: preScan as any, dpia: dpia as any, iama: iama as any })
+  schemaStore.init({ preScan, dpia, iama })
   const taskStore = useTaskStore()
   const answerStore = useAnswerStore()
   taskStore.setActiveNamespace(FormType.IAMA)

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useCalculationStore } from '../stores/calculations'
-import { computed, onMounted } from 'vue'
+import { onMounted } from 'vue'
 import '@nldd/design-system/collection'
 import AssessmentCard from './AssessmentCard.vue'
 

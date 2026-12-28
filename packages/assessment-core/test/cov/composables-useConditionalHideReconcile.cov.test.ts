@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { defineComponent, nextTick } from 'vue'
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
@@ -74,7 +74,7 @@ function mountReconcile(ttlMs?: number) {
   const wrapper = mount(Host)
   return {
     wrapper,
-    api: (wrapper.vm as any).api as ReturnType<typeof useConditionalHideReconcile>,
+    api: (wrapper.vm as unknown as { api: ReturnType<typeof useConditionalHideReconcile> }).api,
   }
 }
 

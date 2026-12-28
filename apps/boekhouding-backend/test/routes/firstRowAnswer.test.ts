@@ -20,6 +20,9 @@ const OUTPUT_SCHEMA_URL = 'https://github.com/MinBZK/par-dpia-form/blob/main/sch
 
 const answer = (value: string) => ({ value, lastEditedAt: '2026-01-01T00:00:00Z' })
 
+type Row = { _index: number; [field: string]: unknown }
+type State = { answers: Record<string, unknown> }
+
 function makeState(answers: Record<string, unknown> = {}) {
   return {
     $schema: OUTPUT_SCHEMA_URL,
@@ -68,7 +71,7 @@ async function stored(assessmentId: string) {
     .select({ currentVersion: assessmentInstances.currentVersion, cachedState: assessmentInstances.cachedState })
     .from(assessmentInstances)
     .where(eq(assessmentInstances.id, assessmentId))
-  return row as { currentVersion: number; cachedState: any }
+  return row as { currentVersion: number; cachedState: State }
 }
 
 // Saves with the revision the server holds, so a test reads as a row of saves.
@@ -109,14 +112,14 @@ async function latestVersion(assessmentId: string) {
 
 // Every filled answer by the id the history names it with. A state holds an
 // answer of a row inside that row or under a loose key, and never both ways.
-function answersById(state: any) {
+function answersById(state: State) {
   const byId: Record<string, unknown> = {}
-  for (const [key, value] of Object.entries<any>(state.answers ?? {})) {
+  for (const [key, value] of Object.entries(state.answers ?? {})) {
     if (!Array.isArray(value)) {
       byId[key] = value
       continue
     }
-    for (const row of value) {
+    for (const row of value as Row[]) {
       for (const [childKey, child] of Object.entries(row)) {
         if (childKey === '_index') continue
         const id = `${childKey}[${row._index}]`
@@ -130,7 +133,7 @@ function answersById(state: any) {
 
 async function expectRebuildHoldsTheStoredAnswers(assessmentId: string) {
   const { cachedState } = await stored(assessmentId)
-  const rebuilt = await rebuildState(assessmentId, await latestVersion(assessmentId))
+  const rebuilt = await rebuildState(assessmentId, await latestVersion(assessmentId)) as State
   expect(answersById(rebuilt)).toEqual(answersById(cachedState))
 }
 
@@ -194,7 +197,7 @@ describe('a version rebuilt from the edits', () => {
     })
     await expectRebuildHoldsTheStoredAnswers(assessmentId)
     // With rows to hold it, the answer is in its row as the stored state has it.
-    expect(((await rebuildState(assessmentId, await latestVersion(assessmentId))) as any).answers)
+    expect(((await rebuildState(assessmentId, await latestVersion(assessmentId))) as State).answers)
       .toEqual((await stored(assessmentId)).cachedState.answers)
 
     await save(sam, assessmentId, {
@@ -206,7 +209,7 @@ describe('a version rebuilt from the edits', () => {
       '2.1': [{ _index: 0 }, { _index: 1, '2.1.1': answer('Telefoon') }],
     })
     await expectRebuildHoldsTheStoredAnswers(assessmentId)
-    const rebuilt: any = await rebuildState(assessmentId, await latestVersion(assessmentId))
+    const rebuilt = await rebuildState(assessmentId, await latestVersion(assessmentId)) as State
     expect(answersById(rebuilt)).toEqual({ '2.1.1[1]': answer('Telefoon') })
   })
 
@@ -230,7 +233,7 @@ describe('a version rebuilt from the edits', () => {
     })
 
     await expectRebuildHoldsTheStoredAnswers(assessmentId)
-    const rebuilt: any = await rebuildState(assessmentId, await latestVersion(assessmentId))
+    const rebuilt = await rebuildState(assessmentId, await latestVersion(assessmentId)) as State
     expect(answersById(rebuilt)).toEqual({
       '2.1.1[1]': answer('Telefoon'),
       '2.10.1[0]': answer('Andere groep'),
@@ -262,7 +265,7 @@ describe('restoring a version whose group has more rows', () => {
     const running = await latestVersion(assessmentId)
     const before = await editsOf(assessmentId)
 
-    const rebuilt: any = await rebuildState(assessmentId, running)
+    const rebuilt = await rebuildState(assessmentId, running) as State
     const { currentVersion } = await stored(assessmentId)
     const restore = await put(sam, assessmentId, makeState(rebuilt.answers), currentVersion, {
       changeDescription: `Hersteld naar versie ${running}`,
@@ -288,7 +291,7 @@ describe('restoring a version with a first-row answer', () => {
     }, { newVersion: true })
     const before = (await editsOf(assessmentId)).length
 
-    const rebuilt: any = await rebuildState(assessmentId, withFirstRow)
+    const rebuilt = await rebuildState(assessmentId, withFirstRow) as State
     expect(rebuilt.answers).toEqual({ '2.1.1[0]': answer('E-mailadres') })
     const { currentVersion } = await stored(assessmentId)
     const restore = await put(sam, assessmentId, makeState(rebuilt.answers), currentVersion, {
@@ -346,10 +349,10 @@ describe('a key that changes between a plain answer and rows', () => {
     const rows = [{ _index: 0, '2.1.1': answer('E-mailadres') }, { _index: 1, '2.1.1': answer('Telefoon') }]
 
     await save(sam, assessmentId, { '2.1': rows })
-    expect((await rebuildState(assessmentId, await latestVersion(assessmentId)) as any).answers).toEqual({ '2.1': rows })
+    expect((await rebuildState(assessmentId, await latestVersion(assessmentId)) as State).answers).toEqual({ '2.1': rows })
 
     await save(sam, assessmentId, { '2.1': answer('y') })
-    expect((await rebuildState(assessmentId, await latestVersion(assessmentId)) as any).answers).toEqual({ '2.1': answer('y') })
+    expect((await rebuildState(assessmentId, await latestVersion(assessmentId)) as State).answers).toEqual({ '2.1': answer('y') })
     expect((await editsOf(assessmentId)).slice(-3).map(edit => [edit.editType, edit.fieldId]).sort()).toEqual([
       ['answer_change', KEY],
       ['answer_change', `${URN}?=task_id=2.1.1&task_index=0`],
@@ -364,10 +367,10 @@ describe('a key that changes between a plain answer and rows', () => {
     const rows = [{ _index: 1, '2.1.1.1': answer('in de rij') }]
 
     await save(sam, assessmentId, { '2.1.1[1]': rows })
-    expect((await rebuildState(assessmentId, await latestVersion(assessmentId)) as any).answers).toEqual({ '2.1.1[1]': rows })
+    expect((await rebuildState(assessmentId, await latestVersion(assessmentId)) as State).answers).toEqual({ '2.1.1[1]': rows })
 
     await save(sam, assessmentId, { '2.1.1[1]': answer('weer los') })
-    expect((await rebuildState(assessmentId, await latestVersion(assessmentId)) as any).answers).toEqual({ '2.1.1[1]': answer('weer los') })
+    expect((await rebuildState(assessmentId, await latestVersion(assessmentId)) as State).answers).toEqual({ '2.1.1[1]': answer('weer los') })
   })
 })
 
@@ -404,7 +407,7 @@ describe('a history in which a save names an answer for both places that held it
       ['answer_change', '0.1', null, answer('nog iets')],
     ], new Date('2026-01-02T10:03:00Z'))
 
-    expect((await rebuildState(assessmentId, 5) as any).answers).toEqual({
+    expect((await rebuildState(assessmentId, 5) as State).answers).toEqual({
       '0.1': answer('nog iets'),
       '5.1': [{ _index: 0, '5.1.1': twee }, { _index: 1 }],
     })

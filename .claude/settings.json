@@ -5,9 +5,16 @@
         "source": "directory",
         "path": "."
       }
+    },
+    "nldd": {
+      "source": {
+        "source": "github",
+        "repo": "NederlandseDigitaleDienst/ai-plugins"
+      }
     }
   },
   "enabledPlugins": {
-    "assessments@assessment-tools": true
+    "assessments@assessment-tools": true,
+    "nldd-design-system@nldd": true
   }
 }

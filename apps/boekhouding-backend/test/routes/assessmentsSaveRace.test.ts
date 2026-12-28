@@ -257,7 +257,7 @@ describe('PUT /assessments/:id — optimistic locking (issue #50)', () => {
         .from(assessmentInstances)
         .where(eq(assessmentInstances.id, assessment.id))
       expect(inst.currentVersion).toBe(1)
-      expect((inst.cachedState as any).metadata.createdAt).toBe('2026-02-02T00:00:00Z')
+      expect((inst.cachedState as { metadata: { createdAt: string } }).metadata.createdAt).toBe('2026-02-02T00:00:00Z')
     })
 
     it('is refused when a colleague saved while it waited for the row', async () => {

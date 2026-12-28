@@ -24,6 +24,9 @@ const FIRST = `${URN}?=task_id=2.1.1&task_index=0`
 
 const answer = (value: string) => ({ value, lastEditedAt: '2026-01-01T00:00:00Z' })
 
+type Row = { _index: number; [field: string]: unknown }
+type State = { answers: Record<string, unknown> }
+
 function makeState(answers: Record<string, unknown> = {}) {
   return {
     $schema: OUTPUT_SCHEMA_URL,
@@ -61,7 +64,7 @@ async function stored(assessmentId: string) {
     .select({ currentVersion: assessmentInstances.currentVersion, cachedState: assessmentInstances.cachedState })
     .from(assessmentInstances)
     .where(eq(assessmentInstances.id, assessmentId))
-  return row as { currentVersion: number; cachedState: any }
+  return row as { currentVersion: number; cachedState: State }
 }
 
 // Saves with the revision the server holds.
@@ -93,17 +96,17 @@ async function editsOf(assessmentId: string) {
 }
 
 // What someone who opens the assessment gets on screen, and in an export.
-const onScreen = (state: any) => ({ ...flattenGroupedAnswers(state.answers) })
+const onScreen = (state: State) => ({ ...flattenGroupedAnswers(state.answers) })
 
 // The places a state holds each answer in: a loose key or a row of a group.
-function placesOf(state: any) {
+function placesOf(state: State) {
   const places: Record<string, string[]> = {}
-  for (const [key, value] of Object.entries<any>(state.answers)) {
+  for (const [key, value] of Object.entries(state.answers)) {
     if (!Array.isArray(value)) {
       (places[key] ??= []).push('loose')
       continue
     }
-    for (const row of value) {
+    for (const row of value as Row[]) {
       for (const childKey of Object.keys(row)) {
         if (childKey !== '_index') (places[`${childKey}[${row._index}]`] ??= []).push(key)
       }
@@ -122,7 +125,7 @@ async function expectOneReading(assessmentId: string) {
     .where(eq(assessmentVersions.assessmentInstanceId, assessmentId))
     .orderBy(asc(assessmentVersions.version))
     .then(rows => rows.slice(-1))
-  const rebuilt: any = await rebuildState(assessmentId, version)
+  const rebuilt = await rebuildState(assessmentId, version) as State
   expect(onScreen(rebuilt)).toEqual(onScreen(cachedState))
 }
 

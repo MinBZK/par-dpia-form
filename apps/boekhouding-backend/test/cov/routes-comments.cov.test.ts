@@ -167,13 +167,13 @@ describe('GET /assessments/:id/comments — bulk load (no since)', () => {
     const body = res.json()
     expect(body.comments).toHaveLength(2)
 
-    const first = body.comments.find((c: any) => c.id === root1.id)
+    const first = body.comments.find((c: { id: string }) => c.id === root1.id)
     expect(first.resolvedByName).toBe(resolver.displayName)
     expect(first.replies).toHaveLength(1)
     expect(first.replies[0].body).toBe('Een reactie')
     expect(first.replies[0].authorName).toBe(replier.displayName)
 
-    const second = body.comments.find((c: any) => c.id === root2.id)
+    const second = body.comments.find((c: { id: string }) => c.id === root2.id)
     expect(second.resolvedByName).toBeNull()
     expect(second.replies).toEqual([])
 
@@ -224,14 +224,14 @@ describe('GET /assessments/:id/comments — polling (?since=)', () => {
     expect(res.statusCode).toBe(200)
     const body = res.json()
 
-    const ids = body.comments.map((c: any) => c.id)
+    const ids = body.comments.map((c: { id: string }) => c.id)
     expect(ids).toContain(recentRoot.id)
     expect(ids).not.toContain(oldRoot.id)
 
-    const recent = body.comments.find((c: any) => c.id === recentRoot.id)
+    const recent = body.comments.find((c: { id: string }) => c.id === recentRoot.id)
     expect(recent.resolvedByName).toBe(resolver.displayName)
 
-    const reply = body.comments.find((c: any) => c.body === 'Nieuwe reactie')
+    const reply = body.comments.find((c: { body: string }) => c.body === 'Nieuwe reactie')
     expect(reply.resolvedByName).toBeNull()
 
     expect(body.lastModifiedAt).toBe(new Date('2026-03-20T14:00:00Z').toISOString())
