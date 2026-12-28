@@ -17,7 +17,7 @@ export async function projectRoutes(app: FastifyInstance) {
   app.setSchemaErrorFormatter(dutchSchemaErrorFormatter)
 
   // All project routes require auth
-  app.addHook('preHandler', requireAuth)
+  app.addHook('preParsing', requireAuth)
 
   // List projects for the current user
   app.get<{
