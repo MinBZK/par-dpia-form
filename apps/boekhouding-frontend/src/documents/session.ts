@@ -7,7 +7,6 @@ import {
   type ClientStatus,
   type Refusal,
   type Reply,
-  type Unplaced,
 } from '@overheid-assessment/sync'
 import { registerForm } from './inUse'
 import { createRoad, type DocumentConnection } from './road'
@@ -18,7 +17,7 @@ export interface SessionOptions {
   assessmentId: string
   userId: string
   live: DocumentConnection
-  host: Pick<ClientHost, 'changed' | 'replaced' | 'check'> & {
+  host: Pick<ClientHost, 'changed' | 'replaced' | 'check' | 'unplaced'> & {
     /** This page has what is stored now. */
     heard: () => void
   }
@@ -55,10 +54,10 @@ const later = (run: () => void): Promise<void> =>
  */
 export function createDocumentSession({ assessmentId, userId, live, host }: SessionOptions) {
   const status = shallowRef<ClientStatus>({ saved: true, failures: 0, kept: true, stopped: null })
-  const unplaced = shallowRef<Unplaced[]>([])
   const savedAt = shallowRef<Date>()
   // The client reports its list first, and in the same go that nothing waits any more.
   let isGivingUp = false
+  let listed = 0
   // The revision of the assessment that the document holds, as far as an answer said so.
   const revision = ref<number>()
   const raise = (to: unknown) => {
@@ -85,7 +84,7 @@ export function createDocumentSession({ assessmentId, userId, live, host }: Sess
     return answer
   }
 
-  /** Resolves once this page holds what is stored now. That can take until the connection is back. */
+  /** Resolves once this page holds what is stored now, or will not get it any more. That can take until the connection is back. */
   function pull(): Promise<void> {
     return new Promise((resolve) => {
       const done = () => {
@@ -104,7 +103,7 @@ export function createDocumentSession({ assessmentId, userId, live, host }: Sess
     const isFurther = typeof seq === 'number' && seq > client.position.seq
     if (stored <= (revision.value ?? -1) && !isFurther) return
     await pull()
-    raise(stored)
+    if (status.value.stopped === null) raise(stored)
   }
 
   const options: ClientOptions = {
@@ -120,11 +119,13 @@ export function createDocumentSession({ assessmentId, userId, live, host }: Sess
       statusChanged: (now) => {
         if (now.saved && !status.value.saved && !isGivingUp) savedAt.value = new Date(clock.now())
         status.value = now
+        if (now.stopped !== null) for (const done of [...asking]) done()
       },
       unplaced: (items) => {
-        isGivingUp = items.length > unplaced.value.length
+        isGivingUp = items.length > listed
+        listed = items.length
         queueMicrotask(() => { isGivingUp = false })
-        unplaced.value = items
+        host.unplaced(items)
       },
     },
   }
@@ -153,7 +154,7 @@ export function createDocumentSession({ assessmentId, userId, live, host }: Sess
     return new DocumentClient({ ...options, transport: { ...options.transport, road: createRoad(live) } })
   })!
 
-  const isSaved = () => status.value.saved && unplaced.value.length === 0
+  const isSaved = () => status.value.saved
 
   /** What a request next to the exchange gave, with what it changed in the document. */
   async function takeIn<Answer extends RowAnswer | FillAnswer>(asked: Promise<Reply<Answer>>): Promise<Answer> {
@@ -200,8 +201,7 @@ export function createDocumentSession({ assessmentId, userId, live, host }: Sess
   return {
     client,
     status: shallowReadonly(status),
-    unplaced: shallowReadonly(unplaced),
-    /** Whether the server has everything this person did, and has a place for all of it. */
+    /** Whether the server has everything in the document. */
     isSaved,
     becomesStored,
     /** When the last of this person's work was stored, if this page saw that. */

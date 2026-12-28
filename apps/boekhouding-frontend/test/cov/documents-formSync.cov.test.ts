@@ -467,7 +467,7 @@ describe('an answer in a row that goes without it', () => {
     tab.set(question, 'Iets anders')
     await pass(1_000)
     expect(tab.valueOf(question)).toBeUndefined()
-    expect(tab.left()).toEqual([`${text} erbij`, 'Iets anders'])
+    expect(tab.left().map(({ mine }) => mine)).toEqual([`${text} erbij`, 'Iets anders'])
     expect(server.requests).not.toContain('write')
 
     await pass(10_000)

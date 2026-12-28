@@ -31,6 +31,7 @@ const host = {
   changed: vi.fn<(changes: DocChanges, origin: unknown) => void>(),
   replaced: vi.fn(),
   check: vi.fn(),
+  unplaced: vi.fn(),
   heard: vi.fn(),
 }
 
@@ -126,11 +127,8 @@ describe('the document in this page', () => {
     setText(session.client.doc, QUESTION, 'Hallo')
     await pass(10)
 
-    expect(session.unplaced.value).toMatchObject([{ reason: 'forbidden', entry: { address: QUESTION } }])
-    expect(session.isSaved()).toBe(false)
-    session.client.dismiss(session.unplaced.value[0].id)
-    await pass(1)
-    expect(session.unplaced.value).toEqual([])
+    expect(host.unplaced).toHaveBeenLastCalledWith([expect.objectContaining({ reason: 'forbidden', entry: expect.objectContaining({ address: QUESTION }) })])
+    expect(session.isSaved()).toBe(true)
   })
 
   it('was not stored at the moment that it went on that list', async () => {
@@ -139,7 +137,7 @@ describe('the document in this page', () => {
     setText(session.client.doc, QUESTION, 'Hallo')
     await pass(60_000)
     expect(session.status.value.saved).toBe(true)
-    expect(session.unplaced.value).toHaveLength(1)
+    expect(host.unplaced).toHaveBeenCalledTimes(1)
     expect(session.savedAt.value).toBeUndefined()
 
     server.problem = null
@@ -374,6 +372,19 @@ describe('an answer that the server fills in', () => {
   })
 })
 
+it('waits for no change that a signal announced once the client stops', async () => {
+  server.connect(MINE)
+  const session = await open()
+  const { value: before } = session.revision
+  server.problem = { status: 'refused', problem: 'session' }
+  server.tell({ type: 'changed', revision: 9 })
+  const caughtUp = session.caughtUp(60_000)
+  await pass(1_000)
+  await caughtUp
+  expect(session.status.value.stopped).toBe('session')
+  expect(session.revision.value).toBe(before)
+})
+
 describe('whether everything gets stored', () => {
   it('is so at once when there is nothing to store, and else when it is', async () => {
     const session = await open()
@@ -508,7 +519,7 @@ describe('a page that comes and goes', () => {
     const next = await open()
     await pass(60_000)
     expect(next.client.doc.getMap('answers').has(OTHER)).toBe(false)
-    expect(next.unplaced.value).toMatchObject([{ entry: { address: QUESTION } }])
+    expect(host.unplaced).toHaveBeenLastCalledWith([expect.objectContaining({ entry: expect.objectContaining({ address: QUESTION }) })])
     expect(server.doc.getMap('answers').has(OTHER)).toBe(false)
   })
 })

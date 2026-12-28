@@ -11,6 +11,7 @@ import { stateFromDoc } from '@overheid-assessment/sync'
 import { collectDeletedInstances } from '../../../../packages/assessment-core/src/utils/impactedAnswers'
 import { versionContent } from '../../../boekhouding-backend/src/utils/versionHash'
 import { createDocPersistence } from '../../src/documents/docPersistence'
+import { useLeftAnswers } from '../../src/documents/leftAnswers'
 import { useEditorStores } from '../../src/editorStores'
 import type { DocumentServer } from './documentServer'
 import { storesOf } from './editorTab'
@@ -26,6 +27,8 @@ export function stopTheClock() {
 const open = new Set<DocumentTab>()
 export function closeTabs() {
   for (const tab of open) tab.close()
+  const { items, remove } = useLeftAnswers()
+  for (const { id } of items.value) remove(id)
 }
 
 export type DocumentTab = Awaited<ReturnType<typeof openTab>>
@@ -55,7 +58,7 @@ export async function openTab(server: DocumentServer, id: string, form: FormType
   const { pinia, taskStore, answerStore, syncInstances, fill } = storesOf(form)
   const [tell, onOtherAnswer] = [vi.fn(), vi.fn()]
   const persistence = createDocPersistence({
-    assessmentId: id, userId: server.tab(id).user, form, live: server.live(id), loaded: { state: server.state }, tell, onOtherAnswer,
+    assessmentId: id, userId: server.tab(id).user, form, live: server.live(id), loaded: { name: 'Toets', state: server.state }, tell, onOtherAnswer,
   })
   const opening = persistence.open()
   await wait()
@@ -78,7 +81,7 @@ export async function openTab(server: DocumentServer, id: string, form: FormType
     id, form, persistence, taskStore, answerStore, tell, onOtherAnswer,
     doc,
     /** What this tab has on the list of answers that are not stored. */
-    left: () => persistence.unplaced.value.map(({ entry }) => entry.kind === 'answer' && entry.mine && 'value' in entry.mine ? entry.mine.value : null),
+    left: () => useLeftAnswers().items.value.filter(({ assessmentId }) => assessmentId === id),
     answers: () => answerStore.answers[form],
     valueOf: (key: string) => answerStore.answers[form][key]?.value,
     set: (key: string, value: any) => answerStore.setAnswer(key, value),

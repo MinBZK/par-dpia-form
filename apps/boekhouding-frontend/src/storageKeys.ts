@@ -1,6 +1,7 @@
 export const UI_STORAGE_PREFIX = 'ui:'
 export const PENDING_STORAGE_PREFIX = 'pending:'
 export const DOCUMENT_STORAGE_PREFIX = 'document:'
+export const LEFT_ANSWERS_STORAGE_PREFIX = 'left-answers:'
 export const RELOGIN_STORAGE_KEY = 'auth:relogin'
 export const COMMENT_ANCHORS_STORAGE_KEY = 'comment-anchors'
 
@@ -10,4 +11,4 @@ export const KEYCLOAK_CALLBACK_PREFIX = 'kc-callback-'
 
 /** Whether a key of the session storage holds answers that are not stored on the server. */
 export const isUnsentWork = (key: string): boolean =>
-  key.startsWith(PENDING_STORAGE_PREFIX) || key.startsWith(DOCUMENT_STORAGE_PREFIX)
+  [PENDING_STORAGE_PREFIX, DOCUMENT_STORAGE_PREFIX, LEFT_ANSWERS_STORAGE_PREFIX].some((prefix) => key.startsWith(prefix))

@@ -114,6 +114,35 @@ async function act(tab: DocumentTab, random: Random): Promise<string> {
   }
 }
 
+/** The document does not have the rows yet that follow the second one. */
+const FOLLOWED = '3.1[1]'
+const WITHOUT_FOLLOWING = dpiaState({ '3.1': [{ _index: 0, '3.1.1': answer('A') }, { _index: 1, '3.1.1': answer('B') }] })
+
+/**
+ * Somebody without a connection writes in a row and in the ones that follow
+ * it. A colleague removes that row, and the document is built anew before the
+ * first one is back.
+ */
+async function removeMeanwhile(server: DocumentServer, tabs: DocumentTab[], random: Random): Promise<string> {
+  const [away, other] = random.chance(0.5) ? tabs : [...tabs].reverse()
+  const { taskStore, form } = away
+  server.tab(away.id).isOnline = false
+  server.disconnect(away.id)
+  const questions = Object.values(taskStore.taskInstances[form])
+    .filter(({ id, taskId }) => id.endsWith('[1]') && !taskIsOfTaskType(taskStore.flatTasks[form][taskId], 'task_group'))
+  const written = Array.from({ length: 1 + random.below(6) }, () => random.of(questions).id)
+  for (const id of written) {
+    away.set(id, random.of(WORDS))
+    await pass(random.of([1, 800]))
+  }
+  other.removeRow(FOLLOWED)
+  await pass(3_000)
+  server.rebuild()
+  server.tab(away.id).isOnline = true
+  window.dispatchEvent(new Event('online'))
+  return `${FOLLOWED} went while ${away.id} wrote in ${written.join(', ')}, and the document was built anew`
+}
+
 function interfere(server: DocumentServer, tabs: DocumentTab[], random: Random): string {
   const { id } = random.of(tabs)
   switch (random.below(8)) {
@@ -190,7 +219,7 @@ const FORMS = [
   },
   {
     form: FormType.DPIA,
-    seeds: [5, 6],
+    seeds: [5, 6, 23, 25],
     state: dpiaState({
       '0': answer('Al ingevuld'),
       '3.1': [{ _index: 0, '3.1.1': answer('A') }, { _index: 1, '3.1.1': answer('B') }],
@@ -202,7 +231,8 @@ const FORMS = [
 describe.each(FORMS)('two people in a $form', { timeout: 60_000 }, ({ form, state, seeds }) => {
   it.each(seeds)('end with the same answers (%i)', async (seed) => {
     const random = randomFrom(seed)
-    server = new DocumentServer(state)
+    const beginsAway = form === FormType.DPIA && random.chance(0.3)
+    server = new DocumentServer(beginsAway ? WITHOUT_FOLLOWING : state)
     network.server = server
     const tabs = [
       await openTab(server, 'a1:sam', form, () => pass(5)),
@@ -218,6 +248,7 @@ describe.each(FORMS)('two people in a $form', { timeout: 60_000 }, ({ form, stat
       if (isShown && !held.isComposing && Date.now() >= held.followsFrom) expect(held.editor.value, told).toBe(tab.valueOf(held.text) ?? '')
     }
 
+    if (beginsAway) steps.push(await removeMeanwhile(server, tabs, random))
     for (let step = 0; step < 60; step++) {
       const tab = random.of(tabs)
       steps.push(random.chance(0.3) ? interfere(server, tabs, random) : `${tab.id}: ${await act(tab, random)}`)
@@ -250,7 +281,7 @@ describe.each(FORMS)('two people in a $form', { timeout: 60_000 }, ({ form, stat
       check(tab)
       expect(tab.persistence.status.value).toMatchObject({ saved: true, stopped: null })
       expect(stateFromDoc(tab.doc()).answers).toEqual(stateFromDoc(server.doc).answers)
-      expect(tab.persistence.unplaced.value.map(({ reason }) => reason).filter((reason) => !['gone', 'changed'].includes(reason))).toEqual([])
+      expect(tab.left().filter(({ why }) => !/intussen|verbergt/.test(why))).toEqual([])
     }
     // An export names a version when that holds what the form shows.
     let sent: unknown
@@ -260,7 +291,6 @@ describe.each(FORMS)('two people in a $form', { timeout: 60_000 }, ({ form, stat
       return { version: stateMatches ? 1 : null, contentHash: server.hash, currentVersion: server.revision, stateMatches }
     })
     const exportOf = async (tab: DocumentTab) => {
-      for (const { id } of tab.persistence.unplaced.value) tab.persistence.dismiss(id)
       const exported = tab.persistence.sync.versionForExport(new AbortController().signal, () => {})
       await pass(5_000)
       const found = await exported

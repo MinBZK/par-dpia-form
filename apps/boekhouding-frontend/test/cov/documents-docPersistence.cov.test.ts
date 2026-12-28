@@ -5,7 +5,8 @@ import { removeInstance } from '@overheid-assessment/sync'
 import { versionHash } from '../../../boekhouding-backend/src/utils/versionHash'
 import { assessments } from '../../src/api'
 import { createDocPersistence } from '../../src/documents/docPersistence'
-import { UI_STORAGE_PREFIX } from '../../src/storageKeys'
+import { useLeftAnswers } from '../../src/documents/leftAnswers'
+import { DOCUMENT_STORAGE_PREFIX, LEFT_ANSWERS_STORAGE_PREFIX, UI_STORAGE_PREFIX } from '../../src/storageKeys'
 import { DocumentServer } from '../helpers/documentServer'
 import { closeTabs, openTab as open, stopTheClock, type DocumentTab } from '../helpers/documentTab'
 import { answer, dpiaState, iamaState, storesOf } from '../helpers/editorTab'
@@ -40,7 +41,7 @@ afterEach(() => {
 describe('opening', () => {
   const begin = (state: unknown = server.state) => {
     storesOf(IAMA)
-    const persistence = createDocPersistence({ assessmentId: MINE, userId: 'sam', form: IAMA, live: server.live(MINE), loaded: { state }, tell: vi.fn(), onOtherAnswer: vi.fn() })
+    const persistence = createDocPersistence({ assessmentId: MINE, userId: 'sam', form: IAMA, live: server.live(MINE), loaded: { name: 'Toets', state }, tell: vi.fn(), onOtherAnswer: vi.fn() })
     return { persistence, opened: persistence.open() }
   }
 
@@ -154,17 +155,70 @@ describe('what the form is told', () => {
 
   it('is not saved while the server has no place for something', async () => {
     serve(iamaState())
-    const { persistence, set } = await openTab(IAMA)
-    server.problem = { status: 'refused', problem: 'forbidden' }
+    const { persistence, set, left } = await openTab(IAMA)
+    server.problem = { status: 'refused', problem: 'update-refused', kind: 'write' }
     set('1.1.1', 'x')
-    await pass(10)
+    await pass(60_000)
+    expect(persistence.status.value).toMatchObject({ saved: true, stopped: null })
     expect(persistence.saveStatus.value).toEqual({ state: 'unsaved' })
-    expect(persistence.status.value.stopped).toBe('forbidden')
-    const [item] = persistence.unplaced.value
-    expect(item).toMatchObject({ entry: { address: '1.1.1' } })
-    persistence.dismiss(item.id)
-    await pass(1)
-    expect(persistence.unplaced.value).toEqual([])
+    expect(persistence.sync.hasUnsavedChanges.value).toBe(false)
+    expect(left()).toMatchObject([{ address: '1.1.1', assessmentName: 'Toets', mine: 'x' }])
+    useLeftAnswers().remove(left()[0].id)
+    expect(persistence.saveStatus.value.state).toBe('saved')
+  })
+
+  it('leaves what has no place with the client as long as the tab does not keep the list', async () => {
+    serve(iamaState())
+    const { persistence, set, left } = await openTab(IAMA)
+    server.problem = { status: 'refused', problem: 'update-refused', kind: 'write' }
+    set('1.1.1', 'x')
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('full') })
+    await pass(60_000)
+    expect(left()).toHaveLength(1)
+    setItem.mockRestore()
+    persistence.close()
+    expect(sessionStorage.getItem(DOCUMENT_STORAGE_PREFIX + 'sam:' + MINE)).toContain('1.1.1')
+
+    // Another page: the list is gone, and the client still has it.
+    useLeftAnswers().remove(left()[0].id)
+    server.problem = null
+    await openTab(IAMA)
+    await pass(10)
+    expect(left()).toEqual([])
+    expect(sessionStorage).toHaveLength(0)
+  })
+
+  it('names the question of what another page had left, once the form has those', async () => {
+    serve(iamaState())
+    const { persistence, set } = await openTab(IAMA)
+    server.tab(MINE).isOnline = false
+    set('1.1.1', 'x')
+    await pass(1_000)
+    persistence.close()
+    server.tab(MINE).isOnline = true
+    server.problem = { status: 'refused', problem: 'update-refused', kind: 'write' }
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('full') })
+    const { left } = await openTab(IAMA)
+    await pass(60_000)
+    setItem.mockRestore()
+    expect(left()).toMatchObject([{ address: '1.1.1', question: expect.stringMatching(/^Wat is de aanleiding/) }])
+  })
+
+  it('keeps for the pages after the form what stands at an answer on the list', async () => {
+    serve(iamaState())
+    const { persistence, set, left } = await openTab(IAMA)
+    server.problem = { status: 'refused', problem: 'update-refused', kind: 'write' }
+    set('1.1.1', 'x')
+    await pass(60_000)
+    server.problem = null
+    server.answer('1.1.1', 'Van Noor')
+    persistence.sync.handleRemoteChange('1')
+    await pass(1_000)
+    const { storedNow, openForm } = useLeftAnswers()
+    expect([left()[0].stored, storedNow(left()[0])]).toEqual([null, 'Van Noor'])
+    persistence.close()
+    expect(openForm.value).toBeNull()
+    expect(left()[0].stored).toBe('Van Noor')
   })
 
   it('has nothing to do for a change of a colleague but to fetch it', async () => {
@@ -242,6 +296,7 @@ describe('a row that a colleague removes while somebody types in it', () => {
     '5.1': [{ _index: 0 }, { _index: 1, '5.1.1': answer('Tweede') }],
     '5.1.1': [{ _index: 1, '5.1': 0 }, { _index: 2, '5.1': 1 }, { _index: 3, '5.1': 0 }],
   }
+  const lists = () => useLeftAnswers().items.value
 
   /** Up to where Sam heard of the removal, and the server did not store it yet. */
   async function removed(state: object, question: string, row: string, ...others: string[]) {
@@ -266,7 +321,7 @@ describe('a row that a colleague removes while somebody types in it', () => {
     await pass(ms)
   }
 
-  it('does not come back, and all of the text is on the list', async () => {
+  it('does not come back, and all of the text is on the list once', async () => {
     const { sam, noor, editor, release } = await removed(risks, '16.1.1[1]', '16.1[1]')
     expect(sam.rowsOf('16.1')).toEqual(['16.1[0]', '16.1[2]'])
     editor.type(' veel')
@@ -280,8 +335,7 @@ describe('a row that a colleague removes while somebody types in it', () => {
       expect(tab.shown()).toEqual(tab.loaded())
     }
     expect(stored()['16.1'].map((row: any) => row['16.1.1'].value)).toEqual(['Eerste', 'Derde'])
-    expect(sam.left().at(-1)).toBe('Tweede met nog veel meer')
-    expect(noor.left()).toEqual([])
+    expect(lists().map(({ mine, why }) => [mine, why])).toEqual([['Tweede met nog veel meer', expect.stringContaining('intussen verwijderd')]])
     expect(server.refusals).toEqual([])
   })
 
@@ -294,7 +348,7 @@ describe('a row that a colleague removes while somebody types in it', () => {
     expect(sam.valueOf('16.1.1[1]')).toBeUndefined()
     await goOn()
     for (const tab of [sam, noor]) expect(tab.rowsOf('16.1')).toEqual(['16.1[0]', '16.1[2]'])
-    expect(sam.left().sort()).toEqual(['Een ander risico', 'Tweede met nog'])
+    expect(lists().map(({ mine }) => mine)).toEqual(['Tweede met nog', 'Een ander risico'])
   })
 
   it('is there again for new text when the form has it by itself', async () => {
@@ -303,7 +357,7 @@ describe('a row that a colleague removes while somebody types in it', () => {
     editor.type(' veel')
     await pass(200)
     expect(sam.doc().getMap('instances').has('5.1.1[1]')).toBe(false)
-    expect(sam.left()).toEqual(['Tweede met nog veel'])
+    expect(lists().map(({ mine }) => mine)).toEqual(['Tweede met nog veel'])
     await goOn()
     expect(editor.value).toBe(sam.valueOf('5.1.1[1]') ?? '')
     editor.type(' Opnieuw.')
@@ -323,7 +377,7 @@ describe('a row that a colleague removes while somebody types in it', () => {
     for (const [length, letters] of [' ', ' m', ' me', ' mee', ' meer'].entries()) editor.type(letters, from, from + length)
     editor.dispatchEvent(new Event('compositionend'))
     await pass(200)
-    expect(sam.left()).toEqual(['Tweede met nog meer'])
+    expect(lists().map(({ mine }) => mine)).toEqual(['Tweede met nog meer'])
     expect(editor.value).toBe('Tweede met nog meer')
 
     await goOn()
@@ -344,7 +398,116 @@ describe('a row that a colleague removes while somebody types in it', () => {
       expect(tab.valueOf('16.1.1[1]')).toBe('Tweede met nog')
     }
     expect(stored()['16.1'][1]['16.1.1'].value).toBe('Tweede met nog')
-    expect(sam.left()).toEqual(['Tweede met nog'])
+    expect(sam.left()).toEqual([])
+  })
+})
+
+describe('a document that was built anew without a row that somebody still had', () => {
+  const NOOR = 'a2:noor'
+  const state = {
+    '3.1': [{ _index: 0 }],
+    '6.1.1': [{ _index: 0, '6.1.1.1': answer('x') }, { _index: 1, '6.1.1.1': answer('y'), '6.1': 0 }],
+  }
+
+  /** Noor has no connection when Sam removes the second row, and the page of Noor added the one that follows it. */
+  async function removedMeanwhile(text?: string) {
+    serve(dpiaState(state))
+    const sam = await openTab(DPIA)
+    const noor = await openTab(DPIA, NOOR)
+    server.tab(NOOR).isOnline = false
+    noor.set('1.1', 'Van Noor')
+    if (text !== undefined) noor.set('7.1.1[1]', text)
+    void noor.persistence.sync.versionForExport(new AbortController().signal, () => {})
+    await pass(2_000)
+    expect(noor.doc().getMap('instances').has('7.1[1]')).toBe(true)
+    sam.removeRow('6.1.1[1]')
+    await pass(2_000)
+    server.rebuild()
+    return { sam, noor }
+  }
+
+  it.each([undefined, 'Een risico'])('gets all other work, and has that row nowhere (%s)', async (text) => {
+    const { sam, noor } = await removedMeanwhile(text)
+    server.tab(NOOR).isOnline = true
+    window.dispatchEvent(new Event('online'))
+    await pass(30_000)
+    expect(server.refusals.filter((refusal) => !refusal.startsWith('lineage'))).toEqual([])
+    expect(stored()['1.1'].value).toBe('Van Noor')
+    for (const tab of [sam, noor]) {
+      expect(tab.doc().getMap('instances').has('7.1[1]')).toBe(false)
+      expect(tab.shown()).toEqual(tab.loaded())
+    }
+    expect(noor.left().map(({ mine, why }) => [mine, why])).toEqual(text === undefined ? [] : [[text, expect.stringContaining('intussen verwijderd')]])
+  })
+
+  it('gets it from the next page too', async () => {
+    const { noor } = await removedMeanwhile('Een risico')
+    noor.close()
+    server.tab(NOOR).isOnline = true
+    const next = await openTab(DPIA, NOOR)
+    await pass(30_000)
+    expect(server.refusals.filter((refusal) => !refusal.startsWith('lineage'))).toEqual([])
+    expect(stored()['1.1'].value).toBe('Van Noor')
+    expect(next.left().map(({ mine }) => mine)).toEqual(['Een risico'])
+    expect(next.shown()).toEqual(next.loaded())
+  })
+
+  describe('with a row that follows a row that follows it', () => {
+    const gone = expect.stringMatching(/^De rij of het antwoord waar dit bij hoorde, is intussen verwijderd\.$/)
+    const lines = (tab: DocumentTab) => tab.left().map(({ address, mine, why }) => [address, mine, why])
+    const both = [['6.1.1[1]/6.1.1.1', 'Een partij', gone], ['7.1[1]/7.1.1', 'Een risico', gone]]
+
+    /** The first request of Noor after that is a write. */
+    async function chainRemoved(back = () => {}) {
+      serve(dpiaState({ '3.1': [{ _index: 0, '3.1.1': answer('A') }, { _index: 1, '3.1.1': answer('B') }] }))
+      const sam = await openTab(DPIA)
+      const noor = await openTab(DPIA, NOOR)
+      server.tab(NOOR).isOnline = false
+      for (const [key, text] of [['1.1', 'Van Noor'], ['6.1.1.1[1]', 'Een partij'], ['7.1.1[1]', 'Een risico']]) {
+        noor.set(key, text)
+        await pass(50)
+      }
+      sam.removeRow('3.1[1]')
+      await pass(2_500)
+      sam.close()
+      server.rebuild()
+      const from = server.requests.length
+      server.tab(NOOR).isOnline = true
+      back()
+      window.dispatchEvent(new Event('online'))
+      return { noor, from }
+    }
+
+    it('takes both out, and tells of what was in them only', async () => {
+      const { noor, from } = await chainRemoved()
+      await pass(30_000)
+      expect(server.requests[from]).toBe('write')
+      expect(server.refusals.filter((refusal) => !refusal.startsWith('lineage'))).toEqual([])
+      expect(stored()['1.1'].value).toBe('Van Noor')
+      expect(Object.keys(stored()).filter((key) => /^[67]\./.test(key))).toEqual([])
+      expect(lines(noor)).toEqual(both)
+      expect(noor.shown()).toEqual(noor.loaded())
+    })
+
+    it('does not say that somebody removed them when the server refuses what comes after', async () => {
+      const { noor } = await chainRemoved(() => { server.problem = { status: 'refused', problem: 'update-refused', kind: 'write' } })
+      await pass(30_000)
+      expect(lines(noor)).toEqual([...both, ['1.1', 'Van Noor', 'De server kon dit niet opslaan.']])
+    })
+
+    it('has what was in them on the next page when this one closes before the rest is stored', async () => {
+      const { noor } = await chainRemoved()
+      while (noor.doc().getMap('instances').has('3.1[1]')) await pass(10)
+      expect(stored()['1.1']).toBeUndefined()
+      const kept = JSON.parse(sessionStorage.getItem(`${LEFT_ANSWERS_STORAGE_PREFIX}undefined`)!)
+      expect(kept.map(({ mine }: { mine: string }) => mine)).toEqual(['Een partij', 'Een risico'])
+      noor.close()
+      const next = await openTab(DPIA, NOOR)
+      await pass(30_000)
+      expect(stored()['1.1'].value).toBe('Van Noor')
+      expect(lines(next)).toEqual(both)
+      expect(server.refusals.filter((refusal) => !refusal.startsWith('lineage'))).toEqual([])
+    })
   })
 })
 
@@ -486,13 +649,13 @@ describe('the version of an export', () => {
     const found = search(tab)
     await pass(1_000)
     expect(await found).toEqual({ reason: 'unsaved' })
+    expect(closeVersion).not.toHaveBeenCalled()
 
     server.tab(MINE).isOnline = true
     server.problem = { status: 'refused', problem: 'forbidden' }
     const refused = search(tab)
     await pass(1_000)
     expect(await refused).toEqual({ reason: 'unsaved' })
-    expect(closeVersion).not.toHaveBeenCalled()
   })
 
   it('takes over what a colleague saved, and looks again', async () => {

@@ -20,12 +20,14 @@ import {
   type Json,
   type ShowChanges,
   type TextBinding,
+  type Unplaced,
 } from '@overheid-assessment/sync'
 import {
   hasInstanceMapping,
   hasValue,
   migrateOptionValueAnswers,
   parseInstanceId,
+  shouldShowTask,
   taskIsOfTaskType,
   useAnswerStore,
   useTaskDependencies,
@@ -37,6 +39,7 @@ import {
 import type { useEditorStores } from '../editorStores'
 import { createRowReader, groupAround, groupFollowed, type MissingRow } from './formRows'
 import { storableValue, withoutUnstorableCharacters } from './storableText'
+import { createTypedText, type OwnText } from './typedText'
 
 export interface FormSyncOptions {
   client: DocumentClient
@@ -123,6 +126,14 @@ export function createFormSync({ client, stores, isOver, onMissingRows, onUnfit,
    * these are all that may go.
    */
   let leftovers: string[] = []
+
+  const typedText = createTypedText(client)
+  /** The open text that somebody typed in last. */
+  let lastTyped: string | undefined
+  /** All that was typed in the text that is on its way to the list of the client. */
+  let whole: { address: string } & OwnText | null = null
+  /** What stood in the texts that went to that list and can come back, by the id they have there. */
+  const hiddenTexts = new Map<number, { address: string; all: string }>()
 
   let isUnfit = false
   let isFollowing = false
@@ -329,6 +340,39 @@ export function createFormSync({ client, stores, isOver, onMissingRows, onUnfit,
     noteLeftovers()
   }
 
+  /**
+   * Takes the rows out that this page put back in a document that never had
+   * what they are in or follow. The server would refuse all other work with
+   * them. What somebody filled in there goes on the list.
+   */
+  function dropLooseRows(): void {
+    const { doc } = client
+    const markers = doc.getMap('instances')
+    const ofThisPage = [...markers.keys()].filter((marker) => markers._map.get(marker)!.id.client === doc.clientID)
+    if (ofThisPage.length === 0) return
+    let loose: string[]
+    // Another row can follow the one that goes.
+    do {
+      const { groups, tasks: questions } = readRows(stateFromDoc(doc) as unknown as AssessmentState)
+      loose = ofThisPage.filter((marker) => {
+        const { group, index } = parseInstanceAddress(marker)!
+        const needed = groupFollowed(questions, questions[group]) ?? groupAround(questions, questions[group])
+        return markers.has(marker) && needed !== undefined && !groups.get(needed.id)!.has(instanceAddress(needed.id, index))
+      })
+      loose.forEach(dropRow)
+    } while (loose.length > 0)
+    if (isActive()) follow(showRows)
+  }
+
+  function dropRow(marker: string): void {
+    const { doc } = client
+    const inRow = [...doc.getMap('answers').keys()].filter((address) => markerOf(address) === marker)
+    const held = inRow.map((address) => ({ address, mine: readAnswer(doc, address)! }))
+    write(() => removeRow(marker))
+    // With nothing in its place it is an answer that somebody took away.
+    for (const { address, mine } of held) client.setAside({ address, reason: 'changed', mine })
+  }
+
   function noteLeftovers(): void {
     leftovers = missingFrom(client.doc.getMap('instances').keys(), shownRows)
   }
@@ -342,6 +386,35 @@ export function createFormSync({ client, stores, isOver, onMissingRows, onUnfit,
         console.error('Failed to follow an answer in the document:', error)
       }
     }
+  }
+
+  /** Somebody else's answer hides this question. What was typed here goes on the list of the client. */
+  function hide(instanceId: string, by?: string): void {
+    const address = addressOf(instanceId)
+    whole = { address, ...typedText.take(address) }
+    // What was put back is of whoever typed it. The client does not know it from the rest.
+    if (typedText.hasPutBack(address)) write(() => typedText.remove(address))
+    else client.setAside({ address, reason: 'hidden', by }, FORM)
+    // Nothing of it was left in the document.
+    if (whole !== null) client.setAside({ address, reason: 'hidden', by, mine: { kind: 'text', value: whole.own } }, FORM)
+    whole = null
+    planCheck()
+  }
+
+  /** The text can go in the same change that hides its question, and then the form sees no answer that is hidden. */
+  function lookForHidden(): void {
+    const key = lastTyped && editFieldKey(lastTyped)
+    if (key && typedText.wasTaken(lastTyped!) && isActive() && key in taskStore.taskInstances[form]
+      && !shouldShowTask(parseInstanceId(key).taskId, key, taskStore, answerStore, form)) hide(key)
+    typedText.goOn()
+  }
+
+  function followTyped(answers: Iterable<string>, isOfOther: boolean): void {
+    forEachAnswer(answers, (address) => {
+      const task = tasks()[parseInstanceId(editFieldKey(address)).taskId]
+      if (task && taskIsOfTaskType(task, 'open_text')) typedText.follow(address, isOfOther)
+    })
+    if (isOfOther) void nextTick(lookForHidden)
   }
 
   /** For `changed` of the client. */
@@ -359,6 +432,7 @@ export function createFormSync({ client, stores, isOver, onMissingRows, onUnfit,
     // An answer can go from one place to another in one change.
     forEachAnswer(answers, place)
     if (!stillFits([...answers].map(editFieldKey))) return
+    followTyped(answers, origin !== FORM && !editors.has(origin))
     follow(() => {
       let hasOtherRows = instances.size > 0
       forEachAnswer(answers, (address) => {
@@ -573,10 +647,14 @@ export function createFormSync({ client, stores, isOver, onMissingRows, onUnfit,
     },
     /** For `replaced` of the client. */
     replaced: () => {
+      // Before the client sends anything.
+      void nextTick(dropLooseRows)
       removedRows.clear()
       if (!isActive()) return
+      typedText.followAll()
       showEverything()
       lateEditors.forEach((catchUp) => catchUp())
+      void nextTick(lookForHidden)
     },
     complete,
 
@@ -638,6 +716,7 @@ export function createFormSync({ client, stores, isOver, onMissingRows, onUnfit,
             onRowGone(instanceId, { kind: 'text', value: storable })
             return
           }
+          if (storable !== binding.text) lastTyped = address
           if (storable !== binding.text) write(() => bringRows(instanceId))
           binding.type(storable, withoutUnstorableCharacters(value.slice(0, caret)).length)
           visible = binding.text
@@ -658,17 +737,34 @@ export function createFormSync({ client, stores, isOver, onMissingRows, onUnfit,
     /** Whether the person is giving an answer in the form at this very moment. */
     isEditing: (): boolean => isEditing,
 
-    /** Give a question an answer from outside its field. */
+    /** Give a question an answer that nobody typed just now. */
     answer: (instanceId: string, value: AnswerValue): void => write(() => {
       bringRows(instanceId)
-      writeAnswer(instanceId, value, true)
+      typedText.notTyped(addressOf(instanceId), () => writeAnswer(instanceId, value, true))
     }),
 
-    /** Somebody else's answer hides this question. What was typed here goes on the list of the client. */
-    hide(instanceId: string, by: string): void {
-      client.setAside({ address: addressOf(instanceId), reason: 'hidden', by }, FORM)
-      planCheck()
+    hide,
+
+    /** An item of the list of the client, with all that was typed in a text that is hidden now. */
+    withWholeText(item: Unplaced): Unplaced {
+      const { entry } = item
+      // When the server refuses the removal of its row the text stays, and then it is not left out.
+      if (item.reason === 'gone' && entry.kind === 'answer' && entry.mine?.kind === 'text') hiddenTexts.set(item.id, { address: entry.address, all: entry.mine.value })
+      if (whole === null || item.reason !== 'hidden' || entry.kind !== 'answer' || entry.address !== whole.address) return item
+      const { address, own, all } = whole
+      whole = null
+      hiddenTexts.set(item.id, { address, all })
+      return own === '' ? item : { ...item, entry: { ...entry, mine: { kind: 'text', value: own } } }
     },
+
+    /** Whether the form shows a text again that went to the list with its question. */
+    isBack(id: number): boolean {
+      const hidden = hiddenTexts.get(id)
+      const value = hidden && answerStore.answers[form][editFieldKey(hidden.address)]?.value
+      return typeof value === 'string' && value.includes(hidden!.all)
+    },
+
+    noteMixed: typedText.noteMixed,
 
     /** Take everything out of the document that somebody can fill in. */
     clear(): void {
