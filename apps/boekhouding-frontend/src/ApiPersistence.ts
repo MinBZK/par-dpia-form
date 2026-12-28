@@ -16,8 +16,12 @@ import {
   parseInstanceId,
   buildInstanceId,
   hasInstanceMapping,
+  getMappedGroupId,
+  rebuildNestedInstances,
+  rowsOfState,
   type FlatTask,
   type GroupedAnswerValue,
+  type RowsByTask,
 } from '@overheid-assessment/core'
 import { assessments, ApiError, SessionExpiredError } from './api'
 import { computeFieldDiff } from './utils/fieldDiff'
@@ -91,18 +95,31 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
   }
 
   // A group whose rows stand on their own. The rows of a mapped group follow
-  // another group, and a nested group comes with its parent row.
+  // another group, and those of a nested group belong to a parent row.
   function isRowGroup(task: FlatTask | undefined): task is FlatTask {
     if (!task?.repeatable || hasInstanceMapping(task)) return false
     return !parentOf(task)?.repeatable
   }
 
-  function rowOfAnswer(fieldId: string): { groupId: string; index: number } | null {
+  function isNestedGroup(task: FlatTask | undefined): task is FlatTask {
+    return !!task?.repeatable && !!parentOf(task)?.repeatable
+  }
+
+  function groupOfAnswer(fieldId: string): { groupId: string; index: number } | null {
     const { taskId, index } = parseInstanceId(fieldId)
     if (index === undefined) return null
     const task = definedTasks()[taskId]
     const group = task?.repeatable ? task : parentOf(task)
-    return isRowGroup(group) ? { groupId: group.id, index } : null
+    return isRowGroup(group) || isNestedGroup(group) ? { groupId: group.id, index } : null
+  }
+
+  function rowOfAnswer(fieldId: string): { groupId: string; index: number } | null {
+    const row = groupOfAnswer(fieldId)
+    return row && isRowGroup(definedTasks()[row.groupId]) ? row : null
+  }
+
+  function isNestedRow(fieldId: string): boolean {
+    return fieldId.startsWith(ROW_PREFIX) && isNestedGroup(definedTasks()[taskIdOfField(fieldId)])
   }
 
   // Rows as fields of the diff, so they merge along with the answers. A load
@@ -118,10 +135,35 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     return markers
   }
 
-  function rowsInStore(ns: FormType) {
-    return Object.values(taskStore.taskInstances[ns])
-      .filter(instance => isRowGroup(definedTasks()[instance.taskId]))
-      .map(instance => ({ groupId: instance.taskId, index: parseInstanceId(instance.id).index! }))
+  // A nested row counts as normal under the parent row with its own index. What
+  // differs from that is marked: a row under another parent (the index of that
+  // parent) and a parent without a row of its own index (false).
+  function nestedRowMarkers(rowsByTask: RowsByTask): Record<string, number | false> {
+    const markers: Record<string, number | false> = {}
+    for (const [groupId, rows] of nestedGroups(rowsByTask)) {
+      for (const [index, parentIndex] of rows) {
+        if (parentIndex !== index) markers[ROW_PREFIX + buildInstanceId(groupId, index)] = parentIndex!
+      }
+      for (const index of rowsByTask.get(parentOf(definedTasks()[groupId])!.id)!.keys()) {
+        if (!rows.has(index)) markers[ROW_PREFIX + buildInstanceId(groupId, index)] = false
+      }
+    }
+    return markers
+  }
+
+  function nestedGroups(rowsByTask: RowsByTask) {
+    return Array.from(rowsByTask).filter(([groupId]) => isNestedGroup(definedTasks()[groupId]))
+  }
+
+  // In the order of the definitions, so a group comes after the one it follows.
+  function rowsInStore(): RowsByTask {
+    const rowsByTask: RowsByTask = new Map(Object.values(definedTasks())
+      .filter(task => task.repeatable).map(task => [task.id, new Map()]))
+    for (const { id, taskId, parentInstanceId } of Object.values(taskStore.taskInstances[pinnedNamespace || taskStore.activeNamespace])) {
+      const { index } = parseInstanceId(id)
+      rowsByTask.get(taskId)?.set(index!, parseInstanceId(parentInstanceId ?? '').index)
+    }
+    return rowsByTask
   }
 
   // Build current state as flat answers and row markers (for internal diff)
@@ -129,13 +171,17 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     const ns = pinnedNamespace || taskStore.activeNamespace
     const completedTasks = Array.from(taskStore.completedRootTaskIds[ns])
       .sort((a, b) => parseInt(a) - parseInt(b))
+    const rowsByTask = rowsInStore()
+    const topLevelRows = Array.from(rowsByTask)
+      .filter(([groupId]) => isRowGroup(definedTasks()[groupId]))
+      .flatMap(([groupId, rows]) => Array.from(rows.keys(), index => ({ groupId, index })))
     return {
       metadata: {
         createdAt: new Date().toISOString(),
         urn: useSchemaStore().getUrn(ns),
         ...(completedTasks.length > 0 && { completedTasks }),
       },
-      answers: { ...answerStore.answers[ns], ...rowMarkers(rowsInStore(ns)) } as AssessmentState['answers'],
+      answers: { ...answerStore.answers[ns], ...rowMarkers(topLevelRows), ...nestedRowMarkers(rowsByTask) } as AssessmentState['answers'],
     }
   }
 
@@ -364,13 +410,14 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
 
     // Normalize server state (keeps grouped format for instance rebuild)
     const serverState = normalizeServerResponse(fresh.state)
+    makeRoomForRowsOf(serverState)
 
     // Flatten for field-level diff comparison (lastSavedState uses flat keys)
     const serverDiff = computeFieldDiff(lastSavedState, flattenForDiff(serverState))
 
     const conflictKeys = new Set<string>()
     for (const key of pendingChanges.keys()) {
-      if (serverDiff.has(key)) {
+      if (serverDiff.has(key) && !isNestedRow(key)) {
         const myVal = pendingChanges.get(key)!.value
         const theirVal = serverDiff.get(key)!.newValue
         if (!valuesEqual(myVal, theirVal)) {
@@ -474,15 +521,145 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
   }
 
   // Rows go last: whether a removed row can go depends on the answers left in it.
-  function applyFieldChanges(changes: FieldChange[]) {
+  function applyFieldChanges(changes: FieldChange[], heldBack: FieldChange[] = []) {
+    const rowsBefore = rowsInStore()
+    const wasDirty = instancesDirty
     const isRow = (change: FieldChange) => change.fieldId.startsWith(ROW_PREFIX)
     for (const change of changes.filter(change => !isRow(change))) applyFieldChange(change.fieldId, change.newValue)
-    const rowChanges = changes.filter(isRow)
+    const rowChanges = changes.filter(change => isRow(change) && !isNestedRow(change.fieldId))
     for (const change of rowChanges) applyFieldChange(change.fieldId, change.newValue)
     // Two people can each remove the other's last row. A load gives row 0 then.
     for (const groupId of new Set(rowChanges.map(change => taskIdOfField(change.fieldId)))) {
       if (taskStore.getInstanceIdsForTask(groupId).length === 0) setRow(groupId, 0, true)
     }
+    applyNestedRows(rowsBefore, changes, heldBack)
+    // The watcher on the rows cannot tell a merged row from one added here, and
+    // a merged row is not this tab's to send.
+    if (!wasDirty) nextTick(() => { instancesDirty = false })
+  }
+
+  function applyNestedRows(rowsBefore: RowsByTask, changes: FieldChange[], heldBack: FieldChange[]) {
+    const heldBackIds = new Set(heldBack.map(change => change.fieldId))
+    // An answer that is about to change on the server says nothing about its row.
+    const answeredRows = Object.keys(answerStore.answers[taskStore.activeNamespace] ?? {})
+      .filter(key => !heldBackIds.has(key)).map(groupOfAnswer)
+
+    const groups = nestedGroups(rowsBefore)
+    if (groups.length === 0) return
+
+    const namedParents = new Map(changes.flatMap(({ fieldId, newValue }) =>
+      fieldId.startsWith(ROW_PREFIX) && typeof newValue === 'number'
+        ? [[fieldId.substring(ROW_PREFIX.length), newValue] as const]
+        : []))
+    const parentOfAnswer = (groupId: string, index: number) =>
+      namedParents.get(buildInstanceId(groupId, index)) ?? rowsBefore.get(groupId)!.get(index) ?? savedParentOf(groupId, index)
+    const answeredIn = new Map(groups.map(([groupId]) =>
+      [groupId, new Set(answeredRows.filter(row => row?.groupId === groupId).map(row => row!.index))]))
+    // An answer keeps the rows it is in, up to the top. Under another parent it
+    // would say something about the wrong one.
+    for (const [groupId] of [...groups].reverse()) {
+      const parent = parentOf(definedTasks()[groupId])!
+      const sourceId = getMappedGroupId(parent, definedTasks()) ?? parent.id
+      for (const index of answeredIn.get(groupId)!) {
+        const parentIndex = parentOfAnswer(groupId, index)
+        if (answeredIn.has(sourceId)) answeredIn.get(sourceId)!.add(parentIndex)
+        else setRow(sourceId, parentIndex, true)
+      }
+    }
+
+    for (const [groupId, before] of groups) {
+      // Its parent rows can follow a group that was rebuilt just now.
+      syncInstances.value()
+      const parentId = parentOf(definedTasks()[groupId])!.id
+      const parentsBefore = rowsBefore.get(parentId)!
+      const parents = new Set(taskStore.getInstanceIdsForTask(parentId).map(id => parseInstanceId(id).index!))
+      const parentOfRow = new Map(before)
+
+      // A new parent row brings a row of its own index, unless a change says otherwise.
+      for (const index of parents) {
+        if (!parentsBefore.has(index) && !parentOfRow.has(index)) parentOfRow.set(index, index)
+      }
+      for (const { fieldId, newValue } of changes) {
+        if (!fieldId.startsWith(ROW_PREFIX)) continue
+        const { taskId, index } = parseInstanceId(fieldId.substring(ROW_PREFIX.length))
+        if (taskId !== groupId) continue
+        if (typeof newValue === 'number') parentOfRow.set(index!, newValue)
+        else if (newValue === null && parents.has(index!)) parentOfRow.set(index!, index)
+        else parentOfRow.delete(index!)
+      }
+
+      const answered = answeredIn.get(groupId)!
+      for (const index of answered) {
+        if (!parentOfRow.has(index)) parentOfRow.set(index, parentOfAnswer(groupId, index))
+      }
+
+      rebuildNestedInstances(groupId, parentId, new Map(Array.from(parentOfRow, ([index, parentIndex]) =>
+        [index, { parentIndex, isFilled: answered.has(index) }])), taskStore)
+    }
+    syncInstances.value()
+  }
+
+  // Without a marker, a row is under the parent row of its own index.
+  function savedParentOf(groupId: string, index: number): number {
+    const marker: unknown = lastSavedState?.answers[ROW_PREFIX + buildInstanceId(groupId, index)]
+    return typeof marker === 'number' ? marker : index
+  }
+
+  // Was this row added in this tab since the last save?
+  function isUnsavedRow(groupId: string, index: number): boolean {
+    const group = definedTasks()[groupId]
+    const mappedGroupId = getMappedGroupId(group, definedTasks())
+    if (mappedGroupId) return isUnsavedRow(mappedGroupId, index)
+    const marker = pendingChanges.get(ROW_PREFIX + buildInstanceId(groupId, index))?.value
+    if (marker === true || typeof marker === 'number') return true
+    return isNestedGroup(group) && rowsInStore().get(groupId)!.get(index) === index
+      && isUnsavedRow(group.parentId!, index)
+  }
+
+  // Two people can add a row with the same index under different parent rows. The
+  // one added here moves to a free index, or the two would become one row.
+  function makeRoomForRowsOf(serverState: AssessmentState) {
+    for (const [groupId, theirs] of nestedGroups(rowsOnServer(serverState))) {
+      const mine = rowsInStore().get(groupId)!
+      const clashes = Array.from(mine).filter(([index, parentIndex]) =>
+        theirs.has(index) && theirs.get(index) !== parentIndex)
+      if (clashes.length === 0) continue
+
+      updatePendingChanges()
+      let free = Math.max(...mine.keys(), ...theirs.keys()) + 1
+      for (const [index] of clashes) {
+        if (isUnsavedRow(groupId, index)) renumberRow(groupId, index, free++)
+      }
+      updatePendingChanges()
+    }
+  }
+
+  function renumberRow(groupId: string, from: number, to: number) {
+    const tasks = definedTasks()
+    const rowsByTask = rowsInStore()
+    const answers = answerStore.answers[taskStore.activeNamespace]
+    for (const key of Object.keys(answers)) {
+      const row = groupOfAnswer(key)
+      if (row?.groupId !== groupId || row.index !== from) continue
+      answers[buildInstanceId(parseInstanceId(key).taskId, to)] = answers[key]
+      delete answers[key]
+    }
+
+    const rows = rowsByTask.get(groupId)!
+    rows.set(to, rows.get(from))
+    rows.delete(from)
+    // The rows that follow this one take its new index, and keep what is in them.
+    const followers = Object.values(tasks).filter(task => getMappedGroupId(task, tasks) === groupId)
+    for (const [nestedId, nestedRows] of nestedGroups(rowsByTask)) {
+      if (!followers.some(task => task.id === tasks[nestedId].parentId)) continue
+      for (const [index, parentIndex] of nestedRows) if (parentIndex === from) nestedRows.set(index, to)
+    }
+
+    for (const [nestedId, nestedRows] of nestedGroups(rowsByTask)) {
+      rebuildNestedInstances(nestedId, tasks[nestedId].parentId!, new Map(Array.from(nestedRows, ([index, parentIndex]) =>
+        [index, { parentIndex, isFilled: true }])), taskStore)
+    }
+    syncInstances.value()
   }
 
   function applyRowChanges(diff: Map<string, { newValue: unknown }>) {
@@ -495,16 +672,12 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     const instanceId = buildInstanceId(groupId, index)
     if (present === !!taskStore.taskInstances[ns][instanceId]) return
 
-    const wasDirty = instancesDirty
     if (present) {
       taskStore.addRepeatableTaskInstance(groupId, parentOf(definedTasks()[groupId])?.id, index)
     } else {
       taskStore.removeRepeatableTaskInstance(instanceId)
     }
     syncInstances.value()
-    // The watcher on the rows cannot tell a merged row from one added here, and
-    // a merged row is not this tab's to send.
-    if (!wasDirty) nextTick(() => { instancesDirty = false })
   }
 
   function applyFieldChange(key: string, value: unknown) {
@@ -584,13 +757,20 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     }
   }
 
+  function flattenAnswers(answers: AssessmentState['answers']): Record<string, any> {
+    return Object.values(answers).some(v => Array.isArray(v))
+      ? flattenGroupedAnswers(answers as Record<string, GroupedAnswerValue>)
+      : answers
+  }
+
+  function rowsOnServer(state: AssessmentState): RowsByTask {
+    return rowsOfState(definedTasks(), flattenAnswers(state.answers), state.answers as Record<string, GroupedAnswerValue>)
+  }
+
   /** Flatten grouped answers to flat instance-keyed format, with row markers, for field-level diffing. */
   function flattenForDiff(state: AssessmentState): AssessmentState {
     const answers = state.answers
-    const hasGrouped = Object.values(answers).some(v => Array.isArray(v))
-    const flat = hasGrouped
-      ? flattenGroupedAnswers(answers as Record<string, GroupedAnswerValue>)
-      : answers
+    const flat = flattenAnswers(answers)
 
     const tasks = definedTasks()
     const listed = Object.entries(answers).flatMap(([groupId, elements]) =>
@@ -605,7 +785,14 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
       const isField = tasks[row.groupId].childrenIds.length === 0
       return isField && !Array.isArray(answers[row.groupId]) ? [row, { ...row, index: 0 }] : [row]
     })
-    return { ...state, answers: { ...flat, ...rowMarkers([...listed, ...answered]) } as AssessmentState['answers'] }
+    return {
+      ...state,
+      answers: {
+        ...flat,
+        ...rowMarkers([...listed, ...answered]),
+        ...nestedRowMarkers(rowsOnServer(state)),
+      } as AssessmentState['answers'],
+    }
   }
 
   function valuesEqual(a: unknown, b: unknown): boolean {
@@ -742,6 +929,7 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     if (disposed || !fresh.state) return { backgroundMerged: 0, activeSectionChanges: [], backgroundSectionLabels: [], activeSectionFieldLabels: [], changeId: deferredChangeId }
 
     const serverState = normalizeServerResponse(fresh.state)
+    makeRoomForRowsOf(serverState)
     const serverDiff = computeFieldDiff(lastSavedState, flattenForDiff(serverState))
 
     if (serverDiff.size === 0) {
@@ -759,7 +947,7 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
 
     const rowKeyOf = (fieldId: string) => {
       if (fieldId.startsWith(ROW_PREFIX)) return fieldId
-      const row = rowOfAnswer(fieldId)
+      const row = groupOfAnswer(fieldId)
       return row && ROW_PREFIX + buildInstanceId(row.groupId, row.index)
     }
     const rowsWithAnswerChanges = new Set(Array.from(serverDiff.keys())
@@ -768,7 +956,8 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     // a row added here take the same index, and the two would become one.
     const isInNewRow = (fieldId: string) => {
       const rowKey = rowKeyOf(fieldId)
-      return !!rowKey && serverDiff.get(rowKey)?.newValue === true
+      const marker = rowKey && serverDiff.get(rowKey)?.newValue
+      return !!rowKey && (marker === true || typeof marker === 'number')
         && !taskStore.getInstanceById(rowKey.substring(ROW_PREFIX.length))
     }
 
@@ -788,7 +977,7 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     const backgroundSectionLabels = Array.from(backgroundSectionIds).map(getSectionLabel)
 
     const backgroundChanges = backgroundFields.map(([fieldId, change]) => ({ fieldId, newValue: change.newValue }))
-    applyFieldChanges(backgroundChanges)
+    applyFieldChanges(backgroundChanges, activeSectionFields)
 
     // Sync version tracking even when changes are deferred — prevents re-triggering on the next poll.
     knownVersion.value = fresh.currentVersion
@@ -841,7 +1030,7 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     // A conflict is a field that both the user and the colleague changed to different values.
     const conflictKeys = new Set<string>()
     for (const deferred of deferredChanges) {
-      if (pendingChanges.has(deferred.fieldId)) {
+      if (pendingChanges.has(deferred.fieldId) && !isNestedRow(deferred.fieldId)) {
         const myVal = pendingChanges.get(deferred.fieldId)!.value
         if (!valuesEqual(myVal, deferred.newValue)) {
           conflictKeys.add(deferred.fieldId)

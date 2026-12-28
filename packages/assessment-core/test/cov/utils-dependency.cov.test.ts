@@ -4,6 +4,7 @@ import { useTaskStore } from '../../src/stores/tasks'
 import { useAnswerStore } from '../../src/stores/answers'
 import {
   normalizeValue,
+  getMappedGroupId,
   hasInstanceMapping,
   shouldShowTask,
 } from '../../src/utils/dependency'
@@ -32,6 +33,27 @@ describe('normalizeValue', () => {
 
   it('returns the original string when no special value matches', () => {
     expect(normalizeValue('hello')).toBe('hello')
+  })
+})
+
+describe('getMappedGroupId', () => {
+  const task = (id: string, extra: Partial<FlatTask> = {}): FlatTask =>
+    ({ id, task: id, type: ['text'], parentId: null, childrenIds: [], ...extra })
+  const follower = (sourceId: string) =>
+    task('6.1', { dependencies: [{ type: 'instance_mapping', action: 'show', source: { id: sourceId } }] })
+  const tasks = {
+    '3.1': task('3.1', { repeatable: true }),
+    '3.1.1': task('3.1.1', { parentId: '3.1' }),
+  }
+
+  it('is the source itself when that repeats, and else the group it is in', () => {
+    expect(getMappedGroupId(follower('3.1'), tasks)).toBe('3.1')
+    expect(getMappedGroupId(follower('3.1.1'), tasks)).toBe('3.1')
+  })
+
+  it('is empty for a task that follows nothing, or a source that is gone', () => {
+    expect(getMappedGroupId(task('6.1'), tasks)).toBeUndefined()
+    expect(getMappedGroupId(follower('9.9'), tasks)).toBeUndefined()
   })
 })
 
