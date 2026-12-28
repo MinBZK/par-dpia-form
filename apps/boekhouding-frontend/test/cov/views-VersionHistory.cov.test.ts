@@ -1486,7 +1486,7 @@ describe('VersionHistory — field-level restore', () => {
       { id: 'v2', version: 2, createdByName: 'A', updatedAt: '2026-01-02T10:00:00Z', changeDescription: null },
     ])
     if (tasks) setTasks(tasks)
-    apiVersionEdits.mockResolvedValue([edit])
+    apiVersionEdits.mockResolvedValue([edit].flat())
     const wrapper = mountView()
     await flushPromises()
     await wrapper.find(DIFF_TOGGLE).trigger('click')
@@ -1683,6 +1683,123 @@ describe('VersionHistory — field-level restore', () => {
     expect(apiUpdate).toHaveBeenCalled()
   })
 
+  // The row of an action point and its answer share one field id. The edits of
+  // one save come back in any order.
+  describe('a question that is a row by itself', () => {
+    const FIELD = 'urn:nl:iama:1.0?=task_id=1.a&task_index=1'
+    const PLAN = { value: 'Plan een gesprek', lastEditedAt: '2026-12-28T20:00:00Z' }
+    const tasks = {
+      [FormType.IAMA]: {
+        '1': { id: '1', task: 'Actiepunten' },
+        '1.a': { id: '1.a', task: 'Actiepunt', repeatable: true, parentId: '1' },
+      },
+    }
+    const edit = (editType: string, oldValue: unknown, newValue: unknown, fieldId = FIELD) =>
+      ({ id: 'e', fieldId, editType, oldValue, newValue, editedBy: 'sam@example.com', editedAt: 't', version: 2 })
+    const added = edit('instance_added', null, null)
+    const removed = edit('instance_removed', null, null)
+
+    // As DPIA 5.1.1: the row lies in a group that has rows of its own.
+    const nested = { [FormType.IAMA]: { ...tasks[FormType.IAMA], '1': { id: '1', task: 'Doelen', repeatable: true } } }
+
+    async function show(edits: unknown[], answers: Record<string, unknown> = {}, of = tasks) {
+      return setupFieldDiff(edits, of, { answers, metadata: {} })
+    }
+    async function restoredAnswers(wrapper: Awaited<ReturnType<typeof show>>) {
+      await openFieldRestore(wrapper)
+      await confirmFieldRestore(wrapper)
+      return (apiUpdate.mock.calls[0][1] as any).answers
+    }
+
+    it.each([['row first', false], ['answer first', true]])('shows the text of an added row by its question (%s)', async (_, turned) => {
+      const edits = [added, edit('answer_change', null, { value: 'Plan' }), edit('answer_change', { value: 'Plan' }, PLAN)]
+      const wrapper = await show(turned ? [edits[1], edits[0], edits[2]] : edits)
+      expect(wrapper.findAll('.diff-row').length).toBe(1)
+      expect(wrapper.find('.diff-new').html()).toContain('<strong>Actiepunt</strong>: Plan een gesprek')
+      expect(wrapper.text()).not.toContain('lastEditedAt')
+    })
+
+    it.each([['row first', false], ['answer first', true]])('shows a removed row with its text and restores both (%s)', async (_, turned) => {
+      const edits = [removed, edit('answer_change', PLAN, null)]
+      const wrapper = await show(turned ? edits.reverse() : edits, { '1.a': [{ _index: 0 }], '1.a[0]': { value: 'Blijft' } })
+      expect(wrapper.findAll('.diff-row').length).toBe(1)
+      expect(wrapper.find('.diff-old').html()).toContain('<strong>Actiepunt</strong>: Plan een gesprek')
+      expect(wrapper.find('.diff-new').text()).toContain('Verwijderd')
+      expect(await restoredAnswers(wrapper)).toEqual({
+        '1.a': [{ _index: 0 }, { _index: 1 }],
+        '1.a[0]': { value: 'Blijft' },
+        '1.a[1]': PLAN,
+      })
+    })
+
+    it('restoring the only other row keeps the first one', async () => {
+      const wrapper = await show([removed, edit('answer_change', PLAN, null)], { '1.a[0]': { value: 'Blijft' } })
+      expect(await restoredAnswers(wrapper)).toEqual({
+        '1.a': [{ _index: 0 }, { _index: 1 }],
+        '1.a[0]': { value: 'Blijft' },
+        '1.a[1]': PLAN,
+      })
+    })
+
+    it('shows nothing for a row that came and went within the version', async () => {
+      const wrapper = await show([added, edit('answer_change', null, PLAN), edit('answer_change', PLAN, null), removed])
+      expect(wrapper.text()).toContain('Geen inhoudelijke wijzigingen gevonden.')
+    })
+
+    it('shows nothing for an empty row that came and went within the version', async () => {
+      const wrapper = await show([added, removed])
+      expect(wrapper.text()).toContain('Geen inhoudelijke wijzigingen gevonden.')
+    })
+
+    it('shows a row that made way for another under its number as a changed text', async () => {
+      const wrapper = await show(
+        [edit('answer_change', PLAN, null), removed, added, edit('answer_change', null, { value: 'Nieuw' })],
+        { '1.a': [{ _index: 0 }, { _index: 1 }], '1.a[1]': { value: 'Nieuw' } },
+      )
+      expect(wrapper.findAll('.diff-row').length).toBe(1)
+      expect(wrapper.find('.diff-old').text()).toContain('Plan een gesprek')
+      expect(wrapper.find('.diff-new').text()).toContain('Nieuw')
+      expect((await restoredAnswers(wrapper))['1.a[1]'].value).toBe('Plan een gesprek')
+    })
+
+    it('shows an empty row that made way for another empty one as removed', async () => {
+      const wrapper = await show([removed, added])
+      expect(wrapper.find('.diff-new').text()).toContain('Verwijderd')
+    })
+
+    it('restores a row in a group with rows of its own', async () => {
+      const wrapper = await show([removed, edit('answer_change', PLAN, null)], { '1': [{ _index: 2 }], '1.a': [{ _index: 0 }] }, nested)
+      expect(await restoredAnswers(wrapper)).toEqual({
+        '1': [{ _index: 1, '1.a': PLAN }, { _index: 2 }],
+        '1.a': [{ _index: 0 }, { _index: 1 }],
+      })
+    })
+
+    it('undoing an added row takes its answer along', async () => {
+      const wrapper = await show([added, edit('answer_change', null, PLAN)], { '1.a': [{ _index: 0 }, { _index: 1 }], '1.a[1]': PLAN })
+      expect(await restoredAnswers(wrapper)).toEqual({ '1.a': [{ _index: 0 }] })
+    })
+
+    it('undoing an added row takes its answer out of the row above', async () => {
+      const wrapper = await show([added, edit('answer_change', null, PLAN)], {
+        '1': [{ _index: 1, '1.a': PLAN, '1.b': { value: 'Blijft' } }],
+        '1.a': [{ _index: 1 }],
+      }, nested)
+      expect(await restoredAnswers(wrapper)).toEqual({ '1': [{ _index: 1, '1.b': { value: 'Blijft' } }] })
+    })
+
+    it('undoing an added row leaves other rows above alone', async () => {
+      const above = [{ _index: 0, '1.a': { value: 'Blijft' } }]
+      const wrapper = await show([added, edit('answer_change', null, PLAN)], { '1': above, '1.a': [{ _index: 1 }] }, nested)
+      expect(await restoredAnswers(wrapper)).toEqual({ '1': above })
+    })
+
+    it('shows the text under a field id that names no question', async () => {
+      const wrapper = await show([edit('instance_added', null, null, 'urn:nl:iama:1.0'), edit('answer_change', null, PLAN, 'urn:nl:iama:1.0')])
+      expect(wrapper.find('.diff-new').text()).toContain('urn:nl:iama:1.0: Plan een gesprek')
+    })
+  })
+
   it('restores instance_removed by adding the instance back with old values, sorted', async () => {
     const wrapper = await setupFieldDiff({
       id: 'e1',
@@ -1799,7 +1916,7 @@ describe('VersionHistory — field-level restore', () => {
     expect((state as any).answers['2.1'][0]['2.1.1'].value).toBe('oud')
   })
 
-  it('restores a repeatable answer_change creating array + element when missing, deleting when no value', async () => {
+  it('restoring an empty answer of a row that is gone adds no empty row', async () => {
     const wrapper = await setupFieldDiff({
       id: 'e1',
       fieldId: 'urn:nl:dpia:3.0?=task_id=2.1.1&task_index=2',
@@ -1819,9 +1936,7 @@ describe('VersionHistory — field-level restore', () => {
     await openFieldRestore(wrapper)
     await confirmFieldRestore(wrapper)
     const [, state] = apiUpdate.mock.calls[0]
-    const el = (state as any).answers['2.1'].find((e: any) => e._index === 2)
-    expect(el).toBeDefined()
-    expect(el['2.1.1']).toBeUndefined()
+    expect((state as any).answers).toEqual({})
   })
 
   it('restores an indexed field with no repeatable parent → writes as flat key', async () => {

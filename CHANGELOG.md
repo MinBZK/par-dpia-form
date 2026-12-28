@@ -17,6 +17,12 @@ build) staan kort onder "Onder de motorkap".
 
 ### Opgelost
 
+* De versiegeschiedenis laat bij een toegevoegd of verwijderd actiepunt nu de
+  tekst zien, zoals "Actiepunt: Plan een gesprek met de FG". Eerder stonden er
+  technische namen als "lastEditedAt", of ontbrak de tekst.
+* Zet je een verwijderd actiepunt terug met "Herstel dit antwoord", dan komt het
+  met zijn tekst terug in de vragenlijst en blijven je andere actiepunten staan.
+  Draai je juist het toevoegen terug, dan gaat ook de tekst weg.
 * Het venster dat om bevestiging vraagt bij het verwijderen van een rij, noemt nu
   de rij zelf, zoals "Actiepunt 2". Eerder stond er de naam van het hele
   onderdeel, zoals "Actiepunten Deel 1". Bij het IAMA staat eronder ook de juiste
