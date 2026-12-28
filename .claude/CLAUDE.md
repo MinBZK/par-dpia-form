@@ -249,7 +249,7 @@ De `?=` is de URN r-component (resolution), niet een typo voor `?`.
 
 ## Markdown in open tekstvelden
 
-Open tekstvelden (`open_text` type) bewaren hun waarde als markdown. Het invoerveld is `nldd-text-editor`: die toont de opmaak terwijl je typt, dus er is geen leesweergave en geen schakelaar. De werkbalk erboven staat in `OpenTextToolbar.vue`.
+Open tekstvelden (`open_text` type) bewaren hun waarde als markdown. Het invoerveld is `nldd-rich-text-editor`: die toont de opmaak terwijl je typt, dus er is geen leesweergave en geen schakelaar. De werkbalk erboven staat in `OpenTextToolbar.vue`.
 
 ### Architectuur
 

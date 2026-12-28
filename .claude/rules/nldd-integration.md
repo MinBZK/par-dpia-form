@@ -23,10 +23,10 @@ import '@nldd/design-system/form-field'
 ```
 
 Eén `import '@nldd/design-system/styles'` per app laadt `global.css` — de
-variant *met* `rijksoverheid-fonts.css`. Er bestaat ook `styles/system-font`
-zonder RijksSans (het font is licentiebeperkt tot Rijksoverheidspublicaties,
-zie `NOTICES.md`); die willen we hier niet, anders valt de huisstijl terug op
-`system-ui`.
+variant *met* RijksSans. Er bestaat ook `styles/open-font` met Inter, voor wie
+RijksSans niet mag gebruiken (het font is licentiebeperkt tot
+Rijksoverheidspublicaties, zie `NOTICES.md`). Die willen we hier niet, want dan
+verdwijnt het lettertype van de huisstijl.
 
 ## Namen en attributen niet raden
 
@@ -76,14 +76,15 @@ De begrippen uit de YAML komen als `span.aiv-definition` binnen via `v-html`
 om naar een `nldd-term` met een gedeelde popover. Nieuwe tekst met begrippen
 hoeft daar niets voor te doen.
 
-Een `nldd-term` kan nog niet in het `label` van `nldd-form-field`,
-`nldd-radio-button-field` of `nldd-checkbox-field` (upstream
-[#549](https://github.com/NederlandseDigitaleDienst/design-system/issues/549)).
+Een `nldd-term` kan niet in het `label` van `nldd-form-field`,
+`nldd-radio-button-field` of `nldd-checkbox-field`, en dat komt er ook niet
+(besluit in [#549](https://github.com/NederlandseDigitaleDienst/design-system/issues/549)).
 Daarom heeft een vraag of antwoord met een begrip een eigen `<label>` met een
 kaal `nldd-radio-button` of `nldd-checkbox` en een platte `accessible-label`
 (`FormField.vue`). Een klik op een begrip in zo'n `<label>` zet anders ook de
-keuze om: `keepTermClickFromLabel` houdt hem tegen. Gaat #549 dicht, dan kan dit
-terug naar de `*-field`-componenten.
+keuze om: `keepTermClickFromLabel` houdt hem tegen. NLDD raadt aan de uitleg in
+de hulptekst van het veld te zetten. Doen we dat, dan kan dit terug naar de
+`*-field`-componenten.
 
 ## Gebruik wat het DS al heeft
 

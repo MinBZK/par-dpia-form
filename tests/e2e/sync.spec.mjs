@@ -9,9 +9,9 @@ import { chromium } from 'playwright'
 
 const FRONTEND_URL = process.env.E2E_FRONTEND_URL || 'https://mybee.snapper-fort.ts.net:8443'
 const POLL_WAIT_MS = 12_000
-// Het eerste open tekstveld van een stap: nldd-text-editor, met een
+// Het eerste open tekstveld van een stap: nldd-rich-text-editor, met een
 // contenteditable in zijn shadow root.
-const OPEN_TEXT = 'nldd-text-editor [contenteditable="true"]'
+const OPEN_TEXT = 'nldd-rich-text-editor [contenteditable="true"]'
 
 async function login(context, email, password) {
   const page = await context.newPage()
