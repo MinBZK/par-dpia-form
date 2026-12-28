@@ -77,7 +77,7 @@ een verlopen of ongeldig token - dan valt het terug op een emmer per IP-adres me
 `RATE_LIMIT_MAX`.
 
 Dat verifiëren gebeurt in de `keyGenerator`, dus op `onRequest`, ruim voordat
-`requireAuth` als `preHandler` draait. Die volgorde is geen detail: een `sub` die
+`requireAuth` als `preParsing` draait. Die volgorde is geen detail: een `sub` die
 ongeverifieerd uit het token wordt gelezen laat een aanvaller willekeurig veel emmers
 claimen, waarmee de bescherming juist verdwijnt. Het geverifieerde resultaat wordt per
 request gecachet, zodat `requireAuth` de handtekening niet nog eens controleert.
