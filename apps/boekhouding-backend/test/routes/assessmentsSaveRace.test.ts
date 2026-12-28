@@ -310,12 +310,12 @@ describe('PUT /assessments/:id — optimistic locking (issue #50)', () => {
     const { assessment } = await seed(user)
     const token = await tokenFor(user)
 
-    // Pre-create the version row the save will try to insert (version 2), so the
-    // new-version INSERT violates unique(assessmentInstanceId, version). That is a
+    // A latest version at the top of the integer range leaves no next number, so
+    // the new-version INSERT fails after the lock UPDATE went through. That is a
     // non-OptimisticLockError that must propagate as 500, not be swallowed as 409.
     await db.insert(assessmentVersions).values({
       assessmentInstanceId: assessment.id,
-      version: 2,
+      version: 2147483647,
       createdBy: user.id,
     })
 

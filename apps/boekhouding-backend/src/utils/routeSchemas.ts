@@ -69,6 +69,8 @@ export function dutchSchemaErrorFormatter(errors: FastifySchemaValidationError[]
     : `Ongeldige ${label}`)
 }
 
+export const VERSION_COUNTERS_DOC = '`currentVersion` is een revisieteller voor optimistic locking, geen versienummer: hij loopt op bij elke opslag die de inhoud wijzigt of een nieuwe versie afdwingt. `latestVersion` is het nummer van de nieuwste versie in de versiegeschiedenis, of null als er nog geen versie is.'
+
 // Only the two routes that carry a full assessment state need room for embedded
 // images. Every other route accepts a few fields capped at 2000 characters, so
 // the server default stays small and these opt in explicitly.

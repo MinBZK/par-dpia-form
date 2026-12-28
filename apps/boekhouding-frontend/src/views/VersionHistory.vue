@@ -199,12 +199,12 @@ async function handleFieldRestore() {
       }
     }
 
-    const originVer = field.originVersion ?? (version! - 1)
+    const origin = field.originVersion === undefined ? '' : ` uit versie ${field.originVersion}`
     const restoreDesc = key.startsWith('completed.')
-      ? `Status uit versie ${originVer} hersteld`
+      ? `Status${origin} hersteld`
       : field.editType === 'instance_added' || field.editType === 'instance_removed'
-      ? `Groep uit versie ${originVer} hersteld`
-      : `Antwoord uit versie ${originVer} hersteld`
+      ? `Groep${origin} hersteld`
+      : `Antwoord${origin} hersteld`
     // Legacy state (saved before $schema was emitted) lacks it; emit a canonical
     // $schema so the strict backend accepts the field restore.
     currentState.$schema = currentState.$schema || OUTPUT_SCHEMA_URL
@@ -639,7 +639,10 @@ async function toggleDiff(version: number) {
   diffLoading.value = true
   try {
     const edits = await assessmentsApi.versionEdits(props.assessmentId, version)
-    diffFields.value = mapEditsToDiffFields(edits, version)
+    // Version numbers can have gaps, so the old values come from the previous
+    // existing version, which the list names. It is not version - 1.
+    const previous = versions.value.find((v) => v.version === version)?.previousVersion
+    diffFields.value = mapEditsToDiffFields(edits, previous ?? undefined)
   } catch {
     diffFields.value = []
   } finally {
@@ -649,7 +652,7 @@ async function toggleDiff(version: number) {
 
 function mapEditsToDiffFields(
   edits: VersionEdit[],
-  version: number,
+  originVersion: number | undefined,
 ): DiffField[] {
   // During consolidation, multiple edits for the same field can exist within one version.
   // Collapse them to show only the net change: first oldValue → last newValue.
@@ -699,7 +702,7 @@ function mapEditsToDiffFields(
         oldValue: added ? '\u00a0' : (formattedFields || '<em>Aanwezig</em>'),
         newValue: added ? (formattedFields || '<em>Toegevoegd</em>') : '<em>Verwijderd</em>',
         rawOldValue: added ? null : edit.oldValue,
-        originVersion: version - 1,
+        originVersion,
         canRestore: true,
       })
       continue
@@ -722,7 +725,7 @@ function mapEditsToDiffFields(
         oldValue: edit.oldValue === true ? 'Voltooid' : 'Niet voltooid',
         newValue: edit.newValue === true ? 'Voltooid' : 'Niet voltooid',
         rawOldValue: edit.oldValue,
-        originVersion: version - 1,
+        originVersion,
         canRestore: true,
       })
       continue
@@ -737,7 +740,7 @@ function mapEditsToDiffFields(
       oldValue: formatValue(edit.oldValue, options),
       newValue: formatValue(edit.newValue, options),
       rawOldValue: edit.oldValue,
-      originVersion: version - 1,
+      originVersion,
       canRestore: true,
     })
   }
@@ -847,7 +850,7 @@ function mapEditsToDiffFields(
                           <span v-html="field.oldValue.replace(/\n/g, '<br>')"></span>
                           <div v-if="field.canRestore" class="diff-old-footer">
                             <em class="diff-timestamp">
-                              <template v-if="field.oldTimestamp">{{ field.oldTimestamp }} · </template>versie {{ field.originVersion ?? (expandedVersion! - 1) }}
+                              <template v-if="field.oldTimestamp">{{ field.oldTimestamp }} · </template><template v-if="field.originVersion !== undefined">versie {{ field.originVersion }}</template>
                             </em>
                             <KebabMenu v-if="canRestore" class="diff-kebab" :label="`Acties voor: ${field.label}`">
                               <nldd-menu-item text="Herstel dit antwoord" @select="openFieldRestoreModal(field)"></nldd-menu-item>
@@ -939,7 +942,7 @@ function mapEditsToDiffFields(
     >
       <p>
         Weet je zeker dat je <strong>"{{ fieldRestoreTarget?.label }}"</strong>
-        wilt herstellen naar de waarde uit versie {{ fieldRestoreTarget?.originVersion ?? (expandedVersion! - 1) }}?
+        wilt herstellen naar de <template v-if="fieldRestoreTarget?.originVersion !== undefined">waarde uit versie {{ fieldRestoreTarget.originVersion }}</template><template v-else>oude waarde</template>?
       </p>
       <nldd-button slot="actions" appearance="primary" text="Herstellen" @click="handleFieldRestore"></nldd-button>
       <nldd-button slot="actions" appearance="secondary" text="Annuleer" @click="fieldRestoreModalOpen = false"></nldd-button>

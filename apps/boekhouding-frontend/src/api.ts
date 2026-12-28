@@ -141,7 +141,11 @@ export interface AssessmentInstance {
   projectId: string
   assessmentType: 'dpia' | 'prescan' | 'iama'
   name: string
+  // Revision counter for optimistic locking: goes back as expectedVersion.
   currentVersion: number
+  // Number of the newest version in the history, null while there is none.
+  // A backend of the previous release leaves it out.
+  latestVersion?: number | null
   createdAt: string
   updatedAt: string
   state?: unknown
@@ -150,6 +154,8 @@ export interface AssessmentInstance {
 export interface AssessmentVersion {
   id: string
   version: number
+  // The version below this one in the history. Only the version list has it.
+  previousVersion?: number | null
   createdBy: string
   createdByName: string
   createdAt: string
@@ -245,7 +251,9 @@ export interface CommentsResponse {
 }
 
 export interface SyncResponse {
+  // The revision counter (currentVersion), not a version number.
   version: number
+  latestVersion?: number | null
   updatedAt: string
   lastModifiedBySelf: boolean
   commentCount: number
