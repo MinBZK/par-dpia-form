@@ -8,6 +8,7 @@ import {
   answerText,
   heldAddresses,
   parseEntry,
+  rawText,
   readAnswer,
   readEntry,
   rootsOf,
@@ -233,5 +234,29 @@ describe('readAnswer', () => {
       expect(() => readAnswer(replica, '0.1')).toThrow(MalformedDocError)
       expect(() => readAnswer(replica, '2.1[0]/2.1.9')).toThrow(MalformedDocError)
     }
+  })
+})
+
+describe('rawText', () => {
+  it('gives the text of an answer, whatever holds it', () => {
+    const doc = new Y.Doc()
+    const { answers } = rootsOf(doc)
+    expect(rawText(doc, '9.1')).toBe('')
+    answerText(doc, '9.1').insert(0, 'a\r\nb')
+    expect(rawText(doc, '9.1')).toBe('a\r\nb')
+    answers.set('0.1', { v: 'kort' })
+    expect(rawText(doc, '0.1')).toBe('kort')
+  })
+
+  it('gives no text for an answer that is something else', () => {
+    const doc = new Y.Doc()
+    const { answers } = rootsOf(doc)
+    answers.set('0.1', { v: ['a', 'b'] })
+    answers.set('2.1[0]/2.1.1', { r: 7 })
+    answers.set('0.2', { x: 'onleesbaar' })
+    expect(rawText(doc, '0.1')).toBe('')
+    expect(rawText(doc, '2.1[0]/2.1.1')).toBe('')
+    expect(rawText(doc, '0.2')).toBe('')
+    expect(() => rawText(doc, 'geen adres')).toThrow(InvalidAddressError)
   })
 })

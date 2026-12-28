@@ -3,16 +3,20 @@ import * as Y from 'yjs'
 import { orphansOf } from '../../src/check.js'
 import { InvalidAddressError, InvalidStateError } from '../../src/errors.js'
 import { answerText, readAnswer, rootsOf } from '../../src/layout.js'
+import { applyStateToDoc, docFromState } from '../../src/translate.js'
 import {
   addInstance,
+  editText,
   putRaw,
   removeAnswer,
   removeInstance,
   setCompleted,
   setText,
   setValue,
+  typeInText,
 } from '../../src/write.js'
 import { reloaded } from '../helpers/replicas.js'
+import { answer, isText, stateOf } from '../helpers/states.js'
 
 const transactions = (doc: Y.Doc): { count: number } => {
   const seen = { count: 0 }
@@ -393,6 +397,69 @@ describe('addInstance and removeInstance', () => {
   })
 })
 
+describe('a row in another row', () => {
+  const LINK = '6.1.1[3]/6.1'
+  const linkOf = (doc: Y.Doc): unknown => readAnswer(reloaded(doc), LINK)
+
+  it('names the number of the row around it, in one go with its marker', () => {
+    const doc = new Y.Doc()
+    const seen = transactions(doc)
+    expect(addInstance(doc, '6.1.1', 3, { group: '6.1', index: 1 })).toBe(true)
+    expect(addInstance(doc, '6.1.1', 3, { group: '6.1', index: 1 })).toBe(false)
+    expect(seen.count).toBe(1)
+    expect(linkOf(doc)).toEqual({ kind: 'raw', raw: 1 })
+  })
+
+  it('goes to another one when it is there already, and stays where it is when none is named', () => {
+    const doc = new Y.Doc()
+    addInstance(doc, '6.1.1', 3, { group: '6.1', index: 1 })
+    expect(addInstance(doc, '6.1.1', 3)).toBe(false)
+    expect(linkOf(doc)).toEqual({ kind: 'raw', raw: 1 })
+    expect(addInstance(doc, '6.1.1', 3, { group: '6.1', index: 0 })).toBe(true)
+    expect(linkOf(doc)).toEqual({ kind: 'raw', raw: 0 })
+  })
+
+  it('names nothing when the two have the same number', () => {
+    const doc = new Y.Doc()
+    addInstance(doc, '6.1.1', 3, { group: '6.1', index: 1 })
+    expect(addInstance(doc, '6.1.1', 3, { group: '6.1', index: 3 })).toBe(true)
+    expect(addInstance(doc, '6.1.1', 3, { group: '6.1', index: 3 })).toBe(false)
+    expect(linkOf(doc)).toBeUndefined()
+    setValue(doc, LINK, 'een antwoord')
+    expect(addInstance(doc, '6.1.1', 3, { group: '6.1', index: 3 })).toBe(false)
+    expect(linkOf(doc)).toEqual({ kind: 'value', value: 'een antwoord' })
+  })
+
+  it('is what a document made of a state with that row holds', () => {
+    const state = stateOf({
+      '6.1': [{ _index: 0 }, { _index: 1 }],
+      '6.1.1': [
+        { _index: 0, '6.1.1.1': answer('a') },
+        { _index: 3, '6.1': 1, '6.1.1.1': answer('b') },
+      ],
+    })
+    const doc = docFromState(stateOf({}), { isText })
+    addInstance(doc, '6.1', 0)
+    addInstance(doc, '6.1', 1)
+    addInstance(doc, '6.1.1', 0, { group: '6.1', index: 0 })
+    addInstance(doc, '6.1.1', 3, { group: '6.1', index: 1 })
+    setValue(doc, '6.1.1[0]/6.1.1.1', 'a')
+    setValue(doc, '6.1.1[3]/6.1.1.1', 'b')
+    expect(applyStateToDoc(doc, state, { isText })).toBe(0)
+  })
+
+  it('is not added when the row around it cannot be there', () => {
+    const doc = new Y.Doc()
+    for (const around of [
+      { group: 'x', index: 0 },
+      { group: '6.1', index: -1 },
+    ]) {
+      expect(() => addInstance(doc, '6.1.1', 3, around)).toThrow(InvalidAddressError)
+    }
+    expect(rootsOf(doc).instances.size).toBe(0)
+  })
+})
+
 describe('setCompleted', () => {
   it('marks a section complete and incomplete', () => {
     const doc = new Y.Doc()
@@ -422,5 +489,78 @@ describe('writers inside a caller transaction', () => {
       setCompleted(doc, '2', true)
     }, 'sam')
     expect(origins).toEqual(['sam'])
+  })
+})
+
+describe('typeInText', () => {
+  it('writes what the editor shows against what is stored now', () => {
+    const doc = new Y.Doc()
+    let shown = ''
+    for (const letter of 'abc') {
+      shown += letter
+      expect(typeInText(doc, '9.1', shown, shown.length)).toBe(true)
+    }
+    expect(readAnswer(doc, '9.1')).toEqual({ kind: 'text', value: 'abc' })
+    expect(typeInText(doc, '9.1', shown, 0)).toBe(false)
+  })
+
+  it('leaves what the editor does not show as it is stored', () => {
+    const doc = new Y.Doc()
+    setText(doc, '9.1', 'een\r\ntwee')
+    typeInText(doc, '9.1', 'een!\ntwee', 4)
+    expect(readAnswer(doc, '9.1')).toEqual({ kind: 'text', value: 'een!\r\ntwee' })
+  })
+})
+
+describe('editText', () => {
+  it('writes by position and leaves the rest of the text as it is', () => {
+    const doc = new Y.Doc()
+    setText(doc, '9.1', 'A B C')
+    expect(
+      editText(doc, '9.1', [
+        { from: 0, to: 1, insert: 'a' },
+        { from: 5, to: 5, insert: '!' },
+      ]),
+    ).toBe(true)
+    expect(readAnswer(reloaded(doc), '9.1')).toEqual({ kind: 'text', value: 'a B C!' })
+    expect(editText(doc, '9.1', [])).toBe(false)
+  })
+
+  it('makes the answer text with its first character, in one update with its row', () => {
+    const doc = new Y.Doc()
+    const seen = transactions(doc)
+    editText(doc, '2.1[0]/2.1.t', [{ from: 0, to: 0, insert: 'E' }])
+    expect(seen.count).toBe(1)
+    expect(rootsOf(doc).answers.get('2.1[0]/2.1.t')).toEqual({ t: 1 })
+    expect(orphansOf(doc)).toEqual([])
+  })
+
+  it('makes an empty value text', () => {
+    const doc = new Y.Doc()
+    setValue(doc, '9.1', null)
+    editText(doc, '9.1', [{ from: 0, to: 0, insert: 'E' }])
+    expect(readAnswer(doc, '9.1')).toEqual({ kind: 'text', value: 'E' })
+  })
+
+  it('overwrites a value with content as a whole', () => {
+    const doc = new Y.Doc()
+    setValue(doc, '9.1', 'kort')
+    editText(doc, '9.1', [{ from: 4, to: 4, insert: 'er' }])
+    expect(readAnswer(doc, '9.1')).toEqual({ kind: 'value', value: 'korter' })
+    editText(doc, '9.1', [{ from: 0, to: 6, insert: '' }])
+    expect(readAnswer(doc, '9.1')).toEqual({ kind: 'text', value: '' })
+    setValue(doc, '1.3', ['a'])
+    editText(doc, '1.3', [{ from: 0, to: 0, insert: 'b' }])
+    expect(readAnswer(doc, '1.3')).toEqual({ kind: 'value', value: 'b' })
+  })
+
+  it('writes half a surrogate pair as every replica will read it', () => {
+    const doc = new Y.Doc()
+    editText(doc, '9.1', [{ from: 0, to: 0, insert: 'a\uD83D' }])
+    expect(answerText(doc, '9.1').toString()).toBe('a\uFFFD')
+  })
+
+  it('refuses an address outside the grammar', () => {
+    expect(() => editText(new Y.Doc(), 'geen adres', [])).toThrow(InvalidAddressError)
   })
 })

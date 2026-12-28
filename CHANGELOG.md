@@ -353,6 +353,12 @@ build) staan kort onder "Onder de motorkap".
 * Voor tegelijk typen heeft het formulier aansluitpunten gekregen. Een app kan
   daarmee tekst, vooringevulde antwoorden, nieuwe rijen en verborgen antwoorden
   zelf bijhouden. Nog geen app doet dat, dus er verandert niets.
+* `packages/assessment-sync` kan nu bijhouden wat iemand in een open tekstveld
+  typt, ook als een collega tegelijk in hetzelfde veld typt. De formulieren
+  gebruiken dit nog niet.
+* `packages/assessment-sync` kan nu ook het werk in een tabblad met de server
+  uitwisselen, per verzoek of over een open verbinding, en bewaren wat nog niet
+  is opgeslagen. Ook dit gebruiken de formulieren nog niet.
 
 ## [2026.12.18]
 

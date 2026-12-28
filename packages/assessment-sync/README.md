@@ -24,16 +24,25 @@ Wel:
 - een nieuwe state over een bestaand document leggen met zo min mogelijk
   schrijfacties (`applyStateToDoc`), voor een REST-write of een herstelde
   versie terwijl anderen verbonden zijn
-- losse velden schrijven (`setValue`, `setText`, `removeAnswer`,
-  `addInstance`, `removeInstance`, `setCompleted`)
+- losse velden schrijven (`setValue`, `setText`, `removeAnswer`, `addInstance`,
+  `removeInstance`, `setCompleted`)
+- een invoerveld en een tekst gelijk houden terwijl anderen erin typen
+  (`typeInText`, `changesForEditor`), zie
+  [Wat iemand in het invoerveld typt](#wat-iemand-in-het-invoerveld-typt)
+- de replica in een tabblad bijhouden en met de server uitwisselen
+  (`DocumentClient`), zie
+  [De uitwisseling met de server](#de-uitwisseling-met-de-server)
 - zeggen welke adressen een transactie raakte (`changesOf`)
 - zeggen of een document zich aan de indeling houdt (`checkDoc`) en welke
   antwoorden zonder rij zijn achtergebleven (`orphansOf`)
 
 Niet:
 
-- geen netwerk, geen opslag, geen autorisatie en geen aanwezigheid (wie kijkt
-  waar)
+- geen `fetch`, geen `sessionStorage` en geen klok. `DocumentClient` krijgt ze
+  van wie hem gebruikt
+- geen autorisatie en geen aanwezigheid (wie kijkt waar)
+- geen teksten voor de gebruiker. De client zegt wat er is gebeurd, de host
+  bepaalt wat iemand ziet
 - geen schema-validatie van waarden. Dat blijft bij de backend
   (`validateState`)
 - geen vraagdefinities. Of een antwoord open tekst is, zegt de aanroeper met
@@ -228,6 +237,18 @@ Wat daaruit volgt:
   Hetzelfde adres is een los antwoord in een state die uit de edits is
   herbouwd, en een marker zou van zijn sleutel een groep maken.
 
+### Een rij in een andere rij
+
+Een groep kan in een andere groep staan, zoals `6.1.1` in `6.1` van de DPIA.
+`addInstance(doc, groep, index, { group, index })` zet de marker, en in de rij
+het nummer van de rij waar ze in staat: `{ "r": 0 }` op `6.1.1[4]/6.1` voor rij 4
+van `6.1.1` in rij 0 van `6.1`. Zo staat het ook in de JSON-state. Hebben de twee
+hetzelfde nummer, dan staat er niets, want dat betekent hetzelfde.
+
+Bestaat de rij al, dan verhuist ze naar de rij die genoemd is. Wordt er geen
+genoemd, dan blijft ze staan waar ze staat. Het pakket kent de vragenlijst niet:
+welke groep om een andere heen staat, zegt de aanroeper.
+
 ## Tekst of waarde
 
 De aanroeper zegt met `isText(taakId)` of een antwoord open tekst is. De
@@ -260,13 +281,110 @@ Drie dingen om te weten:
   terug wat het nog niet liet zien (S14 hieronder). Zie
   [Wat de koppeling met het formulier moet regelen](#wat-de-koppeling-met-het-formulier-moet-regelen).
 - **Eén vervangen stuk.** Een wijziging op drie plekken tegelijk vervangt alles
-  tussen de eerste en de laatste plek (S10). Dat is een grens van `diffText`,
-  niet van de indeling: een fijner verschil in het werk aan het invoerveld
-  haalt haar weg.
+  tussen de eerste en de laatste plek (S10). Voor een invoerveld is er een
+  fijner verschil, zie hieronder.
 - **Surrogaatparen blijven heel, emoji niet altijd.** Geen wijziging begint of
   eindigt midden in een surrogaatpaar. Een emoji uit meerdere codepunten (een
   gezin, een huidskleur) kan wel in tweeën gaan, en twee mensen die er
   tegelijk aan zitten kunnen er dus een ander teken van maken.
+
+### Wat iemand in het invoerveld typt
+
+Een invoerveld meldt na een toetsaanslag de hele tekst. Een `setText` daarmee
+draait terug wat een collega intussen schreef. Daarom gaat een bewerking per
+positie:
+
+```ts
+let raw = rawText(doc, adres)                              // wat er is opgeslagen
+veld.value = viewOf(raw)                                   // wat het veld toont
+
+// iemand typte: de waarde en de cursor van het veld
+doc.transact(() => typeInText(doc, adres, waarde, veld.getSelection().end), veld)
+
+// de tekst veranderde, door een collega of door dit veld zelf
+answerText(doc, adres).observe((event, transaction) => {
+  const nu = rawText(doc, adres)
+  if (transaction.origin !== veld) veld.applyChanges(changesForEditor(raw, nu, event.delta))
+  raw = nu
+})
+```
+
+`typeInText` vergelijkt met wat er op dat moment in het document staat, dus er
+is geen oude tekst om te bewaren. De cursor is het einde van de selectie, ook
+als er iets geselecteerd staat.
+
+Een antwoord dat als waarde is bewaard, geeft geen event van een `Y.Text`. Wie
+alleen naar `answerText` luistert, mist daar elke wijziging. Kijk dan met
+`changesOf` of het adres is geraakt en geef `changesForEditor` een lege delta
+(`[]`): het vergelijkt dan zelf.
+
+**Het veld toont een weergave van de tekst.** `nldd-text-editor` maakt van
+`\r\n` en `\r` een `\n` en haalt U+2060 weg. De opgeslagen tekst houdt wat ze
+had, want een antwoord openen mag niets schrijven. `viewOf` geeft de weergave.
+Typen verandert alleen wat er getypt is. Er is één uitzondering. Komt een
+nieuwe `\n` direct achter een losse `\r` te staan, dan zouden die twee samen
+één regeleinde worden. De tekst wordt dan opgeslagen zoals het veld haar toont.
+
+Een halve emoji kan een veld wel tonen, maar het document niet bewaren: die
+wordt een vervangteken. Wijkt `viewOf(rawText(doc, adres))` na het schrijven af
+van de waarde van het veld, geef het veld dan het verschil terug
+(`changesForEditor(waarde, rawText(doc, adres), [])`).
+
+**Wat er als wijziging telt.** Van een hele tekst is niet altijd te zien wat
+iemand erin deed. Dit zijn de regels:
+
+- Eén stuk erbij of eraf bij de cursor is precies dat. Tussen gelijke tekens
+  (lege regels, "aa") zegt de cursor waar het was. Met `setText` komt wat een
+  collega ertussen typt soms aan de verkeerde kant terecht (S19).
+- Al het andere gaat per woord. Cijfers en leestekens tellen los. Een nieuw
+  woord dat letters deelt met het oude, is een nieuw woord. Het blijft dus heel
+  als een collega het oude weghaalt (S23).
+- Blijft er tussen twee wijzigingen een stukje staan dat niet langer is dan die
+  wijzigingen zelf, dan hoort het erbij. "Nee, dat is niet nodig" over "Ja, want
+  de wet eist het" is één wijziging, ook al staan er in allebei een komma en
+  spaties.
+- Een nieuw punt in een genummerde lijst verandert de nummers en laat de punten
+  staan (S18, S21, S22), ook met lege regels ertussen. Tekens om regels of
+  woorden heen (een lijst maken, vet) laten staan wat ertussen staat (S10).
+
+Waar het mis kan gaan:
+
+- **Dezelfde woorden in de oude en de nieuwe tekst.** Plakt iemand "De termijn is
+  vijf jaar." over "De grondslag is een wet.", dan telt "De" als blijven staan.
+  Haalt een collega tegelijk de oude zin weg, dan gaat dat woord mee. Hetzelfde
+  geldt voor de punt achter een zin, en voor een stuk midden in de zin dat langer
+  is dan de wijziging ernaast. Over "Wij bewaren gegevens niet langer dan nodig."
+  komt "Het team bewaart dossiers niet langer dan vijf jaar." Haalt een collega de
+  oude zin weg, dan staat er "Het team bewaart dossiers vijf jaar".
+- **Een woord dat het oude bevat, of begint en eindigt als het oude.** "burgers"
+  plakken over "burger" is niet te onderscheiden van een "s" typen, en "heeft"
+  over "het" niet van "ef" typen in "het".
+- **Hetzelfde punt meermaals in een lijst.** Dan is niet te zien welk punt nieuw
+  is, en kan het typwerk van een collega bij het buurpunt terechtkomen.
+- **Een zeer grote wijziging.** Het vergelijken heeft een grens van drie miljoen
+  stappen voor alles samen (`MAX_DIFF_STEPS` in `src/diff.ts`), genoeg voor
+  enkele honderden andere woorden. Is de hele wijziging te veel, dan gaat het
+  eerst per regel en dan per woord binnen de regels die verschillen. Is een regel
+  dan nog te veel, dan is die als geheel één wijziging. Verbeterde een collega
+  tegelijk een woord in die regel, dan staat het oude woord er weer en zijn
+  verbetering los ervoor of erachter. Andere regels merken er niets van. Eén stuk
+  erbij of eraf heeft geen grens, dus een lange tekst plakken gaat goed. In een
+  genummerde lijst verandert dat ook de nummers. Daar gaat het goed tot enkele
+  honderden punten, hoe lang die ook zijn.
+- **Een accent of teken in opbouw.** Stelt iemand net een accent (´ en dan e) of
+  een teken van een andere taal samen, en verandert het veld intussen iets in
+  dezelfde regel, ervoor of erna, dan kan het losse accent blijven staan. In een
+  andere regel gaat het goed. Dat zit in het veld en de browser, niet in dit
+  pakket. De host voorkomt het door wat een collega toevoegt pas te tonen als
+  het teken af is.
+
+**`rebaseText(basis, mijn, hun)`** voegt twee teksten samen die uit dezelfde
+basis komen, als het document dat dat kon er niet meer is. Het vergelijkt met
+dezelfde regels, zonder cursor. Elk woord dat een van beiden toevoegde, staat
+heel in het resultaat. Een woord van de basis is alleen weg als een van beiden
+het weghaalde. Staat dezelfde nieuwe tekst al in allebei, dan staat ze er daarna
+dubbel, tenzij de twee helemaal gelijk zijn. Dat geldt ook voor een woord van de
+basis tussen twee woorden die allebei vervingen.
 
 ## Wat niet in het document staat
 
@@ -330,6 +448,288 @@ Een sleutel `__proto__` wordt geweigerd. Yjs decodeert objecten met een gewone
 toewijzing, waardoor zo'n sleutel op een andere replica een prototype wordt.
 Komt zo'n waarde toch binnen, dan meldt `checkDoc` haar als `entry`.
 
+## De uitwisseling met de server
+
+`DocumentClient` houdt in één tabblad de replica van één assessment bij. Hij
+haalt het document op, verstuurt wat iemand doet, neemt over wat anderen doen,
+en zet niet-opgeslagen werk terug als het opgeslagen document een ander blijkt.
+De klasse kent geen Vue, geen DOM en geen `fetch`. Wie hem gebruikt (hier: de
+host) geeft het transport, de opslag, de klok en een willekeurig getal mee, en
+bepaalt wat de gebruiker ziet.
+
+```ts
+const client = new DocumentClient({ transport, storage, clock, randomId, host })
+client.open()                                     // haalt het document op
+
+setValue(client.doc, adres, waarde)               // schrijven zoals altijd
+const tekst = client.bindText(adres, (wijzigingen) => veld.applyChanges(wijzigingen))
+veld.value = tekst.text
+tekst.type(waarde, cursor)                        // bij elke invoer
+tekst.release()                                   // als het veld verdwijnt
+```
+
+### Wat de client belooft
+
+1. **Elk getypt teken komt precies één keer in de opgeslagen tekst**, ook als
+   verzoeken of antwoorden verloren gaan, de pagina herlaadt of iemand twee
+   tabbladen heeft. De uitzonderingen staan onder
+   [Wat er mis kan gaan](#wat-er-mis-kan-gaan).
+2. **`status.saved` is pas waar als de server alles in het document heeft
+   bevestigd.** Daar horen de melding "Opgeslagen" en de export op te wachten.
+   Wat op de lijst van `unplaced` staat, hoort niet meer bij het document. Staat
+   daar iets op, dan is dus niet alles opgeslagen.
+3. **Eén verzoek tegelijk**, in het tempo dat de server noemt (`nextAfterMs`).
+   Komt er geen antwoord, dan probeert de client het na 5, na 15 en daarna
+   steeds na 45 seconden opnieuw. Berichten over [de snelle weg](#de-snelle-weg)
+   wachten niet op elkaar, en ook niet op een vraag naar nieuws. De tijd loopt in
+   de client alleen vooruit, dus een klok die teruggaat houdt niets op. Een
+   wachttijd die geen zinnig getal is, telt niet.
+4. **Niet-opgeslagen werk overleeft een herlaadbeurt.** Het ligt na twee
+   seconden in de opslag van het tabblad, en bij `keep` en `leave` meteen. De
+   volgende pagina stuurt dezelfde updates, dus de server herkent wat hij al
+   heeft. Laat de browser de opslag niet toe, dan werkt de client door zonder.
+5. **Een ander document kost geen werk.** Is het opnieuw gebouwd, of weigert de
+   server een update, dan haalt de client het document opnieuw op en zet hij het
+   werk terug. Tekst gaat door `rebaseText`. Een waarde of een rij gaat alleen
+   vanzelf terug als niemand anders haar intussen wijzigde. De host hoort welke
+   antwoorden zijn teruggezet, en van welke hij niet zeker weet of wat de
+   gebruiker weghaalde toch is opgeslagen (`check`). Weigert de server het werk
+   twee keer achter elkaar, dan gaat het naar `unplaced` en wacht de client tien
+   seconden met de volgende schrijfactie. Een opgeslagen schrijfactie zet die
+   telling terug, en een geweigerde vraag naar nieuws telt niet mee.
+6. **Een oude waarde vervangt geen nieuwere van een ander.** In Yjs wint bij
+   gelijktijdig werk het hoogste client-id, niet het laatste werk. Wachtte een
+   waarde of het verwijderen van een rij langer dan tien seconden, dan kijkt de
+   client eerst wat er is opgeslagen. Wijzigde iemand anders hetzelfde, dan
+   blijft dat staan en gaat het eigen werk naar `unplaced`. Blijft zo een rij
+   staan die de gebruiker verwijderde, dan staat ook op de lijst wat hij daar had
+   ingevuld en nog niet was opgeslagen. Weet de client dat niet zeker, dan
+   noemt `check` het antwoord. Wie daarna opnieuw kiest, heeft gezien wat er
+   stond, en die keuze telt gewoon.
+7. **Wat geen plek in het document heeft, komt op een lijst** (`unplaced`), met
+   de reden en met wat er op dat moment stond (`stored`). De client bewaart die
+   lijst bij het andere werk, dus ze overleeft een herlaadbeurt. Er gaat pas iets
+   af als de host `dismiss(id)` aanroept. Een fout in de host verandert daar niets
+   aan. De host kan er zelf iets bij zetten met `setAside`, en daar geldt
+   hetzelfde voor. Zolang het document niet open is, geeft `setAside` een fout.
+8. **Wat beschadigd binnenkomt, telt niet.** Een document, antwoord of
+   doorgegeven wijziging die niet te lezen is, laat de client liggen en hij
+   vraagt het opnieuw. Lukt het overnemen maar half, of past een wijziging
+   nergens op, dan haalt hij het document opnieuw op en zet hij het eigen werk
+   terug. Van bewaard werk vervalt alleen wat beschadigd is: zonder de updates
+   blijft over wat er per antwoord bewaard is.
+
+### Wat de host moet doen
+
+**Meegeven**
+
+- `transport`: `open()` haalt het document op en `exchange()` wisselt uit. Een
+  promise die faalt betekent: geen antwoord, misschien wel aangekomen. Het
+  transport heeft dus een eigen tijdslimiet en vertaalt elk antwoord volgens
+  [de tabel hieronder](#wat-een-antwoord-van-de-server-betekent). `last` hoort bij
+  de verzoeken van een pagina die weggaat. `last.keepalive` zegt of ze samen klein
+  genoeg zijn voor `keepalive`.
+- `storage`: één plek per tabblad, per persoon en per assessment, bijvoorbeeld
+  `sessionStorage` met beide in de sleutel. Zonder de persoon erft wie daarna in
+  hetzelfde tabblad inlogt het werk van een ander. Dat werk is ook de lijst van
+  `unplaced`. Lezen, schrijven en wissen mogen alle drie een fout geven.
+- `clock`: tijd sinds 1970, want een bewaard tijdstip wordt na een herlaadbeurt
+  vergeleken. De klok mag verzet worden.
+- `randomId`: elke keer een nieuw willekeurig geheel getal van 32 bits, uit
+  `crypto.getRandomValues`.
+
+**Aanroepen**
+
+| Wanneer | Wat |
+|---|---|
+| Bij de start, na opnieuw inloggen, en als een pagina terugkomt uit de geschiedenis van de browser (`pageshow` met `persisted`) | `open()` |
+| Als de pagina uit beeld gaat (`visibilitychange` naar `hidden`). Telefoons slaan `pagehide` vaak over | `keep()`, dat bewaart en geen verzoek doet |
+| Bij `pagehide`, en als iemand binnen de app naar een andere pagina gaat | `leave()`, dat bewaart en nog één keer verstuurt |
+| Bij uitloggen | `leave()`, en pas daarna de opslag wissen. Laat eerst zien wat niet is opgeslagen |
+| Bij een signaal dat er iets gewijzigd is, en af en toe op een timer | `pull()`. Terwijl het document wordt opgehaald mag het ook: de client vraagt daarna nog een keer wat er nieuw is |
+| Weer online, of de knop "Opnieuw proberen" | `retry()` |
+| De server geeft een opgeslagen wijziging door, of antwoordt op een los verzoek (een nieuwe rij) | `receive(wijziging)`. Zo'n los verzoek noemt `client.position` |
+| De host heeft iets van de gebruiker waar in het document geen plek voor is, omdat een ander de vraag al beantwoordde | `setAside({ address, reason: 'changed', mine })` |
+| Het antwoord van een ander verbergt een tekstvraag | `setAside({ address, reason: 'hidden', by })`, zonder `mine`. Wat dit tabblad in die tekst typte, gaat uit het document en komt op de lijst. De rest blijft staan, ook wat de client samen met woorden van een ander terugzette |
+| De gebruiker is klaar met iets van de lijst van `unplaced` | `dismiss(id)` |
+| Er is geen document en de gewone opslag neemt het over | `unsentWork()` en daarna `discard()`. De lijst van `unplaced` blijft |
+
+**Rekening mee houden**
+
+- Lees `client.doc` elke keer opnieuw. Na `replaced` is het een ander document
+  en moet alles wat ervan afgeleid is opnieuw gelezen worden. Een veld aan
+  `bindText` loopt vanzelf door.
+- Een `replaced` komt ook als een waarde moest wijken, dus gewoon tijdens het
+  invullen.
+- Verdwijnt een rij, haal haar velden dan in dezelfde taak weg. Wat iemand daar
+  nog in typt, heeft geen rij meer.
+- Een `input` van `nldd-text-editor` zonder `detail` is de gebeurtenis van de
+  browser zelf. Geef die niet door aan `type`.
+- Laat zien wat `check` noemt. Het zijn antwoorden om na te kijken: de client
+  zette ze samen uit twee versies, of er kan nog staan wat de gebruiker weghaalde.
+- **`unplaced` geeft steeds de hele lijst**: na `open()` als er iets op staat, en
+  bij elke verandering. Toon die lijst en houd er zelf geen bij. Elk onderdeel
+  heeft:
+  - `id`, voor `dismiss(id)`
+  - `entry`: het adres, wat de gebruiker had (`mine`) en sinds wanneer (`since`)
+  - `reason`. Bij `changed` wijzigde iemand anders hetzelfde, bij `gone` is de rij
+    of het antwoord weg, bij `not-kept` had de opslag geen ruimte en is alleen het
+    adres over. Bij `hidden` verbergt het antwoord van iemand anders de vraag, en
+    noemt `by` de vraag met dat antwoord. De andere redenen zijn weigeringen van
+    de server
+  - `stored`: wat er stond toen het op de lijst kwam. Het ontbreekt als het te
+    groot was om te bewaren. Wat er nu staat, geeft `readAnswer(client.doc, adres)`
+- `status.kept` is `false` als de opslag vol is of niet te gebruiken. Dan gaat
+  werk of een deel van de lijst verloren als de pagina weggaat, en hoort de
+  gebruiker dat te weten.
+- **Wis de opslag nooit zolang de client in gebruik is.** Een lege plek betekent
+  voor hem dat een andere pagina het werk heeft overgenomen, dus dan verdwijnt
+  het zonder melding. Na `leave()` schrijft hij er tot de volgende `open()` niets
+  meer in, ook niet als iemand verder typt of als `keep()` of `leave()` nog eens
+  wordt aangeroepen.
+- Na `status.stopped` gebeurt er niets meer tot `open()`. Na `session` is dat na
+  het inloggen, na `reload` met een nieuwe versie van de app. Na `forbidden`
+  staat het werk op de lijst van `unplaced`.
+
+#### Wat een antwoord van de server betekent
+
+De server noemt een vast woord in `reason`. Een antwoord zonder dat woord komt
+van iets anders: de inlog, een grens op het aantal verzoeken, of een tussenstap.
+
+| Antwoord | Wat het transport teruggeeft | Wat de client doet |
+|---|---|---|
+| 200 | `ok` met de inhoud | Gaat verder |
+| 204 | `current` | Niets, er is geen nieuws |
+| Een fout met een `reason` die in `Refusal` staat | `refused` met dat woord | Zie `Refusal` |
+| 400 of 422 zonder `reason` | `refused` met `update-refused` | Haalt het document opnieuw op en zet het werk terug. De tweede keer gaat het werk naar `unplaced` |
+| 401 | `refused` met `session` | Stopt en bewaart het werk |
+| 403 of 404 zonder `reason` | `refused` met `forbidden` | Stopt. Het werk gaat naar `unplaced` |
+| 413 zonder `reason` | `refused` met `too-large` | Zoals bij 400 |
+| 429 | `busy`, met `Retry-After` in milliseconden | Wacht zo lang als de server vraagt |
+| 5xx, geen antwoord binnen de tijdslimiet, of een antwoord dat niet te lezen is | De promise faalt | Probeert het later opnieuw |
+
+`open()` kent alleen de redenen om te stoppen (`StopReason`). Elke andere
+weigering is daar een promise die faalt.
+
+### Wat de server hiervoor moet doen
+
+- Een update bevat het client-id van één pagina, en dat kan een eerdere pagina
+  van dezelfde persoon zijn. Een id hoort dus bij een persoon, niet bij een
+  verbinding.
+- De vector van een verzoek noemt alleen wat de afzender weet dat opgeslagen is.
+  Eigen werk dat nog onderweg is staat er niet in.
+- **Bouwt een update op iets wat het document niet heeft, dan is het antwoord
+  `ahead`**, van wie het ontbrekende stuk ook is. Dat zegt niets over het werk
+  zelf. De server vergelijkt daarvoor de vector en de update met het document,
+  alleen bij een verzoek met een update. Een vraag naar nieuws krijgt altijd wat
+  er is. De client vraagt het na twee seconden nog eens, en begint na tien
+  seconden opnieuw met het eigen werk.
+- `nextAfterMs` en `afterMs` zijn hele milliseconden, hoogstens vijf minuten.
+- Haalt de server een antwoord weg omdat de rij er niet meer is, dan noemt hij
+  het adres in `dropped`. Anders merkt niemand dat die tekst weg is.
+- Een update die er al is, telt als opgeslagen.
+
+### De snelle weg
+
+Een transport kan naast de verzoeken een weg hebben (`transport.road`),
+bijvoorbeeld een websocket. Dit pakket kent alleen de vorm ervan. Zonder weg, of
+als hij dicht is, gaat alles per verzoek.
+
+- Wat iemand doet, gaat binnen ongeveer een tiende seconde weg, zonder op het
+  vorige bericht te wachten. De server geeft het meteen door aan de anderen en
+  slaat het daarna op.
+- Het telt pas als opgeslagen na `stored`. Tot dan is `status.saved` `false` en
+  ligt het werk in de opslag van het tabblad.
+- Per verzoek gaat wat groter is dan `maxBytes`, wat na vijf seconden nog geen
+  antwoord heeft, en wat eerder is verstuurd zonder dat de afloop bekend is. Zo'n
+  verzoek houdt tegen wat erna komt.
+- Weigert de server werk in een verzoek, dan schrijft de client het pas opnieuw
+  als het laatste bericht over de weg vijf seconden oud is. Dat tijdstip ligt bij
+  het werk in de opslag, dus een volgende pagina wacht even lang.
+- Wat een collega doet, is meteen te zien en telt nog niet als opgeslagen.
+  `client.position` noemt alleen wat opgeslagen is. Na tien seconden kijkt de
+  client of het er staat. Zo niet, dan haalt hij het document opnieuw op en zet
+  hij alleen het eigen werk terug. Wat in een opgehaald document al staat, wacht
+  niet meer. Een herlaadbeurt begint die tien seconden niet opnieuw, ook niet na
+  `ahead`.
+- Eigen werk kan bouwen op werk van een collega dat nog niet is opgeslagen. In
+  een verzoek gaat eerst wat past op wat er is opgeslagen, en de rest daarna. Zo
+  wachten mensen die door elkaar typten na een storing niet op elkaar.
+- Een collega kan eerder horen dat een rij weg is. De tekst die er nog stond ruimt
+  hij pas op als het verwijderen is opgeslagen, want de server kan het nog
+  weigeren. Wat iemand daar typte en nog niet was opgeslagen, blijft bewaard. Het
+  komt helemaal op de lijst van `unplaced` van wie het typte.
+- Eigen werk telt nooit als werk van een collega, ook niet als de server het over
+  een volgende verbinding teruggeeft. Een update met het client-id van deze
+  pagina die iemand anders maakte, slaat de client over. Bij twijfel kijkt hij wat
+  er is opgeslagen.
+
+De host opent de weg, opent hem weer na een storing, en vertaalt wat er
+binnenkomt. Een weg hoort bij één client, want bij een volgende beginnen de
+nummers opnieuw. Maak bij een nieuwe `DocumentClient` dus ook een nieuwe weg.
+
+| Gebeurtenis | Betekenis |
+|---|---|
+| `opened`, `closed` | De weg is te gebruiken of niet. Hij is dicht tot de eerste `opened`. Nog een `opened` is een nieuwe verbinding, ook zonder `closed` ertussen. Na mislukte verzoeken probeert de client het bij `opened` meteen weer, behalve als de server zelf om een wachttijd vroeg |
+| `update` | Werk van een collega, misschien nog niet opgeslagen |
+| `stored` | Bericht `n` is opgeslagen. `dropped` zoals bij een verzoek |
+| `refused` | Bericht `n` is niet opgeslagen, met de reden. Het telt als een geweigerde schrijfactie: na de tweede achter elkaar wacht ook het volgende bericht tien seconden |
+| `again` | Iets wat is doorgegeven, is niet opgeslagen. De client begint opnieuw met het eigen werk, hoogstens eens in de tien seconden. Tot die tijd gaat het typen gewoon door |
+
+Wat de server voor deze weg moet doen:
+
+1. **De volgorde bewaren**, in beide richtingen.
+2. **Een update decoderen en keuren voordat hij hem doorgeeft.** De client rekent
+   daar niet op: wat hij niet kan overnemen, laat hij liggen.
+3. **Binnen vier seconden na binnenkomst opslaan, of nooit meer.** Lukt het niet,
+   dan vergeet de server wat er wacht en sluit hij de verbindingen. De client
+   gaat er na vijf seconden van uit dat hij het opnieuw mag schrijven. Wordt het
+   oude bericht dan alsnog opgeslagen, dan staat de tekst er dubbel.
+4. **Ook hier `ahead` antwoorden** als een bericht bouwt op iets wat het document
+   niet heeft. Na een storing kan dat eerder werk van dezelfde pagina zijn. Met
+   twee servers kan het ook zonder storing: de ene heeft nog niet opgeslagen waar
+   een bericht bij de andere op bouwt. De client neemt dan terug wat nog onderweg
+   is, en gaat verder zoals bij een verzoek.
+5. **`again` sturen naar iedereen** die een update kreeg die niet is opgeslagen.
+   Niet na `ahead`: de afzender stuurt die update opnieuw, en wat eraan ontbreekt
+   kreeg al `again` of ging bij een storing verloren. Een pagina die wacht op iets
+   wat niet meer komt, merkt dat na tien seconden zelf.
+6. **Bij een verzoek met een update eerst opslaan wat er al wacht.** Anders kan
+   het laatste verzoek van een pagina `ahead` krijgen, en dat antwoord leest
+   niemand.
+7. **Berichten met een update een eigen, ruime grens geven**, los van de andere
+   berichten. Een client stuurt er hoogstens tien per seconde.
+
+### Wat er mis kan gaan
+
+Een tekst die er dubbel staat, noemt `check` altijd.
+
+| Situatie | Uitkomst |
+|---|---|
+| Het document is opnieuw gebouwd en het antwoord op het laatste verzoek ging verloren | De client kan niet zien of zijn tekst al was opgeslagen. Ze kan er dubbel staan |
+| Een verzoek komt aan nadat de client het opgaf, en intussen schreef de client de tekst opnieuw: de server weigerde de herhaling, of een waarde ernaast moest wijken | De tekst kan er dubbel staan |
+| Een bericht van de snelle weg wordt pas meer dan vijf seconden na het versturen opgeslagen, en intussen schreef de client de tekst opnieuw. Of de server weigerde dezelfde tekst in een verzoek van de volgende pagina, en die wist niet van het bericht omdat de browser de vorige pagina meteen na het versturen afbrak | De tekst kan er dubbel staan |
+| Twee tabbladen hebben hetzelfde werk (een tabblad is gedupliceerd) en schrijven het allebei opnieuw, om een van die twee redenen | De tekst staat er dubbel |
+| De opslag had alleen ruimte voor de antwoorden, het antwoord van de server ging verloren en een collega schreef in dezelfde tekst | Na een herlaadbeurt kan de tekst er dubbel staan |
+| Een pagina komt terug uit de geschiedenis van de browser nadat een volgende pagina haar werk opnieuw schreef, en er is meteen in getypt | Een woord waarin op twee plekken is getypt kan er dubbel staan |
+| De server weigert hetzelfde werk twee keer | Het gaat naar `unplaced` en verdwijnt uit het veld. `saved` wordt daarna weer waar. Een woord waarin de gebruiker op dat moment verder typt en een collega ook, kan er dubbel staan. Had de host in dat antwoord tekst apart gezet, dan kan die nog in het document staan en noemt `check` het antwoord |
+| Een tabblad is gedupliceerd, of een pagina komt terug uit de geschiedenis van de browser, en in de andere pagina is iets van de lijst van `unplaced` gehaald | Het kan op de lijst terugkomen. Verloren gaat er niets |
+| De pagina gaat weg terwijl een waarde te lang wachtte, of terwijl de client het document opnieuw ophaalt | Er gaat geen laatste verzoek uit. Het werk ligt in de opslag voor de volgende pagina van dit tabblad |
+| Een tabblad wordt voorgoed gesloten en het laatste verzoek komt niet aan | Dat werk is weg: de opslag hoort bij het tabblad |
+| De server valt uit voordat hij iets opsloeg, en het tabblad van wie het typte is ook weg | Dat werk is weg, ook bij de collega die het al zag |
+| De server valt uit en verliest iets waar het werk van een gedupliceerd tabblad op bouwt | Beide tabbladen schrijven hun werk opnieuw. Het staat er dubbel |
+| Iemand kiest een waarde over die van een collega heen, en die van de collega wordt nooit opgeslagen | De keuze kan in `unplaced` komen (`changed`), met wat er is opgeslagen ernaast |
+| Twee mensen wijzigen een waarde binnen tien seconden | Een van de twee blijft. Bij wie verliest springt het veld om |
+| Een collega verwijdert een rij en voegt haar opnieuw toe terwijl iemand erin typt. De client haalt net het document op, en het antwoord op diens bericht komt daarna niet meer of de pagina herlaadt | De tekst van voor het verwijderen staat niet in `unplaced`. De geschiedenis van het assessment heeft haar nog |
+| Iemand typt in een rij, het antwoord daarop gaat verloren en hij verwijdert de rij meteen daarna | Duurt het langer dan tien seconden, dan ziet de client de eigen tekst voor die van een ander aan. De rij blijft staan en `unplaced` noemt haar |
+| De klok gaat terug terwijl een waarde wacht | De client telt te weinig tijd, dus de waarde kan zonder eerst te kijken over die van een ander gaan |
+| De host zet na een herlaadbeurt, of nadat het document opnieuw is gebouwd, apart wat dit tabblad typte | Tekst die daarvoor al was opgeslagen, telt niet meer als van dit tabblad en blijft in het document. Dat geldt ook voor tekst die de client samen met woorden van een ander terugzette, of terwijl werk van een ander nog niet was opgeslagen |
+| De host zette tekst apart, en het document wordt opnieuw gebouwd voordat dat was opgeslagen | De tekst staat op de lijst en kan ook nog in het document staan. `check` noemt het antwoord |
+| De browser breekt een pagina af direct nadat de host in `changed` tekst apart zette | De lijst is bewaard en het weghalen niet. De tekst staat op de lijst en ook in het document |
+| De browser breekt een pagina af zonder `pagehide` | Wat in de laatste twee seconden is getypt en niet was opgeslagen, is weg |
+| De opslag is vol | Eerst vervallen de grote antwoorden, dan de updates, en als laatste de grote antwoorden op de lijst van `unplaced`. Is van een groot antwoord alleen het adres nog bewaard, dan is `status.kept` `false`. Gaat de pagina dan weg, dan is de tekst weg en noemt `unplaced` alleen het adres (`not-kept`). Staat het nog in de updates, dan gebeurt dat alleen als het document intussen opnieuw is gebouwd of de rij is verwijderd |
+| De opslag is niet te gebruiken, en de pagina herlaadt | Wat niet was opgeslagen en niet met het laatste verzoek meekwam, is weg. Dat geldt ook voor wat meekwam voor een rij die er niet meer is, voor wat bouwt op werk dat nog niet is opgeslagen (`ahead`), en voor de lijst van `unplaced` |
+
 ## API
 
 ```ts
@@ -341,14 +741,16 @@ stateFromDoc(doc, { previous?, urn?, stamp? }?): AssessmentState
 // losse velden, elk geeft false als het document al zo was
 setValue(doc, adres, waarde): boolean                      // zet ook de marker van de rij
 setText(doc, adres, tekst): boolean                        // idem
+typeInText(doc, adres, waarde, cursor): boolean            // idem, wat een invoerveld toont na een bewerking
 removeAnswer(doc, adres): boolean
-addInstance(doc, groep, index): boolean
+addInstance(doc, groep, index, { group, index }?): boolean  // met de rij waar ze in staat
 removeInstance(doc, groep, index): boolean
 setCompleted(doc, taakId, voltooid): boolean
 
 // lezen
 readAnswer(doc, adres): { kind: 'text' | 'value', value } | { kind: 'raw', raw } | undefined
-answerText(doc, adres): Y.Text                             // om een invoerveld aan te koppelen
+answerText(doc, adres): Y.Text                             // geeft geen event voor een antwoord dat een waarde is
+rawText(doc, adres): string                                // de tekst zoals ze is opgeslagen
 changesOf(transaction): { answers, instances, completed, meta, prescan, foreign }
 checkDoc(doc, urn?): { kind, where }[]                     // met urn: ook een andere urn is een probleem
 orphansOf(doc): string[]
@@ -362,6 +764,22 @@ taskIdOf(adres): string
 MAX_KEY_LENGTH, MAX_INDEX_DIGITS                           // 128 en 6
 
 diffText(oud, nieuw): { from, to, insert }[]
+
+// tussen een invoerveld en een tekst
+viewOf(tekst): string                                      // wat het veld toont
+changesForEditor(voor, na, delta): { from, to, insert }[]  // voor applyChanges van het veld
+rebaseText(basis, mijn, hun): string
+
+// de uitwisseling, zie het hoofdstuk hierboven
+new DocumentClient({ transport, storage, clock, randomId, host })
+client.open(), client.keep(), client.leave(), client.pull(), client.retry()
+client.receive(wijziging), client.discard(), client.dismiss(id)
+client.setAside({ address, reason, by?, mine? }, origin?)  // op de lijst, zonder mine de tekst van dit tabblad
+client.bindText(adres, toon): { text, type(waarde, cursor), release() }
+client.doc: Y.Doc                                          // een fout zolang er geen document is
+client.status: { saved, failures, kept, stopped }
+client.position: { lineage, layout, seq, vector }
+client.unsentWork(): KeptEntry[]
 ```
 
 Fouten:
@@ -468,9 +886,9 @@ De regels:
 De prijs: zolang geen browser een replica bewaart, is een herbouw goedkoop,
 want niemand merkt hem. Zodra browsers er een houden (een tabblad dat open
 blijft staan, later misschien opslag voor offline werk), kost elke herbouw
-elke browser een nieuwe start, en wat daar nog niet verstuurd was komt niet
-meer in het document. Wat er met dat werk gebeurt, is een keuze voor het werk
-aan de verbinding.
+elke browser een nieuwe start. Updates die daar nog niet verstuurd waren,
+passen niet op het nieuwe document. `DocumentClient` schrijft dat werk opnieuw,
+zie [De uitwisseling met de server](#de-uitwisseling-met-de-server).
 
 ### Geschiedenis schrijven
 
@@ -539,20 +957,20 @@ De regels:
    herstelt 2 van de 13 soorten problemen die we probeerden: een genest type
    op de plek van een antwoord, en een sleutel die antwoord en groep tegelijk
    is. De andere elf blijven staan.
-2. **Eén client-id hoort bij één verbinding.** Elke struct in een update draagt
-   de client-id van de verbinding die hem stuurt (`struct.id.client` in
-   `Y.decodeUpdate(update).structs`). Hoe een verbinding aan haar id komt, en
-   wie een id opnieuw mag gebruiken na een verbroken verbinding, hoort bij het
-   werk aan de server.
+2. **Eén client-id per update, en een id hoort bij één persoon.** Elke struct in
+   een update draagt hetzelfde client-id (`struct.id.client` in
+   `Y.decodeUpdate(update).structs`). Dat is het id van de pagina die de update
+   maakte. Na een herlaadbeurt stuurt een volgende pagina van dezelfde persoon
+   hem alsnog, dus een id hoort niet bij één verbinding.
 3. **Alleen items.** GC- en Skip-structs worden geweigerd. Deze indeling maakt
    ze nooit: een eigenschapstest bewaakt dat elke update van de schrijvers
    alleen items bevat, onder de eigen client-id. Een browser stuurt dus updates
    die een `Y.Doc` zelf maakte (het `update`-event of `encodeStateAsUpdate`).
    Samengevoegde updates met gaten (`Y.mergeUpdates`) bevatten Skip-structs.
 4. **Geen gat in de klok.** Een struct die begint voorbij de klok die de server
-   van die client kent (`Y.getState(doc.store, client)`), wordt geweigerd. Over
-   een websocket komen de updates van één verbinding op volgorde aan, dus een
-   gat is geen pech.
+   van die client kent (`Y.getState(doc.store, client)`), wordt niet toegepast.
+   Het antwoord is `ahead` en geen weigering van het werk: het ontbrekende stuk
+   kan verloren zijn of nog komen.
 5. **Geen verwijderbereik voorbij de bekende klok** van de client die het
    noemt (`Y.decodeUpdate(update).ds`), geteld na de structs van deze update.
 6. **Niets blijft wachten.** Na het toepassen op de schaduwkopie zijn
@@ -581,15 +999,16 @@ geheugen van een tweede document, en na een weigering het opnieuw laden ervan
 
 ## Wat de koppeling met het formulier moet regelen
 
-Ook dit is nog niet gebouwd. De regels volgen uit wat de tests laten zien.
+Nog geen formulier gebruikt dit. De regels volgen uit wat de tests laten zien.
+`bindText` van de client regelt de eerste voor een open tekstveld.
 
 1. **Eerst binnenkomende wijzigingen tonen, dan pas een eigen wijziging
-   schrijven.** `setText` maakt de tekst gelijk aan wat het krijgt. Staat in
-   het document "A B C", toont het invoerveld nog "A C" en typt iemand "!",
-   dan wordt het "A C!" en is de "B" van de collega weg (S14). Een schrijfactie
-   op positie, die dat niet heeft, komt met het werk aan het invoerveld.
-2. **Rijen zoals het formulier ze toont.** `setValue` en `setText` zetten de
-   marker voor een veld onder een rij zelf. Wie rechtstreeks in
+   schrijven.** Een invoerveld toont op elk moment `viewOf(rawText(doc, adres))`.
+   Loopt het veld achter, dan haalt `typeInText` weg wat het veld nog niet liet
+   zien: staat in het document "A B C", toont het veld nog "A C" en typt iemand
+   "!", dan wordt het "A C!" en is de "B" van de collega weg (S14).
+2. **Rijen zoals het formulier ze toont.** `setValue`, `setText` en `typeInText`
+   zetten de marker voor een veld onder een rij zelf. Wie rechtstreeks in
    `answerText(doc, adres)` schrijft, gaat langs de schrijvers heen en roept
    dus eerst `addInstance` aan.
 3. **Een herhaalbare vraag zonder deelvragen** (`7.1`) krijgt haar markers
@@ -616,8 +1035,10 @@ de hoogste client-id.
 | S14 | Het invoerveld van Anna heeft een wijziging van Bram nog niet getoond en schrijft met `setText` | Brams wijziging is teruggedraaid: "A C!" in plaats van "A B C!" |
 | S10 | Anna maakt van drie regels een lijst (een wijziging op drie plekken). Bram typt tegelijk " en postcode" achter de tweede regel | " en postcode- Naam\n- Adres\n- Telefoon": Brams woorden blijven, maar staan vooraan. Haalt Bram tegelijk een regel weg, dan staat die er weer |
 
-S14 en S10 horen bij het werk aan het invoerveld: zie
-[`setText` en `diffText`](#settext-en-difftext). S13 is "wie het laatst
+S14 en S10 gelden voor `setText`. Een invoerveld dat bij is en met `typeInText`
+schrijft, heeft ze niet: zie
+[Wat iemand in het invoerveld typt](#wat-iemand-in-het-invoerveld-typt) en S10
+en S18 onder [Wat goed gaat](#wat-goed-gaat). S13 is "wie het laatst
 schrijft, wint" waarbij leegmaken ook schrijven is. Het valt hier op omdat
 iemands antwoord verdwijnt zonder dat er iets voor in de plaats komt.
 
@@ -660,6 +1081,13 @@ er staat. C lost alleen S4 op en is naast A of B niet nodig.
 | | Twee mensen beginnen tegelijk aan hetzelfde lege antwoord | "Anna typt dit.Bram typt dat." |
 | | Twee mensen typen elk het eerste antwoord in de eerste rij van een groep | Eén rij 0 met beide antwoorden en een marker, geen wezen |
 | S7 | Anna maakt twee woorden vet terwijl Bram er een woord tussen zet of uit haalt | "Dit is een \*\*belangrijk nieuw woord\*\* in de zin." en "Dit is een \*\*woord\*\* in de zin." |
+| S10 | Anna maakt in het invoerveld van drie regels een lijst. Bram typt tegelijk " en postcode" achter de tweede regel | "- Naam\n- Adres en postcode\n- Telefoon" |
+| S18 | Anna zet een nieuw punt in een genummerde lijst, waardoor de nummers erna opschuiven. Bram typt tegelijk in een later punt | "1. een\n2. \n3. twee en meer\n4. drie" |
+| S19 | Anna drukt op Enter achter "A", boven een lege regel. Bram typt tegelijk op die lege regel | "A\n\nx\nB" |
+| S20 | Twee mensen typen in een tekst met Windows-regeleinden | De regeleinden blijven zoals ze waren |
+| S21 | Anna zet een nieuw punt achter "1. een". Bram typt tegelijk "de " vóór "twee" in het punt eronder, of " en meer" achter "een" | "1. een\n2. \n3. de twee\n4. drie" en "1. een en meer\n2. \n3. twee\n4. drie" |
+| S22 | Twee mensen voegen tegelijk een punt toe aan een genummerde lijst | Beide punten staan er: "1. een\n2. \n3. twee\n4. \n4. drie". Een nummer dat allebei veranderden staat er dubbel ("55. vier"). Het veld nummert de lijst goed bij de eerstvolgende bewerking |
+| S23 | Anna plakt een zin over een oude zin. Bram haalt de oude zin tegelijk weg, of vervangt haar ook | Annas woorden blijven heel, en die van Bram ook: "Een betrokkeneburger mag dit." |
 | S2 | Anna verwijdert rij 1 terwijl Bram in de toelichting typt | De rij komt terug met alleen " als zij daarom vragen". `orphansOf` noemt `2.1[1]/2.1.t` |
 | S3 | Anna verwijdert rij 1 terwijl Bram een kort veld wijzigt | De rij komt terug met alleen "Burgers". `orphansOf` noemt het veld |
 | S11 | Anna verwijdert actiepunt 1 (een herhaalbare vraag zonder deelvragen) terwijl Bram erin typt | ", met een aanvulling" blijft als antwoord `1.actiepunten.tekst[1]` zonder rij. Het formulier toont het niet. `orphansOf` noemt het |
@@ -721,7 +1149,30 @@ bewaakt deze getallen:
 - dat `applyStateToDoc` alleen schrijft wat verschilt
 - dat replica's op hetzelfde document uitkomen in welke volgorde updates ook
   binnenkomen, en dat de schrijvers geen wees onder een rij achterlaten
-- de uitkomsten S1 tot en met S17
+- de uitkomsten S1 tot en met S23, S21 tot en met S23 voor beide volgordes van
+  de client-id's
+- dat een invoerveld na elke stap de weergave van zijn tekst toont, ook met een
+  collega in dezelfde tekst, en dat openen niets schrijft
+  (`test/textProperties.test.ts`)
+- dat elk woord dat iemand typt heel en één keer in het resultaat staat, ook
+  als een collega tegelijk de tekst eromheen weghaalt of vervangt, en dat
+  `rebaseText` hetzelfde doet (`test/typedWords.test.ts`). De test weet zelf wat
+  er is getypt. Hij laat de gevallen weg die hierboven onder "Waar het mis kan
+  gaan" staan
+- dat het vergelijken onder zijn grens blijft (`test/diffWork.test.ts`)
+- wat de client belooft, tegen een nagemaakte server en met een klok die alleen
+  loopt als de test dat zegt: verloren, late en beschadigde antwoorden,
+  herladen, een pagina die de browser afbreekt, twee tabbladen, een gedupliceerd
+  tabblad, een verlopen sessie, een computer die slaapt, een tabblad op de
+  achtergrond, een opslag zonder ruimte, een klok die verzet wordt en een document
+  dat opnieuw gebouwd wordt. Na elke stap klopt wat `saved` en `kept` zeggen,
+  en zit er in geen verzoek een gat (`test/exchange.test.ts` en
+  `test/putBackProperties.test.ts`)
+- hetzelfde over de snelle weg: wegen die breken, een server die uitvalt met werk
+  dat nog niet of voor een deel is opgeslagen, twee servers op één document,
+  berichten van een oude verbinding, een verzoek dat eerder antwoord krijgt dan
+  een bericht, en berichten die geweigerd worden of beschadigd zijn
+  (`test/road.test.ts`)
 - de kosten uit `test/size.test.ts`
 - dat de adressen dezelfde veld-id's geven als de backend en dezelfde patronen
   gebruiken als het schema, en dat geen verschil van `diffStates` buiten de
@@ -763,8 +1214,10 @@ bewaakt deze getallen:
   uitvoert bestaat nog niet
 - de regels onder
   [Wat de koppeling met het formulier moet regelen](#wat-de-koppeling-met-het-formulier-moet-regelen),
-  en een invoerveld koppelen via `answerText` en `setText`
-- het pakket gebruiken vanuit de frontends
+  en een echt invoerveld koppelen. De tests gebruiken een nagemaakt veld
+- het pakket gebruiken vanuit de frontends, en `DocumentClient` met een echt
+  transport, een echte opslag en een echte server
+- de snelle weg over een echte websocket
 - het gedrag achter een websocket-server: of die garbage collection aan laat,
   en hoe groot een bericht mag zijn
 - de drie uitwegen voor rijen. Geen van de drie is gebouwd
@@ -789,6 +1242,14 @@ De tests hebben geen database en geen browser nodig.
 - `test/properties.test.ts` controleert de regels op gegenereerde states,
   bewerkingen en documenten waar buiten het pakket om in geschreven is
   (fast-check).
+- `test/textProperties.test.ts` doet dat voor tekst: het verschil bij de cursor,
+  de weergave in het invoerveld en `rebaseText`.
+- `test/putBackProperties.test.ts` zet werk terug over een ander document.
+- `test/exchange.test.ts` speelt willekeurige stappen van een paar tabbladen na
+  en vergelijkt wat er getypt is met wat er opgeslagen staat. De nagemaakte
+  server, de klok en de tabbladen staan in `test/helpers/`.
+- `test/road.test.ts` doet dat met tabbladen die verbonden zijn met een of twee
+  nagemaakte live-servers.
 - `test/updates.test.ts` legt vast wat een met de hand gemaakte update doet en
   wat het pakket daarvan ziet.
 - `test/size.test.ts` bewaakt de kosten.

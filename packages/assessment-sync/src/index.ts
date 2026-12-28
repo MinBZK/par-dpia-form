@@ -11,10 +11,31 @@ export {
   taskIdOf,
 } from './address.js'
 export type { ParsedAnswerAddress, Row } from './address.js'
+export type { ShowChanges, TextBinding } from './binding.js'
 export { changesOf } from './changes.js'
 export { checkDoc, orphansOf } from './check.js'
+export { DocumentClient } from './client.js'
+export type { ClientHost, ClientOptions, ClientStatus, SetAside } from './client.js'
+export type { Held, KeptEntry, RowContent, Standing } from './entries.js'
 export { InvalidAddressError, InvalidStateError, MalformedDocError } from './errors.js'
-export { LAYOUT_VERSION, answerText, readAnswer } from './layout.js'
+export { LAYOUT_VERSION, answerText, rawText, readAnswer } from './layout.js'
+export type {
+  Clock,
+  ExchangeAnswer,
+  ExchangeRequest,
+  KeptStorage,
+  OpenedDocument,
+  Refusal,
+  Reply,
+  Road,
+  RoadEvent,
+  RoadMessage,
+  StopReason,
+  StoredChange,
+  Transport,
+} from './protocol.js'
+export type { Unplaced } from './putBack.js'
+export { rebaseText } from './rebase.js'
 export { diffText } from './text.js'
 export { OUTPUT_SCHEMA_URL, applyStateToDoc, docFromState, stateFromDoc } from './translate.js'
 export type { ReadOptions, TranslateOptions } from './translate.js'
@@ -33,4 +54,6 @@ export type {
   Json,
   TextChange,
 } from './types.js'
-export { addInstance, removeAnswer, removeInstance, setCompleted, setText, setValue } from './write.js'
+export { changesForEditor, viewOf } from './view.js'
+export type { TextDelta } from './view.js'
+export { addInstance, removeAnswer, removeInstance, setCompleted, setText, setValue, typeInText } from './write.js'

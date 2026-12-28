@@ -30,6 +30,7 @@ describe('the public interface', () => {
   it('is this list', () => {
     expect(Object.keys(api).sort()).toEqual([
       'ANSWER_KEY_PATTERN',
+      'DocumentClient',
       'InvalidAddressError',
       'InvalidStateError',
       'LAYOUT_VERSION',
@@ -42,6 +43,7 @@ describe('the public interface', () => {
       'answerAddress',
       'answerText',
       'applyStateToDoc',
+      'changesForEditor',
       'changesOf',
       'checkDoc',
       'diffText',
@@ -51,7 +53,9 @@ describe('the public interface', () => {
       'orphansOf',
       'parseAnswerAddress',
       'parseInstanceAddress',
+      'rawText',
       'readAnswer',
+      'rebaseText',
       'removeAnswer',
       'removeInstance',
       'setCompleted',
@@ -59,6 +63,8 @@ describe('the public interface', () => {
       'setValue',
       'stateFromDoc',
       'taskIdOf',
+      'typeInText',
+      'viewOf',
     ])
   })
 })
