@@ -388,14 +388,16 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
 
       try {
         const mergedState = buildApiState()
+        const sentState = JSON.parse(JSON.stringify(buildState()))
         const updated = await assessments.update(assessmentId, mergedState, {
           expectedVersion: knownVersion.value,
         })
         if (updated?.currentVersion) {
           knownVersion.value = updated.currentVersion
         }
-        lastSavedState = JSON.parse(JSON.stringify(buildState()))
+        lastSavedState = sentState
         pendingChanges.clear()
+        instancesDirty = false
         clearSaveFailure()
       } catch (retryError) {
         if (retryError instanceof SessionExpiredError) return
@@ -433,14 +435,16 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
 
       try {
         const resolvedState = buildApiState()
+        const sentState = JSON.parse(JSON.stringify(buildState()))
         const updated = await assessments.update(assessmentId, resolvedState, {
           expectedVersion: knownVersion.value,
         })
         if (updated?.currentVersion) {
           knownVersion.value = updated.currentVersion
         }
-        lastSavedState = JSON.parse(JSON.stringify(buildState()))
+        lastSavedState = sentState
         pendingChanges.clear()
+        instancesDirty = false
         clearSaveFailure()
       } catch (retryError) {
         if (retryError instanceof SessionExpiredError) return
@@ -473,7 +477,12 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
   function applyFieldChanges(changes: FieldChange[]) {
     const isRow = (change: FieldChange) => change.fieldId.startsWith(ROW_PREFIX)
     for (const change of changes.filter(change => !isRow(change))) applyFieldChange(change.fieldId, change.newValue)
-    for (const change of changes.filter(isRow)) applyFieldChange(change.fieldId, change.newValue)
+    const rowChanges = changes.filter(isRow)
+    for (const change of rowChanges) applyFieldChange(change.fieldId, change.newValue)
+    // Two people can each remove the other's last row. A load gives row 0 then.
+    for (const groupId of new Set(rowChanges.map(change => taskIdOfField(change.fieldId)))) {
+      if (taskStore.getInstanceIdsForTask(groupId).length === 0) setRow(groupId, 0, true)
+    }
   }
 
   function applyRowChanges(diff: Map<string, { newValue: unknown }>) {

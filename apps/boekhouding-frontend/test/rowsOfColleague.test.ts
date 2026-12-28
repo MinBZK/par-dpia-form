@@ -17,7 +17,7 @@ import dpia from '../../../sources/generated/DPIA.json'
 import iama from '../../../sources/generated/IAMA.json'
 
 const { server, ApiError, SessionExpiredError } = vi.hoisted(() => ({
-  server: { version: 1, state: null as any, updatedAt: '', puts: 0, sessionExpired: false },
+  server: { version: 1, state: null as any, updatedAt: '', puts: 0, sessionExpired: false, duringPut: null as null | (() => void) },
   ApiError: class ApiError extends Error { constructor(public status: number) { super(String(status)) } },
   SessionExpiredError: class extends Error {},
 }))
@@ -35,6 +35,7 @@ vi.mock('../src/api', () => ({
       server.version++
       server.puts++
       server.state = JSON.parse(JSON.stringify(state))
+      server.duringPut?.()
       return { currentVersion: server.version }
     },
   },
@@ -105,7 +106,7 @@ const start = (urn: string, answers: Record<string, unknown> = {}) => {
 const row = (index: number, value?: string) => ({ _index: index, ...(value && { '2.1.1': answer(value) }) })
 
 beforeEach(() => {
-  Object.assign(server, { version: 1, puts: 0, sessionExpired: false })
+  Object.assign(server, { version: 1, puts: 0, sessionExpired: false, duringPut: null })
   sessionStorage.clear()
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   vi.spyOn(console, 'info').mockImplementation(() => {})
@@ -246,6 +247,55 @@ describe('rows of a colleague in a DPIA', () => {
     // A lone first row is what a load gives, so it is not saved as a list.
     expect(serverRows('2.1')).toEqual(choice === 'mine' ? [] : expected)
     expect(rows('2.1')).toHaveLength(expected.length)
+  })
+
+  it('leaves the empty first row when each of two people removes the other row', async () => {
+    start('urn:nl:dpia:3.0', { '2.1': [row(0, 'een'), row(1, 'twee')] })
+    const { rows, deleteRow } = await openEditor(FormType.DPIA)
+    colleagueSaves({ '2.1': [row(1, 'twee')] })
+
+    await deleteRow('2.1', 1)
+    await pastDebounce()
+    expect(rows('2.1')).toEqual(['2.1[0]'])
+    expect((await openEditor(FormType.DPIA)).rows('2.1')).toEqual(['2.1[0]'])
+  })
+
+  describe.each([
+    ['merged by itself', '18'],
+    ['merged after a choice', '1.1'],
+  ])('a save that is %s', (_name, colleagueField) => {
+    async function saveOverColleague() {
+      const editor = await openEditor(FormType.DPIA)
+      colleagueSaves({ [colleagueField]: answer('van Noor') })
+      await editor.addRow('2.1')
+      await editor.type('1.1', 'van Sam')
+      return editor
+    }
+    const settle = async ({ p }: Awaited<ReturnType<typeof openEditor>>) => {
+      await pastDebounce()
+      expect(p.conflictState.active).toBe(colleagueField === '1.1')
+      if (p.conflictState.active) p.conflictState.resolve(new Map([['1.1', 'mine']]))
+      await pastDebounce()
+    }
+
+    it('has nothing left to send', async () => {
+      const editor = await saveOverColleague()
+      await settle(editor)
+      expect(server.puts).toBe(1)
+      await editor.p.saveAppState()
+      expect(server.puts).toBe(1)
+    })
+
+    it('still sends what was typed while it was under way', async () => {
+      const editor = await saveOverColleague()
+      server.duringPut = () => {
+        server.duringPut = null
+        editor.answers.setAnswer('2.1.1[1]', 'intussen getypt')
+      }
+      await settle(editor)
+      await pastDebounce()
+      expect(serverRows('2.1')).toEqual([[0], [1, 'intussen getypt']])
+    })
   })
 
   it('leaves an indexed answer to a question the form no longer has alone', async () => {
