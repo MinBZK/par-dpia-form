@@ -89,6 +89,24 @@ export const config = {
   // endpoints while the readiness probe already reports 503. Must stay well
   // under terminationGracePeriodSeconds (30s by default).
   shutdownDelay: parseNonNegativeInt(process.env.SHUTDOWN_DELAY, 5, 60),
+  // Websocket endpoint /api/v1/live, off unless LIVE_ENABLED is exactly 'true'.
+  // For now it is a probe: login and a heartbeat, no content. authTimeout and
+  // heartbeatInterval are in SECONDS. The heartbeat is a websocket ping, and a
+  // client that leaves one unanswered is cut off at the next. A client may ask
+  // for another interval at login, this is the one it gets when it does not:
+  // about the pace at which the real module will send an application message.
+  // What the ingress tolerates between two frames is what the probe measures.
+  // maxMessageBytes only has to fit the login message with its access token.
+  // maxConnections is per pod and counts every open socket, logged in or not:
+  // an upgrade request never passes the rate limiter, so this is what bounds
+  // them.
+  live: {
+    enabled: process.env.LIVE_ENABLED === 'true',
+    authTimeout: parsePositiveInt(process.env.LIVE_AUTH_TIMEOUT, 10, 60),
+    heartbeatInterval: parsePositiveInt(process.env.LIVE_HEARTBEAT_INTERVAL, 25, 300),
+    maxMessageBytes: parsePositiveInt(process.env.LIVE_MAX_MESSAGE_BYTES, 16 * 1024, 1024 * 1024),
+    maxConnections: parsePositiveInt(process.env.LIVE_MAX_CONNECTIONS, 100, 10000),
+  },
   cors: {
     origin: corsOrigin,
     credentials: true,

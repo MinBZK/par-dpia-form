@@ -96,6 +96,7 @@ ENV OIDC_URL=http://localhost:8080
 ENV OIDC_REALM=invulhulpen
 ENV OIDC_PUBLIC_CLIENT_ID=boekhouding-frontend
 ENV STANDALONE_URL=/zonder-account/
+ENV LIVE_ENABLED=false
 
 EXPOSE 8080
 

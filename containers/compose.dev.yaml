@@ -56,6 +56,9 @@ services:
       OIDC_PUBLIC_CLIENT_ID: boekhouding-frontend
       NODE_ENV: development
       EXPOSE_API_DOCS: "true"
+      # Websocket probe on /api/v1/live. Switch on together with
+      # VITE_LIVE_ENABLED on the frontend.
+      LIVE_ENABLED: "false"
     depends_on:
       postgres:
         condition: service_healthy
@@ -101,6 +104,7 @@ services:
       VITE_KEYCLOAK_URL: http://localhost:8080
       VITE_KEYCLOAK_REALM: invulhulpen
       VITE_KEYCLOAK_CLIENT_ID: boekhouding-frontend
+      VITE_LIVE_ENABLED: "false"
     volumes:
       - ../packages/assessment-core/src:/app/packages/assessment-core/src
       - ../apps/boekhouding-frontend/src:/app/apps/boekhouding-frontend/src
