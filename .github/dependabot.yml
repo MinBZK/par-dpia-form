@@ -29,9 +29,10 @@ updates:
         patterns:
           - "*"
     ignore:
-      # vue-tsc 2.2.x sets a TypeScript peer ceiling; let bumps go via a
-      # deliberate PR instead of an automatic major TypeScript update.
+      # TypeScript 7 drops the JS compiler API that vue-tsc (Volar, peer
+      # typescript <7) and typescript-eslint (<6.1.0) build on.
       - dependency-name: "typescript"
+        versions: [">=7.0.0"]
 
   # npm: the pnpm that the Containerfiles and CI install (containers/package.json)
   - package-ecosystem: "npm"

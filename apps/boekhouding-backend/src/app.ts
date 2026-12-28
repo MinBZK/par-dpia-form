@@ -12,6 +12,7 @@ import { memberRoutes } from './routes/members.js'
 import { assessmentRoutes } from './routes/assessments.js'
 import { commentRoutes } from './routes/comments.js'
 import { syncRoutes } from './routes/sync.js'
+import { loggerHooks } from './utils/failedQuery.js'
 import { securityTxt } from './utils/securityTxt.js'
 
 export const API_VERSION = '1.0.0'
@@ -25,6 +26,8 @@ declare module 'fastify' {
 
 export interface BuildAppOptions {
   logger?: boolean
+  /** Where the log lines go. Defaults to stdout. */
+  logStream?: { write(line: string): void }
   /** Expose Swagger UI + /api/openapi.json. Defaults to config.exposeApiDocs. */
   exposeApiDocs?: boolean
   /** Fastify trustProxy value (proxy CIDR or named range). Defaults to config.trustProxy. */
@@ -34,7 +37,7 @@ export interface BuildAppOptions {
 export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyInstance> {
   const exposeApiDocs = options.exposeApiDocs ?? config.exposeApiDocs
   const app = Fastify({
-    logger: options.logger ?? true,
+    logger: (options.logger ?? true) && { hooks: loggerHooks, stream: options.logStream },
     // Small by default so a new route cannot inherit a 25 MB parse budget by
     // accident. The two routes that carry an assessment state raise it
     // themselves (STATE_BODY_LIMIT); everything else sends a handful of fields.

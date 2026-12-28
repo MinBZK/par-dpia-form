@@ -509,7 +509,7 @@ const isoDatePattern = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/
 
 function formatTimestamp(val: string): string {
   const date = new Date(val)
-  if (isNaN(date.getTime())) return val
+  if (isNaN(date.getTime())) return escapeHtml(val)
   return date.toLocaleString('nl-NL', {
     day: 'numeric',
     month: 'long',

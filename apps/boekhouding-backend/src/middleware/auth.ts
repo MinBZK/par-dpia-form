@@ -70,7 +70,7 @@ export type BearerResult =
     }
 
 // Verified payloads keyed by request object: the rate-limit keyGenerator runs on
-// onRequest and requireAuth on preHandler, and both need the verified `sub`.
+// onRequest and requireAuth on preParsing, and both need the verified `sub`.
 // Without this the signature check would run twice per request.
 const verifiedTokens = new WeakMap<FastifyRequest, BearerResult>()
 
@@ -125,6 +125,8 @@ export async function verifyBearer(request: FastifyRequest): Promise<BearerResul
   return result
 }
 
+// Register on preParsing: the body is not read yet there, and the rate limit, a
+// route-level onRequest hook, has already counted the request.
 export async function requireAuth(request: FastifyRequest, reply: FastifyReply) {
   const verified = await verifyBearer(request)
   if (!verified.ok) {

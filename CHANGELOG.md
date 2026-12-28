@@ -15,8 +15,77 @@ build) staan kort onder "Onder de motorkap".
 
 ## [Unreleased]
 
+### Opgelost
+
+* Het venster dat om bevestiging vraagt bij het verwijderen van een rij, noemt nu
+  de rij zelf, zoals "Actiepunt 2". Eerder stond er de naam van het hele
+  onderdeel, zoals "Actiepunten Deel 1". Bij het IAMA staat eronder ook de juiste
+  naam van het deel.
+* Een rij, actiepunt of afbeelding die een collega toevoegt, verschijnt nu ook
+  bij jou en verdwijnt niet meer als jij daarna iets opslaat. Heeft een collega
+  iets verwijderd, dan komt het niet meer leeg terug.
+* Een nieuwe rij van een collega verschijnt direct, ook in het onderdeel dat je
+  open hebt. Voeg je daarna zelf een rij toe, dan komt die eronder in plaats van
+  in de rij van je collega.
+* Voeg je een rij toe terwijl een collega iets opslaat, dan slaat je tabblad één
+  keer op. Eerder konden twee tabbladen elkaar aan de gang houden en meerdere
+  keren per seconde blijven opslaan.
+* Verwijderen jij en een collega tegelijk elk een andere rij en blijft er geen
+  over, dan zie je meteen weer een lege rij om in te vullen.
+* Koos je in het standalone formulier (zonder account) voor "Start nieuwe ..."
+  of "Wis alle opgeslagen gegevens", dan kwamen je oude antwoorden terug in het
+  formulier zolang je de pagina niet opnieuw laadde. Nu zijn ze meteen weg, ook
+  voor wie na jou op een gedeelde computer verdergaat.
+* Vet, cursief en doorgehaalde tekst in open tekstvelden komen nu in de
+  PDF-export. Die tekst verscheen eerder als gewone tekst.
+* Dialogen tonen hun knoppen weer. Bij "Project verwijderen", "Assessment
+  verwijderen" en "Versie herstellen" ontbraken ze helemaal, in andere dialogen
+  soms de tweede knop, zoals "Annuleer" als je bij het starten van een DPIA voor
+  importeren kiest.
+* Het eerste antwoord in de eerste rij van een herhaalbare groep, zoals de
+  eerste categorie persoonsgegevens, komt nu in de versiegeschiedenis. Eerder
+  werd het opgeslagen zonder dat de geschiedenis het vastlegde. Een collega die
+  het antwoord nog niet had binnengekregen, kon het daardoor ongemerkt
+  overschrijven. En wie een versie herstelde waar dat antwoord in hoorde, kreeg
+  het niet terug.
+* In een bestaande vragenlijst kan zo'n eerste antwoord nog ontbreken in de
+  versies, als het vóór deze release is ingevuld en daarna niet is gewijzigd.
+  Herstel je zo'n versie, dan verdwijnt het antwoord uit de vragenlijst. De
+  versiegeschiedenis laat daarna zien wat er stond.
+* Een tabblad dat achterliep, kon bij een opslag zonder wijzigingen de
+  antwoorden van een collega ongemerkt terugzetten naar een oudere stand. Zo'n
+  opslag wordt nu geweigerd, waarna het tabblad eerst de wijzigingen van je
+  collega ophaalt.
+* Werd een vraag een herhaalbare groep nadat hij al was beantwoord, of
+  andersom, dan kon het oude antwoord verdwijnen zonder dat de
+  versiegeschiedenis dat vastlegde. Dat antwoord krijgt nu een eigen regel in
+  de geschiedenis.
+* De versiegeschiedenis legt een afbeelding alleen nog vast als je haar
+  verandert.
+* Maak je in de DPIA een antwoord leeg dat uit de pre-scan was overgenomen, dan
+  blijft het leeg. Eerst leek het veld leeg, maar stond het antwoord uit de
+  pre-scan nog in de opgeslagen gegevens en in de export.
+* Upload je een pre-scan op de startpagina van de DPIA, dan neemt de DPIA de
+  antwoorden weer over, ook als je later in dezelfde browser verdergaat. Eerst
+  kwamen ze ongezien in de DPIA terecht en stonden stappen op afgerond die je
+  nog moest invullen. De startpagina van de pre-scan weigert nu een DPIA, en de
+  samenwerkomgeving leest ook oudere pre-scan- en IAMA-bestanden in.
+
+### Beveiliging
+
+* Het logboek van de server legt bij een mislukte databaseopdracht alleen de
+  oorzaak vast, zonder ingevulde gegevens.
+* De versiegeschiedenis toont een tekst die op een datum lijkt altijd als
+  gewone tekst, ook als er HTML-code in staat.
+* De server controleert of je bent ingelogd voordat hij de inhoud van een
+  verzoek leest.
+
 ### Onder de motorkap
 
+* Staat een antwoord uit een rij twee keer in wat wordt opgeslagen, in de rij
+  en nog eens los ernaast, dan bewaart de server alleen het antwoord uit de
+  rij. De versiegeschiedenis en het scherm lezen zo'n antwoord op dezelfde
+  manier.
 * De tests en builds in CI draaien nu op dezelfde Node-versie (26) als
   productie. Een controle voorkomt dat die twee weer uit elkaar lopen.
 * pnpm wordt nu geïnstalleerd vanuit een lockfile met een gecontroleerde
@@ -25,6 +94,11 @@ build) staan kort onder "Onder de motorkap".
   Playwright 1.66, marked 18.4.2, pyyaml 6.0.5, zad-actions 4.5.1).
 * De markdown-renderer van de verdwenen leesweergave is opgeruimd. De
   PDF-export verandert niet.
+* TypeScript 6.0. Dependabot stelt TypeScript-updates weer voor, tot 7.0.
+* pnpm is bijgewerkt naar versie 12. De licentielijst van gebruikte
+  bibliotheken telt ontwikkelgereedschap (zoals Vite en TypeScript) niet meer
+  mee.
+* NLDD Design System bijgewerkt naar 0.35.1.
 
 ## [2026.12.18]
 

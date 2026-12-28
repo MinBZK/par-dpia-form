@@ -254,13 +254,13 @@ legend.task-fieldset__legend--sub {
 }
 
 /* The row above an open text field. It used to hold the read/edit switch as
-   well; nldd-text-editor shows the formatting inline, so the switch is gone and
+   well; nldd-rich-text-editor shows the formatting inline, so the switch is gone and
    what is left is whatever a consumer adds — the comment button in the
    boekhouding app, which brings its own show-on-hover rule. */
 /* Editor and formatting toolbar as one control.
 
    The design system has no component for a field that contains its own toolbar
-   (nldd-text-editor's input-field variant frames the text alone), so the frame
+   (nldd-rich-text-editor's input-field variant frames the text alone), so the frame
    is drawn here. Every value is the token the input-field variant uses itself,
    so this tracks the design system rather than freezing a copy of it: same
    border, same radius, same focus ring, in both themes. The editor runs
@@ -287,7 +287,7 @@ legend.task-fieldset__legend--sub {
    the padding the input-field variant would have added comes from here, in the
    same token. The toolbar carries the same inline padding, so the first button
    lines up with the first character. */
-.open-text-field > nldd-text-editor {
+.open-text-field > nldd-rich-text-editor {
   padding: var(--semantics-controls-md-inline-padding);
   padding-block-end: 0;
 }

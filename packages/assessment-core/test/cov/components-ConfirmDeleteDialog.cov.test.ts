@@ -11,8 +11,8 @@ function filledSummary(): ImpactSummary {
   return {
     total: 3,
     bySection: [
-      { sectionId: '2', sectionLabel: 'Gegevens', count: 2, fieldNames: ['Naam', 'E-mail'] },
-      { sectionId: '4', sectionLabel: 'Risico', count: 1, fieldNames: [] },
+      { sectionId: '2', sectionLabel: 'Sectie 2. Gegevens', count: 2, fieldNames: ['Naam', 'E-mail'] },
+      { sectionId: '4', sectionLabel: 'Sectie 4. Risico', count: 1, fieldNames: [] },
     ],
   }
 }
@@ -118,7 +118,7 @@ describe('ConfirmDeleteDialog content', () => {
     const wrapper = mountDialog({
       summary: {
         total: 1,
-        bySection: [{ sectionId: '2', sectionLabel: 'Gegevens', count: 1, fieldNames: [] }],
+        bySection: [{ sectionId: '2', sectionLabel: 'Sectie 2. Gegevens', count: 1, fieldNames: [] }],
       },
     })
     expect(wrapper.text()).toContain('Dit wist ook 1 ingevuld antwoord in:')

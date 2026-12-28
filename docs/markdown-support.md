@@ -2,7 +2,7 @@
 
 ## Overzicht
 
-Open tekstvelden (`open_text` type) bewaren hun waarde als markdown. Het invoerveld is `nldd-text-editor` uit het NLDD Design System: dat toont de opmaak terwijl je typt, met de markeringen gedimd, dus er is geen aparte leesweergave en geen schakelaar tussen bewerken en lezen. Boven het veld staat een werkbalk met de opmaakknoppen (`OpenTextToolbar.vue`).
+Open tekstvelden (`open_text` type) bewaren hun waarde als markdown. Het invoerveld is `nldd-rich-text-editor` uit het NLDD Design System: dat toont de opmaak terwijl je typt, met de markeringen gedimd, dus er is geen aparte leesweergave en geen schakelaar tussen bewerken en lezen. Boven het veld staat een werkbalk met de opmaakknoppen (`OpenTextToolbar.vue`).
 
 Wat de editor opmaakt, bepaalt het design system. De omzetting die deze repo zelf doet, is er nog één:
 
@@ -17,7 +17,7 @@ De Markdown-export schrijft de opgeslagen markdown ongewijzigd weg en heeft dus 
 | Paragrafen | Tekst met lege regel ertussen | ✅ |
 | **Vet** | `**vet**` | ✅ |
 | *Cursief* | `*cursief*` | ✅ |
-| ~~Doorgehaald~~ | `~~doorgehaald~~` | Als platte tekst |
+| ~~Doorgehaald~~ | `~~doorgehaald~~` | ✅ |
 | Kopjes | `## Kop 2` | ✅ |
 | Ongeordende lijsten | `- item` | ✅ |
 | Geordende lijsten | `1. item` | ✅ |

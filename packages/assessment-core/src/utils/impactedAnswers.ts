@@ -21,6 +21,7 @@ export interface ImpactSummary {
   /** Breakdown per root section (e.g. "6") for dialog display. */
   bySection: Array<{
     sectionId: string
+    /** Heading as shown, e.g. "Sectie 6. Betrokken partijen" or "Deel 1 – Waarom?" */
     sectionLabel: string
     count: number
     fieldNames: string[]
@@ -34,16 +35,13 @@ function hasValue(value: AnswerValue | null | undefined): boolean {
   return true
 }
 
-function rootSectionOf(taskId: string): string {
-  return taskId.split('.')[0]
-}
-
 function sectionLabel(sectionId: string, taskStore: TaskStoreType): string {
   try {
     const task = taskStore.taskById(sectionId)
-    return getPlainTextWithoutDefinitions(task.task)
+    const name = getPlainTextWithoutDefinitions(task.task)
+    return task.is_official_id === false ? name : `Sectie ${sectionId}. ${name}`
   } catch {
-    return sectionId
+    return `Sectie ${sectionId}`
   }
 }
 
@@ -65,7 +63,7 @@ export function summariseImpact(
 ): ImpactSummary {
   const grouped = new Map<string, { label: string; fields: string[] }>()
   for (const item of items) {
-    const section = rootSectionOf(item.taskId)
+    const section = taskStore.getRootTaskId(item.taskId)
     const entry = grouped.get(section) ?? {
       label: sectionLabel(section, taskStore),
       fields: [],

@@ -85,16 +85,15 @@ export const namespaceFromUrn = (urn: string | undefined): FormType | null => {
   return null
 }
 
-// Reject an import that belongs to another form: DPIA and pre-scan accept each
-// other's file (cross-form prefill), IAMA only its own. Legacy files without
-// urn cannot be classified reliably and are accepted as-is.
+// Reject an import that belongs to another form. Only the DPIA takes another
+// file than its own: a pre-scan, for the questions that refer to it. Legacy
+// files without urn cannot be classified reliably and are accepted as-is.
 export const assertImportMatchesNamespace = (state: AssessmentState, active: FormType): void => {
   const detected = namespaceFromUrn(state.metadata.urn)
   if (!detected || detected === active) return
-  const dpiaFamily = [FormType.DPIA, FormType.PRE_SCAN]
-  if (dpiaFamily.includes(detected) && dpiaFamily.includes(active)) return
+  if (detected === FormType.PRE_SCAN && active === FormType.DPIA) return
   const expected =
-    active === FormType.IAMA ? 'IAMA-' : active === FormType.DPIA ? 'DPIA- of pre-scan-' : 'pre-scan- of DPIA-'
+    active === FormType.IAMA ? 'IAMA-' : active === FormType.DPIA ? 'DPIA- of pre-scan-' : 'pre-scan-'
   throw new Error(`Dit bestand bevat geen ${expected}gegevens.`)
 }
 
@@ -105,6 +104,14 @@ export const deriveCompletedRootTaskIds = (answerKeys: string[]): string[] => {
     rootIds.add(dotIndex === -1 ? key : key.substring(0, dotIndex))
   }
   return Array.from(rootIds).sort((a, b) => parseInt(a) - parseInt(b))
+}
+
+// Files that wrap the answers in the name of the form have no urn. All were
+// made with these versions.
+const WRAPPED_FILE_URN = {
+  dpia: 'urn:nl:dpia:3.0',
+  prescan: 'urn:nl:prescan:2.0',
+  iama: 'urn:nl:iama:2.0',
 }
 
 /**
@@ -155,7 +162,7 @@ export const normalizeToState = (json: Record<string, unknown>, detectedType: 'd
 
   return {
     metadata: {
-      urn: metadata?.urn as string | undefined,
+      urn: (metadata?.urn as string | undefined) ?? (isNamespaced ? WRAPPED_FILE_URN[detectedType] : undefined),
       createdAt: (metadata?.createdAt as string) || new Date().toISOString(),
       ...(completedTasks.length > 0 && { completedTasks }),
     },

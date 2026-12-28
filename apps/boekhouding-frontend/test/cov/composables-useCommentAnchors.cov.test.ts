@@ -62,7 +62,7 @@ function anchor(quote: string, start = 0): CommentAnchor {
 // An editor as FormField renders it: the input-id follows the convention of
 // the label id, `field-<taskId>-<fieldId>`.
 function makeEditor(inputId: string | null): EditorElement {
-  const editor = document.createElement('nldd-text-editor') as EditorElement
+  const editor = document.createElement('nldd-rich-text-editor') as EditorElement
   if (inputId !== null) editor.setAttribute('input-id', inputId)
   return editor
 }

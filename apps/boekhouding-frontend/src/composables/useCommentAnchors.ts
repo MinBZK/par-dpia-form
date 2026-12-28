@@ -4,7 +4,7 @@ import { COMMENT_ANCHORS_STORAGE_KEY } from '../storageKeys'
 
 /**
  * Try-out: a comment on an open-text answer can point at a stretch of that
- * text. nldd-text-editor draws the mark and keeps the range in step with edits;
+ * text. nldd-rich-text-editor draws the mark and keeps the range in step with edits;
  * the comment itself is an ordinary thread on the field.
  *
  * The range is not part of the comment in the backend yet, so it is kept in
@@ -29,7 +29,7 @@ type TextEditorElement = HTMLElement & {
   getSelection?: () => { start: number; end: number; quote: string; empty: boolean }
 }
 
-const EDITOR_SELECTOR = 'nldd-text-editor'
+const EDITOR_SELECTOR = 'nldd-rich-text-editor'
 
 // Switched off, quotes a test build left behind are assessment text that has
 // no business staying on this machine.

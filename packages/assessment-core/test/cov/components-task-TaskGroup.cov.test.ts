@@ -480,6 +480,83 @@ describe('TaskGroup delete flow WITH impacted answers (confirm dialog)', () => {
   })
 })
 
+describe('TaskGroup names the row that goes in the confirm dialog', () => {
+  const labelAfterDelete = async (w: ReturnType<typeof mountGroup>, button: string, nth = 0) => {
+    await nextTick()
+    await w.findAll('nldd-button').filter((b) => b.attributes('text') === button)[nth].trigger('click')
+    await nextTick()
+    return w.find('.confirm-delete-stub').attributes('data-label')
+  }
+
+  it('names a repeatable field, not the group around it, by its place on screen', async () => {
+    taskStore.init([
+      {
+        id: '1.actiepunten',
+        task: 'Actiepunten Deel 1',
+        type: ['task_group'],
+        tasks: [{ id: '1.actiepunten.tekst', task: 'Actiepunt', type: ['open_text'], repeatable: true }],
+      },
+    ], true)
+    taskStore.addRepeatableTaskInstance('1.actiepunten.tekst', '1.actiepunten')
+    taskStore.addRepeatableTaskInstance('1.actiepunten.tekst', '1.actiepunten')
+    // Leaves a gap in the numbering: [0] and [2] are the first and second row.
+    taskStore.removeRepeatableTaskInstance('1.actiepunten.tekst[1]')
+    answerStore.setAnswer('1.actiepunten.tekst[2]', 'Bel de FG')
+
+    const w = mountGroup('1.actiepunten', '1.actiepunten')
+    expect(await labelAfterDelete(w, 'Verwijder veld', 1)).toBe('Actiepunt 2')
+  })
+
+  it('uses the item name of the delete button, counted within its own parent', async () => {
+    taskStore.init([
+      {
+        id: '8',
+        task: 'Verwerking',
+        type: ['task_group'],
+        repeatable: true,
+        tasks: [
+          {
+            id: '8.1',
+            task: 'Verwerkingslocaties',
+            type: ['task_group'],
+            repeatable: true,
+            item_name: 'verwerkingslocatie',
+            tasks: [{ id: '8.1.1', task: 'Land', type: ['text_input'] }],
+          },
+        ],
+      },
+    ], true)
+    const secondParent = taskStore.addRepeatableTaskInstance('8')
+    const second = taskStore.addRepeatableTaskInstance('8.1', secondParent)
+    const land = taskStore.getInstanceById(second)!.childInstanceIds[0]
+    answerStore.setAnswer(land, 'Nederland')
+
+    const w = mountGroup('8.1', second)
+    expect(await labelAfterDelete(w, 'Verwijder verwerkingslocatie')).toBe('Verwerkingslocatie 2')
+  })
+
+  it('shows an answer in the label template as typed', async () => {
+    taskStore.init([
+      { id: '3', task: 'Naam', type: ['text_input'] },
+      {
+        id: '6',
+        task: 'Verwerkingen',
+        type: ['task_group'],
+        repeatable: true,
+        instance_label_template: 'Verwerking {3}',
+        tasks: [{ id: '6.1', task: 'Doel', type: ['text_input'] }],
+      },
+    ], true)
+    const second = taskStore.addRepeatableTaskInstance('6')
+    taskStore.setInstanceMappingSource(second, '3')
+    answerStore.setAnswer('3', 'Jansen & <Zn>')
+    answerStore.setAnswer('6.1[1]', 'Administratie')
+
+    const w = mountGroup('6', second)
+    expect(await labelAfterDelete(w, 'Verwijder verwerkingen')).toBe('Verwerking Jansen & <Zn>')
+  })
+})
+
 describe('TaskGroup handleDelete label fallback when target instance/template missing', () => {
   const tree: Task[] = [
     {
@@ -501,7 +578,7 @@ describe('TaskGroup handleDelete label fallback when target instance/template mi
     await nextTick()
     const dialog = w.find('.confirm-delete-stub')
     expect(dialog.exists()).toBe(true)
-    expect(dialog.attributes('data-label')).toBe('Persoonsgegeven')
+    expect(dialog.attributes('data-label')).toBe('Persoonsgegeven 2')
   })
 })
 

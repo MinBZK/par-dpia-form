@@ -57,12 +57,12 @@ describe('summariseImpact', () => {
     expect(summary.bySection.map((s) => s.sectionId)).toEqual(['2', '10'])
 
     const sectionTwo = summary.bySection[0]
-    expect(sectionTwo.sectionLabel).toBe('Sectie Twee')
+    expect(sectionTwo.sectionLabel).toBe('Sectie 2. Sectie Twee')
     expect(sectionTwo.count).toBe(3)
     expect(sectionTwo.fieldNames).toEqual(['Veld A', 'Veld B'])
 
     const sectionTen = summary.bySection[1]
-    expect(sectionTen.sectionLabel).toBe('Sectie Tien')
+    expect(sectionTen.sectionLabel).toBe('Sectie 10. Sectie Tien')
     expect(sectionTen.fieldNames).toEqual(['Veld C'])
   })
 
@@ -78,7 +78,7 @@ describe('summariseImpact', () => {
     expect(summary.total).toBe(1)
     expect(summary.bySection).toHaveLength(1)
     expect(summary.bySection[0].sectionId).toBe('9')
-    expect(summary.bySection[0].sectionLabel).toBe('9')
+    expect(summary.bySection[0].sectionLabel).toBe('Sectie 9')
     expect(summary.bySection[0].fieldNames).toEqual(['9.9'])
   })
 

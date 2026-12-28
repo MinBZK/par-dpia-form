@@ -38,6 +38,88 @@ Tests draaien tegen een echte Postgres. Zet `TEST_DATABASE_URL`, of laat de defa
 
 Ongeldige/ontbrekende waarden vallen veilig terug op de default.
 
+## Wijzigingsregels en herbouwen
+
+Bij elke opslag vergelijkt de server de nieuwe antwoorden met de vorige. Voor elk verschil
+schrijft hij een **wijzigingsregel** in de tabel `assessment_edits`. Uit die regels bestaat
+de versiegeschiedenis. Een oude versie wordt **herbouwd** door de regels vanaf het begin
+opnieuw af te spelen (`src/utils/rebuildState.ts`).
+
+### Opslaan zonder wijziging
+
+Een tabblad stuurt altijd de hele vragenlijst mee, ook als er geen antwoord is veranderd.
+Dat gebeurt bijvoorbeeld als iemand iets typt en het meteen weer weghaalt. Heeft een collega
+intussen iets opgeslagen, dan zou zo'n verouderde vragenlijst dat werk overschrijven, zonder
+spoor in de geschiedenis.
+
+Daarom controleert de server ook bij een opslag zonder wijziging of het tabblad bij is. Elk
+assessment heeft een teller die bij elke opslag met een wijziging één omhoog gaat
+(`current_version`). Het tabblad stuurt mee welke stand het kent (`expectedVersion`):
+
+- **De standen zijn gelijk:** de server bewaart de inhoud. De teller blijft staan en er komt
+  geen wijzigingsregel, want er is geen antwoord veranderd.
+- **De standen verschillen:** de server weigert de opslag met een 409 (conflict). Het tabblad
+  haalt dan eerst de nieuwe antwoorden op, voegt ze samen met die van zichzelf en slaat
+  opnieuw op.
+
+### Een antwoord dat twee keer in de gegevens staat
+
+Het antwoord op vraag 2.1.1 in de eerste rij hoort in die rij te staan. Het kan daarnaast los
+in de gegevens staan, onder de sleutel `2.1.1[0]`, of in een rij van een tweede groep. Zijn de
+twee kopieën verschillend, dan moet overal dezelfde tellen. Anders toont de editor iets
+anders dan de geschiedenis.
+
+Deze kopie telt:
+
+1. Een antwoord in een rij gaat vóór een los antwoord.
+2. Staat het in rijen van twee groepen, dan telt de groep met de langste sleutel. Bij gelijke
+   lengte is dat de laatste op alfabet.
+
+Bij opslaan en aanmaken bewaart de server alleen die kopie. Hij weigert de opslag niet, want
+de versiegeschiedenis kan zelf zo'n dubbel antwoord sturen: als iemand eerst een hele versie
+herstelt en daarna één antwoord. In het log komt een regel met `held an answer more than
+once`, met het aantal weggelaten kopieën en de plek van de eerste twintig. Het antwoord zelf
+staat er niet in.
+
+De server leest dit met `answersById` en de editor met `flattenGroupedAnswers` in
+assessment-core. `test/answersByIdConformance.test.ts` bewaakt dat ze hetzelfde lezen.
+
+### Wat een wijzigingsregel krijgt
+
+- **Een rij die erbij komt of weggaat** krijgt één regel, met alle antwoorden van die rij.
+- **De eerste rij van een groep** staat er vanzelf al, dus het toevoegen ervan is geen
+  wijziging. Elk antwoord in die rij krijgt wel een eigen regel.
+- **Een antwoord dat van plek wisselt**, bijvoorbeeld van een rij naar een losse sleutel,
+  krijgt een eigen regel naast die van de rij.
+- **Een vraag die een groep met rijen is geworden**, of andersom: het antwoord dat daardoor
+  verdwijnt of verschijnt, krijgt een eigen regel. Zo raakt het niet ongemerkt kwijt.
+- **Dezelfde waarde met de velden in een andere volgorde** krijgt geen regel. De database
+  geeft velden in een eigen volgorde terug, dus dat is geen wijziging. In een lijst telt de
+  volgorde wel.
+- **Rijen met hetzelfde nummer** gelden als één rij, waarin een later antwoord een eerder
+  vervangt.
+
+### Een versie herbouwen
+
+De regels van één opslag worden altijd in deze volgorde afgespeeld:
+
+1. de rijen die weggingen
+2. de rijen die erbij kwamen
+3. de losse antwoorden
+
+Zo haalt een rij die weggaat geen antwoord weg dat in dezelfde opslag een nieuwe plek kreeg.
+
+Verder geldt:
+
+- Het afspelen begint met één kopie van elk antwoord, gekozen zoals hierboven. Een kopie die
+  niet telde, kan daardoor later niet alsnog het antwoord worden.
+- Onder de sleutel van een antwoord uit een rij (`2.1.1[1]`) kan ook een lijst met rijen
+  staan. Maakt een regel die sleutel leeg, dan verdwijnt het antwoord en blijven de rijen
+  staan.
+- Oudere geschiedenis kan een antwoord in één opslag twee keer noemen: met een waarde in een
+  nieuwe rij, en als losse sleutel die leeg werd. De waarde blijft dan staan. Regels horen bij
+  dezelfde opslag als hun versie en hun tijdstip gelijk zijn.
+
 ## Schalen en de connectie-limiet
 
 De gedeelde RIG-Postgres (`rig-db`) staat op `max_connections: 200` met
@@ -77,7 +159,7 @@ een verlopen of ongeldig token - dan valt het terug op een emmer per IP-adres me
 `RATE_LIMIT_MAX`.
 
 Dat verifiëren gebeurt in de `keyGenerator`, dus op `onRequest`, ruim voordat
-`requireAuth` als `preHandler` draait. Die volgorde is geen detail: een `sub` die
+`requireAuth` als `preParsing` draait. Die volgorde is geen detail: een `sub` die
 ongeverifieerd uit het token wordt gelezen laat een aanvaller willekeurig veel emmers
 claimen, waarmee de bescherming juist verdwijnt. Het geverifieerde resultaat wordt per
 request gecachet, zodat `requireAuth` de handtekening niet nog eens controleert.
