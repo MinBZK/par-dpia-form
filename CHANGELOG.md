@@ -350,6 +350,9 @@ build) staan kort onder "Onder de motorkap".
   assessment krijgen het meteen, en de server slaat het ongeveer elke seconde
   op. Dat werkt alleen als ook `DOCUMENT_LEADS` aan staat, en het formulier
   gebruikt het nog niet.
+* Voor tegelijk typen heeft het formulier aansluitpunten gekregen. Een app kan
+  daarmee tekst, vooringevulde antwoorden, nieuwe rijen en verborgen antwoorden
+  zelf bijhouden. Nog geen app doet dat, dus er verandert niets.
 
 ## [2026.12.18]
 

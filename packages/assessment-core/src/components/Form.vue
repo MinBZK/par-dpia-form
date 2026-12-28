@@ -24,7 +24,7 @@ import { exportToPdf } from '../utils/pdfExport'
 import { rebuildRepeatableInstances } from '../utils/applyState'
 import { namespaceFromUrn } from '../utils/importDetect'
 import { PERSISTENCE_KEY, type ExportFormat, type PreparedExport, type SaveStatus } from '../persistence'
-import { ANSWER_QUESTION_KEY, CONTENT_READONLY_KEY, HEADING_LEVEL_KEY } from '../injectionKeys'
+import { ANSWER_QUESTION_KEY, CONTENT_READONLY_KEY, HEADING_LEVEL_KEY, HOST_WRITES_KEY } from '../injectionKeys'
 import * as t from 'io-ts'
 import { computed, effectScope, inject, onMounted, onBeforeUnmount, provide, ref, toRef, watch } from 'vue'
 import '@nldd/design-system/button'
@@ -91,8 +91,10 @@ const { syncInstances } = useTaskDependencies()
 
 // Inject persistence provider
 const persistence = inject(PERSISTENCE_KEY)!
+const hostWrites = inject(HOST_WRITES_KEY, {})
 
-if (persistence.removesHiddenAnswers) provide(ANSWER_QUESTION_KEY, useConditionalHideReconcile().answerQuestion)
+const hiding = persistence.removesHiddenAnswers ? useConditionalHideReconcile(hostWrites.hiddenAnswers) : null
+if (hiding) provide(ANSWER_QUESTION_KEY, hiding.answerQuestion)
 
 // A read-only role has nothing to save, whatever the provider reports.
 const saveStatus = computed<SaveStatus | undefined>(() =>
@@ -155,7 +157,10 @@ onMounted(async () => {
     }
 
     // Step 7: Set up watchers for automatic saving (after snapshot).
-    teardownPersistence = persistenceScope.run(() => persistence.setupWatchers())
+    teardownPersistence = persistenceScope.run(() => {
+      hiding?.watchOtherWrites()
+      return persistence.setupWatchers()
+    })
 
   } catch (e: unknown) {
     if (e instanceof Error) {
@@ -180,7 +185,7 @@ onBeforeUnmount(() => {
 // makes the rows that follow it, so they have to be in what is saved as well.
 watch(
   [() => answerStore.answers, () => taskStore.taskInstances],
-  () => syncInstances.value(),
+  () => syncInstances.value(hostWrites.isOwnChange?.() === false),
   { deep: true },
 )
 

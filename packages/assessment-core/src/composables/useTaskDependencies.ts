@@ -106,9 +106,9 @@ export function useTaskDependencies() {
   })
 
   const syncInstances = computed(() => {
-    return (): void => {
+    return (linkOnly = false): void => {
       for (const taskId of Object.keys(taskStore.flatTasks[taskStore.activeNamespace])) {
-        syncMappedInstances(taskId, taskStore)
+        syncMappedInstances(taskId, taskStore, linkOnly)
       }
     }
   })
