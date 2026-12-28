@@ -18,6 +18,13 @@ export function hasInstanceMapping(task: FlatTask): boolean {
   return task.dependencies?.some((dep) => dep.type === 'instance_mapping') || false
 }
 
+/** The repeatable task whose rows this task follows, if it follows one. */
+export function getMappedGroupId(task: FlatTask, tasks: Record<string, FlatTask>): string | null | undefined {
+  const sourceId = task.dependencies?.find((dep) => dep.type === 'instance_mapping')?.source?.id
+  const source = tasks[sourceId ?? '']
+  return source?.repeatable ? source.id : source?.parentId
+}
+
 /**
  * Whether the conditions on the task itself hold. `conditionAnswer` says what
  * the answer to a condition question counts as, undefined when it has no
