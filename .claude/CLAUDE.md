@@ -253,7 +253,7 @@ Open tekstvelden (`open_text` type) bewaren hun waarde als markdown. Het invoerv
 
 ### Ondersteunde markdown-features in de PDF
 
-Paragraphs, headings, bold, italic, ordered/unordered lists, code (inline + block), blockquotes, horizontal rules, links. Strikethrough komt als platte tekst.
+Paragraphs, headings, bold, italic, strikethrough, ordered/unordered lists, code (inline + block), blockquotes, horizontal rules, links.
 
 ### Bekende beperkingen
 

@@ -63,12 +63,24 @@ describe('markdownToPdfContent — inline token handling (processInlineTokens)',
     ])
   })
 
-  it('handles del (strikethrough) as plain styled text', () => {
-    const content = markdownToPdfContent('~~struck~~') as any
-    const delItem = textArray(content).find(
-      (t: any) => typeof t === 'object' && !t.bold && !t.italics && !t.background && Array.isArray(t.text),
-    )
-    expect(delItem).toBeDefined()
+  it('puts the strikethrough on string-text leaves, also inside bold and italics', () => {
+    expect(textArray(markdownToPdfContent('~~weg~~'))).toEqual([{ text: 'weg', decoration: 'lineThrough' }])
+    expect(textArray(markdownToPdfContent('**a ~~b~~ c**'))).toEqual([
+      { text: 'a ', bold: true },
+      { text: 'b', decoration: 'lineThrough', bold: true },
+      { text: ' c', bold: true },
+    ])
+    expect(textArray(markdownToPdfContent('~~a *b*~~'))).toEqual([
+      { text: 'a ', decoration: 'lineThrough' },
+      { text: 'b', italics: true, decoration: 'lineThrough' },
+    ])
+  })
+
+  it('keeps the underline of a link inside a strikethrough', () => {
+    expect(textArray(markdownToPdfContent('~~zie [site](https://example.org)~~'))).toEqual([
+      { text: 'zie ', decoration: 'lineThrough' },
+      { text: 'site', link: 'https://example.org', color: '#154273', decoration: ['underline', 'lineThrough'] },
+    ])
   })
 
   it('handles codespan with background colour', () => {

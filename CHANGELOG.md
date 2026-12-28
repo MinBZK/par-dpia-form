@@ -17,8 +17,8 @@ build) staan kort onder "Onder de motorkap".
 
 ### Opgelost
 
-* Vet en cursief in open tekstvelden komen weer in de PDF-export. Die tekst
-  verscheen eerder als gewone tekst.
+* Vet, cursief en doorgehaalde tekst in open tekstvelden komen nu in de
+  PDF-export. Die tekst verscheen eerder als gewone tekst.
 
 ### Onder de motorkap
 

@@ -5,12 +5,22 @@ import type { Content } from 'pdfmake/interfaces'
 // Markdown → pdfmake Content
 // ---------------------------------------------------------------------------
 
-type PdfText = string | { text: string | PdfText[]; bold?: boolean; italics?: boolean; link?: string; color?: string; decoration?: string; background?: string }
+type PdfText = string | { text: string | PdfText[]; bold?: boolean; italics?: boolean; link?: string; color?: string; decoration?: string | string[]; background?: string }
 
 // pdfmake 0.3 flattens a node whose `text` is an array and drops that node's
-// styling (bpampuch/pdfmake#1174), so a mark goes onto every leaf instead.
-function applyMark(parts: PdfText[], mark: { bold?: true; italics?: true }): PdfText[] {
-  return parts.map(part => (typeof part === 'string' ? { text: part, ...mark } : { ...part, ...mark }))
+// styling (bpampuch/pdfmake#1174), so a mark goes onto every leaf instead. A
+// decoration is added to the one a leaf already has, so a link inside a
+// strikethrough keeps its underline.
+function applyMark(parts: PdfText[], mark: { bold?: true; italics?: true; decoration?: string }): PdfText[] {
+  return parts.map(part => {
+    const leaf = typeof part === 'string' ? { text: part } : { ...part }
+    if (mark.bold) leaf.bold = true
+    if (mark.italics) leaf.italics = true
+    if (mark.decoration) {
+      leaf.decoration = leaf.decoration ? ([] as string[]).concat(leaf.decoration, mark.decoration) : mark.decoration
+    }
+    return leaf
+  })
 }
 
 function flattenToString(tokens: Token[]): string {
@@ -34,8 +44,7 @@ function processInlineTokens(tokens: Token[]): PdfText[] {
         parts.push(...applyMark(processInlineTokens(t.tokens), { italics: true }))
         break
       case 'del':
-        // Strikethrough has no pdfmake equivalent — render as plain text
-        parts.push({ text: processInlineTokens(t.tokens) })
+        parts.push(...applyMark(processInlineTokens(t.tokens), { decoration: 'lineThrough' }))
         break
       case 'codespan':
         parts.push({ text: t.text, background: '#e8e8e8' } as PdfText)
