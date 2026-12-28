@@ -140,22 +140,30 @@ const runDelete = (instanceId: string) => {
   })
 }
 
+// Rows carry no number on screen, so an unlabelled one is named by its place in
+// the list. The index in the instance id has gaps after a delete.
+const deleteLabel = (instanceId: string): string => {
+  const target = taskStore.getInstanceById(instanceId)
+  const targetTask = taskStore.taskById(target?.taskId ?? props.taskId)
+  if (target && targetTask.instance_label_template) {
+    return getPlainTextWithoutDefinitions(renderInstanceLabel(instanceId, targetTask.instance_label_template))
+  }
+  const name = targetTask.item_name || getPlainTextWithoutDefinitions(targetTask.task)
+  const label = name.charAt(0).toUpperCase() + name.slice(1)
+  if (!target) return label
+  const rows = taskStore.getInstanceIdsForTask(target.taskId, target.parentInstanceId ?? undefined)
+  return `${label} ${rows.indexOf(instanceId) + 1}`
+}
+
 const handleDelete = (instanceId: string) => {
   const impacted = findImpactedByDelete(instanceId, taskStore, answerStore)
   if (impacted.length === 0) {
     runDelete(instanceId)
     return
   }
-  const targetTask = taskStore.getInstanceById(instanceId)
-  const labelTemplate = targetTask
-    ? taskStore.taskById(targetTask.taskId).instance_label_template
-    : undefined
-  const label = labelTemplate
-    ? renderInstanceLabel(instanceId, labelTemplate)
-    : getPlainTextWithoutDefinitions(task.value.task)
   pendingDelete.value = {
     instanceId,
-    label: label.replace(/<[^>]+>/g, ''),
+    label: deleteLabel(instanceId),
     summary: summariseImpact(impacted, taskStore),
   }
 }
