@@ -84,7 +84,8 @@ onBeforeUnmount(() => {
  * Collapsing alone is not enough either — a caret between the text and its
  * closing `**` breaks the mark open on the next Enter.
  *
- * Reported to the NLDD team; see docs/nldd-feedback.md.
+ * A gap in nldd-text-editor itself: drop this once the design system collapses
+ * the selection past the markers.
  */
 function collapseSelection(view: NonNullable<TextEditorElement['view']>) {
   const { to } = view.state.selection.main

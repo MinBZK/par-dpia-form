@@ -17,7 +17,7 @@
     "@nldd/design-system": "0.33.0",
     "@overheid-assessment/core": "workspace:*",
     "pdfmake": "^0.3.16",
-    "pinia": "^4.1.0",
+    "pinia": "^4.1.1",
     "vue": "^3.5.47"
   },
   "devDependencies": {
@@ -37,10 +37,10 @@
     "npm-run-all2": "^9.1.0",
     "prettier": "^3.10.3",
     "typescript": "~5.9.3",
-    "vite": "^8.4.3",
+    "vite": "^8.4.4",
     "vite-plugin-singlefile": "^2.3.4",
     "vite-plugin-vue-devtools": "^8.2.1",
     "vitest": "^5.1.2",
-    "vue-tsc": "^3.4.1"
+    "vue-tsc": "^3.4.2"
   }
 }

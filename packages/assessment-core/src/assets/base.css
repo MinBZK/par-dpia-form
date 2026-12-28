@@ -13,9 +13,9 @@ html:has(nldd-shell) #app {
   height: 100%;
 }
 
-/* Base styling for light-DOM anchors (content links, footer, embedded schema/
-   markdown HTML). NLDD only styles nldd-link, so bare <a> would otherwise fall
-   back to the browser's default blue. */
+/* Base styling for light-DOM anchors (content links, footer, embedded schema
+   HTML). NLDD only styles nldd-link, so bare <a> would otherwise fall back to
+   the browser's default blue. */
 a {
   color: var(--semantics-links-color);
   text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);

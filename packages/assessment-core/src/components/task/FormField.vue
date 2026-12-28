@@ -286,7 +286,7 @@ const handleRadioGroupChange = (event: Event) => {
       @input="handleTextInput"></nldd-text-field>
   </div>
 
-  <!-- Text area with markdown support -->
+  <!-- Markdown editor with toolbar -->
   <div v-if="hasType('open_text')" class="open-text-field field-group">
     <!-- Editor and toolbar share one frame, so they read as a single control
          rather than a field with something loose beneath it. That means the

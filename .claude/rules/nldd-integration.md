@@ -94,8 +94,8 @@ die zin niet, dan is het smaak-styling en hoort de regel weg. Stuur bij
 voorkeur via attributen, slots en `--components-*`-tokens; die lees je op de
 host en ze cascaderen de shadow DOM in. Grijp nooit in de shadow DOM zelf.
 
-Kan iets écht niet via die weg, noteer het in [`docs/nldd-feedback.md`](../../docs/nldd-feedback.md)
-in plaats van er stil omheen te werken.
+Kan iets écht niet via die weg, meld het als issue bij het design system (skill
+`nldd-design-contribute`) in plaats van er stil omheen te werken.
 
 ## Kleur: controleer in beide thema's
 
