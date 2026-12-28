@@ -70,6 +70,9 @@ build) staan kort onder "Onder de motorkap".
 * De markdown-renderer van de verdwenen leesweergave is opgeruimd. De
   PDF-export verandert niet.
 * TypeScript 6.0. Dependabot stelt TypeScript-updates weer voor, tot 7.0.
+* pnpm is bijgewerkt naar versie 12. De licentielijst van gebruikte
+  bibliotheken telt ontwikkelgereedschap (zoals Vite en TypeScript) niet meer
+  mee.
 
 ## [2026.12.18]
 
