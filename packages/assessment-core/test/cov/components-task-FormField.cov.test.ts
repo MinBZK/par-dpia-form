@@ -98,7 +98,7 @@ describe('FormField.vue', () => {
 
       // The editor shows the formatting while you type, so there is no
       // read/edit switch and no second rendering of the same text.
-      const editor = wrapper.find('nldd-text-editor')
+      const editor = wrapper.find('nldd-rich-text-editor')
       expect(editor.exists()).toBe(true)
       // `embedded` is bare: the wrapper draws the frame, so the toolbar sits
       // inside it and the whole control takes one focus ring.
@@ -119,7 +119,7 @@ describe('FormField.vue', () => {
         instanceId: '1.1',
         label: 'Naam',
       })
-      expect(wrapper.find('nldd-text-editor').exists()).toBe(false)
+      expect(wrapper.find('nldd-rich-text-editor').exists()).toBe(false)
     })
   })
 
@@ -165,7 +165,7 @@ describe('FormField.vue', () => {
         instanceId: '1.1[0]',
         label: 'Toelichting',
       })
-      const field = wrapper.find('nldd-text-editor')
+      const field = wrapper.find('nldd-rich-text-editor')
       expect(field.exists()).toBe(true)
       expect(field.attributes('input-id')).toBe('field-1.1-1.1[0]')
       expect(field.attributes('dir')).toBe('auto')
@@ -186,7 +186,7 @@ describe('FormField.vue', () => {
         instanceId: '1.1[0]',
         label: 'Toelichting',
       })
-      const field = wrapper.find('nldd-text-editor')
+      const field = wrapper.find('nldd-rich-text-editor')
       expect(field.attributes('value')).toBe('')
 
       answerStore.setAnswer('1.1[0]', 'nieuwe inhoud')
@@ -399,39 +399,21 @@ describe('FormField.vue', () => {
       expect(answerStore.getAnswer('fresh[0]')).toEqual(['x'])
     })
 
-    describe('click on the label text', () => {
-      function mountChoice() {
-        const wrapper = mountField({
-          task: flatTask({
-            type: ['checkbox_option'],
-            valueType: 'string[]',
-            options: [{ value: 'email', label: 'E-mail' }],
-          }),
-          instanceId: '1.1[0]',
-        })
-        return wrapper.find('.form-field__choice nldd-checkbox').element as HTMLElement & { toggle?: () => void }
-      }
-
-      it('toggles the checkbox when the click lands on the host itself', () => {
-        const box = mountChoice()
-        box.toggle = vi.fn()
-        box.dispatchEvent(new MouseEvent('click'))
-        expect(box.toggle).toHaveBeenCalledTimes(1)
+    it('leaves a click on the label to the checkbox itself', () => {
+      // NLDD 0.35.1: a <label> switches an nldd-checkbox. Toggling it here as
+      // well would switch it back.
+      const wrapper = mountField({
+        task: flatTask({
+          type: ['checkbox_option'],
+          valueType: 'string[]',
+          options: [{ value: 'email', label: 'E-mail' }],
+        }),
+        instanceId: '1.1[0]',
       })
-
-      it('leaves a click that starts elsewhere to the checkbox', () => {
-        const box = mountChoice()
-        box.toggle = vi.fn()
-        const event = new MouseEvent('click')
-        vi.spyOn(event, 'composedPath').mockReturnValue([document.createElement('input'), box])
-        box.dispatchEvent(event)
-        expect(box.toggle).not.toHaveBeenCalled()
-      })
-
-      it('does not throw on a host without toggle()', () => {
-        const box = mountChoice()
-        expect(() => box.dispatchEvent(new MouseEvent('click'))).not.toThrow()
-      })
+      const box = wrapper.find('.form-field__choice nldd-checkbox').element as HTMLElement & { toggle?: () => void }
+      box.toggle = vi.fn()
+      box.dispatchEvent(new MouseEvent('click'))
+      expect(box.toggle).not.toHaveBeenCalled()
     })
 
     it('handles an option with a null value via safeString', () => {
@@ -821,7 +803,7 @@ describe('FormField.vue', () => {
       })
       expect(wrapper.find('div.form-field__label label').exists()).toBe(true)
       expect(wrapper.find('nldd-text-field').exists()).toBe(false)
-      expect(wrapper.find('nldd-text-editor').exists()).toBe(false)
+      expect(wrapper.find('nldd-rich-text-editor').exists()).toBe(false)
       expect(wrapper.find('input').exists()).toBe(false)
       expect(wrapper.find('select').exists()).toBe(false)
     })
@@ -902,7 +884,7 @@ describe('FormField.vue', () => {
         task: flatTask({ type: ['open_text'] }),
         instanceId: '1.1[0]',
       })
-      expect(wrapper.find('nldd-text-editor').attributes('accessible-label')).toBeUndefined()
+      expect(wrapper.find('nldd-rich-text-editor').attributes('accessible-label')).toBeUndefined()
     })
 
     it('date field has no accessible-label when there is no label', () => {
@@ -1148,8 +1130,8 @@ describe('FormField.vue', () => {
 
     it('makes the open-text editor and the date field read-only', () => {
       const editor = mountField({ task: flatTask({ type: ['open_text'] }), instanceId: '1.1[0]' }, true)
-      expect(editor.find('nldd-text-editor').attributes('readonly')).toBeDefined()
-      expect(editor.find('nldd-text-editor').attributes('inert')).toBeUndefined()
+      expect(editor.find('nldd-rich-text-editor').attributes('readonly')).toBeDefined()
+      expect(editor.find('nldd-rich-text-editor').attributes('inert')).toBeUndefined()
       const date = mountField({ task: flatTask({ type: ['date'] }), instanceId: '1.1[0]' }, true)
       expect(date.find('nldd-date-field').attributes('readonly')).toBeDefined()
     })
@@ -1179,17 +1161,6 @@ describe('FormField.vue', () => {
       const wrapper = mountField({ task: flatTask(), instanceId: '1.1[0]' }, true)
       dispatchNlddInput(wrapper.find('nldd-text-field').element, 'nieuw')
       expect(answerStore.getAnswer('1.1[0]')).toBe('oud')
-    })
-
-    it('does not toggle a checkbox through a click on its label', () => {
-      const wrapper = mountField(
-        { task: flatTask({ type: ['checkbox_option'], valueType: 'string[]', options: choices }), instanceId: '1.1[0]' },
-        true,
-      )
-      const box = wrapper.find('.form-field__choice nldd-checkbox').element as HTMLElement & { toggle?: () => void }
-      box.toggle = vi.fn()
-      box.dispatchEvent(new MouseEvent('click'))
-      expect(box.toggle).not.toHaveBeenCalled()
     })
   })
 
@@ -1235,7 +1206,7 @@ describe('FormField.vue', () => {
       const text = mountField({ task: flatTask(), ...labelled })
       expect(text.find('nldd-text-field').attributes('accessible-described-by')).toBe(descriptionId)
       const editor = mountField({ task: flatTask({ type: ['open_text'] }), ...labelled })
-      expect(editor.find('nldd-text-editor').attributes('accessible-described-by')).toBe(descriptionId)
+      expect(editor.find('nldd-rich-text-editor').attributes('accessible-described-by')).toBe(descriptionId)
       const date = mountField({ task: flatTask({ type: ['date'] }), ...labelled })
       expect(date.find('nldd-date-field').attributes('accessible-described-by')).toBe(descriptionId)
     })

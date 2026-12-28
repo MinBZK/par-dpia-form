@@ -387,10 +387,8 @@ const isInformationalStep = computed(() => {
 
 const stepCompleted = computed(() => taskStore.isRootTaskCompleted(currentRootTaskId.value))
 
-// nldd-checkbox-field emits its own change, and the inner nldd-checkbox emits
-// one that crosses the shadow boundary as well (composed: true) -- so a single
-// click arrives twice. Set the state from the event instead of toggling, and a
-// duplicate is a no-op rather than an undo.
+// Set the state from the event instead of toggling, so a repeated change is a
+// no-op rather than an undo.
 const handleCompleteChange = (event: Event) => {
   const checked = (event as CustomEvent<{ checked?: boolean }>).detail?.checked
   if (checked === undefined || checked === stepCompleted.value) return

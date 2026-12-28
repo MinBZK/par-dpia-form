@@ -100,7 +100,7 @@ describe('leaving nothing of an earlier session behind', () => {
   }
   const secret = (type: FormType) => `  "Zoë's" ${type}-geheim 漢字 `
   const fieldValues = () =>
-    wrapper.findAll('nldd-text-editor, nldd-text-field').map((field) => field.attributes('value') ?? '')
+    wrapper.findAll('nldd-rich-text-editor, nldd-text-field').map((field) => field.attributes('value') ?? '')
 
   const fillIn = async (type: FormType) => {
     await press(LABELS[type].start)

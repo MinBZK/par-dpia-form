@@ -29,6 +29,10 @@ build) staan kort onder "Onder de motorkap".
   voor wie na jou op een gedeelde computer verdergaat.
 * Vet, cursief en doorgehaalde tekst in open tekstvelden komen nu in de
   PDF-export. Die tekst verscheen eerder als gewone tekst.
+* Dialogen tonen hun knoppen weer. Bij "Project verwijderen", "Assessment
+  verwijderen" en "Versie herstellen" ontbraken ze helemaal, in andere dialogen
+  soms de tweede knop, zoals "Annuleer" als je bij het starten van een DPIA voor
+  importeren kiest.
 
 ### Beveiliging
 
@@ -73,6 +77,7 @@ build) staan kort onder "Onder de motorkap".
 * pnpm is bijgewerkt naar versie 12. De licentielijst van gebruikte
   bibliotheken telt ontwikkelgereedschap (zoals Vite en TypeScript) niet meer
   mee.
+* NLDD Design System bijgewerkt naar 0.35.1.
 
 ## [2026.12.18]
 
