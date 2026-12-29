@@ -342,6 +342,9 @@ assessment-core. `test/answersByIdConformance.test.ts` bewaakt dat ze hetzelfde 
 - **Een rij die erbij komt of weggaat** krijgt één regel, met alle antwoorden van die rij.
 - **De eerste rij van een groep** staat er vanzelf al, dus het toevoegen ervan is geen
   wijziging. Elk antwoord in die rij krijgt wel een eigen regel.
+- **Een rij die bij een andere bovenliggende rij komt**, zoals een betrokken partij bij een
+  andere gegevensverwerking, krijgt een eigen regel (`instance_moved`). De versiegeschiedenis
+  toont die niet, want er is geen antwoord veranderd.
 - **Een antwoord dat van plek wisselt**, bijvoorbeeld van een rij naar een losse sleutel,
   krijgt een eigen regel naast die van de rij.
 - **Een vraag die een groep met rijen is geworden**, of andersom: het antwoord dat daardoor
