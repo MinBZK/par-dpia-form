@@ -76,6 +76,10 @@ build) staan kort onder "Onder de motorkap".
   kwamen ze ongezien in de DPIA terecht en stonden stappen op afgerond die je
   nog moest invullen. De startpagina van de pre-scan weigert nu een DPIA, en de
   samenwerkomgeving leest ook oudere pre-scan- en IAMA-bestanden in.
+* De PDF- en Markdown-export van de DPIA bevatten nu ook de tekst bij vraag 0,
+  "Inleiding". De Markdown-export bevat ook "Vaststelling en ondertekening".
+  Die antwoorden ontbraken in het bestand. Ze waren wel opgeslagen en stonden
+  in de JSON-export.
 * Antwoorden op vragen die niet getoond worden, staan ook niet meer in de
   JSON-export en in de gegevens die met de PDF meegaan. Koos je bij vraag 12
   van de DPIA alsnog "Nee", dan ging wat je daar eerder had ingevuld nog mee.
