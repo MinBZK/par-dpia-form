@@ -1,4 +1,4 @@
-import { parseInstanceId, type TaskStoreType, type FlatTask } from '../stores/tasks'
+import { buildInstanceId, parseInstanceId, type TaskStoreType, type FlatTask } from '../stores/tasks'
 import type { AnswerStoreType, AnswerValue } from '../stores/answers'
 import { normalizeValue, shouldShowTask } from './dependency'
 import { getPlainTextWithoutDefinitions } from './stripHtml'
@@ -28,7 +28,7 @@ export interface ImpactSummary {
   }>
 }
 
-function hasValue(value: AnswerValue | null | undefined): boolean {
+export function hasValue(value: AnswerValue | null | undefined): boolean {
   if (value == null) return false
   if (typeof value === 'string') return value !== ''
   if (Array.isArray(value)) return value.length > 0
@@ -83,101 +83,48 @@ export function summariseImpact(
 }
 
 /**
- * Collect all descendant instance ids of a given instance (including itself).
- * Used to gather the answer footprint that will be removed when the instance
- * is deleted (e.g. deleting 3.1[2] also removes 3.1.1[2]).
+ * Every instance that goes when `instanceId` is deleted: the instance itself,
+ * its descendants, and the sync_instances targets that map to one of those by
+ * the same _index. Cascades can chain (3.1 → 6.1 → 7.1).
  */
-function collectDescendantTaskIds(
-  rootTaskId: string,
-  flatTasks: Record<string, FlatTask>,
-): Set<string> {
-  const result = new Set<string>([rootTaskId])
-  const queue: string[] = [rootTaskId]
-  while (queue.length > 0) {
-    const id = queue.shift()!
-    const task = flatTasks[id]
-    if (!task) continue
-    for (const childId of task.childrenIds || []) {
-      if (!result.has(childId)) {
-        result.add(childId)
-        queue.push(childId)
-      }
-    }
-  }
-  return result
-}
-
-function collectDescendantInstances(
+export function collectDeletedInstances(
   instanceId: string,
   taskStore: TaskStoreType,
 ): string[] {
-  const result: string[] = [instanceId]
-  const instance = taskStore.getInstanceById(instanceId)
-  if (!instance) return result
-  for (const childId of instance.childInstanceIds) {
-    result.push(...collectDescendantInstances(childId, taskStore))
+  const targets = Object.values(taskStore.flatTasks[taskStore.activeNamespace]).flatMap((task) => {
+    // A plain field stays when its source goes: only rows follow their source.
+    const sourceId = task.dependencies?.find((d) => d.type === 'instance_mapping')?.source?.id
+    return task.repeatable && sourceId ? [{ taskId: task.id, sourceId }] : []
+  })
+
+  // The loop also visits what it adds along the way.
+  const deleted = new Set([instanceId])
+  for (const id of deleted) {
+    for (const childId of taskStore.getInstanceById(id)?.childInstanceIds ?? []) deleted.add(childId)
+
+    const { taskId, index } = parseInstanceId(id)
+    for (const target of targets) {
+      const targetId = buildInstanceId(target.taskId, index)
+      if (target.sourceId === taskId && taskStore.getInstanceById(targetId)) deleted.add(targetId)
+    }
   }
-  return result
+  return Array.from(deleted)
 }
 
-/**
- * Find answers that will be lost when `instanceId` is deleted.
- *
- * Includes:
- * - Answers on the deleted instance itself and its descendants.
- * - Answers on sync_instances targets (and their descendants) that map to
- *   the same _index, recursively — sync cascades can chain (3.1 → 6.1 → 7.1).
- */
+/** Find the answers that will be lost when `instanceId` is deleted. */
 export function findImpactedByDelete(
   instanceId: string,
   taskStore: TaskStoreType,
   answerStore: AnswerStoreType,
 ): ImpactedAnswer[] {
-  const ns = taskStore.activeNamespace
-  const flatTasks = taskStore.flatTasks[ns]
-  const answers = answerStore.answers[ns] || {}
+  if (parseInstanceId(instanceId).index === undefined) return []
 
-  const queue: string[] = [instanceId]
-  const visitedInstances = new Set<string>()
-  const impacted: ImpactedAnswer[] = []
-
-  while (queue.length > 0) {
-    const current = queue.shift()!
-    if (visitedInstances.has(current)) continue
-    visitedInstances.add(current)
-
-    const parsed = parseInstanceId(current)
-    if (parsed.index === undefined) continue
-
-    // Gather all instance ids that would be removed when `current` is removed.
-    const affectedIds = collectDescendantInstances(current, taskStore)
-    for (const id of affectedIds) {
-      const answer = answers[id]
-      if (!hasValue(answer?.value)) continue
-      const p = parseInstanceId(id)
-      impacted.push({
-        instanceId: id,
-        taskId: p.taskId,
-        value: answer.value,
-        reason: 'sync_cascade',
-      })
-    }
-
-    // A sync_instances dependency typically points at a text field inside
-    // the repeatable source (e.g. 3.1.1 inside 3.1). Match any task whose
-    // mapping source is this task id or any of its descendant task ids.
-    const currentDescendantTaskIds = collectDescendantTaskIds(parsed.taskId, flatTasks)
-    for (const [targetTaskId, task] of Object.entries(flatTasks)) {
-      const mappingDep = task.dependencies?.find((d) => d.type === 'instance_mapping')
-      if (!mappingDep?.source?.id) continue
-      if (!currentDescendantTaskIds.has(mappingDep.source.id)) continue
-
-      const targetInstance = taskStore.getInstanceById(`${targetTaskId}[${parsed.index}]`)
-      if (targetInstance) queue.push(targetInstance.id)
-    }
-  }
-
-  return impacted
+  const answers = answerStore.answers[taskStore.activeNamespace] || {}
+  return collectDeletedInstances(instanceId, taskStore).flatMap((id) => {
+    const value = answers[id]?.value
+    if (!hasValue(value)) return []
+    return [{ instanceId: id, taskId: parseInstanceId(id).taskId, value, reason: 'sync_cascade' as const }]
+  })
 }
 
 /**

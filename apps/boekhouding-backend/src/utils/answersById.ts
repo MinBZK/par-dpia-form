@@ -17,6 +17,12 @@ function outranks(group: string, other: string): boolean {
   return group.length > other.length || (group.length === other.length && group > other)
 }
 
+// Under the id of its parent task, a row of a nested group holds the _index of
+// the parent row it belongs to. That is a property of the row, not an answer.
+export function isParentLink(group: string, childKey: string, value: unknown): value is number {
+  return typeof value === 'number' && group.startsWith(`${childKey}.`)
+}
+
 /**
  * Every answer of a state by the id the version history names it with
  * ("2.1.1[0]" for an answer of a row).
@@ -40,7 +46,7 @@ export function answersById(answers: Answers): Map<string, HeldAnswer> {
     for (const row of entry) {
       if (!isRow(row)) continue
       for (const [childKey, value] of Object.entries(row)) {
-        if (childKey === '_index') continue
+        if (childKey === '_index' || isParentLink(key, childKey, value)) continue
         const id = buildInstanceId(childKey, row._index)
         const other = held.get(id)?.group
         if (typeof other === 'string' && other !== key && outranks(other, key)) continue
@@ -78,8 +84,8 @@ export function dropRepeatedAnswers(state: unknown): { state: unknown; dropped: 
       continue
     }
     answers[key] = entry.map((row: Row) => Object.fromEntries(
-      Object.entries(row).filter(([childKey]) => {
-        if (childKey === '_index' || held.get(buildInstanceId(childKey, row._index))!.group === key) return true
+      Object.entries(row).filter(([childKey, value]) => {
+        if (childKey === '_index' || isParentLink(key, childKey, value) || held.get(buildInstanceId(childKey, row._index))!.group === key) return true
         dropped.push(`${key}[${row._index}] ${childKey}`)
         return false
       }),
