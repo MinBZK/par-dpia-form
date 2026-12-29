@@ -75,7 +75,9 @@ describe('a DPIA with a pre-scan copy from before the option values became plain
     ['1.4.1 and 1.4.2', { '1.4.1': answer([OLD_SPECIFIC]), '1.4.2': answer('Leerlingen') }, [SPECIFIC, 'Leerlingen']],
   ])('shows %s at section 2', async (_name, copy, texts) => {
     await openDpia(copy)
-    const shown = wrapper.findComponent(PreScanPreview).findAll('p:not([slot])').map((p) => p.text())
+    // An open text answer sits in a read-only editor, any other in a paragraph.
+    const shown = wrapper.findComponent(PreScanPreview).findAll('p:not([slot]), nldd-rich-text-editor')
+      .map((el) => el.attributes('value') ?? el.text())
     expect(shown.filter((_text, i) => i % 2 === 1)).toEqual(texts)
   })
 

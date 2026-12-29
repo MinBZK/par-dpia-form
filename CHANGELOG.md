@@ -24,6 +24,9 @@ build) staan kort onder "Onder de motorkap".
 
 ### Opgelost
 
+* Een antwoord uit een open tekstveld houdt zijn opmaak waar het later weer
+  verschijnt: bij "Informatie uit pre-scan" en bij een suggestie
+  ([#656](https://github.com/MinBZK/par-dpia-form/issues/656)).
 * De versiegeschiedenis laat bij een toegevoegd of verwijderd actiepunt nu de
   tekst zien, zoals "Actiepunt: Plan een gesprek met de FG". Eerder stonden er
   technische namen als "lastEditedAt", of ontbrak de tekst.

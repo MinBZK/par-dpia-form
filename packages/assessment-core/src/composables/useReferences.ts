@@ -40,6 +40,8 @@ export interface PreScanReference {
   taskId: string
   taskTitle: string
   answer: AnswerValue
+  /** The answer comes from an open text field, so it is markdown. */
+  isMarkdown: boolean
   referenceType: string
   dpiaTaskId: string
 }
@@ -48,7 +50,11 @@ export interface ReferenceSuggestion {
   sourceTaskId: string
   sourceTaskTitle: string
   answer: AnswerValue
+  isMarkdown: boolean
 }
+
+/** Open text fields store markdown; every other field stores plain text. */
+export const isOpenText = (task: FlatTask): boolean => task.type.includes('open_text')
 
 export function useReferences() {
   const taskStore = useTaskStore()
@@ -120,7 +126,7 @@ export function useReferences() {
       if (PREFILL_TYPES.includes(reference.type)) continue
       if (seen.has(sourceTask.id)) continue
       seen.add(sourceTask.id)
-      suggestions.push({ sourceTaskId: sourceTask.id, sourceTaskTitle: sourceTask.task, answer })
+      suggestions.push({ sourceTaskId: sourceTask.id, sourceTaskTitle: sourceTask.task, answer, isMarkdown: isOpenText(sourceTask) })
     }
     return suggestions
   }
@@ -134,6 +140,7 @@ export function useReferences() {
         taskId: sourceTask.id,
         taskTitle: getPlainTextWithoutDefinitions(sourceTask.task),
         answer,
+        isMarkdown: isOpenText(sourceTask),
         referenceType: reference.type,
         dpiaTaskId: reference.id,
       }))

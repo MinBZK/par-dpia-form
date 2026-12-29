@@ -2,7 +2,7 @@ import { computed } from 'vue'
 import type { FlatTask } from '../stores/tasks'
 import type { AnswerValue } from '../stores/answers'
 import { getPlainTextWithoutDefinitions } from '../utils/stripHtml'
-import { useReferences, type PreScanReference } from './useReferences'
+import { isOpenText, useReferences, type PreScanReference } from './useReferences'
 
 // Re-export the canonical PreScanReference type so existing consumers keep
 // importing it from this module.
@@ -42,6 +42,7 @@ export function usePreScanReferences() {
         taskId: sourceTask.id,
         taskTitle: getPlainTextWithoutDefinitions(sourceTask.task),
         answer,
+        isMarkdown: isOpenText(sourceTask),
         referenceType: reference.type,
         dpiaTaskId: reference.id,
       }))

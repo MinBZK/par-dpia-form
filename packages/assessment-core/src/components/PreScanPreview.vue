@@ -7,6 +7,7 @@ import { useAnswerStore, type AnswerValue } from '../stores/answers'
 import { useTaskStore } from '../stores/tasks'
 import UiAccordion from './ui/UiAccordion.vue'
 import '@nldd/design-system/title'
+import '@nldd/design-system/rich-text-editor'
 
 const props = defineProps<{
   dpiaTaskId: string
@@ -20,6 +21,7 @@ interface PreScanDataItem {
   taskId: string;
   taskTitle: string;
   answer: AnswerValue;
+  isMarkdown: boolean;
 }
 
 const { getPreviewDataForSection } = usePreScanReferences()
@@ -68,8 +70,12 @@ const formatAnswer = (answer: AnswerValue): string => {
     </template>
     <div v-for="item in preScanAnswers" :key="item.taskId">
       <p><strong>{{ item.taskId }}. {{ item.taskTitle }}</strong></p>
-      <!-- Pre-scan answers are user input; render as text to prevent stored XSS. -->
-      <p>{{ formatAnswer(item.answer) }}</p>
+      <!-- Pre-scan answers are user input: never v-html, to prevent stored XSS. -->
+      <!-- The field it was written in, read-only, so the formatting looks the same. -->
+      <nldd-rich-text-editor v-if="item.isMarkdown" embedded readonly rows="1" dir="auto"
+        :accessible-label="`${item.taskId}. ${item.taskTitle}`"
+        :value="formatAnswer(item.answer)"></nldd-rich-text-editor>
+      <p v-else>{{ formatAnswer(item.answer) }}</p>
     </div>
   </UiAccordion>
 </template>

@@ -21,14 +21,14 @@ beforeEach(() => {
 
 // Seed a DPIA form whose source task (3.2) has a self pre-view reference to the
 // target task (3.1), then return the target FlatTask the component renders for.
-function seedSuggestionForTarget(sourceAnswer: unknown): FlatTask {
+function seedSuggestionForTarget(sourceAnswer: unknown, type = 'text_input'): FlatTask {
   taskStore.init(
     [
       { id: '3.1', task: 'Doel', type: ['text_input'] },
       {
         id: '3.2',
         task: 'Bron',
-        type: ['text_input'],
+        type: [type],
         references: { DPIA: [{ id: '3.1', type: 'pre-view' }] },
       },
     ] as unknown as Task[],
@@ -92,5 +92,16 @@ describe('ReferenceSuggestions.vue', () => {
     const banner = wrapper.find('nldd-banner')
     expect(banner.exists()).toBe(true)
     expect(banner.attributes('supporting-text')).toBe('')
+  })
+
+  it('formats the answer to an open text field inside the banner', () => {
+    const wrapper = mountFor(seedSuggestionForTarget('- een\n- twee', 'open_text'))
+
+    const banner = wrapper.find('nldd-banner')
+    expect(banner.attributes('supporting-text')).toBeUndefined()
+    const editor = banner.find('nldd-rich-text-editor')
+    expect(editor.attributes('value')).toBe('- een\n- twee')
+    expect(editor.attributes('readonly')).toBeDefined()
+    expect(editor.attributes('accessible-label')).toBe('Antwoord op vraag 3.2')
   })
 })
