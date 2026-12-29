@@ -6,7 +6,7 @@ import { FormType } from '../models/dpia'
 import { getPlainTextWithoutDefinitions, withoutDefinitionMarkup } from './stripHtml'
 import { markdownToPdfContent } from './markdown'
 import { hasInstanceMapping, shouldShowTask } from './dependency'
-import { isTextBlock, renderInstanceLabel } from './taskUtils'
+import { findIntroduction, isTextBlock, renderInstanceLabel } from './taskUtils'
 import { generateFilename } from './fileName'
 import { buildOutputData } from './jsonExport'
 import pdfMake from 'pdfmake/build/pdfmake'
@@ -221,6 +221,7 @@ function buildDpiaContentSections(
   const metadataTask = rootTasks.find(task => task.id === "19")
   const signingTask = rootTasks.find(task => task.id === "20")
   const managementSummaryTask = rootTasks.find(task => task.id === "18")
+  const introductionTask = findIntroduction(taskStore, answerStore)
 
   const officialTasks = rootTasks.filter(task =>
     task.is_official_id &&
@@ -237,6 +238,10 @@ function buildDpiaContentSections(
 
   if (managementSummaryTask) {
     contentSections.push(buildUnNumberedSection(managementSummaryTask, taskStore, answerStore))
+  }
+
+  if (introductionTask) {
+    contentSections.push(buildUnNumberedSection(introductionTask, taskStore, answerStore))
   }
 
   contentSections.push(...buildNumberedSections(officialTasks, taskStore, answerStore, 1))
