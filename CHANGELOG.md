@@ -15,6 +15,13 @@ build) staan kort onder "Onder de motorkap".
 
 ## [Unreleased]
 
+### Gewijzigd
+
+* De formulieren "Nieuw project" en "Lid toevoegen" gebruiken de meldingen
+  van het design system: een leeg veld meldt "Dit veld is verplicht.". Een
+  projectnaam langer dan 200 tekens wordt nu al bij het veld tegengehouden,
+  in plaats van met een foutmelding na het versturen.
+
 ### Opgelost
 
 * De versiegeschiedenis laat bij een toegevoegd of verwijderd actiepunt nu de
@@ -38,12 +45,33 @@ build) staan kort onder "Onder de motorkap".
   keren per seconde blijven opslaan.
 * Verwijderen jij en een collega tegelijk elk een andere rij en blijft er geen
   over, dan zie je meteen weer een lege rij om in te vullen.
+* Een tweede rij binnen een gegevensverwerking in de DPIA, zoals een extra
+  betrokken partij bij vraag 6, blijft zichtbaar als je de vragenlijst opnieuw
+  opent. De antwoorden stonden nog in de gegevens en komen nu terug. In een
+  eerder opgeslagen vragenlijst staat niet bij welke gegevensverwerking zo'n
+  rij hoort, dus die kan bij de verkeerde staan. Loop vraag 5 tot en met 13
+  daarom even na.
+* Voeg je in de DPIA een gegevensverwerking toe, dan blijven de rijen van je
+  andere gegevensverwerkingen staan waar ze horen. Eerder kon bijvoorbeeld een
+  tweede betrokken partij naar de nieuwe gegevensverwerking verhuizen.
+* Het verwerkingsdoeleinde bij een extra bewaartermijn (vraag 10 van de DPIA)
+  verdwijnt niet meer.
+* Verwijder je een gegevensverwerking, dan verdwijnen ook de antwoorden die er
+  bij andere vragen onder vielen, zoals de melding al zei.
+* Zet je via de versiegeschiedenis een rij binnen een gegevensverwerking terug,
+  dan komt die weer bij de goede gegevensverwerking. Is die verwijderd, dan
+  krijg je daar een melding over.
 * Koos je in het standalone formulier (zonder account) voor "Start nieuwe ..."
   of "Wis alle opgeslagen gegevens", dan kwamen je oude antwoorden terug in het
   formulier zolang je de pagina niet opnieuw laadde. Nu zijn ze meteen weg, ook
   voor wie na jou op een gedeelde computer verdergaat.
 * Vet, cursief en doorgehaalde tekst in open tekstvelden komen nu in de
   PDF-export. Die tekst verscheen eerder als gewone tekst.
+* De PDF toont nu wat je in het tekstveld zag: een tabel verdwijnt niet meer,
+  een ingesprongen regel wordt geen codeblok en een afvinklijstje houdt zijn
+  vinkje.
+* Een lijst in een lijst staat nu ook in de PDF. Eerder viel die tekst weg, net
+  als een tabel in een lijst.
 * Dialogen tonen hun knoppen weer. Bij "Project verwijderen", "Assessment
   verwijderen" en "Versie herstellen" ontbraken ze helemaal, in andere dialogen
   soms de tweede knop, zoals "Annuleer" als je bij het starten van een DPIA voor
@@ -76,6 +104,10 @@ build) staan kort onder "Onder de motorkap".
   kwamen ze ongezien in de DPIA terecht en stonden stappen op afgerond die je
   nog moest invullen. De startpagina van de pre-scan weigert nu een DPIA, en de
   samenwerkomgeving leest ook oudere pre-scan- en IAMA-bestanden in.
+* De PDF- en Markdown-export van de DPIA bevatten nu ook de tekst bij vraag 0,
+  "Inleiding". De Markdown-export bevat ook "Vaststelling en ondertekening".
+  Die antwoorden ontbraken in het bestand. Ze waren wel opgeslagen en stonden
+  in de JSON-export.
 * Antwoorden op vragen die niet getoond worden, staan ook niet meer in de
   JSON-export en in de gegevens die met de PDF meegaan. Koos je bij vraag 12
   van de DPIA alsnog "Nee", dan ging wat je daar eerder had ingevuld nog mee.
@@ -93,6 +125,22 @@ build) staan kort onder "Onder de motorkap".
   die pre-scan nu als gewone tekst. Eerst stond er HTML-code omheen.
 * De DPIA neemt uit de pre-scan alleen nog antwoorden over op vragen die daar
   getoond worden, en wat al in je DPIA staat, blijft staan.
+* Sluit je een tabblad, dan krijg je de waarschuwing voor niet-opgeslagen
+  wijzigingen nu alleen als er echt nog iets niet is opgeslagen. Eerder kwam ze
+  soms onterecht, en een enkele keer juist niet.
+* Wat je typt terwijl de wijzigingen van een collega binnenkomen, wordt nu
+  direct daarna opgeslagen. Eerder kon het blijven wachten tot je weer iets
+  typte, of verloren gaan.
+* Kies je bij een bewerkingsconflict voor "Jouw waarde", dan blijft jouw waarde
+  staan, ook op een trage verbinding. Eerder kon de waarde van je collega toch
+  terugkomen, zonder melding.
+* Lukt het ophalen van de wijzigingen van een collega niet, dan probeert het
+  formulier het opnieuw. Blijft het mislukken, dan krijg je een melding. Eerder
+  kon opslaan stilvallen zonder dat je het zag.
+* Werd je uitgelogd terwijl er nog iets niet was opgeslagen, dan wordt dat nu
+  direct na het opnieuw inloggen opgeslagen. Heeft een collega intussen
+  hetzelfde antwoord gewijzigd, dan kies je zelf welke waarde blijft. Eerder
+  overschreef jouw wijziging die van je collega ongemerkt.
 
 ### Beveiliging
 
@@ -102,6 +150,9 @@ build) staan kort onder "Onder de motorkap".
   gewone tekst, ook als er HTML-code in staat.
 * De server controleert of je bent ingelogd voordat hij de inhoud van een
   verzoek leest.
+* Wat wordt bewaard als je wordt uitgelogd, hoort nu bij jou. Logt daarna
+  iemand anders in hetzelfde tabblad in, dan wordt het niet meer onder diens
+  naam opgeslagen.
 
 ### Onder de motorkap
 
@@ -115,6 +166,10 @@ build) staan kort onder "Onder de motorkap".
   productie. Een controle voorkomt dat die twee weer uit elkaar lopen.
 * pnpm wordt nu geïnstalleerd vanuit een lockfile met een gecontroleerde
   hash, in CI en in de containers. Dependabot houdt de versie bij.
+* De browsertests (`tests/e2e`) draaien bij elke pull request in CI tegen
+  een volledige stack, met een nieuwe test voor de twee formulieren.
+* De Keycloak-realm voor ontwikkeling zet `email_verified` weer in het token,
+  zodat inloggen op een vers opgezette stack werkt.
 * Diverse dependency-updates (o.a. Vite 8.4.4, vue-router 5.7, Fastify 5.12.10,
   Playwright 1.66, marked 18.4.2, pyyaml 6.0.5, zad-actions 4.5.1).
 * De markdown-renderer van de verdwenen leesweergave is opgeruimd. De

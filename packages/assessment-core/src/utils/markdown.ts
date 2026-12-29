@@ -1,4 +1,4 @@
-import { Marked, type Token, type MarkedToken } from 'marked'
+import { Marked, type Tokens, type Token, type MarkedToken } from 'marked'
 import type { Content } from 'pdfmake/interfaces'
 
 // ---------------------------------------------------------------------------
@@ -73,12 +73,44 @@ function processInlineTokens(tokens: Token[]): PdfText[] {
       case 'html':
         // Raw HTML is dropped, not printed as literal markup.
         break
+      case 'checkbox':
+        // Not ☑/☐: RijksoverheidSansText has no symbol glyphs, so a unicode box
+        // comes out as a notdef block.
+        parts.push(t.checked ? '[x] ' : '[ ] ')
+        break
       default:
         parts.push((t as { text: string }).text)
         break
     }
   }
   return parts
+}
+
+// Text of a list item goes through processInlineTokens, which is where a task
+// marker becomes a checkbox. A loose paragraph is unwrapped first: its `text`
+// still holds the literal marker. Any other block keeps its own layout.
+function processListItem(tokens: Token[]): Content {
+  const stack: Content[] = []
+  let text: PdfText[] = []
+  const flushText = () => {
+    if (text.length > 0) stack.push({ text: text as any })
+    text = []
+  }
+  for (const token of tokens) {
+    if (token.type === 'space') continue
+    if (token.type === 'paragraph') {
+      if (text.length > 0) text.push('\n')
+      text.push(...processInlineTokens((token as Tokens.Paragraph).tokens))
+    } else if (token.type === 'text' || token.type === 'checkbox') {
+      text.push(...processInlineTokens([token]))
+    } else {
+      flushText()
+      stack.push(...processBlockTokens([token]))
+    }
+  }
+  if (stack.length === 0) return { text: text as any }
+  flushText()
+  return { stack }
 }
 
 function processBlockTokens(tokens: Token[]): Content[] {
@@ -97,16 +129,12 @@ function processBlockTokens(tokens: Token[]): Content[] {
       case 'list':
         if (t.ordered) {
           content.push({
-            ol: t.items.map(item => ({
-              text: processInlineTokens(item.tokens) as any,
-            })),
+            ol: t.items.map(item => processListItem(item.tokens)),
             margin: [0, 0, 0, 5],
           } as Content)
         } else {
           content.push({
-            ul: t.items.map(item => ({
-              text: processInlineTokens(item.tokens) as any,
-            })),
+            ul: t.items.map(item => processListItem(item.tokens)),
             margin: [0, 0, 0, 5],
           } as Content)
         }
@@ -146,27 +174,31 @@ function processBlockTokens(tokens: Token[]): Content[] {
           margin: [0, 5, 0, 5],
         } as Content)
         break
+      case 'table':
+        // The editor leaves a markdown table as pipe lines, so the PDF does too.
+        content.push({ text: t.raw.trimEnd(), margin: [0, 0, 0, 5] })
+        break
       case 'space':
       case 'html':
         break
       default:
-        // Unknown block token (e.g. a table): no pdfmake equivalent.
+        // A link reference definition produces no output of its own.
         break
     }
   }
   return content
 }
 
-/**
- * Parse markdown into pdfmake Content objects.
- * Handles paragraphs, bold, italic, ordered/unordered lists, headings,
- * code blocks, blockquotes and horizontal rules.
- * Unsupported tokens fall back to plain text.
- */
+// nldd-text-editor shows a four-space indent as text, so the PDF must too. Marked
+// has no disable(), hence the tokenizer override that makes indented code never
+// match. A fenced block still tokenizes as code.
+const noIndentedCode = { code: () => undefined }
+
+/** Parse markdown into pdfmake Content objects. Anything unsupported degrades to text. */
 export function markdownToPdfContent(markdown: string): Content {
   if (!markdown) return { text: '' }
 
-  const tokens = new Marked({ breaks: true }).lexer(markdown)
+  const tokens = new Marked({ breaks: true, tokenizer: noIndentedCode }).lexer(markdown)
   const content = processBlockTokens(tokens)
 
   if (content.length === 0) return { text: '' }

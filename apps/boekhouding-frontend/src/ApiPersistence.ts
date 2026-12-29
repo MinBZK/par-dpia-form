@@ -16,10 +16,16 @@ import {
   parseInstanceId,
   buildInstanceId,
   hasInstanceMapping,
+  getMappedGroupId,
+  getParentGroupId,
+  rebuildNestedInstances,
+  rowsOfState,
   type FlatTask,
   type GroupedAnswerValue,
+  type RowsByTask,
 } from '@overheid-assessment/core'
 import { assessments, ApiError, SessionExpiredError } from './api'
+import { useAuth } from './composables/useAuth'
 import { computeFieldDiff } from './utils/fieldDiff'
 import { escapeHtml, stripHtml } from './utils/html'
 import { PENDING_STORAGE_PREFIX, UI_STORAGE_PREFIX } from './storageKeys'
@@ -28,6 +34,32 @@ import type { ConflictField } from './components/ConflictResolutionDialog.vue'
 const DEBOUNCE_MS = 500
 const RETRY_DELAYS_MS = [5_000, 15_000, 45_000]
 const ROW_PREFIX = 'row.'
+// Only an uploaded picture gets this long, and the storage of a tab has no room for two.
+const LARGE_ANSWER_CHARS = 100_000
+
+// base is what the server held for the field, as far as this tab knew.
+interface PendingChange {
+  key: string
+  value: unknown
+  base: unknown
+}
+// As the session keeps it: a large answer may have been kept without its base.
+type KeptEdit = Omit<PendingChange, 'base'> & { base?: unknown }
+
+// The edits that the session kept, or null when they are not this person's or not
+// readable to the last one. Kept edits are sent as this user's own, and a list
+// that is put back in part leaves edits in the form that nothing sends.
+function readKeptEdits(raw: string, userId: string | undefined): [string, KeptEdit][] | null {
+  try {
+    const stored = JSON.parse(raw)
+    if (!userId || stored.userId !== userId) return null
+    const readable = stored.entries.every((entry: unknown) =>
+      Array.isArray(entry) && typeof entry[0] === 'string' && entry[1]?.key === entry[0] && 'value' in entry[1])
+    return readable ? stored.entries : null
+  } catch {
+    return null
+  }
+}
 
 export interface ConflictState {
   active: boolean
@@ -44,10 +76,18 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
   const answerStore = useAnswerStore()
   const taskStore = useTaskStore()
   const { syncInstances } = useTaskDependencies()
+  const { user, sessionExpired } = useAuth()
+  const keptEditsKey = PENDING_STORAGE_PREFIX + assessmentId
   const claimStores = () => storeOwners.set(answerStore, assessmentId)
   const ownsStores = () => (storeOwners.get(answerStore) ?? assessmentId) === assessmentId
 
   let debounceTimer: ReturnType<typeof setTimeout> | null = null
+  // Whether the debounce still has to run. debounceTimer cannot tell: it keeps
+  // its handle afterwards, and flushSave leans on that.
+  let debounceWaits = false
+  // A poll cancelled a debounce that still had to run, and no resume has given
+  // that save back yet.
+  let pollHoldsSave = false
   let retryTimer: ReturnType<typeof setTimeout> | null = null
   let failedSaves = 0
   // Surfaced to the editor: saveFailing only after a retry has also failed, so a
@@ -64,11 +104,20 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
   // Concurrency guards for collaboration sync
   let saveInProgress = false
   let saveQueued = false
+  // A resume with no save to give back found a request under way.
+  let resumeQueued = false
+  // A choice in the conflict dialog waits behind a request, and nothing has
+  // left since.
+  let choiceWaits = false
   let applyingDeferred = false
   let saveComplete: Promise<void> = Promise.resolve()
 
   let lastSavedState: AssessmentState | null = null
-  const pendingChanges = new Map<string, { key: string; value: unknown }>()
+  const pendingChanges = new Map<string, PendingChange>()
+  // The session holds edits that are not settled here: unread because the answers
+  // did not load, or with a question open because a colleague changed their field.
+  // Until that ends the list is not replaced or removed.
+  let keptEditsWait: 'unread' | 'question' | null = null
   let instancesDirty = false
   let pinnedNamespace: FormType | null = namespace ?? null
 
@@ -91,18 +140,31 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
   }
 
   // A group whose rows stand on their own. The rows of a mapped group follow
-  // another group, and a nested group comes with its parent row.
+  // another group, and those of a nested group belong to a parent row.
   function isRowGroup(task: FlatTask | undefined): task is FlatTask {
     if (!task?.repeatable || hasInstanceMapping(task)) return false
     return !parentOf(task)?.repeatable
   }
 
-  function rowOfAnswer(fieldId: string): { groupId: string; index: number } | null {
+  function isNestedGroup(task: FlatTask | undefined): task is FlatTask {
+    return !!getParentGroupId(task, definedTasks())
+  }
+
+  function groupOfAnswer(fieldId: string): { groupId: string; index: number } | null {
     const { taskId, index } = parseInstanceId(fieldId)
     if (index === undefined) return null
     const task = definedTasks()[taskId]
     const group = task?.repeatable ? task : parentOf(task)
-    return isRowGroup(group) ? { groupId: group.id, index } : null
+    return isRowGroup(group) || isNestedGroup(group) ? { groupId: group.id, index } : null
+  }
+
+  function rowOfAnswer(fieldId: string): { groupId: string; index: number } | null {
+    const row = groupOfAnswer(fieldId)
+    return row && isRowGroup(definedTasks()[row.groupId]) ? row : null
+  }
+
+  function isNestedRow(fieldId: string): boolean {
+    return fieldId.startsWith(ROW_PREFIX) && isNestedGroup(definedTasks()[taskIdOfField(fieldId)])
   }
 
   // Rows as fields of the diff, so they merge along with the answers. A load
@@ -118,10 +180,35 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     return markers
   }
 
-  function rowsInStore(ns: FormType) {
-    return Object.values(taskStore.taskInstances[ns])
-      .filter(instance => isRowGroup(definedTasks()[instance.taskId]))
-      .map(instance => ({ groupId: instance.taskId, index: parseInstanceId(instance.id).index! }))
+  // A nested row counts as normal under the parent row with its own index. What
+  // differs from that is marked: a row under another parent (the index of that
+  // parent) and a parent without a row of its own index (false).
+  function nestedRowMarkers(rowsByTask: RowsByTask): Record<string, number | false> {
+    const markers: Record<string, number | false> = {}
+    for (const [groupId, rows] of nestedGroups(rowsByTask)) {
+      for (const [index, parentIndex] of rows) {
+        if (parentIndex !== index) markers[ROW_PREFIX + buildInstanceId(groupId, index)] = parentIndex!
+      }
+      for (const index of rowsByTask.get(parentOf(definedTasks()[groupId])!.id)!.keys()) {
+        if (!rows.has(index)) markers[ROW_PREFIX + buildInstanceId(groupId, index)] = false
+      }
+    }
+    return markers
+  }
+
+  function nestedGroups(rowsByTask: RowsByTask) {
+    return Array.from(rowsByTask).filter(([groupId]) => isNestedGroup(definedTasks()[groupId]))
+  }
+
+  // In the order of the definitions, so a group comes after the one it follows.
+  function rowsInStore(): RowsByTask {
+    const rowsByTask: RowsByTask = new Map(Object.values(definedTasks())
+      .filter(task => task.repeatable).map(task => [task.id, new Map()]))
+    for (const { id, taskId, parentInstanceId } of Object.values(taskStore.taskInstances[pinnedNamespace || taskStore.activeNamespace])) {
+      const { index } = parseInstanceId(id)
+      rowsByTask.get(taskId)?.set(index!, parseInstanceId(parentInstanceId ?? '').index)
+    }
+    return rowsByTask
   }
 
   // Build current state as flat answers and row markers (for internal diff)
@@ -129,13 +216,17 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     const ns = pinnedNamespace || taskStore.activeNamespace
     const completedTasks = Array.from(taskStore.completedRootTaskIds[ns])
       .sort((a, b) => parseInt(a) - parseInt(b))
+    const rowsByTask = rowsInStore()
+    const topLevelRows = Array.from(rowsByTask)
+      .filter(([groupId]) => isRowGroup(definedTasks()[groupId]))
+      .flatMap(([groupId, rows]) => Array.from(rows.keys(), index => ({ groupId, index })))
     return {
       metadata: {
         createdAt: new Date().toISOString(),
         urn: useSchemaStore().getUrn(ns),
         ...(completedTasks.length > 0 && { completedTasks }),
       },
-      answers: { ...answerStore.answers[ns], ...rowMarkers(rowsInStore(ns)) } as AssessmentState['answers'],
+      answers: { ...answerStore.answers[ns], ...rowMarkers(topLevelRows), ...nestedRowMarkers(rowsByTask) } as AssessmentState['answers'],
     }
   }
 
@@ -216,12 +307,14 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     const diff = computeFieldDiff(lastSavedState, buildState())
     pendingChanges.clear()
     for (const [key, change] of diff) {
-      pendingChanges.set(key, { key, value: change.newValue })
+      pendingChanges.set(key, { key, value: change.newValue, base: change.oldValue })
     }
   }
 
   async function saveAppState(): Promise<void> {
-    if (disposed || !ownsStores()) return
+    // The question about kept edits sends them itself, with what the user chose.
+    // A save before that could meet a conflict, whose dialog would replace it.
+    if (disposed || !ownsStores() || keptEditsWait === 'question') return
 
     // One PUT at a time. Two saves in flight carry the same expectedVersion, so
     // the second always loses the optimistic lock: a 409 against the user's own
@@ -232,9 +325,7 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
       return
     }
 
-    let resolveSave: () => void
-    saveComplete = new Promise<void>(resolve => { resolveSave = resolve })
-    saveInProgress = true
+    const endSave = beginSave()
     try {
       // Guard: don't save if the active namespace has changed (e.g., prescan
       // references temporarily switch namespace). Prevents overwriting data
@@ -259,28 +350,18 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
       updatePendingChanges()
 
       if (pendingChanges.size === 0 && !instancesDirty) {
+        // The watchers ask for a save on any write to the stores, also one that
+        // changed nothing in the end: a merged change of a colleague, or a section
+        // ticked as complete and unticked again. Nothing waits for a save then,
+        // and nothing is failing.
+        clearSaveFailure()
         return
       }
       if (knownVersion.value === undefined) {
         return
       }
 
-      const apiState = buildApiState()
-      // Snapshot what actually goes out, before the await. Taking it afterwards
-      // would count anything typed during the request as saved, and the queued
-      // save would find nothing left to send.
-      const sentState = JSON.parse(JSON.stringify(buildState()))
-      const updated = await assessments.update(assessmentId, apiState, {
-        expectedVersion: knownVersion.value,
-      })
-      if (updated?.currentVersion) {
-        knownVersion.value = updated.currentVersion
-        knownUpdatedAt.value = new Date().toISOString()
-      }
-      lastSavedState = sentState
-      pendingChanges.clear()
-      instancesDirty = false
-      clearSaveFailure()
+      await sendState()
     } catch (error) {
       if (error instanceof SessionExpiredError) {
         persistPendingToSession()
@@ -293,19 +374,93 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
       console.error('Failed to save form state to API:', error)
       registerSaveFailure(error)
     } finally {
+      endSave()
+    }
+  }
+
+  // Starts the turn of the one request that may be out. What it returns ends
+  // the turn, and gives a save that had to wait behind the request its own.
+  function beginSave(): () => void {
+    let resolveSave: () => void
+    saveComplete = new Promise<void>(resolve => { resolveSave = resolve })
+    saveInProgress = true
+    return () => {
       saveInProgress = false
       resolveSave!()
-      if (saveQueued) {
+      if (saveQueued || resumeQueued) {
+        const asked = saveQueued
         saveQueued = false
-        debouncedSave()
+        resumeQueued = false
+        resumeSaving(asked)
       }
     }
+  }
+
+  // Sends what the stores hold. What goes out is noted before the request, not
+  // after it: anything that changes while it is under way would otherwise count
+  // as saved, and the next save would find nothing left to send.
+  async function sendState(): Promise<AssessmentState> {
+    const apiState = buildApiState()
+    const sentState: AssessmentState = JSON.parse(JSON.stringify(buildState()))
+    const sentInstances = instancesDirty
+    instancesDirty = false
+    choiceWaits = false
+    const baselineAtSend = lastSavedState
+    let overtaken = false
+    try {
+      const updated = await assessments.update(assessmentId, apiState, {
+        expectedVersion: knownVersion.value,
+      })
+      // A poll can pass a slow answer and take a later version in. The baseline
+      // is then a new object, also when all the poll found is held back. With
+      // what is held back it mirrors that later state, and going back to this
+      // answer would count what it holds as saved. A poll that found the state
+      // it knew took nothing in, and the answer stands: a colleague may have put
+      // this very edit back, and with the version of the answer the server
+      // refuses the next save.
+      overtaken = lastSavedState !== baselineAtSend && (updated?.currentVersion ?? 0) < knownVersion.value!
+      if (overtaken && !disposed && ownsStores()) {
+        // The poll compared with the baseline, which is the state from before
+        // this request. An edit of this request that a colleague put back to
+        // exactly that, as restoring a version does, was no difference to it.
+        // The form takes such a value, as after a refused save. Where the user
+        // typed on in one, the answer stands after all, and the refused save
+        // that follows asks.
+        const form = buildState()
+        const tookIn = computeFieldDiff(baselineAtSend, lastSavedState)
+        const typedOn = computeFieldDiff(sentState, form)
+        const unsent = computeFieldDiff(lastSavedState, form)
+        const putBack: FieldChange[] = []
+        for (const [key, { newValue }] of computeFieldDiff(sentState, lastSavedState)) {
+          if (tookIn.has(key) || deferredChanges.some(held => held.fieldId === key)) continue
+          if (!typedOn.has(key)) putBack.push({ fieldId: key, newValue })
+          else if (unsent.has(key) && updated?.currentVersion) overtaken = false
+        }
+        applyFieldChanges(putBack)
+        if (!overtaken) dropHeldBack()
+      }
+      if (updated?.currentVersion && !overtaken) {
+        knownVersion.value = updated.currentVersion
+        knownUpdatedAt.value = new Date().toISOString()
+      }
+    } catch (error) {
+      if (sentInstances) instancesDirty = true
+      throw error
+    }
+    if (!overtaken) lastSavedState = sentState
+    clearSaveFailure()
+    return sentState
   }
 
   function clearSaveFailure() {
     failedSaves = 0
     saveFailing.value = false
-    hasUnsavedChanges.value = false
+    // An edit made while the request was under way still waits for its own save.
+    updatePendingChanges()
+    hasUnsavedChanges.value = pendingChanges.size > 0 || instancesDirty
+    // With the session over, an edit can be taken back after it was kept, and a
+    // request that was already out can still deliver it.
+    if (pendingChanges.size === 0) forgetKeptEdits()
     if (retryTimer) {
       clearTimeout(retryTimer)
       retryTimer = null
@@ -357,20 +512,49 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     try {
       fresh = await assessments.get(assessmentId)
     } catch (error) {
-      if (error instanceof SessionExpiredError) return
-      throw error
+      if (error instanceof SessionExpiredError) {
+        persistPendingToSession()
+        return
+      }
+      console.error('Failed to fetch the state for a conflict merge:', error)
+      registerSaveFailure(error)
+      return
     }
-    if (disposed || !ownsStores() || !fresh.state) return
+    if (disposed || !ownsStores()) return
+    if (!fresh.state) {
+      // Nothing to merge with, so the retry only needs the version of the server.
+      knownVersion.value = fresh.currentVersion
+      registerSaveFailure(undefined)
+      return
+    }
+
+    // The save and this fetch took time. What was typed meanwhile has to count
+    // as pending too, or applying the server state below wipes it.
+    updatePendingChanges()
 
     // Normalize server state (keeps grouped format for instance rebuild)
     const serverState = normalizeServerResponse(fresh.state)
+    // From here the baseline is what the server returned. Pending is then only
+    // what this user changed, also when the save below fails or conflicts again.
+    const adoptServerState = (choices: FieldChange[] = []) => {
+      applyAppState(serverState)
+      applyRowChanges(serverDiff)
+      // Before the baseline moves: that still knows under which row a removed row was.
+      replayPendingChanges(choices)
+      lastSavedState = JSON.parse(JSON.stringify(flattenForDiff(serverState)))
+      knownVersion.value = fresh.currentVersion
+      // What a poll held back is in this state, or was replaced before it. Left
+      // in place, the next save would put the older value over the form.
+      dropHeldBack()
+    }
+    makeRoomForRowsOf(serverState)
 
     // Flatten for field-level diff comparison (lastSavedState uses flat keys)
     const serverDiff = computeFieldDiff(lastSavedState, flattenForDiff(serverState))
 
     const conflictKeys = new Set<string>()
     for (const key of pendingChanges.keys()) {
-      if (serverDiff.has(key)) {
+      if (serverDiff.has(key) && !isNestedRow(key)) {
         const myVal = pendingChanges.get(key)!.value
         const theirVal = serverDiff.get(key)!.newValue
         if (!valuesEqual(myVal, theirVal)) {
@@ -381,26 +565,15 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
 
     if (conflictKeys.size === 0) {
       console.info('Auto-merging: no field overlap with server changes')
-      applyAppState(serverState)
-      applyRowChanges(serverDiff)
-      replayPendingChanges()
-      knownVersion.value = fresh.currentVersion
+      adoptServerState()
 
       try {
-        const mergedState = buildApiState()
-        const sentState = JSON.parse(JSON.stringify(buildState()))
-        const updated = await assessments.update(assessmentId, mergedState, {
-          expectedVersion: knownVersion.value,
-        })
-        if (updated?.currentVersion) {
-          knownVersion.value = updated.currentVersion
-        }
-        lastSavedState = sentState
-        pendingChanges.clear()
-        instancesDirty = false
-        clearSaveFailure()
+        await sendState()
       } catch (retryError) {
-        if (retryError instanceof SessionExpiredError) return
+        if (retryError instanceof SessionExpiredError) {
+          persistPendingToSession()
+          return
+        }
         if (retryError instanceof ApiError && retryError.status === 409) {
           await handleConflict()
         } else {
@@ -426,34 +599,47 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     }
 
     resolveCallback = async (resolutions: Map<string, 'mine' | 'theirs'>) => {
-      applyAppState(serverState)
-      applyRowChanges(serverDiff)
-      replayPendingChanges(fieldsGivenUp(conflictKeys, resolutions))
+      adoptServerState(choicesOf(fields, resolutions))
 
-      knownVersion.value = fresh.currentVersion
       conflictState.active = false
+      // The list still names what this user gave up in the dialog.
+      updatePendingChanges()
 
+      // The choice waits its turn like any save. A request that is out left with
+      // the version from before the dialog, and what follows it sends the choice.
+      if (saveInProgress) {
+        saveQueued = true
+        choiceWaits = true
+        return
+      }
+      const endSave = beginSave()
       try {
-        const resolvedState = buildApiState()
-        const sentState = JSON.parse(JSON.stringify(buildState()))
-        const updated = await assessments.update(assessmentId, resolvedState, {
-          expectedVersion: knownVersion.value,
-        })
-        if (updated?.currentVersion) {
-          knownVersion.value = updated.currentVersion
+        const sent = await sendState()
+        // A poll that passed this answer found the chosen value on the server, and
+        // holds it back as if a colleague had saved it. It is what the server
+        // holds, and nothing to ask the user about.
+        if (deferredChanges.length > 0) {
+          const theirs = computeFieldDiff(sent, flattenForDiff(deferredServerState!))
+          applyToBaseline(deferredChanges.filter(change => !theirs.has(change.fieldId)))
+          deferredChanges = deferredChanges.filter(change => theirs.has(change.fieldId))
+          if (deferredChanges.length === 0) {
+            deferredServerState = null
+            heldBackDropped.value++
+          }
         }
-        lastSavedState = sentState
-        pendingChanges.clear()
-        instancesDirty = false
-        clearSaveFailure()
       } catch (retryError) {
-        if (retryError instanceof SessionExpiredError) return
+        if (retryError instanceof SessionExpiredError) {
+          persistPendingToSession()
+          return
+        }
         if (retryError instanceof ApiError && retryError.status === 409) {
           await handleConflict()
         } else {
           console.error('Failed to save resolved state:', retryError)
           registerSaveFailure(retryError)
         }
+      } finally {
+        endSave()
       }
     }
 
@@ -463,26 +649,206 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     conflictState.active = true
   }
 
-  function replayPendingChanges(excludeKeys?: Set<string>) {
-    applyFieldChanges(Array.from(pendingChanges.values())
-      .filter(change => !excludeKeys?.has(change.key))
-      .map(change => ({ fieldId: change.key, newValue: change.value })))
+  // The unsent edits over the form, and for the fields of a dialog what the user
+  // chose there.
+  function replayPendingChanges(choices: FieldChange[] = []) {
+    const chosen = new Set(choices.map(choice => choice.fieldId))
+    applyFieldChanges([
+      ...Array.from(pendingChanges.values(), ({ key, value }) => ({ fieldId: key, newValue: value }))
+        .filter(change => !chosen.has(change.fieldId)),
+      ...choices,
+    ])
   }
 
-  function fieldsGivenUp(conflictKeys: Set<string>, resolutions: Map<string, 'mine' | 'theirs'>): Set<string> {
-    return new Set([...conflictKeys].filter(key => resolutions.get(key) !== 'mine'))
+  // The values the dialog showed. A save that is answered behind the dialog can
+  // have emptied the lists that they came from.
+  function choicesOf(fields: ConflictField[], resolutions: Map<string, 'mine' | 'theirs'>): FieldChange[] {
+    return fields.map(({ fieldId, myValue, theirValue }) =>
+      ({ fieldId, newValue: resolutions.get(fieldId) === 'mine' ? myValue : theirValue }))
   }
 
   // Rows go last: whether a removed row can go depends on the answers left in it.
-  function applyFieldChanges(changes: FieldChange[]) {
+  function applyFieldChanges(changes: FieldChange[], heldBack: FieldChange[] = []) {
+    const rowsBefore = rowsInStore()
+    const wasDirty = instancesDirty
     const isRow = (change: FieldChange) => change.fieldId.startsWith(ROW_PREFIX)
     for (const change of changes.filter(change => !isRow(change))) applyFieldChange(change.fieldId, change.newValue)
-    const rowChanges = changes.filter(isRow)
+    const rowChanges = changes.filter(change => isRow(change) && !isNestedRow(change.fieldId))
     for (const change of rowChanges) applyFieldChange(change.fieldId, change.newValue)
     // Two people can each remove the other's last row. A load gives row 0 then.
     for (const groupId of new Set(rowChanges.map(change => taskIdOfField(change.fieldId)))) {
       if (taskStore.getInstanceIdsForTask(groupId).length === 0) setRow(groupId, 0, true)
     }
+    applyNestedRows(rowsBefore, changes, heldBack)
+    // The watcher on the rows cannot tell a merged row from one added here, and
+    // a merged row is not this tab's to send.
+    if (!wasDirty) nextTick(() => { instancesDirty = false })
+  }
+
+  function applyNestedRows(rowsBefore: RowsByTask, changes: FieldChange[], heldBack: FieldChange[]) {
+    const heldBackIds = new Set(heldBack.map(change => change.fieldId))
+    // An answer that is about to change on the server says nothing about its row.
+    const answeredRows = Object.keys(answerStore.answers[taskStore.activeNamespace] ?? {})
+      .filter(key => !heldBackIds.has(key)).map(groupOfAnswer)
+
+    const groups = nestedGroups(rowsBefore)
+    if (groups.length === 0) return
+
+    const namedParents = new Map(changes.flatMap(({ fieldId, newValue }) =>
+      fieldId.startsWith(ROW_PREFIX) && typeof newValue === 'number'
+        ? [[fieldId.substring(ROW_PREFIX.length), newValue] as const]
+        : []))
+    const parentOfAnswer = (groupId: string, index: number) =>
+      namedParents.get(buildInstanceId(groupId, index)) ?? rowsBefore.get(groupId)!.get(index) ?? savedParentOf(groupId, index)
+    const answeredIn = new Map(groups.map(([groupId]) =>
+      [groupId, new Set(answeredRows.filter(row => row?.groupId === groupId).map(row => row!.index))]))
+    // An answer keeps the rows it is in, up to the top. Under another parent it
+    // would say something about the wrong one.
+    for (const [groupId] of [...groups].reverse()) {
+      const parent = parentOf(definedTasks()[groupId])!
+      const sourceId = getMappedGroupId(parent, definedTasks()) ?? parent.id
+      for (const index of answeredIn.get(groupId)!) {
+        const parentIndex = parentOfAnswer(groupId, index)
+        if (answeredIn.has(sourceId)) answeredIn.get(sourceId)!.add(parentIndex)
+        else setRow(sourceId, parentIndex, true)
+      }
+    }
+
+    for (const [groupId, before] of groups) {
+      // Its parent rows can follow a group that was rebuilt just now.
+      syncInstances.value()
+      const parentId = parentOf(definedTasks()[groupId])!.id
+      const parentsBefore = rowsBefore.get(parentId)!
+      const parents = new Set(taskStore.getInstanceIdsForTask(parentId).map(id => parseInstanceId(id).index!))
+      const parentOfRow = new Map(before)
+
+      // A new parent row brings a row of its own index, unless a change says otherwise.
+      for (const index of parents) {
+        if (!parentsBefore.has(index) && !parentOfRow.has(index)) parentOfRow.set(index, index)
+      }
+      for (const { fieldId, newValue } of changes) {
+        if (!fieldId.startsWith(ROW_PREFIX)) continue
+        const { taskId, index } = parseInstanceId(fieldId.substring(ROW_PREFIX.length))
+        if (taskId !== groupId) continue
+        if (typeof newValue === 'number') parentOfRow.set(index!, newValue)
+        else if (newValue === null && parents.has(index!)) parentOfRow.set(index!, index)
+        else parentOfRow.delete(index!)
+      }
+
+      const answered = answeredIn.get(groupId)!
+      for (const index of answered) {
+        if (!parentOfRow.has(index)) parentOfRow.set(index, parentOfAnswer(groupId, index))
+      }
+
+      rebuildNestedInstances(groupId, parentId, new Map(Array.from(parentOfRow, ([index, parentIndex]) =>
+        [index, { parentIndex, isFilled: answered.has(index) }])), taskStore)
+    }
+    syncInstances.value()
+  }
+
+  // Without a marker, a row is under the parent row of its own index.
+  function savedParentOf(groupId: string, index: number): number {
+    const marker: unknown = lastSavedState?.answers[ROW_PREFIX + buildInstanceId(groupId, index)]
+    return typeof marker === 'number' ? marker : index
+  }
+
+  // Was this row added in this tab since the last save?
+  function isUnsavedRow(groupId: string, index: number): boolean {
+    const group = definedTasks()[groupId]
+    const mappedGroupId = getMappedGroupId(group, definedTasks())
+    if (mappedGroupId) return isUnsavedRow(mappedGroupId, index)
+    const marker = pendingChanges.get(ROW_PREFIX + buildInstanceId(groupId, index))?.value
+    if (marker === true || typeof marker === 'number') return true
+    return isNestedGroup(group) && rowsInStore().get(groupId)!.get(index) === index
+      && isUnsavedRow(group.parentId!, index)
+  }
+
+  // Two people can add a row with the same index under different parent rows. The
+  // one added here moves to a free index, or the two would become one row.
+  function makeRoomForRowsOf(serverState: AssessmentState) {
+    for (const [groupId, theirs] of nestedGroups(rowsOnServer(serverState))) {
+      const mine = rowsInStore().get(groupId)!
+      const clashes = Array.from(mine).filter(([index, parentIndex]) =>
+        theirs.has(index) && theirs.get(index) !== parentIndex)
+      if (clashes.length === 0) continue
+
+      updatePendingChanges()
+      let free = Math.max(...mine.keys(), ...theirs.keys()) + 1
+      for (const [index] of clashes) {
+        if (isUnsavedRow(groupId, index)) renumberRow(groupId, index, free++)
+      }
+      updatePendingChanges()
+    }
+  }
+
+  function renumberRow(groupId: string, from: number, to: number) {
+    const tasks = definedTasks()
+    const rowsByTask = rowsInStore()
+    const answers = answerStore.answers[taskStore.activeNamespace]
+    for (const key of Object.keys(answers)) {
+      const row = groupOfAnswer(key)
+      if (row?.groupId !== groupId || row.index !== from) continue
+      answers[buildInstanceId(parseInstanceId(key).taskId, to)] = answers[key]
+      delete answers[key]
+    }
+
+    const rows = rowsByTask.get(groupId)!
+    rows.set(to, rows.get(from))
+    rows.delete(from)
+    for (const [nestedId, nestedRows] of nestedGroups(rowsByTask)) {
+      const parentId = tasks[nestedId].parentId!
+      // The rows that follow this one take its new index, and keep what is in them.
+      const follows = getMappedGroupId(tasks[parentId], tasks) === groupId
+      rebuildNestedInstances(nestedId, parentId, new Map(Array.from(nestedRows, ([index, parentIndex]) =>
+        [index, { parentIndex: follows && parentIndex === from ? to : parentIndex, isFilled: true }])), taskStore)
+    }
+    syncInstances.value()
+  }
+
+  // The same for edits that the session kept: the rows added here are not in the
+  // stores, which hold what the server has.
+  function makeRoomForKeptRows(entries: [string, KeptEdit][]): [string, KeptEdit][] {
+    const kept = new Map(entries)
+    const keep = (key: string, value: unknown) => kept.set(key, { key, value, base: null })
+    // Per group the rows that move: the index each one had, and the one it gets.
+    const movedIn = new Map<string, Map<number, number>>()
+
+    for (const [groupId, theirs] of nestedGroups(rowsInStore())) {
+      const rowKey = (index: number) => ROW_PREFIX + buildInstanceId(groupId, index)
+      const parent = parentOf(definedTasks()[groupId])!
+      const movedParents = movedIn.get(getMappedGroupId(parent, definedTasks())!) ?? new Map<number, number>()
+      const mine = Array.from(kept).filter(([key, { value }]) =>
+        typeof value === 'number' && key.startsWith(ROW_PREFIX) && taskIdOfField(key) === groupId)
+        .map(([key, { value, base }]) => ({ index: parseInstanceId(key).index!, parentIndex: value as number, base }))
+      const taken = new Set([...theirs.keys(), ...mine.map(({ index }) => index)])
+      const moved = new Map<number, number>()
+
+      for (const { index, parentIndex: keptParent, base } of mine) {
+        const parentIndex = movedParents.get(keptParent) ?? keptParent
+        if (parentIndex !== keptParent) keep(rowKey(index), parentIndex)
+        // At base it is still the row that this one replaced.
+        if (!theirs.has(index) || [parentIndex, base].includes(theirs.get(index))) continue
+
+        const to = Math.max(...taken) + 1
+        taken.add(to)
+        moved.set(index, to)
+        kept.delete(rowKey(index))
+        keep(rowKey(to), parentIndex)
+        for (const [key, { value }] of Array.from(kept)) {
+          const row = groupOfAnswer(key)
+          if (row?.groupId !== groupId || row.index !== index) continue
+          kept.delete(key)
+          keep(buildInstanceId(parseInstanceId(key).taskId, to), value)
+        }
+      }
+      // A parent row gets a row of its own index, unless an edit says otherwise.
+      for (const [from, to] of movedParents) {
+        if (kept.get(rowKey(from))?.value === false) kept.delete(rowKey(from))
+        if (!taken.has(to)) keep(rowKey(to), false)
+      }
+      movedIn.set(groupId, moved)
+    }
+    return Array.from(kept)
   }
 
   function applyRowChanges(diff: Map<string, { newValue: unknown }>) {
@@ -495,16 +861,12 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     const instanceId = buildInstanceId(groupId, index)
     if (present === !!taskStore.taskInstances[ns][instanceId]) return
 
-    const wasDirty = instancesDirty
     if (present) {
       taskStore.addRepeatableTaskInstance(groupId, parentOf(definedTasks()[groupId])?.id, index)
     } else {
       taskStore.removeRepeatableTaskInstance(instanceId)
     }
     syncInstances.value()
-    // The watcher on the rows cannot tell a merged row from one added here, and
-    // a merged row is not this tab's to send.
-    if (!wasDirty) nextTick(() => { instancesDirty = false })
   }
 
   function applyFieldChange(key: string, value: unknown) {
@@ -584,13 +946,20 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     }
   }
 
+  function flattenAnswers(answers: AssessmentState['answers']): Record<string, any> {
+    return Object.values(answers).some(v => Array.isArray(v))
+      ? flattenGroupedAnswers(answers as Record<string, GroupedAnswerValue>)
+      : answers
+  }
+
+  function rowsOnServer(state: AssessmentState): RowsByTask {
+    return rowsOfState(definedTasks(), flattenAnswers(state.answers), state.answers as Record<string, GroupedAnswerValue>)
+  }
+
   /** Flatten grouped answers to flat instance-keyed format, with row markers, for field-level diffing. */
   function flattenForDiff(state: AssessmentState): AssessmentState {
     const answers = state.answers
-    const hasGrouped = Object.values(answers).some(v => Array.isArray(v))
-    const flat = hasGrouped
-      ? flattenGroupedAnswers(answers as Record<string, GroupedAnswerValue>)
-      : answers
+    const flat = flattenAnswers(answers)
 
     const tasks = definedTasks()
     const listed = Object.entries(answers).flatMap(([groupId, elements]) =>
@@ -605,7 +974,14 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
       const isField = tasks[row.groupId].childrenIds.length === 0
       return isField && !Array.isArray(answers[row.groupId]) ? [row, { ...row, index: 0 }] : [row]
     })
-    return { ...state, answers: { ...flat, ...rowMarkers([...listed, ...answered]) } as AssessmentState['answers'] }
+    return {
+      ...state,
+      answers: {
+        ...flat,
+        ...rowMarkers([...listed, ...answered]),
+        ...nestedRowMarkers(rowsOnServer(state)),
+      } as AssessmentState['answers'],
+    }
   }
 
   function valuesEqual(a: unknown, b: unknown): boolean {
@@ -684,6 +1060,15 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
   // changeId identifies a specific batch of deferred changes so stale toast-action callbacks (from a previous poll)
   // cannot apply to newer data.
   let deferredChangeId = 0
+  // Goes up when what was held back is dropped without the user asking for it.
+  // The editor's offer to update has nothing left to offer then.
+  const heldBackDropped = ref(0)
+
+  function dropHeldBack() {
+    if (deferredChanges.length > 0) heldBackDropped.value++
+    deferredChanges = []
+    deferredServerState = null
+  }
 
   function getRootTaskForField(fieldId: string): string | null {
     const ns = (pinnedNamespace || taskStore.activeNamespace) as FormType
@@ -717,13 +1102,15 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
   async function handleRemoteChange(activeSectionId: string): Promise<RemoteChangeResult & { changeId: number }> {
     // Skip while conflict dialog is open — the user is still resolving the previous batch of deferred changes.
     // Overwriting deferredChanges now would invalidate the dialog's state and show a stale [Overnemen] toast
-    // alongside the open dialog. New remote changes are picked up at the next poll after resolution.
+    // alongside the open dialog. The editor does not ask again until the version changes once more, so until
+    // then a change that was skipped here is only met by a save of this user, as a conflict.
     if (conflictState.active) {
       return { backgroundMerged: 0, activeSectionChanges: [], backgroundSectionLabels: [], activeSectionFieldLabels: [], changeId: deferredChangeId }
     }
 
     // Pause debounce to prevent new save from starting
     if (debounceTimer) {
+      if (debounceWaits) pollHoldsSave = true
       clearTimeout(debounceTimer)
       debounceTimer = null
     }
@@ -736,18 +1123,36 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     try {
       fresh = await assessments.get(assessmentId)
     } catch (error) {
+      resumeSaving(false)
       if (error instanceof SessionExpiredError) return { backgroundMerged: 0, activeSectionChanges: [], backgroundSectionLabels: [], activeSectionFieldLabels: [], changeId: deferredChangeId }
       throw error
     }
-    if (disposed || !fresh.state) return { backgroundMerged: 0, activeSectionChanges: [], backgroundSectionLabels: [], activeSectionFieldLabels: [], changeId: deferredChangeId }
+    // A dialog that opened during the fetch shows values of the state before it.
+    // The choice has to go out against that version, or it overwrites unasked.
+    if (disposed || conflictState.active || !fresh.state) {
+      resumeSaving(false)
+      return { backgroundMerged: 0, activeSectionChanges: [], backgroundSectionLabels: [], activeSectionFieldLabels: [], changeId: deferredChangeId }
+    }
 
     const serverState = normalizeServerResponse(fresh.state)
+    makeRoomForRowsOf(serverState)
     const serverDiff = computeFieldDiff(lastSavedState, flattenForDiff(serverState))
+    // On a page that did not load the form holds the kept edits, as the user left
+    // them there. Read before anything of the server is written into the stores.
+    const shown: AssessmentState | undefined = keptEditsWait === 'unread'
+      ? JSON.parse(JSON.stringify(buildState()))
+      : undefined
 
     if (serverDiff.size === 0) {
       // No actual content changes, just sync versions
+      // What an earlier poll held back was put back since. The answer of a
+      // request that is out is settled against the baseline, and there such a
+      // value would count as what the server holds.
+      if (saveInProgress) dropHeldBack()
       knownVersion.value = fresh.currentVersion
       knownUpdatedAt.value = fresh.updatedAt
+      if (shown) restorePendingFromSession(shown)
+      resumeSaving(false)
       return { backgroundMerged: 0, activeSectionChanges: [], backgroundSectionLabels: [], activeSectionFieldLabels: [], changeId: deferredChangeId }
     }
 
@@ -759,7 +1164,7 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
 
     const rowKeyOf = (fieldId: string) => {
       if (fieldId.startsWith(ROW_PREFIX)) return fieldId
-      const row = rowOfAnswer(fieldId)
+      const row = groupOfAnswer(fieldId)
       return row && ROW_PREFIX + buildInstanceId(row.groupId, row.index)
     }
     const rowsWithAnswerChanges = new Set(Array.from(serverDiff.keys())
@@ -768,7 +1173,8 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     // a row added here take the same index, and the two would become one.
     const isInNewRow = (fieldId: string) => {
       const rowKey = rowKeyOf(fieldId)
-      return !!rowKey && serverDiff.get(rowKey)?.newValue === true
+      const marker = rowKey && serverDiff.get(rowKey)?.newValue
+      return !!rowKey && (marker === true || typeof marker === 'number')
         && !taskStore.getInstanceById(rowKey.substring(ROW_PREFIX.length))
     }
 
@@ -788,7 +1194,7 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     const backgroundSectionLabels = Array.from(backgroundSectionIds).map(getSectionLabel)
 
     const backgroundChanges = backgroundFields.map(([fieldId, change]) => ({ fieldId, newValue: change.newValue }))
-    applyFieldChanges(backgroundChanges)
+    applyFieldChanges(backgroundChanges, activeSectionFields)
 
     // Sync version tracking even when changes are deferred — prevents re-triggering on the next poll.
     knownVersion.value = fresh.currentVersion
@@ -801,11 +1207,15 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
       deferredVersion = fresh.currentVersion
       deferredUpdatedAt = fresh.updatedAt
       deferredChangeId++
+    } else if (saveInProgress) {
+      dropHeldBack()
     }
 
-    // The debounce was cancelled above, so an edit made just before this poll needs a new save.
-    updatePendingChanges()
-    if (pendingChanges.size > 0 || instancesDirty) debouncedSave()
+    // The answers that did not load at first are here now.
+    if (shown) restorePendingFromSession(shown)
+    // After a change of a colleague an unsent edit gets its save whatever else
+    // waits: the editor may be left before a retry, and the retry goes with it.
+    resumeSaving(true)
 
     return {
       backgroundMerged: backgroundFields.length,
@@ -816,6 +1226,31 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     }
   }
 
+  // For every place that held a save back: a request that was still under way,
+  // and handleRemoteChange, which cancels the debounce before it looks at the
+  // server. An edit that waited gets a new save, and the state settles when
+  // nothing waited.
+  function resumeSaving(asked: boolean) {
+    // The save that a poll took away is given back by the first resume after
+    // it, which need not be that poll's own.
+    const due = asked || pollHoldsSave
+    pollHoldsSave = false
+    // The conflict dialog sends the edits itself once the user has chosen.
+    if (disposed || conflictState.active) return
+    // The baseline only moves when the request is done, so what it leaves behind
+    // cannot be told yet. The resume comes back then as what it is now.
+    if (saveInProgress) {
+      if (due) saveQueued = true
+      else resumeQueued = true
+      return
+    }
+    updatePendingChanges()
+    if (pendingChanges.size === 0 && !instancesDirty) clearSaveFailure()
+    // A save that is due goes out after the debounce. Any other resume leaves
+    // it to a retry that is waiting, which sends everything.
+    else if (due || !retryTimer) debouncedSave()
+  }
+
   async function applyDeferredChanges(expectedChangeId?: number): Promise<'merged' | 'conflict' | 'stale'> {
     // Ignore stale callbacks — a newer set of deferred changes has arrived
     if (expectedChangeId !== undefined && expectedChangeId !== deferredChangeId) {
@@ -824,6 +1259,8 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
 
     // Guard against concurrent invocations (e.g., rapid double-click on [Overnemen])
     if (applyingDeferred) return 'stale'
+    // A conflict here would open over the question about kept edits, which then never ends.
+    if (keptEditsWait === 'question') return 'stale'
     applyingDeferred = true
 
     try {
@@ -841,7 +1278,7 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     // A conflict is a field that both the user and the colleague changed to different values.
     const conflictKeys = new Set<string>()
     for (const deferred of deferredChanges) {
-      if (pendingChanges.has(deferred.fieldId)) {
+      if (pendingChanges.has(deferred.fieldId) && !isNestedRow(deferred.fieldId)) {
         const myVal = pendingChanges.get(deferred.fieldId)!.value
         if (!valuesEqual(myVal, deferred.newValue)) {
           conflictKeys.add(deferred.fieldId)
@@ -879,10 +1316,14 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
       // Start from the colleague's values, then overlay the user's non-conflicting changes and the user's
       // explicit 'mine' choices for conflicting fields.
       applyFieldChanges(deferredChanges)
-      replayPendingChanges(fieldsGivenUp(conflictKeys, resolutions))
+      replayPendingChanges(choicesOf(fields, resolutions))
 
-      knownVersion.value = deferredVersion
-      knownUpdatedAt.value = deferredUpdatedAt
+      // A refused save can take the state of the server in behind the dialog.
+      // The version is then past the one that was held back.
+      if (deferredChanges.length > 0) {
+        knownVersion.value = deferredVersion
+        knownUpdatedAt.value = deferredUpdatedAt
+      }
       conflictState.active = false
       applyToBaseline(deferredChanges)
       deferredChanges = []
@@ -919,7 +1360,11 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     // closes is unsaved too, not just one whose save failed.
     hasUnsavedChanges.value = true
     if (debounceTimer) clearTimeout(debounceTimer)
-    debounceTimer = setTimeout(() => saveAppState(), DEBOUNCE_MS)
+    debounceWaits = true
+    debounceTimer = setTimeout(() => {
+      debounceWaits = false
+      saveAppState()
+    }, DEBOUNCE_MS)
   }
 
   function flushSave() {
@@ -1015,6 +1460,10 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
       { deep: true },
     )
 
+    // A save that finds the session over keeps the edits itself. The token refresh
+    // can find it first, with an edit that still waits for its turn or for a retry.
+    watch(sessionExpired, () => persistPendingToSession())
+
     const onVisibilityChange = () => {
       if (document.visibilityState === 'hidden' && debounceTimer) {
         clearTimeout(debounceTimer)
@@ -1025,6 +1474,22 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     document.addEventListener('visibilitychange', onVisibilityChange)
 
     return () => {
+      // The request a choice waits behind left with the version from before the
+      // dialog and is refused. What follows it finds the editor gone, so the
+      // choice goes out beside it.
+      if (choiceWaits && ownsStores()) {
+        // With the version of the poll that held a change back, the server would
+        // take this request and that change would be gone. So it is taken in
+        // first, as on leaving a section.
+        applyDeferredOnNavigate()
+        // Once the editor is gone the list of pending changes is no longer
+        // read from the stores, and it is what a session that is over keeps.
+        updatePendingChanges()
+        sendState().catch((error) => {
+          if (error instanceof SessionExpiredError) persistPendingToSession()
+          else console.error('Failed to save the choice on leaving the editor:', error)
+        })
+      }
       disposed = true
       document.removeEventListener('visibilitychange', onVisibilityChange)
       if (debounceTimer) {
@@ -1039,22 +1504,136 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
   }
 
   function persistPendingToSession() {
+    if (keptEditsWait) return
     try {
-      updatePendingChanges()
+      // This runs after a request. The editor may have closed meanwhile, and the
+      // stores may be empty or hold another assessment: the list from before the
+      // request is then the last that is known of this one.
+      if (!disposed && ownsStores()) {
+        updatePendingChanges()
+        // A row under the parent row of its own index has no marker. After the
+        // login nothing else tells that it was added here.
+        for (const [groupId, rows] of nestedGroups(rowsInStore())) {
+          for (const [index, parentIndex] of rows) {
+            const key = ROW_PREFIX + buildInstanceId(groupId, index)
+            if (parentIndex === index && isUnsavedRow(groupId, index)) pendingChanges.set(key, { key, value: index, base: null })
+          }
+        }
+      }
+      // A list that is there by then is of a later visit, with newer edits.
+      else if (sessionStorage.getItem(keptEditsKey) !== null) return
+      // Out first: where the new list does not fit, an older one must not pass for it.
+      sessionStorage.removeItem(keptEditsKey)
       if (pendingChanges.size === 0) return
+      const keep = (entries: [string, KeptEdit][]) =>
+        sessionStorage.setItem(keptEditsKey, JSON.stringify({ userId: user.value?.id, entries }))
       const entries = Array.from(pendingChanges.entries())
-      sessionStorage.setItem(PENDING_STORAGE_PREFIX + assessmentId, JSON.stringify(entries))
+      try {
+        keep(entries)
+      } catch {
+        // No room. Without the value it was typed over, a large answer is asked
+        // about after the login, which beats keeping nothing at all.
+        keep(entries.map(([fieldId, { key, value, base }]) =>
+          [fieldId, JSON.stringify(base).length > LARGE_ANSWER_CHARS ? { key, value } : { key, value, base }]))
+      }
     } catch { /* sessionStorage may be unavailable */ }
   }
 
-  function restorePendingFromSession() {
+  function forgetKeptEdits() {
+    if (keptEditsWait) return
     try {
-      const raw = sessionStorage.getItem(PENDING_STORAGE_PREFIX + assessmentId)
+      sessionStorage.removeItem(keptEditsKey)
+    } catch { /* sessionStorage may be unavailable */ }
+  }
+
+  // The list lives from the moment the session is found over until its edits are
+  // back in a form that has its answers, which is here or at the user's choice.
+  // From then on they are unsent edits like any other.
+  function restorePendingFromSession(shown?: AssessmentState) {
+    try {
+      keptEditsWait = null
+      const raw = sessionStorage.getItem(keptEditsKey)
       if (!raw) return
-      sessionStorage.removeItem(PENDING_STORAGE_PREFIX + assessmentId)
-      const entries: [string, { key: string; value: unknown }][] = JSON.parse(raw)
-      applyFieldChanges(entries.map(([, change]) => ({ fieldId: change.key, newValue: change.value })))
-    } catch { /* ignore parse errors */ }
+      const entries = readKeptEdits(raw, user.value?.id)
+      // Without a version nothing can be saved, and the stores do not hold what the
+      // server has. The edits show in the form, and the list waits for a state that
+      // does load: only then can they be held against what a colleague did.
+      if (knownVersion.value === undefined) {
+        keptEditsWait = 'unread'
+        applyFieldChanges((entries ?? []).map(([fieldId, change]) => ({ fieldId, newValue: change.value })))
+        return
+      }
+      if (!entries) {
+        forgetKeptEdits()
+        return
+      }
+
+      const valueIn = (state: AssessmentState, fieldId: string) => fieldId.startsWith('completed.')
+        ? (state.metadata.completedTasks ?? []).includes(fieldId.substring('completed.'.length))
+        : (state.answers as Record<string, unknown>)[fieldId] ?? null
+      // The baseline is what the server holds now. Where that is no longer what an
+      // edit was typed over, a colleague changed the field while this user was
+      // signed out, and sending the edit would overwrite that unseen.
+      const baseline = lastSavedState!
+      // On a page that did not load, the form shows the edits under the index they had.
+      const edits = shown ? entries : makeRoomForKeptRows(entries)
+      // After a load that failed, a poll can hold the server's value of a field back
+      // for [Bijwerken], outside the baseline. An edit to such a field stays in the
+      // form as it is: taking that value in asks about it before anything is sent.
+      const heldBack = (fieldId: string) => deferredChanges.some(change => change.fieldId === fieldId)
+      const fields: ConflictField[] = []
+      const changes: FieldChange[] = []
+      let restored = false
+      for (const [fieldId, change] of edits) {
+        // Shown on a page that did not load, the edit is what the form held when the
+        // answers came: the user may have typed over it there, or emptied the field.
+        const myValue = shown ? valueIn(shown, fieldId) : change.value
+        const theirValue = valueIn(baseline, fieldId)
+        if (heldBack(fieldId) || isNestedRow(fieldId) || valuesEqual(theirValue, change.base)) {
+          changes.push({ fieldId, newValue: myValue })
+          // A tick taken back or an answer removed can be what the baseline holds
+          // already, and then there is nothing to send.
+          if (!valuesEqual(myValue, theirValue)) restored = true
+        } else if (!valuesEqual(theirValue, myValue)) {
+          // Behind the question the form holds the server's value, as on a page that loaded.
+          if (shown) changes.push({ fieldId, newValue: theirValue })
+          fields.push({
+            fieldId,
+            label: getFieldLabel(fieldId),
+            myValue,
+            theirValue,
+            myFormatted: formatConflictValue(myValue),
+            theirFormatted: formatConflictValue(theirValue),
+          })
+        }
+      }
+      applyFieldChanges(changes)
+
+      if (fields.length > 0) {
+        // The list stays until the choice, so a page that goes away with the
+        // question open asks again. Nothing is sent before it, also not the edits
+        // put back above.
+        keptEditsWait = 'question'
+        resolveCallback = (resolutions) => {
+          applyFieldChanges(choicesOf(fields, resolutions))
+          conflictState.active = false
+          keptEditsWait = null
+          forgetKeptEdits()
+          saveAppState()
+        }
+        hasUnsavedChanges.value = true
+        conflictState.fields = fields
+        conflictState.active = true
+        return
+      }
+      forgetKeptEdits()
+      if (restored) {
+        hasUnsavedChanges.value = true
+        // At once, not after the debounce: nobody is typing, and the watchers that
+        // would ask for this save may not be set up yet.
+        saveAppState()
+      }
+    } catch { /* sessionStorage may be unavailable */ }
   }
 
   const persistence: PersistenceProvider = {
@@ -1081,6 +1660,7 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     applyDeferredChanges,
     applyDeferredOnNavigate,
     hasDeferredChanges,
+    heldBackDropped,
     saveFailing,
     hasUnsavedChanges,
     retrySaveNow,

@@ -21,6 +21,7 @@ import '@nldd/design-system/visually-hidden'
 import KebabMenu from '../components/KebabMenu.vue'
 import { useBackLink } from '../composables/useBackLink'
 import { escapeHtml, stripHtml } from '../utils/html'
+import { dropRowsUnder, groupsUnder, groupsWithoutRow, linkRestoredRow, type RemovedRow } from '../utils/nestedRows'
 
 const props = defineProps<{
   assessmentId: string
@@ -67,6 +68,8 @@ type DiffField = { fieldId: string; label: string; groupLabel?: string; editType
 type RestoreTarget = Pick<DiffField, 'fieldId' | 'label' | 'editType' | 'rawOldValue' | 'originVersion'>
 
 const diffFields = ref<DiffField[]>([])
+// The rows that went in the expanded version, with what they held.
+let removedRows: RemovedRow[] = []
 
 // show/hide are optional: they only exist once the custom element is upgraded
 // (not in jsdom unit tests).
@@ -117,6 +120,39 @@ function placeAnswer(answers: Record<string, any>, { namespace, key }: { namespa
   else delete holder[name]
 }
 
+// Puts the rows that a restore brings back under the parent row they had.
+// Returns false when that parent row is no longer there.
+async function placeRestoredRows(
+  answers: Record<string, unknown>,
+  { namespace, key }: { namespace?: string; key: string },
+  field: RestoreTarget,
+  before: Record<string, unknown>,
+  version: number,
+): Promise<boolean> {
+  const { taskId, index } = parseInstanceId(key)
+  const tasks = taskStore.getTasksFromNamespace(formTypeForNamespace(namespace))
+  const bringsBack = field.editType === 'instance_removed' || field.rawOldValue
+  if (index === undefined || !tasks || !bringsBack) return true
+
+  const restoredIds = [taskId, String(tasks[taskId]?.parentId), ...Object.keys(Object(field.rawOldValue))]
+  const loadShown = async () => {
+    const shown = await assessmentsApi.version(props.assessmentId, version, { includeState: true })
+    return Object((shown.state as { answers?: Record<string, unknown> } | null)?.answers)
+  }
+  for (const groupId of groupsWithoutRow(before, tasks, restoredIds, index)) {
+    if (!await linkRestoredRow(answers, tasks, groupId, index, removedRows, loadShown)) return false
+  }
+  return true
+}
+
+// Undoing an added row takes the rows under it along, such as the parties of a processing.
+const restoreTakesRowsAlong = computed(() => {
+  const target = fieldRestoreTarget.value
+  if (target?.editType !== 'instance_added') return false
+  const tasks = taskStore.getTasksFromNamespace(formTypeForNamespace(target.fieldId.split('.')[0]))
+  return groupsUnder(tasks, parseInstanceId(keyOf(target.fieldId)).taskId).length > 0
+})
+
 async function handleFieldRestore() {
   const field = fieldRestoreTarget.value
   const version = expandedVersion.value
@@ -160,6 +196,7 @@ async function handleFieldRestore() {
           }
           // An answer of the row itself is not in that array.
           placeAnswer(currentState.answers, parsed, null)
+          dropRowsUnder(currentState.answers, taskStore.getTasksFromNamespace(formTypeForNamespace(parsed.namespace)), parentKey, index)
         } else {
           // Undo remove = add the instance back with its old values
           if (!Array.isArray(currentState.answers[parentKey])) {
@@ -187,6 +224,12 @@ async function handleFieldRestore() {
         : null
 
       placeAnswer(currentState.answers, parsed, newAnswer)
+    }
+
+    const before = ((assessment.state as { answers?: Record<string, unknown> } | null)?.answers) ?? {}
+    if (!await placeRestoredRows(currentState.answers, parsed, field, before, version)) {
+      alert('Dit hoort bij een onderdeel dat is verwijderd, zoals een gegevensverwerking of een betrokken partij. Herstel dat onderdeel eerst.')
+      return
     }
 
     const originVer = field.originVersion ?? (version! - 1)
@@ -462,7 +505,8 @@ function getRepeatableParentLabel(formType: FormType, taskId: string, index: num
 
 function formatInstanceFields(fields: unknown, formType: FormType): string {
   if (!fields || typeof fields !== 'object') return ''
-  const entries = Object.entries(fields as Record<string, unknown>)
+  // A number is not an answer but the link to a parent row.
+  const entries = Object.entries(fields as Record<string, unknown>).filter(([, value]) => typeof value !== 'number')
   if (entries.length === 0) return ''
 
   const parts: string[] = []
@@ -605,6 +649,11 @@ function toDotFieldId(fieldId: string): string {
   return `${parsed.namespace}.${parsed.key}`
 }
 
+/** The part of a fieldId after the namespace, such as "6.1.1[2]". */
+function keyOf(fieldId: string): string {
+  return toDotFieldId(fieldId).replace(/^[a-z]+\./, '')
+}
+
 /** Map the namespace out of a field ID onto the assessment it belongs to. */
 function formTypeForNamespace(namespace?: string): FormType {
   if (namespace === 'dpia') return FormType.DPIA
@@ -621,6 +670,7 @@ async function toggleDiff(version: number) {
 
   expandedVersion.value = version
   diffFields.value = []
+  removedRows = []
 
   if (version <= 1) {
     return
@@ -630,6 +680,9 @@ async function toggleDiff(version: number) {
   try {
     const edits = await assessmentsApi.versionEdits(props.assessmentId, version)
     diffFields.value = mapEditsToDiffFields(edits, version)
+    removedRows = edits
+      .filter(edit => edit.editType === 'instance_removed')
+      .map(edit => ({ key: keyOf(edit.fieldId), fields: edit.oldValue }))
   } catch {
     diffFields.value = []
   } finally {
@@ -655,6 +708,8 @@ function mapEditsToDiffFields(
   // If the net result is no change, skip the field entirely.
   const relevant = edits.filter(edit =>
     edit.editType !== 'initial_state' &&
+    // Which parent row a row belongs to: follows from adding rows, no answer.
+    edit.editType !== 'instance_moved' &&
     edit.editType !== 'task_instance_add' &&
     edit.editType !== 'task_instance_remove',
   )
@@ -951,6 +1006,10 @@ function mapEditsToDiffFields(
       <p>
         Weet je zeker dat je <strong>"{{ fieldRestoreTarget?.label }}"</strong>
         wilt herstellen naar de waarde uit versie {{ fieldRestoreTarget?.originVersion ?? (expandedVersion! - 1) }}?
+      </p>
+      <p v-if="restoreTakesRowsAlong">
+        Hiermee verdwijnen ook de antwoorden die hieronder vallen bij andere vragen, ook als ze later zijn ingevuld.
+        Je vindt ze terug in de versiegeschiedenis.
       </p>
       <nldd-button slot="actions" appearance="primary" text="Herstellen" @click="handleFieldRestore"></nldd-button>
       <nldd-button slot="actions" appearance="secondary" text="Annuleer" @click="fieldRestoreModalOpen = false"></nldd-button>
