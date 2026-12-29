@@ -24,7 +24,7 @@ import '@nldd/design-system/segmented-control'
 import '@nldd/design-system/toggle-button'
 import '@nldd/design-system/toolbar'
 
-/** The slice of nldd-text-editor this toolbar drives. */
+/** The slice of nldd-rich-text-editor this toolbar drives. */
 type TextEditorElement = HTMLElement & {
   toggleBold?: () => void
   toggleItalic?: () => void
@@ -84,7 +84,7 @@ onBeforeUnmount(() => {
  * Collapsing alone is not enough either — a caret between the text and its
  * closing `**` breaks the mark open on the next Enter.
  *
- * A gap in nldd-text-editor itself: drop this once the design system collapses
+ * A gap in nldd-rich-text-editor itself: drop this once the design system collapses
  * the selection past the markers.
  */
 function collapseSelection(view: NonNullable<TextEditorElement['view']>) {

@@ -7,8 +7,8 @@ import {
   Form,
   useTaskStore,
   useAnswerStore,
+  useCalculationStore,
   useSchemaStore,
-  applyPreScanSource,
   PERSISTENCE_KEY,
   STEP_HEADING_ID,
   type NavigationFunctions,
@@ -27,6 +27,7 @@ provide(PERSISTENCE_KEY, persistence)
 
 const taskStore = useTaskStore()
 const answerStore = useAnswerStore()
+const calculationStore = useCalculationStore()
 const schemaStore = useSchemaStore()
 
 const currentView = ref<ViewState>(ViewState.Landing)
@@ -52,23 +53,13 @@ const navigateTo = (view: ViewState) => {
 
 // Answers of the other forms are cleared first: left in the store, they would
 // prefill this form through its references (a pre-scan you filled in earlier
-// ending up in a new DPIA). A DPIA then gets back only the pre-scan that was
-// uploaded for it, which it keeps with its own saved state. The form's own
-// answers stay, in case saving them failed.
+// ending up in a new DPIA). The DPIA gets back only the pre-scan that was
+// uploaded for it, from its own saved state. The form's own answers stay, in
+// case saving them failed.
 const openForm = (namespace: FormType, view: ViewState) => {
+  if (namespace === FormType.PRE_SCAN) persistence.dropPreScanOfDpia()
   for (const other of [FormType.PRE_SCAN, FormType.DPIA, FormType.IAMA]) {
     if (other !== namespace) answerStore.answers[other] = {}
-  }
-  // The pre-scan answers in memory may be the DPIA's uploaded source rather than
-  // the user's own pre-scan: then the pre-scan form starts from its own saved
-  // state, so that source never becomes the user's pre-scan.
-  if (namespace === FormType.PRE_SCAN && persistence.loadPrescanSource()) {
-    answerStore.answers[FormType.PRE_SCAN] = {}
-  }
-  const source = namespace === FormType.DPIA ? persistence.loadPrescanSource() : null
-  if (source) {
-    taskStore.setActiveNamespace(FormType.DPIA)
-    applyPreScanSource(source, schemaStore.getSchema(FormType.PRE_SCAN)!.tasks, taskStore, answerStore)
   }
   taskStore.setActiveNamespace(namespace)
   answerStore.setActiveNamespace(namespace)
@@ -89,6 +80,8 @@ const goByType: Record<FormType, () => void> = {
   [FormType.DPIA]: () => navigationFunctions.goToDPIA(),
   [FormType.IAMA]: () => navigationFunctions.goToIAMA!(),
 }
+// The answers outlive the form in the store. The form itself resets the rest of
+// its state when it opens.
 const startFresh = (type: FormType) => {
   persistence.clearSavedState(type)
   answerStore.answers[type] = {}
@@ -102,6 +95,7 @@ const clearAll = () => {
   // write the emptied state straight back.
   taskStore.reset()
   answerStore.reset()
+  calculationStore.reset()
   ;[FormType.PRE_SCAN, FormType.DPIA, FormType.IAMA].forEach((type) => persistence.clearSavedState(type))
   refreshCachedTypes()
 }

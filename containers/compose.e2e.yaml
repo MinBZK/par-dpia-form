@@ -1,0 +1,39 @@
+# Override on top of compose.dev.yaml for the end-to-end tests in tests/e2e,
+# used by .github/workflows/e2e.yaml. See tests/e2e/README.md.
+#
+# Host ports default to the dev ports. Set the E2E_*_PORT variables to run
+# next to a dev stack. Keycloak only accepts the redirect URIs in the realm
+# file, so a frontend on another port also needs E2E_KEYCLOAK_REALM pointing
+# at a copy of compose-dev-keycloak.json with that port.
+services:
+  postgres:
+    ports: !override
+      - "${E2E_POSTGRES_PORT:-5432}:5432"
+
+  keycloak:
+    ports: !override
+      - "${E2E_KEYCLOAK_PORT:-8080}:8080"
+    volumes: !override
+      - ${E2E_KEYCLOAK_REALM:-./compose-dev-keycloak.json}:/opt/keycloak/data/import/realm.json:ro
+
+  backend:
+    # Reached through the frontend's /api proxy only.
+    ports: !reset []
+    environment:
+      CORS_ORIGIN: http://localhost:${E2E_FRONTEND_PORT:-5174}
+      # The token issuer is the Keycloak URL as the browser sees it.
+      OIDC_URL: http://localhost:${E2E_KEYCLOAK_PORT:-8080}
+
+  frontend:
+    ports: !override
+      - "${E2E_FRONTEND_PORT:-5174}:5174"
+    environment:
+      VITE_KEYCLOAK_URL: http://localhost:${E2E_KEYCLOAK_PORT:-8080}
+    # Without the ../sources mount: it would hide the sources/generated/*.json
+    # the image builds, and a fresh checkout has none on the host.
+    volumes: !override
+      - ../packages/assessment-core/src:/app/packages/assessment-core/src
+      - ../apps/boekhouding-frontend/src:/app/apps/boekhouding-frontend/src
+      - ../apps/boekhouding-frontend/index.html:/app/apps/boekhouding-frontend/index.html
+      - ../apps/boekhouding-frontend/public:/app/apps/boekhouding-frontend/public
+      - ../apps/boekhouding-frontend/vite.config.ts:/app/apps/boekhouding-frontend/vite.config.ts

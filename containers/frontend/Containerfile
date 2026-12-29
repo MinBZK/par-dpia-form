@@ -29,6 +29,8 @@ COPY apps/boekhouding-frontend/ apps/boekhouding-frontend/
 # Build standalone form (viteSingleFile → alles inlined in index.html)
 WORKDIR /app/apps/standalone-form
 RUN npx vite build
+COPY scripts/check-standalone-csp.mjs /app/scripts/
+RUN node /app/scripts/check-standalone-csp.mjs
 
 # Build frontend SPA (favicon staat in apps/boekhouding-frontend/public/)
 WORKDIR /app/apps/boekhouding-frontend

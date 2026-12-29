@@ -1,6 +1,7 @@
 import { type Answer } from '../stores/answers'
 import { type FlatTask, type TaskInstance, parseInstanceId, buildInstanceId } from '../stores/tasks'
 import { type IndexedGroupElement, type GroupedAnswerValue } from '../models/assessmentState'
+import { getParentGroupId } from './dependency'
 
 /**
  * Convert flat instance-keyed answers to grouped format for export/persistence.
@@ -12,6 +13,10 @@ import { type IndexedGroupElement, type GroupedAnswerValue } from '../models/ass
  *
  * When taskInstances is provided, empty repeatable instances (with no answers)
  * are preserved as { _index: N } entries so they survive a save/load cycle.
+ *
+ * A row of a repeatable nested in a repeatable also records which parent row it
+ * belongs to, unless both have the same index:
+ *   "6.1.1": [{ _index: 0, ... }, { _index: 1, "6.1": 0, ... }]
  */
 export function groupAnswers(
   flatAnswers: Record<string, Answer>,
@@ -65,20 +70,22 @@ export function groupAnswers(
     for (const [taskId, task] of Object.entries(flatTasks)) {
       if (!task.repeatable) continue
 
-      const existingIndices = new Set<number>()
+      const parentTaskId = getParentGroupId(task, flatTasks)
+      // The rows by index, each with the link to its parent row if it needs one.
+      const rows = new Map<number, Record<string, number>>()
       for (const instance of Object.values(taskInstances)) {
-        if (instance.taskId === taskId) {
-          const parsed = parseInstanceId(instance.id)
-          if (parsed.index !== undefined) existingIndices.add(parsed.index)
-        }
+        if (instance.taskId !== taskId) continue
+        const { index } = parseInstanceId(instance.id)
+        if (index === undefined) continue
+        const parentIndex = parentTaskId ? parseInstanceId(instance.parentInstanceId ?? '').index : undefined
+        rows.set(index, parentIndex === undefined || parentIndex === index ? {} : { [parentTaskId!]: parentIndex })
       }
 
       // init() recreates instance 0 for every repeatable, so an untouched default
       // is not worth an empty group in every assessment. A lone instance with any
       // other index does have to be written: without it, a load hands the user
       // back instance 0 and the mapping to whatever depends on it shifts.
-      const onlyTheDefault =
-        existingIndices.size === 0 || (existingIndices.size === 1 && existingIndices.has(0))
+      const onlyTheDefault = Array.from(rows).every(([index, link]) => index === 0 && Object.keys(link).length === 0)
       if (onlyTheDefault && !grouped.has(taskId)) continue
 
       if (!grouped.has(taskId)) {
@@ -86,10 +93,8 @@ export function groupAnswers(
       }
       const parentMap = grouped.get(taskId)!
 
-      for (const index of existingIndices) {
-        if (!parentMap.has(index)) {
-          parentMap.set(index, { _index: index })
-        }
+      for (const [index, link] of rows) {
+        parentMap.set(index, { _index: index, ...parentMap.get(index), ...link })
       }
     }
   }
@@ -113,6 +118,12 @@ export function groupAnswers(
  *   "2.1.1[0]": answer, "2.1.2[0]": answer, "2.1.1[2]": answer
  *
  * No task definitions needed — the structure is self-describing.
+ *
+ * A state can hold an answer of a row more than once: under a loose key and
+ * inside its row, or in the rows of two groups. The row then counts before the
+ * loose key and the nearest group before another, in whatever order the keys
+ * come. The server reads a state the same way (answersById in the backend),
+ * and its test/answersByIdConformance.test.ts holds the two together.
  */
 export function flattenGroupedAnswers(
   grouped: Record<string, GroupedAnswerValue>,
@@ -121,6 +132,7 @@ export function flattenGroupedAnswers(
   // replacing this object's prototype. Every caller sanitizes the result today;
   // this keeps the function safe for one that does not.
   const result: Record<string, Answer> = Object.create(null)
+  const groupOf = new Map<string, string>()
 
   for (const [key, value] of Object.entries(grouped)) {
     if (Array.isArray(value)) {
@@ -128,17 +140,28 @@ export function flattenGroupedAnswers(
       for (const element of value) {
         const index = element._index
         for (const [childKey, childValue] of Object.entries(element)) {
-          if (childKey === '_index') continue
-          result[buildInstanceId(childKey, index)] = childValue as Answer
+          // `_index` and the link to a parent row are numbers, not answers.
+          if (typeof childValue === 'number') continue
+          const id = buildInstanceId(childKey, index)
+          const other = groupOf.get(id)
+          if (other !== undefined && other !== key && outranks(other, key)) continue
+          groupOf.set(id, key)
+          result[id] = childValue as Answer
         }
       }
-    } else if (isAnswer(value)) {
+    } else if (isAnswer(value) && !groupOf.has(key)) {
       // Regular flat answer — pass through
       result[key] = value
     }
   }
 
   return result
+}
+
+// The longer key is the group nearest to the answer. At the same length the
+// later key counts, which is the order the server hands the keys back in.
+function outranks(group: string, other: string): boolean {
+  return group.length > other.length || (group.length === other.length && group > other)
 }
 
 /** Type guard: check if a value is an Answer-like object (has 'value' property, is not an array). */

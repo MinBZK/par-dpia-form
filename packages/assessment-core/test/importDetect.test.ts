@@ -334,6 +334,13 @@ describe('round-trip: AssessmentOutput → detect → normalize', () => {
     expect(result.answers['0.1']).toHaveProperty('value', 'true')
     expect(result.metadata.completedTasks).toEqual(['0', '1', '2'])
   })
+
+  it.each(['dpia', 'prescan', 'iama'])('a file that wraps its answers in "%s" is still that type once read', (type) => {
+    const file = { metadata: { savedAt: '2025-06-20T10:00:00Z' }, answers: { [type]: { '0.2': { value: 'x' } } } }
+    const state = parseAndValidateImport(JSON.stringify(file))
+    expect(detectImportType(state as unknown as Record<string, unknown>)).toBe(type)
+    expect(state.metadata.urn).toMatch(/^urn:nl:[a-z]+:[0-9]+\.[0-9]+$/)
+  })
 })
 
 describe('deriveCompletedRootTaskIds', () => {

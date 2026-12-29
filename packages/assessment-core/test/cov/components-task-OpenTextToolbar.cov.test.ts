@@ -4,7 +4,7 @@ import { nextTick } from 'vue'
 import OpenTextToolbar from '../../src/components/task/OpenTextToolbar.vue'
 
 /**
- * A stand-in for nldd-text-editor: the toolbar only ever touches the command
+ * A stand-in for nldd-rich-text-editor: the toolbar only ever touches the command
  * methods, getState() and the view, so the fake records the calls and reports
  * whatever formats a test wants active.
  */

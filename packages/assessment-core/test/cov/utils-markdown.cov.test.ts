@@ -41,12 +41,46 @@ describe('markdownToPdfContent — inline token handling (processInlineTokens)',
     expect(italic).toBeDefined()
   })
 
-  it('handles del (strikethrough) as plain styled text', () => {
-    const content = markdownToPdfContent('~~struck~~') as any
-    const delItem = textArray(content).find(
-      (t: any) => typeof t === 'object' && !t.bold && !t.italics && !t.background && Array.isArray(t.text),
-    )
-    expect(delItem).toBeDefined()
+  // pdfmake 0.3 flattens a node whose `text` is an array and drops that node's
+  // styling (bpampuch/pdfmake#1174), so marks must sit on string-text leaves.
+  it('puts bold and italics on string-text leaves, not on an array wrapper', () => {
+    const parts = textArray(markdownToPdfContent('a **vet** *cursief* ***beide***'))
+    expect(parts).toEqual([
+      'a ',
+      { text: 'vet', bold: true },
+      ' ',
+      { text: 'cursief', italics: true },
+      ' ',
+      { text: 'beide', bold: true, italics: true },
+    ])
+  })
+
+  it('keeps a link inside bold clickable and bold', () => {
+    const parts = textArray(markdownToPdfContent('**zie [site](https://example.org)**'))
+    expect(parts).toEqual([
+      { text: 'zie ', bold: true },
+      { text: 'site', link: 'https://example.org', color: '#154273', decoration: 'underline', bold: true },
+    ])
+  })
+
+  it('puts the strikethrough on string-text leaves, also inside bold and italics', () => {
+    expect(textArray(markdownToPdfContent('~~weg~~'))).toEqual([{ text: 'weg', decoration: 'lineThrough' }])
+    expect(textArray(markdownToPdfContent('**a ~~b~~ c**'))).toEqual([
+      { text: 'a ', bold: true },
+      { text: 'b', decoration: 'lineThrough', bold: true },
+      { text: ' c', bold: true },
+    ])
+    expect(textArray(markdownToPdfContent('~~a *b*~~'))).toEqual([
+      { text: 'a ', decoration: 'lineThrough' },
+      { text: 'b', italics: true, decoration: 'lineThrough' },
+    ])
+  })
+
+  it('keeps the underline of a link inside a strikethrough', () => {
+    expect(textArray(markdownToPdfContent('~~zie [site](https://example.org)~~'))).toEqual([
+      { text: 'zie ', decoration: 'lineThrough' },
+      { text: 'site', link: 'https://example.org', color: '#154273', decoration: ['underline', 'lineThrough'] },
+    ])
   })
 
   it('handles codespan with background colour', () => {
@@ -202,8 +236,93 @@ describe('markdownToPdfContent — block token handling (processBlockTokens)', (
     expect(content).toEqual({ text: '' })
   })
 
-  it('handles an unknown block token without a string text (default false branch)', () => {
-    const content = markdownToPdfContent('| a | b |\n|---|---|\n| 1 | 2 |')
-    expect(content).toEqual({ text: '' })
+  it('keeps a table as the pipe lines the user typed', () => {
+    const content = markdownToPdfContent('| a | b |\n|---|---|\n| 1 | 2 |') as any
+    expect(content.text).toBe('| a | b |\n|---|---|\n| 1 | 2 |')
+  })
+
+  it('drops a link reference definition (default branch)', () => {
+    expect(markdownToPdfContent('[ref]: https://example.com')).toEqual({ text: '' })
+  })
+
+  it('keeps a four-space indented line as prose, not a code block', () => {
+    const content = markdownToPdfContent('    ingesprongen regel') as any
+    expect(content.table).toBeUndefined()
+    expect(textArray(content).some((t: any) => typeof t === 'string' && t.includes('ingesprongen regel'))).toBe(true)
+  })
+
+  it('still renders a fenced code block as code', () => {
+    const content = markdownToPdfContent('```\ngefenced\n```') as any
+    expect(content.table.body[0][0].fillColor).toBe('#e8e8e8')
+  })
+
+  it('keeps the task markers in a tight list', () => {
+    const content = markdownToPdfContent('- [ ] todo\n- [x] done') as any
+    const items = content.ul.map((item: any) => item.text.join(''))
+    expect(items).toEqual(['[ ] todo', '[x] done'])
+  })
+
+  // A loose item carries paragraph tokens whose `text` still holds the literal
+  // '[x] ' marker, so this is the case that shows whether they are unwrapped.
+  it('keeps the task markers in a loose list', () => {
+    const content = markdownToPdfContent('- [ ] todo\n\n- [x] done') as any
+    const items = content.ul.map((item: any) => item.text.join(''))
+    expect(items).toEqual(['[ ] todo', '[x] done'])
+  })
+
+  it('puts a second paragraph in a list item on its own line', () => {
+    const content = markdownToPdfContent('- eerste\n\n    tweede alinea') as any
+    // The two spaces are what is left of the indent once the list marker is
+    // taken off; pdfmake drops leading whitespace, so the line starts flush.
+    expect(content.ul[0].text.join('')).toBe('eerste\n  tweede alinea')
+  })
+
+  it('keeps inline formatting inside a loose task item', () => {
+    const content = markdownToPdfContent('- [x] **vet** klaar\n\n- [ ] open') as any
+    const first = content.ul[0].text
+    expect(first[0]).toBe('[x] ')
+    expect(first.find((t: any) => typeof t === 'object' && t.bold)).toBeDefined()
+  })
+
+  it('keeps a nested list, at every depth', () => {
+    const content = markdownToPdfContent('- a\n  - b\n    1. c\n- d') as any
+    const [first, last] = content.ul
+    expect(first.stack[0].text).toEqual(['a'])
+    const nested = first.stack[1].ul[0]
+    expect(nested.stack[0].text).toEqual(['b'])
+    expect(nested.stack[1].ol[0].text).toEqual(['c'])
+    expect(last.text).toEqual(['d'])
+  })
+
+  it('keeps a table in a list item as pipe lines', () => {
+    const content = markdownToPdfContent('- a\n\n  | x | y |\n  |---|---|\n  | 1 | 2 |') as any
+    expect(content.ul[0].stack[0].text).toEqual(['a'])
+    expect(content.ul[0].stack[1].text).toBe('| x | y |\n|---|---|\n| 1 | 2 |')
+  })
+
+  it('keeps a quote and a code block in a list item apart from the text around them', () => {
+    const content = markdownToPdfContent('- a\n\n  > q\n\n  ```\n  code\n  ```\n\n  b') as any
+    const [before, quote, code, after] = content.ul[0].stack
+    expect(before.text).toEqual(['a'])
+    expect(quote.table.body[0][0].stack[0].text).toEqual(['q'])
+    expect(code.table.body[0][0].text).toBe('code')
+    expect(after.text).toEqual(['b'])
+  })
+
+  it('keeps a horizontal rule in a list item', () => {
+    const content = markdownToPdfContent('- a\n\n  ---\n\n  b') as any
+    expect(content.ul[0].stack).toHaveLength(3)
+    expect(content.ul[0].stack[1].table.body[0][0].border).toEqual([false, false, false, true])
+  })
+
+  // pdfmake draws no marker for an item that is itself a list, so it needs the stack.
+  it('wraps an item that holds only a block in a stack', () => {
+    const content = markdownToPdfContent('- - b') as any
+    expect(content.ul[0].stack[0].ul[0].text).toEqual(['b'])
+  })
+
+  it('keeps an empty list item', () => {
+    const content = markdownToPdfContent('- a\n-\n- b') as any
+    expect(content.ul.map((item: any) => item.text)).toEqual([['a'], [], ['b']])
   })
 })

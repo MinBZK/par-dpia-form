@@ -1,11 +1,14 @@
+import { inject } from 'vue'
 import { describe, it, expect, beforeEach } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import {
   FormType,
+  PERSISTENCE_KEY,
   useTaskStore,
   useAnswerStore,
   useSchemaStore,
+  type AssessmentState,
   type NavigationFunctions,
 } from '@overheid-assessment/core'
 import App from '../../src/App.vue'
@@ -30,12 +33,22 @@ const FormStub = {
   template: '<div class="form-stub" :data-namespace="namespace" />',
 }
 
-function mountApp() {
+// Takes over the saved state when it opens, like the real form.
+const LoadingFormStub = {
+  ...FormStub,
+  setup() {
+    const persistence = inject(PERSISTENCE_KEY)!
+    const saved = persistence.loadAppState() as AssessmentState | null
+    if (saved) persistence.applyAppState(saved)
+  },
+}
+
+function mountApp(form: object = FormStub) {
   return mount(App, {
     global: {
       stubs: {
         LandingView: LandingStub,
-        Form: FormStub,
+        Form: form,
       },
     },
   })
@@ -292,10 +305,11 @@ describe('App.vue — cached sessions (#322)', () => {
         answers: { '1.1': { value: 'Voorstel' } },
         _prescanAnswers: { '0.2': { value: 'Uit de geüploade pre-scan' } },
       }))
-      const wrapper = mountApp()
+      const wrapper = mountApp(LoadingFormStub)
       const nav = wrapper.findComponent(LandingStub).props('navigation') as NavigationFunctions
 
       nav.goToDPIA()
+      await wrapper.vm.$nextTick()
       expect(useAnswerStore().answers[FormType.PRE_SCAN]['0.2']).toMatchObject({ value: 'Uit de geüploade pre-scan' })
       expect(useTaskStore().activeNamespace).toBe(FormType.DPIA)
 
@@ -308,10 +322,11 @@ describe('App.vue — cached sessions (#322)', () => {
         answers: {},
         _prescanAnswers: { '0.2': { value: 'Uit de geüploade pre-scan' } },
       }))
-      const wrapper = mountApp()
+      const wrapper = mountApp(LoadingFormStub)
       const nav = wrapper.findComponent(LandingStub).props('navigation') as NavigationFunctions
 
       nav.goToDPIA()
+      await wrapper.vm.$nextTick()
       expect(useAnswerStore().answers[FormType.PRE_SCAN]).not.toEqual({})
       nav.goToPreScanDPIA()
 
@@ -337,7 +352,7 @@ describe('App.vue — cached sessions (#322)', () => {
         answers: { '1.1': { value: 'Voorstel' } },
         _prescanAnswers: { '0.2': { value: 'Uit de geüploade pre-scan' } },
       }))
-      const wrapper = mountApp()
+      const wrapper = mountApp(LoadingFormStub)
 
       wrapper.findComponent(LandingStub).vm.$emit('startFresh', FormType.DPIA)
       await wrapper.vm.$nextTick()

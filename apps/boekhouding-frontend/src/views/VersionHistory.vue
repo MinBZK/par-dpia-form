@@ -21,6 +21,7 @@ import '@nldd/design-system/visually-hidden'
 import KebabMenu from '../components/KebabMenu.vue'
 import { useBackLink } from '../composables/useBackLink'
 import { escapeHtml, stripHtml } from '../utils/html'
+import { dropRowsUnder, groupsUnder, groupsWithoutRow, linkRestoredRow, type RemovedRow } from '../utils/nestedRows'
 
 const props = defineProps<{
   assessmentId: string
@@ -67,6 +68,8 @@ type DiffField = { fieldId: string; label: string; groupLabel?: string; editType
 type RestoreTarget = Pick<DiffField, 'fieldId' | 'label' | 'editType' | 'rawOldValue' | 'originVersion'>
 
 const diffFields = ref<DiffField[]>([])
+// The rows that went in the expanded version, with what they held.
+let removedRows: RemovedRow[] = []
 
 // show/hide are optional: they only exist once the custom element is upgraded
 // (not in jsdom unit tests).
@@ -91,6 +94,64 @@ function openFieldRestoreModal(field: RestoreTarget) {
   fieldRestoreTarget.value = field
   fieldRestoreModalOpen.value = true
 }
+
+// Puts an answer where the form saves it: in the row of the group its question
+// is in, or under a key of its own. null takes the answer out.
+function placeAnswer(answers: Record<string, any>, { namespace, key }: { namespace?: string; key: string }, answer: unknown) {
+  const { taskId, index } = parseInstanceId(key)
+  const tasks = taskStore.getTasksFromNamespace(formTypeForNamespace(namespace))
+  const groupId = tasks?.[taskId]?.parentId
+  let holder = answers
+  let name = key
+  if (index !== undefined && groupId && tasks[groupId]?.repeatable) {
+    const rows: Record<string, unknown>[] = Array.isArray(answers[groupId]) ? answers[groupId] : []
+    let row = rows.find((el) => el._index === index)
+    if (!row) {
+      if (!answer) return
+      row = { _index: index }
+      rows.push(row)
+      rows.sort((a: any, b: any) => a._index - b._index)
+      answers[groupId] = rows
+    }
+    holder = row
+    name = taskId
+  }
+  if (answer) holder[name] = answer
+  else delete holder[name]
+}
+
+// Puts the rows that a restore brings back under the parent row they had.
+// Returns false when that parent row is no longer there.
+async function placeRestoredRows(
+  answers: Record<string, unknown>,
+  { namespace, key }: { namespace?: string; key: string },
+  field: RestoreTarget,
+  before: Record<string, unknown>,
+  version: number,
+): Promise<boolean> {
+  const { taskId, index } = parseInstanceId(key)
+  const tasks = taskStore.getTasksFromNamespace(formTypeForNamespace(namespace))
+  const bringsBack = field.editType === 'instance_removed' || field.rawOldValue
+  if (index === undefined || !tasks || !bringsBack) return true
+
+  const restoredIds = [taskId, String(tasks[taskId]?.parentId), ...Object.keys(Object(field.rawOldValue))]
+  const loadShown = async () => {
+    const shown = await assessmentsApi.version(props.assessmentId, version, { includeState: true })
+    return Object((shown.state as { answers?: Record<string, unknown> } | null)?.answers)
+  }
+  for (const groupId of groupsWithoutRow(before, tasks, restoredIds, index)) {
+    if (!await linkRestoredRow(answers, tasks, groupId, index, removedRows, loadShown)) return false
+  }
+  return true
+}
+
+// Undoing an added row takes the rows under it along, such as the parties of a processing.
+const restoreTakesRowsAlong = computed(() => {
+  const target = fieldRestoreTarget.value
+  if (target?.editType !== 'instance_added') return false
+  const tasks = taskStore.getTasksFromNamespace(formTypeForNamespace(target.fieldId.split('.')[0]))
+  return groupsUnder(tasks, parseInstanceId(keyOf(target.fieldId)).taskId).length > 0
+})
 
 async function handleFieldRestore() {
   const field = fieldRestoreTarget.value
@@ -133,16 +194,23 @@ async function handleFieldRestore() {
               delete currentState.answers[parentKey]
             }
           }
+          // An answer of the row itself is not in that array.
+          placeAnswer(currentState.answers, parsed, null)
+          dropRowsUnder(currentState.answers, taskStore.getTasksFromNamespace(formTypeForNamespace(parsed.namespace)), parentKey, index)
         } else {
           // Undo remove = add the instance back with its old values
           if (!Array.isArray(currentState.answers[parentKey])) {
-            currentState.answers[parentKey] = []
+            // Without an array there is one row, 0. An array has to name it, or
+            // the form drops that row.
+            currentState.answers[parentKey] = index === 0 ? [] : [{ _index: 0 }]
           }
           const arr = currentState.answers[parentKey] as Array<Record<string, unknown>>
           if (!arr.find((el: any) => el._index === index)) {
             const element: Record<string, unknown> = { _index: index }
             if (field.rawOldValue && typeof field.rawOldValue === 'object') {
-              Object.assign(element, field.rawOldValue)
+              const { [parentKey]: own, ...fields } = field.rawOldValue as Record<string, unknown>
+              Object.assign(element, fields)
+              if (own) placeAnswer(currentState.answers, parsed, own)
             }
             arr.push(element)
             arr.sort((a: any, b: any) => a._index - b._index)
@@ -150,53 +218,18 @@ async function handleFieldRestore() {
         }
       }
     } else {
-      const { taskId, index } = parseInstanceId(key)
       const rawVal = field.rawOldValue as { value?: unknown } | null | undefined
       const newAnswer = rawVal && typeof rawVal === 'object' && 'value' in rawVal
         ? { value: rawVal.value, lastEditedAt: new Date().toISOString() }
         : null
 
-      if (index !== undefined) {
-        // Repeatable field: find parent group and update element in grouped array
-        const formType = formTypeForNamespace(parsed.namespace)
-        const flatTasks = taskStore.getTasksFromNamespace(formType)
-        const task = flatTasks?.[taskId]
-        const parentId = task?.parentId
-        const parent = parentId ? flatTasks?.[parentId] : null
+      placeAnswer(currentState.answers, parsed, newAnswer)
+    }
 
-        if (parent?.repeatable && parentId) {
-          // Find or create the grouped array
-          if (!Array.isArray(currentState.answers[parentId])) {
-            currentState.answers[parentId] = []
-          }
-          const arr = currentState.answers[parentId] as Array<Record<string, unknown>>
-          let element = arr.find((el: any) => el._index === index)
-          if (!element) {
-            element = { _index: index }
-            arr.push(element)
-            arr.sort((a: any, b: any) => a._index - b._index)
-          }
-          if (newAnswer) {
-            element[taskId] = newAnswer
-          } else {
-            delete element[taskId]
-          }
-        } else {
-          // Indexed but no repeatable parent found — write as flat key
-          if (newAnswer) {
-            currentState.answers[key] = newAnswer
-          } else {
-            delete currentState.answers[key]
-          }
-        }
-      } else {
-        // Non-repeatable field
-        if (newAnswer) {
-          currentState.answers[key] = newAnswer
-        } else {
-          delete currentState.answers[key]
-        }
-      }
+    const before = ((assessment.state as { answers?: Record<string, unknown> } | null)?.answers) ?? {}
+    if (!await placeRestoredRows(currentState.answers, parsed, field, before, version)) {
+      alert('Dit hoort bij een onderdeel dat is verwijderd, zoals een gegevensverwerking of een betrokken partij. Herstel dat onderdeel eerst.')
+      return
     }
 
     const originVer = field.originVersion ?? (version! - 1)
@@ -472,7 +505,8 @@ function getRepeatableParentLabel(formType: FormType, taskId: string, index: num
 
 function formatInstanceFields(fields: unknown, formType: FormType): string {
   if (!fields || typeof fields !== 'object') return ''
-  const entries = Object.entries(fields as Record<string, unknown>)
+  // A number is not an answer but the link to a parent row.
+  const entries = Object.entries(fields as Record<string, unknown>).filter(([, value]) => typeof value !== 'number')
   if (entries.length === 0) return ''
 
   const parts: string[] = []
@@ -509,7 +543,7 @@ const isoDatePattern = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/
 
 function formatTimestamp(val: string): string {
   const date = new Date(val)
-  if (isNaN(date.getTime())) return val
+  if (isNaN(date.getTime())) return escapeHtml(val)
   return date.toLocaleString('nl-NL', {
     day: 'numeric',
     month: 'long',
@@ -615,6 +649,11 @@ function toDotFieldId(fieldId: string): string {
   return `${parsed.namespace}.${parsed.key}`
 }
 
+/** The part of a fieldId after the namespace, such as "6.1.1[2]". */
+function keyOf(fieldId: string): string {
+  return toDotFieldId(fieldId).replace(/^[a-z]+\./, '')
+}
+
 /** Map the namespace out of a field ID onto the assessment it belongs to. */
 function formTypeForNamespace(namespace?: string): FormType {
   if (namespace === 'dpia') return FormType.DPIA
@@ -631,6 +670,7 @@ async function toggleDiff(version: number) {
 
   expandedVersion.value = version
   diffFields.value = []
+  removedRows = []
 
   if (version <= 1) {
     return
@@ -640,11 +680,23 @@ async function toggleDiff(version: number) {
   try {
     const edits = await assessmentsApi.versionEdits(props.assessmentId, version)
     diffFields.value = mapEditsToDiffFields(edits, version)
+    removedRows = edits
+      .filter(edit => edit.editType === 'instance_removed')
+      .map(edit => ({ key: keyOf(edit.fieldId), fields: edit.oldValue }))
   } catch {
     diffFields.value = []
   } finally {
     diffLoading.value = false
   }
+}
+
+function isRowEdit(edit: VersionEdit): boolean {
+  return edit.editType === 'instance_added' || edit.editType === 'instance_removed'
+}
+
+// The fields of a row, with the answer the row itself holds.
+function withAnswer(fields: unknown, taskId: string, answer: unknown): unknown {
+  return answer ? { ...(fields as Record<string, unknown> | null), [taskId]: answer } : fields
 }
 
 function mapEditsToDiffFields(
@@ -656,25 +708,39 @@ function mapEditsToDiffFields(
   // If the net result is no change, skip the field entirely.
   const relevant = edits.filter(edit =>
     edit.editType !== 'initial_state' &&
+    // Which parent row a row belongs to: follows from adding rows, no answer.
+    edit.editType !== 'instance_moved' &&
     edit.editType !== 'task_instance_add' &&
     edit.editType !== 'task_instance_remove',
   )
 
-  const collapsed = new Map<string, { editType: string; fieldId: string; oldValue: unknown; newValue: unknown }>()
+  // A question that is a row by itself, such as an action point, has one field
+  // id for the row and for its answer: keep the two apart until both are known.
+  const byField = new Map<string, { rows: VersionEdit[]; answers: VersionEdit[] }>()
   for (const edit of relevant) {
     const dotId = toDotFieldId(edit.fieldId)
-    const existing = collapsed.get(dotId)
-    if (existing) {
-      // Keep original oldValue, update newValue to latest
-      existing.newValue = edit.newValue
-    } else {
-      collapsed.set(dotId, {
-        editType: edit.editType,
-        fieldId: edit.fieldId,
-        oldValue: edit.oldValue,
-        newValue: edit.newValue,
-      })
+    const field = byField.get(dotId) ?? { rows: [], answers: [] }
+    byField.set(dotId, field)
+    ;(isRowEdit(edit) ? field.rows : field.answers).push(edit)
+  }
+
+  const collapsed = new Map<string, Pick<VersionEdit, 'editType' | 'fieldId' | 'oldValue' | 'newValue'>>()
+  for (const [dotId, { rows, answers }] of byField) {
+    const added = rows[0]?.editType === 'instance_added'
+    const present = rows.at(-1)?.editType === 'instance_added'
+    // Added and removed again, without answers in it: nothing is left to show.
+    if (added && !present && !rows.at(-1)!.oldValue) continue
+    // Removed and added again under the same number: the row stayed, and what
+    // changed is its answer.
+    const replaced = rows.length > 0 && !added && present
+    const edits = rows.length === 0 || (replaced && answers.length > 0) ? answers : rows
+    const net = { editType: edits[0].editType, fieldId: edits[0].fieldId, oldValue: edits[0].oldValue, newValue: edits.at(-1)!.newValue }
+    if (edits === rows && answers.length > 0) {
+      const { taskId } = parseInstanceId(parseFieldUrn(net.fieldId)?.key ?? net.fieldId)
+      net.oldValue = withAnswer(net.oldValue, taskId, answers[0].oldValue)
+      net.newValue = withAnswer(net.newValue, taskId, answers.at(-1)!.newValue)
     }
+    collapsed.set(dotId, net)
   }
 
   const result: DiffField[] = []
@@ -940,6 +1006,10 @@ function mapEditsToDiffFields(
       <p>
         Weet je zeker dat je <strong>"{{ fieldRestoreTarget?.label }}"</strong>
         wilt herstellen naar de waarde uit versie {{ fieldRestoreTarget?.originVersion ?? (expandedVersion! - 1) }}?
+      </p>
+      <p v-if="restoreTakesRowsAlong">
+        Hiermee verdwijnen ook de antwoorden die hieronder vallen bij andere vragen, ook als ze later zijn ingevuld.
+        Je vindt ze terug in de versiegeschiedenis.
       </p>
       <nldd-button slot="actions" appearance="primary" text="Herstellen" @click="handleFieldRestore"></nldd-button>
       <nldd-button slot="actions" appearance="secondary" text="Annuleer" @click="fieldRestoreModalOpen = false"></nldd-button>

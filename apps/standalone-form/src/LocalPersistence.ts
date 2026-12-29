@@ -19,15 +19,19 @@ interface LoadedState {
   metadata?: { urn?: string; createdAt?: string; completedTasks?: string[] }
   answers?: Record<string, GroupedAnswerValue | Record<string, GroupedAnswerValue>>
   taskState?: Record<string, { completedRootTaskIds?: string[] }>
+  _prescanAnswers?: AssessmentState['_prescanAnswers']
 }
 
 /** Persistence provider with standalone-only extras for the landing page. */
 export interface LocalPersistence extends PersistenceProvider {
   /** Whether a non-empty saved state exists for the given assessment type. */
   hasSavedState(namespace: FormType): boolean
-  /** The pre-scan uploaded at the start of the saved DPIA, if any. */
-  loadPrescanSource(): AssessmentState | null
+  /** Take the pre-scan a DPIA was started from out of the stores, to make room
+   *  for the user's own. The DPIA brings it back from storage when it opens. */
+  dropPreScanOfDpia(): void
 }
+
+const hasKeys = (record?: object): boolean => Object.keys(record ?? {}).length > 0
 
 function getStorageKey(namespace: string): string {
   return `app_state_${namespace}`
@@ -40,6 +44,10 @@ function getUiStorageKey(namespace: string): string {
 export function createLocalPersistence(): LocalPersistence {
   const answerStore = useAnswerStore()
   const taskStore = useTaskStore()
+
+  // The pre-scan the DPIA was started from. It is kept with the DPIA, because
+  // the browser can hold another pre-scan of its own.
+  let preScanOfDpia: AssessmentState['_prescanAnswers']
 
   function saveAppState(): void {
     try {
@@ -62,15 +70,10 @@ export function createLocalPersistence(): LocalPersistence {
         answers: Object.keys(flatTasks).length > 0
           ? groupAnswers(flatAnswers, flatTasks, taskStore.taskInstances[ns])
           : flatAnswers,
+        ...(ns === FormType.DPIA && preScanOfDpia && { _prescanAnswers: preScanOfDpia }),
       }
 
-      // A DPIA keeps the pre-scan uploaded for it (its source), like the project
-      // version does; openForm puts nothing else in the pre-scan answers.
-      const prescanAnswers = answerStore.answers[FormType.PRE_SCAN]
-      const saved = ns === FormType.DPIA && Object.keys(prescanAnswers).length > 0
-        ? { ...state, _prescanAnswers: prescanAnswers }
-        : state
-      localStorage.setItem(getStorageKey(ns), JSON.stringify(saved))
+      localStorage.setItem(getStorageKey(ns), JSON.stringify(state))
       localStorage.setItem(getUiStorageKey(ns), JSON.stringify({
         currentRootTaskId: taskStore.currentRootTaskId[ns],
       }))
@@ -118,9 +121,10 @@ export function createLocalPersistence(): LocalPersistence {
           ...(completedTasks.length > 0 && { completedTasks }),
         },
         answers: resolvedAnswers,
+        ...(migrated._prescanAnswers && { _prescanAnswers: migrated._prescanAnswers }),
       }
 
-      if (Object.keys(state.answers).length > 0) {
+      if (hasKeys(state.answers) || hasKeys(state._prescanAnswers)) {
         return state
       }
     } catch (error) {
@@ -130,39 +134,35 @@ export function createLocalPersistence(): LocalPersistence {
   }
 
   function applyAppState(state: AssessmentState): void {
+    if (taskStore.activeNamespace === FormType.DPIA) preScanOfDpia = state._prescanAnswers
     applyStateToStores(state, taskStore, answerStore)
-  }
-
-  function loadPrescanSource(): AssessmentState | null {
-    try {
-      const data = localStorage.getItem(getStorageKey(FormType.DPIA))
-      const source = data ? (JSON.parse(data) as { _prescanAnswers?: AssessmentState['answers'] })._prescanAnswers : undefined
-      return source ? { metadata: { createdAt: new Date().toISOString() }, answers: source } : null
-    } catch {
-      return null
-    }
   }
 
   function hasSavedState(namespace: FormType): boolean {
     try {
       const data = localStorage.getItem(getStorageKey(namespace))
       if (!data) return false
-      const parsed = JSON.parse(data) as { answers?: Record<string, unknown>; _prescanAnswers?: Record<string, unknown> }
+      const parsed = JSON.parse(data) as { answers?: Record<string, unknown>; _prescanAnswers?: object }
       const answers = parsed.answers ?? {}
       // Old caches namespace their answers; current format stores them flat.
       const scoped = (answers[namespace] as Record<string, unknown> | undefined) ?? answers
-      // A DPIA holding only its uploaded pre-scan is still saved data: the
-      // landing page must offer to resume or wipe it.
-      return Object.keys(scoped).length > 0 || Object.keys(parsed._prescanAnswers ?? {}).length > 0
+      return hasKeys(scoped) || hasKeys(parsed._prescanAnswers)
     } catch {
       return false
     }
+  }
+
+  function dropPreScanOfDpia(): void {
+    if (!preScanOfDpia) return
+    preScanOfDpia = undefined
+    answerStore.answers[FormType.PRE_SCAN] = {}
   }
 
   function clearSavedState(namespace?: FormType): void {
     const ns = namespace ?? taskStore.activeNamespace
     localStorage.removeItem(getStorageKey(ns))
     localStorage.removeItem(getUiStorageKey(ns))
+    if (ns === FormType.DPIA) dropPreScanOfDpia()
   }
 
   function setupWatchers(): void {
@@ -205,7 +205,7 @@ export function createLocalPersistence(): LocalPersistence {
     loadAppState,
     applyAppState,
     hasSavedState,
-    loadPrescanSource,
+    dropPreScanOfDpia,
     clearSavedState,
     setupWatchers,
     restoreUiState,

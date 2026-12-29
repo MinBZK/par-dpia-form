@@ -14,7 +14,7 @@ import { CONTENT_READONLY_KEY } from '../../injectionKeys'
 import { computed, inject, ref } from 'vue'
 import '@nldd/design-system/container'
 import '@nldd/design-system/text-field'
-import '@nldd/design-system/text-editor'
+import '@nldd/design-system/rich-text-editor'
 import '@nldd/design-system/dropdown'
 import '@nldd/design-system/date-field'
 import '@nldd/design-system/validation-list'
@@ -73,7 +73,7 @@ const accessibleLabel = computed(() =>
   props.label ? getPlainTextWithoutDefinitions(displayLabel.value) : undefined,
 )
 
-// The nldd-text-editor element, handed to the formatting toolbar: its commands
+// The nldd-rich-text-editor element, handed to the formatting toolbar: its commands
 // are methods on the element itself.
 const textEditor = ref<HTMLElement | null>(null)
 
@@ -128,8 +128,9 @@ const currentValue = computed(() => {
   const referencedValue = getPrefillValueForTask(props.task)
 
   // If there's a referenced value and no stored answer yet,
-  // STORE IT IMMEDIATELY and then return it
-  if (referencedValue !== null && storedAnswer === null) {
+  // STORE IT IMMEDIATELY and then return it. An answer the user emptied is
+  // still in the store, without a value.
+  if (referencedValue !== null && !answerStore.answers[answerStore.activeNamespace][props.instanceId]) {
     // Store the value in the answer store
     answerStore.setAnswer(props.instanceId, String(referencedValue))
     // Return the newly stored value
@@ -217,16 +218,7 @@ const handleRadioButtonChange = (event: Event, value: unknown) => {
   if (checked) setAnswer(value as string)
 }
 
-// nldd-checkbox-field reports the new state in the change detail; the inner
-// nldd-checkbox re-emits through the shadow boundary, so setting the state from
-// the payload (rather than toggling) keeps the duplicate harmless.
-// A click on the label text reaches nldd-checkbox as a click on the host, which
-// it does not act on (nldd-radio-button does). A click on the box itself comes
-// from inside its shadow root and is already handled there.
-const forwardLabelClick = (event: MouseEvent) => {
-  const checkbox = event.currentTarget as HTMLElement & { toggle?: () => void }
-  if (!readonly.value && event.composedPath()[0] === checkbox) checkbox.toggle?.()
-}
+// The change detail carries the new state: set it rather than toggle.
 
 const handleCheckboxFieldChange = (event: Event, value: string) => {
   const checked = (event as CustomEvent<{ checked?: boolean }>).detail?.checked
@@ -295,17 +287,17 @@ const handleRadioGroupChange = (event: Event) => {
          radius, background and focus ring — in the design system's own
          input-field tokens, so it stays in step with every other field and with
          both themes. -->
-    <!-- nldd-text-editor shows the markdown formatted while you type — bold
+    <!-- nldd-rich-text-editor shows the markdown formatted while you type — bold
          reads as bold, a heading is larger — and hides the syntax markers away
          from the caret. That leaves nothing to preview, so there is no
          read/edit switch and no second rendering of the same text: the value
          stays plain markdown, which is what the PDF export reads. -->
-    <nldd-text-editor ref="textEditor" embedded
+    <nldd-rich-text-editor ref="textEditor" embedded
       :readonly="readonlyAttr"
       :input-id="`field-${task.id}-${instanceId}`" dir="auto"
       :accessible-label="accessibleLabel" :accessible-described-by="descriptionId" rows="5" resize="auto"
       :value="safeString(currentValue as string | boolean | null)"
-      @input="handleTextInput"></nldd-text-editor>
+      @input="handleTextInput"></nldd-rich-text-editor>
     <!-- Inside the frame, under the text: the buttons act on what you are
          looking at. Not while read-only — there is nothing to format. -->
     <OpenTextToolbar v-if="!readonly" :editor="textEditor"
@@ -397,7 +389,6 @@ const handleRadioGroupChange = (event: Event) => {
             :accessible-label="getPlainTextWithoutDefinitions(optionLabel(option))"
             :checked="Array.isArray(currentValue) && (currentValue as string[]).includes(safeString(option.value)) || undefined"
             :disabled="readonlyAttr"
-            @click="forwardLabelClick"
             @change="handleCheckboxFieldChange($event, safeString(option.value))"></nldd-checkbox>
           <span v-html="optionLabel(option)"></span>
         </label>

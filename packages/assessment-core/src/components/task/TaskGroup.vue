@@ -13,7 +13,7 @@ import { useAnswerStore } from '../../stores/answers'
 import { usePrefixQuestionIds } from '../../composables/usePrefixQuestionIds'
 import { renderInstanceLabel } from '../../utils/taskUtils'
 import { focusWhenReady } from '../../utils/focus'
-import { findImpactedByDelete, summariseImpact, type ImpactSummary } from '../../utils/impactedAnswers'
+import { collectDeletedInstances, findImpactedByDelete, summariseImpact, type ImpactSummary } from '../../utils/impactedAnswers'
 import { computed, inject, nextTick, ref } from 'vue'
 import { CONTENT_READONLY_KEY } from '../../injectionKeys'
 
@@ -99,16 +99,6 @@ function hasVisibleInstance(taskId: string): boolean {
   return instanceIds.some((instanceId) => shouldShowTask.value(taskId, instanceId))
 }
 
-function collectInstanceIds(instanceId: string): string[] {
-  const instance = taskStore.getInstanceById(instanceId)
-  if (!instance) return [instanceId]
-  const ids = [instanceId]
-  for (const childId of instance.childInstanceIds) {
-    ids.push(...collectInstanceIds(childId))
-  }
-  return ids
-}
-
 const pendingDelete = ref<{
   instanceId: string
   label: string
@@ -131,13 +121,27 @@ function focusTargetAfterDelete(instanceId: string): string | undefined {
 const runDelete = (instanceId: string) => {
   if (readonly.value) return
   const focusTarget = focusTargetAfterDelete(instanceId)
-  const idsToRemove = collectInstanceIds(instanceId)
-  answerStore.removeAnswerForInstances(idsToRemove)
+  answerStore.removeAnswerForInstances(collectDeletedInstances(instanceId, taskStore))
   taskStore.removeRepeatableTaskInstance(instanceId)
   nextTick(() => {
     syncInstances.value()
     if (focusTarget) void focusWhenReady(document.getElementById(focusTarget))
   })
+}
+
+// Rows carry no number on screen, so an unlabelled one is named by its place in
+// the list. The index in the instance id has gaps after a delete.
+const deleteLabel = (instanceId: string): string => {
+  const target = taskStore.getInstanceById(instanceId)
+  const targetTask = taskStore.taskById(target?.taskId ?? props.taskId)
+  if (target && targetTask.instance_label_template) {
+    return getPlainTextWithoutDefinitions(renderInstanceLabel(instanceId, targetTask.instance_label_template))
+  }
+  const name = targetTask.item_name || getPlainTextWithoutDefinitions(targetTask.task)
+  const label = name.charAt(0).toUpperCase() + name.slice(1)
+  if (!target) return label
+  const rows = taskStore.getInstanceIdsForTask(target.taskId, target.parentInstanceId ?? undefined)
+  return `${label} ${rows.indexOf(instanceId) + 1}`
 }
 
 const handleDelete = (instanceId: string) => {
@@ -146,16 +150,9 @@ const handleDelete = (instanceId: string) => {
     runDelete(instanceId)
     return
   }
-  const targetTask = taskStore.getInstanceById(instanceId)
-  const labelTemplate = targetTask
-    ? taskStore.taskById(targetTask.taskId).instance_label_template
-    : undefined
-  const label = labelTemplate
-    ? renderInstanceLabel(instanceId, labelTemplate)
-    : getPlainTextWithoutDefinitions(task.value.task)
   pendingDelete.value = {
     instanceId,
-    label: label.replace(/<[^>]+>/g, ''),
+    label: deleteLabel(instanceId),
     summary: summariseImpact(impacted, taskStore),
   }
 }

@@ -17,12 +17,11 @@ import type { NavigationFunctions } from '../models/navigation'
 import { useAnswerStore } from '../stores/answers'
 import { useTaskStore, taskIsOfTaskType } from '../stores/tasks'
 import { useCalculationStore } from '../stores/calculations'
-import { useSchemaStore } from '../stores/schemas'
-import { namespaceFromUrn } from '../utils/importDetect'
 import { exportToJson } from '../utils/jsonExport'
 import { exportToMarkdown } from '../utils/markdownExport'
 import { exportToPdf } from '../utils/pdfExport'
-import { applyPreScanSource, rebuildRepeatableInstances } from '../utils/applyState'
+import { rebuildRepeatableInstances } from '../utils/applyState'
+import { namespaceFromUrn } from '../utils/importDetect'
 import { PERSISTENCE_KEY } from '../persistence'
 import { CONTENT_READONLY_KEY, HEADING_LEVEL_KEY } from '../injectionKeys'
 import * as t from 'io-ts'
@@ -223,16 +222,16 @@ const handleExport = async (format: 'pdf' | 'json' | 'markdown') => {
 }
 
 const handleStart = (fileData?: AssessmentState) => {
-  if (fileData && props.namespace === FormType.DPIA && namespaceFromUrn(fileData.metadata.urn) === FormType.PRE_SCAN) {
-    // A pre-scan uploaded to start a DPIA is the source of its references, not
-    // its answers: the DPIA starts empty and takes over what the pre-scan maps.
-    applyPreScanSource(fileData, useSchemaStore().getSchema(FormType.PRE_SCAN)!.tasks, taskStore, answerStore)
-  } else if (fileData) {
-    // Apply state for all namespaces
-    persistence.applyAppState(fileData)
+  if (fileData) {
+    // A pre-scan does not answer the DPIA: the questions of the DPIA refer to it.
+    const state: AssessmentState =
+      props.namespace === FormType.DPIA && namespaceFromUrn(fileData.metadata.urn) === FormType.PRE_SCAN
+        ? { metadata: { createdAt: fileData.metadata.createdAt }, answers: {}, _prescanAnswers: fileData.answers }
+        : fileData
+    persistence.applyAppState(state)
 
     // Rebuild repeatable instances from answer keys/grouped arrays and sync dependencies
-    rebuildRepeatableInstances(taskStore, answerStore, fileData.answers)
+    rebuildRepeatableInstances(taskStore, answerStore, state.answers)
     syncInstances.value()
   }
   // Start the form regardless
@@ -395,10 +394,8 @@ const isInformationalStep = computed(() => {
 
 const stepCompleted = computed(() => taskStore.isRootTaskCompleted(currentRootTaskId.value))
 
-// nldd-checkbox-field emits its own change, and the inner nldd-checkbox emits
-// one that crosses the shadow boundary as well (composed: true) -- so a single
-// click arrives twice. Set the state from the event instead of toggling, and a
-// duplicate is a no-op rather than an undo.
+// Set the state from the event instead of toggling, so a repeated change is a
+// no-op rather than an undo.
 const handleCompleteChange = (event: Event) => {
   const checked = (event as CustomEvent<{ checked?: boolean }>).detail?.checked
   if (checked === undefined || checked === stepCompleted.value) return
