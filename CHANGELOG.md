@@ -84,13 +84,13 @@ build) staan kort onder "Onder de motorkap".
   ingevuld. Je krijgt eerst een venster dat laat zien welke antwoorden
   verdwijnen, en kunt dan nog annuleren. Kies je bij vraag 12 van de DPIA
   alsnog "Nee" en bevestig je dat, dan zijn de teksten die erbij hoorden weg en
-  blijven alleen de lege rijen bewaard. Een eigenaar kan het antwoord later
+  blijven alleen de lege rijen bewaard.
+* Werk je met een account, dan kan een eigenaar zo'n verwijderd antwoord later
   herstellen vanuit de versiegeschiedenis. Kies daarna ook "Ja", want pas dan
-  zie je het weer.
+  zie je het weer. Het standalone formulier heeft geen versiegeschiedenis. Daar
+  is het antwoord na je bevestiging echt weg, en dat staat ook in het venster.
 * Wat al verborgen was, blijft bewaard tot iemand de vraag erboven opnieuw
   beantwoordt.
-* In het standalone formulier blijft een verborgen antwoord wel in je browser
-  staan, want daar is geen versiegeschiedenis. Het gaat in geen export mee.
 
 ### Opgelost
 

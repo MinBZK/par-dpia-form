@@ -1866,7 +1866,7 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
   }
 
   const persistence: PersistenceProvider = {
-    removesHiddenAnswers: true,
+    hasVersionHistory: true,
     saveAppState,
     loadAppState,
     applyAppState,
