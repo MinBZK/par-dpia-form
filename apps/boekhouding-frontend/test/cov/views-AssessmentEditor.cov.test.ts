@@ -84,6 +84,7 @@ const {
     applyDeferredChanges: vi.fn(),
     applyDeferredOnNavigate: vi.fn(),
     hasDeferredChanges: vi.fn(),
+    heldBackDropped: ref(0),
     saveFailing: ref(false),
     hasUnsavedChanges: ref(false),
     retrySaveNow: vi.fn().mockResolvedValue(undefined),
@@ -343,6 +344,7 @@ beforeEach(async () => {
   sync.applyDeferredChanges.mockReset()
   sync.applyDeferredOnNavigate.mockReset()
   sync.hasDeferredChanges.mockReset()
+  sync.heldBackDropped.value = 0
   sync.saveFailing.value = false
   sync.hasUnsavedChanges.value = false
   sync.retrySaveNow.mockReset()
@@ -1882,6 +1884,43 @@ describe('AssessmentEditor — remote change watcher', () => {
     await flushPromises()
     await nextTick()
     expect(inBody('nldd-notification').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('takes the offer to update away once a refused save has taken the change of the colleague in', async () => {
+    collaborationStore.lastModifiedBySelf = false
+    sync.handleRemoteChange.mockResolvedValue({
+      changeId: 3,
+      activeSectionChanges: [{ fieldId: '1.1', newValue: { value: 'x' } }],
+      activeSectionFieldLabels: ['Veld A'],
+      backgroundMerged: 0,
+      backgroundSectionLabels: [],
+    })
+    const wrapper = await boot()
+    collaborationStore.assessmentVersion = 15
+    collaborationStore.assessmentUpdatedAt = '2026-04-08T00:00:00Z'
+    await flushPromises()
+    await nextTick()
+    expect(inBody('nldd-notification nldd-button').attributes('text')).toBe('Bijwerken')
+
+    sync.heldBackDropped.value++
+    await nextTick()
+
+    expect(inBody('nldd-notification').exists()).toBe(false)
+    expect(sync.applyDeferredChanges).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('leaves a notice about something else up when that happens', async () => {
+    const wrapper = await boot()
+    sync.saveFailing.value = true
+    await nextTick()
+    expect(inBody('nldd-notification').attributes('variant')).toBe('critical')
+
+    sync.heldBackDropped.value++
+    await nextTick()
+
+    expect(inBody('nldd-notification').attributes('variant')).toBe('critical')
     wrapper.unmount()
   })
 
