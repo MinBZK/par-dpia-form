@@ -304,59 +304,46 @@ describe('ProjectList', () => {
   })
 
   describe('handleCreate (form submit)', () => {
-    it('asks for a name instead of creating when the project name is empty', async () => {
+    it('leaves validation to the design system', async () => {
       listMock.mockResolvedValue([])
       const wrapper = mountList()
       await flushPromises()
 
       await openCreateForm(wrapper)
-      expect(wrapper.find('form').attributes('novalidate')).toBeDefined()
-      const field = wrapper.find('[input-id="projectName"]')
-      expect(field.attributes('invalid')).toBeUndefined()
-      expect(field.attributes('unmet')).toBeUndefined()
-      expect(wrapper.find('nldd-validation-list').exists()).toBe(false)
+      const form = wrapper.find('form')
+      expect(form.attributes('novalidate')).toBeUndefined()
+      expect(wrapper.find('[input-id="projectName"]').attributes('required')).toBeDefined()
 
-      await wrapper.find('form').trigger('submit.prevent')
-      await flushPromises()
-
-      expect(createMock).not.toHaveBeenCalled()
-      expect(routerPush).not.toHaveBeenCalled()
-      expect(field.attributes('invalid')).toBe('true')
-      expect(field.attributes('unmet')).toBe('project-name-error')
-      expect(wrapper.find('nldd-validation-list nldd-validation-item#project-name-error').text()).toBe('Vul een naam in.')
+      const items = wrapper.findAll('[input-id="projectName"] ~ nldd-validation-list nldd-validation-item')
+      expect(items.map(i => [i.attributes('id'), i.attributes('match'), i.attributes('maxlength'), i.text()])).toEqual([
+        ['project-name-not-blank', '^$|\\S', undefined, 'Alleen spaties is niet toegestaan'],
+        ['project-name-maxlength', undefined, '200', 'Maximaal 200 tekens'],
+      ])
     })
 
-    it('treats a name of only whitespace as empty', async () => {
+    it('submits through the form from the button in the dialog actions', async () => {
       listMock.mockResolvedValue([])
       const wrapper = mountList()
       await flushPromises()
 
       await openCreateForm(wrapper)
-      dispatchFieldInput(wrapper, '[input-id="projectName"]', '   ')
-      await wrapper.find('form').trigger('submit.prevent')
-      await flushPromises()
-
-      expect(createMock).not.toHaveBeenCalled()
-      expect(wrapper.find('nldd-validation-item').text()).toBe('Vul een naam in.')
+      const button = wrapper.find('nldd-button[text="Project toevoegen"]')
+      expect(button.attributes('type')).toBe('submit')
+      expect(button.attributes('form')).toBe(wrapper.find('form').attributes('id'))
     })
 
-    it('clears the error as soon as the name is edited again', async () => {
+    it('trims the name before sending', async () => {
       listMock.mockResolvedValue([])
+      createMock.mockResolvedValue(makeProject({ id: 'z', name: 'Naam' }))
       const wrapper = mountList()
       await flushPromises()
 
       await openCreateForm(wrapper)
+      dispatchFieldInput(wrapper, '[input-id="projectName"]', '  Naam  ')
       await wrapper.find('form').trigger('submit.prevent')
       await flushPromises()
-      expect(wrapper.find('nldd-validation-item').exists()).toBe(true)
 
-      dispatchFieldInput(wrapper, '[input-id="projectName"]', 'N')
-      await flushPromises()
-
-      expect(wrapper.find('nldd-validation-list').exists()).toBe(false)
-      const field = wrapper.find('[input-id="projectName"]')
-      expect(field.attributes('invalid')).toBeUndefined()
-      expect(field.attributes('unmet')).toBeUndefined()
+      expect(createMock).toHaveBeenCalledWith('Naam', '')
     })
 
     it('creates a project and navigates to it when a name is provided', async () => {
