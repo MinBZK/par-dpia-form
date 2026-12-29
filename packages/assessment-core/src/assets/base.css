@@ -82,6 +82,10 @@ body {
   gap: var(--primitives-space-8, 0.5rem);
   padding-block: var(--primitives-space-2, 0.125rem);
   cursor: default;
+  /* Chromium drops a click on label text when the pointer moves a few pixels,
+     because it takes it for a text selection. The design system's own fields
+     cannot carry an nldd-term in their label, so this label is ours. */
+  user-select: none;
 }
 
 .form-field__choice nldd-checkbox,

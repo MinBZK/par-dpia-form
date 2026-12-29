@@ -10,7 +10,8 @@ import { useBackLink } from '../composables/useBackLink'
 import { usePageTitle } from '../composables/usePageTitle'
 import '@nldd/design-system/button'
 import '@nldd/design-system/icon-button'
-import '@nldd/design-system/radio-button'
+import '@nldd/design-system/radio-button-field'
+import '@nldd/design-system/radio-button-group'
 import '@nldd/design-system/simple-section'
 import '@nldd/design-system/menu'
 import '@nldd/design-system/banner'
@@ -26,6 +27,7 @@ import '@nldd/design-system/button-group'
 import '@nldd/design-system/text-field'
 import '@nldd/design-system/multi-line-text-field'
 import '@nldd/design-system/file-field'
+import '@nldd/design-system/validation-list'
 
 const props = defineProps<{ projectId: string }>()
 const router = useRouter()
@@ -61,18 +63,16 @@ const dialogAssessmentType = ref<'dpia' | 'prescan' | 'iama'>('dpia')
 const dialogOption = ref<'empty' | 'prescan-project' | 'import' | 'prescan-json-upload'>('empty')
 const selectedPrescanId = ref<string | null>(null)
 
-// The bare radio reports its own state; only the newly checked one matters.
-const isChecked = (event: Event) =>
-  (event as CustomEvent<{ checked?: boolean }>).detail?.checked === true
-
-const onStartOption = (event: Event, value: typeof dialogOption.value) => {
-  if (isChecked(event)) dialogOption.value = value
+const onStartOption = (event: Event) => {
+  fileError.value = ''
+  dialogOption.value = (event as CustomEvent<{ value: typeof dialogOption.value }>).detail.value
 }
 
-const onPrescanChoice = (event: Event, id: string) => {
-  if (isChecked(event)) selectedPrescanId.value = id
+const onPrescanChoice = (event: Event) => {
+  selectedPrescanId.value = (event as CustomEvent<{ value: string }>).detail.value
 }
 const uploadFile = ref<File | null>(null)
+const fileError = ref('')
 const dialogError = ref<string | null>(null)
 const dialogSubmitting = ref(false)
 
@@ -191,6 +191,7 @@ const openStartDialog = (assessmentType: 'dpia' | 'prescan' | 'iama') => {
   dialogOption.value = 'empty'
   selectedPrescanId.value = null
   uploadFile.value = null
+  fileError.value = ''
   dialogError.value = null
   dialogSubmitting.value = false
   dialogOpen.value = true
@@ -203,6 +204,7 @@ const closeDialog = () => {
 const onFileChange = (event: Event) => {
   const files = (event as CustomEvent<{ files?: File[] }>).detail?.files ?? []
   uploadFile.value = files[0] ?? null
+  fileError.value = ''
   dialogError.value = null
 }
 
@@ -247,7 +249,27 @@ const buildPrescanState = (prescanAnswers: Record<string, unknown>): Record<stri
   _prescanAnswers: prescanAnswers,
 })
 
+/** Read the chosen file as one of the `allowed` types. Returns null when that
+ *  fails, with the reason shown at the file field. */
+const readUpload = async (
+  allowed: ('dpia' | 'prescan' | 'iama')[],
+): Promise<AssessmentState | null> => {
+  if (!uploadFile.value) {
+    fileError.value = 'Selecteer een JSON- of PDF-bestand'
+    return null
+  }
+  try {
+    const state = await parseUploadedFile(uploadFile.value)
+    assertImportTypeMatches(state, allowed)
+    return state
+  } catch (e) {
+    fileError.value = (e as Error).message
+    return null
+  }
+}
+
 const submitDialog = async () => {
+  fileError.value = ''
   dialogError.value = null
   dialogSubmitting.value = true
 
@@ -298,13 +320,9 @@ const submitDpiaDialog = async () => {
   }
 
   if (dialogOption.value === 'import') {
-    if (!uploadFile.value) {
-      dialogError.value = 'Selecteer een JSON- of PDF-bestand'
-      return
-    }
-    const state = await parseUploadedFile(uploadFile.value)
     // A DPIA may be started from either a DPIA or a pre-scan file.
-    assertImportTypeMatches(state, ['dpia', 'prescan'])
+    const state = await readUpload(['dpia', 'prescan'])
+    if (!state) return
     const importType = detectImportType(state as unknown as Record<string, unknown>)
 
     // Pre-scan file imported to start a DPIA: wrap answers under prescan
@@ -328,12 +346,8 @@ const submitIamaDialog = async () => {
   }
 
   if (dialogOption.value === 'import') {
-    if (!uploadFile.value) {
-      dialogError.value = 'Selecteer een JSON- of PDF-bestand'
-      return
-    }
-    const state = await parseUploadedFile(uploadFile.value)
-    assertImportTypeMatches(state, ['iama'])
+    const state = await readUpload(['iama'])
+    if (!state) return
 
     const form = await assessmentsApi.create(props.projectId, 'iama', undefined, state)
     router.push(`/assessment/${form.id}`)
@@ -349,15 +363,11 @@ const submitPrescanDialog = async () => {
   }
 
   if (dialogOption.value === 'prescan-json-upload') {
-    if (!uploadFile.value) {
-      dialogError.value = 'Selecteer een JSON- of PDF-bestand'
-      return
-    }
-    const state = await parseUploadedFile(uploadFile.value)
-    assertImportTypeMatches(state, ['prescan'])
+    const state = await readUpload(['prescan'])
+    if (!state) return
 
     if (!state.answers || Object.keys(state.answers).length === 0) {
-      dialogError.value = 'Het bestand bevat geen pre-scan antwoorden'
+      fileError.value = 'Het bestand bevat geen pre-scanantwoorden'
       return
     }
 
@@ -524,119 +534,77 @@ const formatDate = (dateStr: string) =>
            pre-scan, a file field) follows the group instead of sitting in it. -->
       <!-- DPIA options -->
       <template v-if="dialogAssessmentType === 'dpia'">
-        <div role="radiogroup" aria-label="Kies een startoptie" class="start-dialog__options">
-          <label class="start-dialog__option">
-            <nldd-radio-button name="startOption" value="empty"
-              accessible-label="Start een nieuwe DPIA"
-              :checked="dialogOption === 'empty' || undefined"
-              @change="onStartOption($event, 'empty')"></nldd-radio-button>
-            <span class="start-dialog__option-label">Start een nieuwe DPIA</span>
-          </label>
+        <nldd-radio-button-group name="startOption" accessible-label="Kies een startoptie"
+          @change="onStartOption">
+          <nldd-radio-button-field value="empty"
+            label="Start een nieuwe DPIA"
+            :checked="dialogOption === 'empty' || undefined"></nldd-radio-button-field>
+          <nldd-radio-button-field v-if="existingPrescans.length > 0" value="prescan-project"
+            label="Neem antwoorden over uit een pre-scan"
+            :checked="dialogOption === 'prescan-project' || undefined"></nldd-radio-button-field>
+          <nldd-radio-button-field value="import"
+            label="Importeer een bestaande DPIA of pre-scan"
+            :checked="dialogOption === 'import' || undefined"></nldd-radio-button-field>
+        </nldd-radio-button-group>
 
-          <label v-if="existingPrescans.length > 0" class="start-dialog__option">
-            <nldd-radio-button name="startOption" value="prescan-project"
-              accessible-label="Neem antwoorden over uit een pre-scan"
-              :checked="dialogOption === 'prescan-project' || undefined"
-              @change="onStartOption($event, 'prescan-project')"></nldd-radio-button>
-            <span class="start-dialog__option-label">Neem antwoorden over uit een pre-scan</span>
-          </label>
-
-          <label class="start-dialog__option">
-            <nldd-radio-button name="startOption" value="import"
-              accessible-label="Importeer een bestaande DPIA of pre-scan"
-              accessible-described-by="start-hint-dpia-import"
-              :checked="dialogOption === 'import' || undefined"
-              @change="onStartOption($event, 'import')"></nldd-radio-button>
-            <span class="start-dialog__option-label">
-              Importeer een bestaande DPIA of pre-scan
-              <span id="start-hint-dpia-import" class="start-dialog__option-hint">Upload een JSON- of PDF-bestand en werk verder. Pre-scan antwoorden worden automatisch overgenomen naar de DPIA.</span>
-            </span>
-          </label>
-        </div>
-
-        <div v-if="dialogOption === 'prescan-project' && existingPrescans.length > 0" class="start-dialog__sub-options">
-          <p id="prescan-choice-label" class="start-dialog__option-label">Uit welke pre-scan?</p>
-          <div role="radiogroup" aria-labelledby="prescan-choice-label">
-            <label
-              v-for="ps in existingPrescans"
-              :key="ps.id"
-              class="start-dialog__option"
-            >
-              <nldd-radio-button name="prescanChoice" :value="String(ps.id)"
-                :accessible-label="`${ps.name} (${formatDate(ps.updatedAt)})`"
-                :checked="selectedPrescanId === ps.id || undefined"
-                @change="onPrescanChoice($event, ps.id)"></nldd-radio-button>
-              <span class="start-dialog__option-label">{{ ps.name }} <span>({{ formatDate(ps.updatedAt) }})</span></span>
-            </label>
-          </div>
-        </div>
-
-        <div v-if="dialogOption === 'import'" class="start-dialog__sub-options">
-          <nldd-file-field accept=".json,.pdf"
-            accessible-label="Selecteer een JSON- of PDF-bestand"
-            @change="onFileChange"></nldd-file-field>
-        </div>
+        <template v-if="dialogOption === 'prescan-project' && existingPrescans.length > 0">
+          <nldd-spacer size="16"></nldd-spacer>
+          <nldd-form-field label="Uit welke pre-scan?">
+            <nldd-radio-button-group name="prescanChoice" @change="onPrescanChoice">
+              <nldd-radio-button-field v-for="ps in existingPrescans" :key="ps.id" :value="ps.id"
+                :label="`${ps.name} (${formatDate(ps.updatedAt)})`"
+                :checked="selectedPrescanId === ps.id || undefined"></nldd-radio-button-field>
+            </nldd-radio-button-group>
+          </nldd-form-field>
+        </template>
       </template>
 
       <!-- IAMA options -->
       <template v-else-if="dialogAssessmentType === 'iama'">
-        <div role="radiogroup" aria-label="Kies een startoptie" class="start-dialog__options">
-          <label class="start-dialog__option">
-            <nldd-radio-button name="startOption" value="empty"
-              accessible-label="Start een nieuwe IAMA"
-              :checked="dialogOption === 'empty' || undefined"
-              @change="onStartOption($event, 'empty')"></nldd-radio-button>
-            <span class="start-dialog__option-label">Start een nieuwe IAMA</span>
-          </label>
-
-          <label class="start-dialog__option">
-            <nldd-radio-button name="startOption" value="import"
-              accessible-label="Importeer een bestaande IAMA"
-              accessible-described-by="start-hint-iama-import"
-              :checked="dialogOption === 'import' || undefined"
-              @change="onStartOption($event, 'import')"></nldd-radio-button>
-            <span class="start-dialog__option-label">
-              Importeer een bestaande IAMA
-              <span id="start-hint-iama-import" class="start-dialog__option-hint">Upload een JSON- of PDF-bestand en werk verder.</span>
-            </span>
-          </label>
-        </div>
-
-        <div v-if="dialogOption === 'import'" class="start-dialog__sub-options">
-          <nldd-file-field accept=".json,.pdf"
-            accessible-label="Selecteer een JSON- of PDF-bestand"
-            @change="onFileChange"></nldd-file-field>
-        </div>
+        <nldd-radio-button-group name="startOption" accessible-label="Kies een startoptie"
+          @change="onStartOption">
+          <nldd-radio-button-field value="empty"
+            label="Start een nieuwe IAMA"
+            :checked="dialogOption === 'empty' || undefined"></nldd-radio-button-field>
+          <nldd-radio-button-field value="import"
+            label="Importeer een bestaande IAMA"
+            :checked="dialogOption === 'import' || undefined"></nldd-radio-button-field>
+        </nldd-radio-button-group>
       </template>
 
       <!-- Pre-scan options -->
       <template v-else>
-        <div role="radiogroup" aria-label="Kies een startoptie" class="start-dialog__options">
-          <label class="start-dialog__option">
-            <nldd-radio-button name="startOption" value="empty"
-              accessible-label="Start een nieuwe pre-scan"
-              :checked="dialogOption === 'empty' || undefined"
-              @change="onStartOption($event, 'empty')"></nldd-radio-button>
-            <span class="start-dialog__option-label">Start een nieuwe pre-scan</span>
-          </label>
-
-          <label class="start-dialog__option">
-            <nldd-radio-button name="startOption" value="prescan-json-upload"
-              accessible-label="Importeer een bestaande pre-scan (JSON- of PDF-bestand)"
-              :checked="dialogOption === 'prescan-json-upload' || undefined"
-              @change="onStartOption($event, 'prescan-json-upload')"></nldd-radio-button>
-            <span class="start-dialog__option-label">Importeer een bestaande pre-scan (JSON- of PDF-bestand)</span>
-          </label>
-        </div>
-
-        <div v-if="dialogOption === 'prescan-json-upload'" class="start-dialog__sub-options">
-          <nldd-file-field accept=".json,.pdf"
-            accessible-label="Selecteer een JSON- of PDF-bestand"
-            @change="onFileChange"></nldd-file-field>
-        </div>
+        <nldd-radio-button-group name="startOption" accessible-label="Kies een startoptie"
+          @change="onStartOption">
+          <nldd-radio-button-field value="empty"
+            label="Start een nieuwe pre-scan"
+            :checked="dialogOption === 'empty' || undefined"></nldd-radio-button-field>
+          <nldd-radio-button-field value="prescan-json-upload"
+            label="Importeer een bestaande pre-scan"
+            :checked="dialogOption === 'prescan-json-upload' || undefined"></nldd-radio-button-field>
+        </nldd-radio-button-group>
       </template>
 
-      <nldd-banner v-if="dialogError" variant="critical" :text="dialogError"></nldd-banner>
+      <template v-if="dialogOption === 'import' || dialogOption === 'prescan-json-upload'">
+        <nldd-spacer size="16"></nldd-spacer>
+        <nldd-form-field label="Bestand"
+          :help-text="dialogAssessmentType === 'dpia'
+            ? 'Upload een JSON- of PDF-bestand dat je in deze tool hebt geëxporteerd en werk verder. Pre-scanantwoorden worden automatisch overgenomen naar de DPIA.'
+            : 'Upload een JSON- of PDF-bestand dat je in deze tool hebt geëxporteerd en werk verder.'">
+          <nldd-file-field accept=".json,.pdf"
+            :invalid="fileError ? true : undefined"
+            :unmet="fileError ? 'start-file-error' : undefined"
+            @change="onFileChange"></nldd-file-field>
+          <nldd-validation-list v-if="fileError">
+            <nldd-validation-item id="start-file-error">{{ fileError }}</nldd-validation-item>
+          </nldd-validation-list>
+        </nldd-form-field>
+      </template>
+
+      <template v-if="dialogError">
+        <nldd-spacer size="16"></nldd-spacer>
+        <nldd-banner variant="critical" :text="dialogError"></nldd-banner>
+      </template>
 
       <nldd-button
         slot="actions"

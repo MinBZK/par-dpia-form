@@ -90,37 +90,6 @@ nldd-card p {
 
 /* App layout: sticky footer inside the nldd-page scroll container (percentage
    resolves against the scroller, so 100% here equals the old 100dvh). */
-.start-dialog__options {
-  margin-block-end: 1rem;
-}
-
-.start-dialog__option {
-  display: flex;
-  align-items: baseline;
-  gap: 0.5rem;
-  padding: 0.5rem 0;
-  cursor: pointer;
-}
-
-.start-dialog__option input[type="radio"] {
-  flex-shrink: 0;
-  margin-top: 0.2em;
-}
-
-.start-dialog__option-hint {
-  display: block;
-  /* Text you have to read to pick an option, so it keeps the text colour; the
-     smaller size carries the hierarchy. */
-  font-size: var(--primitives-font-size-90, 1rem);
-}
-
-.start-dialog__sub-options {
-  margin: 0 0 1rem 1.5rem;
-  padding: 0.5rem 0;
-  border-left: 2px solid var(--semantics-dividers-color);
-  padding-left: 1rem;
-}
-
 /* VersionHistory */
 /* Same rhythm as an nldd-list-item row (its md block padding) so this list and
    the member list breathe alike. */

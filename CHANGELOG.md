@@ -17,6 +17,11 @@ build) staan kort onder "Onder de motorkap".
 
 ### Gewijzigd
 
+* Het venster waarin je kiest hoe je een pre-scan, DPIA of IAMA start, is
+  rustiger. De uitleg over importeren zie je pas als je die keuze maakt, en
+  staat dan bij het bestandsveld. Er staat ook bij dat je alleen een bestand
+  kunt gebruiken dat je in deze tool hebt geëxporteerd. Klopt er iets niet met
+  je bestand, dan staat de melding direct bij het veld.
 * De formulieren "Nieuw project" en "Lid toevoegen" gebruiken de meldingen
   van het design system: een leeg veld meldt "Dit veld is verplicht.". Een
   projectnaam langer dan 200 tekens wordt nu al bij het veld tegengehouden,
@@ -24,6 +29,10 @@ build) staan kort onder "Onder de motorkap".
 
 ### Opgelost
 
+* Klik je op de tekst van een antwoord en beweegt je muis daarbij een klein
+  stukje, dan wordt het antwoord nu vaker toch gekozen. Bij de keuze hoe je een
+  nieuw assessment start, gaat er geen klik meer verloren. Bij antwoorden met
+  een begrip in de tekst werkt het in Chrome en Edge, nog niet in Firefox.
 * De versiegeschiedenis laat bij een toegevoegd of verwijderd actiepunt nu de
   tekst zien, zoals "Actiepunt: Plan een gesprek met de FG". Eerder stonden er
   technische namen als "lastEditedAt", of ontbrak de tekst.
