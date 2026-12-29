@@ -37,6 +37,9 @@ build) staan kort onder "Onder de motorkap".
 * Een rij, actiepunt of afbeelding die een collega toevoegt, verschijnt nu ook
   bij jou en verdwijnt niet meer als jij daarna iets opslaat. Heeft een collega
   iets verwijderd, dan komt het niet meer leeg terug.
+* Druk je op Escape terwijl een nieuwe pre-scan, DPIA of IAMA wordt aangemaakt, dan
+  blijft het venster open tot dat klaar is. Eerder sloot het, terwijl het formulier
+  daarna toch openging.
 * Een nieuwe rij van een collega verschijnt direct, ook in het onderdeel dat je
   open hebt. Voeg je daarna zelf een rij toe, dan komt die eronder in plaats van
   in de rij van je collega.

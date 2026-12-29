@@ -197,6 +197,11 @@ const openStartDialog = (assessmentType: 'dpia' | 'prescan' | 'iama') => {
 }
 
 const closeDialog = () => {
+  // Escape closes the dialog by itself, while the assessment still gets created
+  if (dialogSubmitting.value) {
+    syncDialog(startDialogRef.value, true)
+    return
+  }
   dialogOpen.value = false
 }
 
