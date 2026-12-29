@@ -298,8 +298,8 @@ describe('legacy state keys are stripped, not rejected', () => {
   })
 
   // A 25 MB parse budget on every route turns a members POST into a cheap way to
-  // make the server chew through megabytes. Only the two state-carrying routes
-  // raise it; the rest inherit the small server default.
+  // make the server chew through megabytes. Only the state-carrying routes
+  // raise it, the rest inherit the small server default.
   it('refuses a body over the server default on a route that only takes fields', async () => {
     const { project, headers } = await seedOwner()
 

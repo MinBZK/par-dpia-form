@@ -36,6 +36,13 @@
       "when": 1797985812498,
       "tag": "0004_ancient_penance",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798096548827,
+      "tag": "0005_neat_cloak",
+      "breakpoints": true
     }
   ]
 }
