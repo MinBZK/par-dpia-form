@@ -828,6 +828,27 @@ describe('ProjectDetail', () => {
       expect(assessmentsCreate).not.toHaveBeenCalled()
     })
 
+    it('forgets the chosen file when the user picks another option and comes back', async () => {
+      detectImportType.mockReturnValue('dpia')
+      parseAndValidateImport.mockReturnValue({ answers: {}, metadata: {} })
+      const wrapper = await mountDetail({ project: makeProject({ role: 'owner' }) })
+      await findButton(wrapper, 'Start DPIA')!.trigger('click')
+      await flushPromises()
+      const dialog = wrapper.find('nldd-modal-dialog[data-test="start-dialog"]')
+      await pickRadio(dialog, 'import')
+      await flushPromises()
+      const file = new File(['{}'], 'dpia.json', { type: 'application/json' })
+      await dialog.find('nldd-file-field').trigger('change', { detail: { files: [file] } })
+      await pickRadio(dialog, 'empty')
+      await flushPromises()
+      await pickRadio(dialog, 'import')
+      await flushPromises()
+
+      await findButton(dialog, 'Start DPIA')!.trigger('click')
+      await flushPromises()
+      expect(assessmentsCreate).not.toHaveBeenCalled()
+    })
+
     it('imports a DPIA file (detectImportType=dpia) and uses the parsed state directly', async () => {
       detectImportType.mockReturnValue('dpia')
       const parsed = { answers: { '1.1': { value: 'a' } }, metadata: {} }
