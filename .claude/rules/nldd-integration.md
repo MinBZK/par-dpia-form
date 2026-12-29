@@ -88,7 +88,7 @@ de hulptekst van het veld te zetten. Doen we dat, dan kan dit terug naar de
 
 ## Gebruik wat het DS al heeft
 
-Voor je eigen CSS schrijft: bestaat er een component voor?
+Kijk eerst of er een component voor bestaat:
 
 - **Formulierritme**: `nldd-form` zet de verticale gaps zelf, met container
   queries en een `:has()`-guard zodat verborgen velden geen ruimte innemen.
@@ -101,17 +101,28 @@ Voor je eigen CSS schrijft: bestaat er een component voor?
 Een eigen media query voor een mobiele variant is bijna altijd een teken dat je
 het verkeerde component gebruikt.
 
-## Eigen CSS op een `nldd-*` element
+## Geen nieuwe eigen CSS zonder akkoord
 
-Mag, maar alleen met een comment erboven die uitlegt **waarom het component het
-zelf niet kan** (render-timing, shadow-DOM-grens, of een gat in het DS). Lukt
-die zin niet, dan is het smaak-styling en hoort de regel weg. Stuur bij
-voorkeur via attributen en slots. De paar `--components-*`-tokens die er zijn,
-zijn themahaken die een thema zet. Een tokenset per component is er niet, dus
-zoek er geen. Grijp nooit in de shadow DOM zelf.
+Voeg geen regels toe aan een CSS-bestand voordat de gebruiker daar akkoord op
+heeft gegeven. Probeer het eerst in de browser met de onderdelen van NLDD. Voor
+indeling zijn dat vooral `nldd-container` (`layout`, `grow`, `width`,
+`min-width`, `gap`) en `nldd-spacer`. Probeer ook combinaties: dat één
+component iets niet kan, zegt nog niet dat het niet kan met een ander component
+eromheen.
 
-Kan iets écht niet via die weg, meld het als issue bij het design system (skill
-`nldd-design-contribute`) in plaats van er stil omheen te werken.
+Lukt het niet, leg dan voor:
+
+- wat je hebt geprobeerd en wat er misging,
+- welke CSS je wilt toevoegen,
+- een melding voor het design system (skill `nldd-design-contribute`).
+
+Een comment in de code is geen akkoord. Na akkoord hoort er wel een comment bij
+de regel, die uitlegt **waarom het component het zelf niet kan**
+(render-timing, shadow-DOM-grens, of een gat in het DS).
+
+Stuur een component via attributen en slots. De paar `--components-*`-tokens
+die er zijn, zijn themahaken die een thema zet. Een tokenset per component is er
+niet, dus zoek er geen. Grijp nooit in de shadow DOM zelf.
 
 ## Kleur: controleer in beide thema's
 
