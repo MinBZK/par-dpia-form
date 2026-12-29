@@ -17,6 +17,7 @@ import {
   buildInstanceId,
   hasInstanceMapping,
   getMappedGroupId,
+  getParentGroupId,
   rebuildNestedInstances,
   rowsOfState,
   type FlatTask,
@@ -146,7 +147,7 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
   }
 
   function isNestedGroup(task: FlatTask | undefined): task is FlatTask {
-    return !!task?.repeatable && !!parentOf(task)?.repeatable
+    return !!getParentGroupId(task, definedTasks())
   }
 
   function groupOfAnswer(fieldId: string): { groupId: string; index: number } | null {
@@ -794,16 +795,12 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     const rows = rowsByTask.get(groupId)!
     rows.set(to, rows.get(from))
     rows.delete(from)
-    // The rows that follow this one take its new index, and keep what is in them.
-    const followers = Object.values(tasks).filter(task => getMappedGroupId(task, tasks) === groupId)
     for (const [nestedId, nestedRows] of nestedGroups(rowsByTask)) {
-      if (!followers.some(task => task.id === tasks[nestedId].parentId)) continue
-      for (const [index, parentIndex] of nestedRows) if (parentIndex === from) nestedRows.set(index, to)
-    }
-
-    for (const [nestedId, nestedRows] of nestedGroups(rowsByTask)) {
-      rebuildNestedInstances(nestedId, tasks[nestedId].parentId!, new Map(Array.from(nestedRows, ([index, parentIndex]) =>
-        [index, { parentIndex, isFilled: true }])), taskStore)
+      const parentId = tasks[nestedId].parentId!
+      // The rows that follow this one take its new index, and keep what is in them.
+      const follows = getMappedGroupId(tasks[parentId], tasks) === groupId
+      rebuildNestedInstances(nestedId, parentId, new Map(Array.from(nestedRows, ([index, parentIndex]) =>
+        [index, { parentIndex: follows && parentIndex === from ? to : parentIndex, isFilled: true }])), taskStore)
     }
     syncInstances.value()
   }

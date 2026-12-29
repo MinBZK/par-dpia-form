@@ -4,7 +4,7 @@ import { useSchemaStore } from '../stores/schemas'
 import type { FlatTask, TaskStoreType } from '../stores/tasks'
 import type { Answer, AnswerStoreType } from '../stores/answers'
 import { buildInstanceId, parseInstanceId } from '../stores/tasks'
-import { getMappedGroupId } from './dependency'
+import { getMappedGroupId, getParentGroupId } from './dependency'
 import { flattenGroupedAnswers } from './groupedAnswers'
 import { hasValue } from './impactedAnswers'
 import { sanitizeAnswers } from './sanitizeState'
@@ -106,13 +106,9 @@ function placeNestedRows(rows: Map<number, StoredRow>, parentIndices: number[]):
     else if (row.isFilled) placed.set(index, parentIndices[0])
   }
 
-  const filled = new Set(placed.values())
-  const withoutRows = parentIndices.filter((index) => !filled.has(index))
-  for (const index of withoutRows.filter((index) => !placed.has(index))) placed.set(index, index)
-  const present = new Set(placed.values())
-  for (const index of withoutRows.filter((index) => !present.has(index))) {
-    placed.set(Math.max(...placed.keys()) + 1, index)
-  }
+  const hasRows = (parentIndex: number) => Array.from(placed.values()).includes(parentIndex)
+  for (const index of parentIndices) if (!hasRows(index) && !placed.has(index)) placed.set(index, index)
+  for (const index of parentIndices) if (!hasRows(index)) placed.set(Math.max(...placed.keys()) + 1, index)
   return placed
 }
 
@@ -194,8 +190,9 @@ export function rebuildRepeatableInstances(
 
     const rows = collectRows(taskId, task, tasks, answers, groupedAnswers)
 
-    if (task.parentId && tasks[task.parentId]?.repeatable) {
-      rebuildNestedInstances(taskId, task.parentId, rows, taskStore)
+    const parentTaskId = getParentGroupId(task, tasks)
+    if (parentTaskId) {
+      rebuildNestedInstances(taskId, parentTaskId, rows, taskStore)
       continue
     }
 

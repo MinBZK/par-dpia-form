@@ -73,7 +73,7 @@ const getTaskByIdFromNamespace = vi.fn(
 vi.mock('@overheid-assessment/core', async () => ({
   ...(await import('../../../../packages/assessment-core/src/utils/fieldUrn')),
   ...(await import('../../../../packages/assessment-core/src/utils/instanceId')),
-  getMappedGroupId: (await import('../../../../packages/assessment-core/src/utils/dependency')).getMappedGroupId,
+  ...(await import('../../../../packages/assessment-core/src/utils/dependency')),
   FormType: {
     DPIA: 'dpia',
     PRE_SCAN: 'prescan',

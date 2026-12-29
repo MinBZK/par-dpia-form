@@ -1,4 +1,4 @@
-import { getMappedGroupId, parseInstanceId, type FlatTask } from '@overheid-assessment/core'
+import { getMappedGroupId, getParentGroupId, parseInstanceId, type FlatTask } from '@overheid-assessment/core'
 
 // A row of a repeatable inside a repeatable, such as a party (6.1.1) of a
 // processing (6.1), names its parent row, unless both have the same index. The
@@ -13,11 +13,6 @@ export type RemovedRow = { key: string; fields: unknown }
 function rowsOf(answers: Answers, groupId: string): Row[] {
   const rows = answers[groupId]
   return Array.isArray(rows) ? rows : []
-}
-
-function parentGroup(taskId: string, tasks: Tasks): string | null {
-  const task = tasks[taskId]
-  return task?.repeatable && task.parentId && tasks[task.parentId]?.repeatable ? task.parentId : null
 }
 
 // The group that decides which rows there are: 5.1 has a row for every row of 3.1.
@@ -39,7 +34,7 @@ function linkOf(row: Row | undefined, parentId: string): number | undefined {
 /** The nested groups that get a row back with these tasks, which had none in the state. */
 export function groupsWithoutRow(answers: Answers, tasks: Tasks, taskIds: string[], index: number): string[] {
   return taskIds.filter((groupId) => {
-    const parentId = parentGroup(groupId, tasks)
+    const parentId = getParentGroupId(tasks[groupId], tasks)
     if (!parentId) return false
     // The answer of a question that is a row by itself is in the row above.
     return !rowsOf(answers, groupId).some((row) => row._index === index)
@@ -63,7 +58,7 @@ export async function linkRestoredRow(
   removed: RemovedRow[],
   loadShown: () => Promise<Answers>,
 ): Promise<boolean> {
-  const parentId = parentGroup(groupId, tasks)!
+  const parentId = getParentGroupId(tasks[groupId], tasks)!
   const source = sourceGroup(parentId, tasks)
   const removedRow = removed.find(({ key }) => key === `${groupId}[${index}]`)
 
@@ -95,7 +90,7 @@ export function groupsUnder(tasks: Tasks, groupId: string): { nestedId: string; 
   // The rows of a group that follows another do not go by themselves.
   if (!tasks[groupId] || sourceGroup(groupId, tasks) !== groupId) return []
   return Object.keys(tasks).flatMap((nestedId) => {
-    const parentId = parentGroup(nestedId, tasks)
+    const parentId = getParentGroupId(tasks[nestedId], tasks)
     return parentId && sourceGroup(parentId, tasks) === groupId ? [{ nestedId, parentId }] : []
   })
 }

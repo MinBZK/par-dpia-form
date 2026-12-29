@@ -21,7 +21,7 @@ import '@nldd/design-system/visually-hidden'
 import KebabMenu from '../components/KebabMenu.vue'
 import { useBackLink } from '../composables/useBackLink'
 import { escapeHtml, stripHtml } from '../utils/html'
-import { dropRowsUnder, groupsUnder, groupsWithoutRow, linkRestoredRow } from '../utils/nestedRows'
+import { dropRowsUnder, groupsUnder, groupsWithoutRow, linkRestoredRow, type RemovedRow } from '../utils/nestedRows'
 
 const props = defineProps<{
   assessmentId: string
@@ -69,7 +69,7 @@ type RestoreTarget = Pick<DiffField, 'fieldId' | 'label' | 'editType' | 'rawOldV
 
 const diffFields = ref<DiffField[]>([])
 // The rows that went in the expanded version, with what they held.
-let removedRows: { key: string; fields: unknown }[] = []
+let removedRows: RemovedRow[] = []
 
 // show/hide are optional: they only exist once the custom element is upgraded
 // (not in jsdom unit tests).
