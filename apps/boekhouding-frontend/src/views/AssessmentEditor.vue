@@ -18,6 +18,7 @@ import {
   parseInstanceId,
   shouldShowTask,
   hasValue,
+  SaveStatusIndicator,
   type ExportFormat,
   type PreparedExport,
 } from '@overheid-assessment/core'
@@ -29,6 +30,7 @@ import '@nldd/design-system/simple-section'
 import '@nldd/design-system/text-field'
 import '@nldd/design-system/modal-dialog'
 import '@nldd/design-system/banner'
+import '@nldd/design-system/container'
 import '@nldd/design-system/spacer'
 import '@nldd/design-system/menu'
 import '@nldd/design-system/toolbar'
@@ -653,51 +655,69 @@ const confirmDelete = async () => {
           :showBanner="false"
           :showNavHeader="false"
           :showFileActions="false"
+          :showSaveStatus="false"
           :autoStart="true"
           :commentedRootTaskIds="commentedRootTaskIds"
           :headingLevel="2"
         >
-          <template #header="{ tocCollapsed, tocOpen, toggleToc, exportAs }">
-          <!-- The toolbar is the one thing at the end of the title line; its
-               overflow menu holds the assessment actions, so there is no kebab
-               of our own beside it. -->
-          <nldd-title v-if="!editingName" size="display-3">
-            <h1 ref="nameHeading" tabindex="-1">{{ displayName }}</h1>
-            <nldd-toolbar slot="end" size="sm" accessible-label="Assessmentacties">
-              <!-- Only while the contents are folded into their sheet is there
-                   something to open; with the sidebar in view this would open
-                   what is already open. The item is mounted as a whole or not at
-                   all, so the toolbar can move it into the overflow menu when the
-                   row runs out of room. Lowest priority: first to give up its
-                   place in the row. -->
-              <nldd-toolbar-item v-if="tocCollapsed" slot="end" priority="1">
-                <nldd-button
-                  appearance="accent-transparent"
-                  size="sm"
-                  start-icon="bullet-list"
-                  text="Stappen"
-                  popup-type="dialog"
-                  :expanded="tocOpen || undefined"
-                  @click="toggleToc"
-                ></nldd-button>
-                <nldd-menu-item slot="overflow" icon="bullet-list" text="Stappen"
-                  @select="toggleToc"></nldd-menu-item>
-              </nldd-toolbar-item>
-              <template v-if="canEdit">
-                <nldd-menu-item slot="overflow" text="Naam bewerken" icon="pencil" @select="startEditName"></nldd-menu-item>
-                <nldd-menu-divider slot="overflow"></nldd-menu-divider>
-              </template>
-              <nldd-menu-item slot="overflow" text="Versiegeschiedenis" @select="handleVersionHistory"></nldd-menu-item>
-              <nldd-menu-divider slot="overflow"></nldd-menu-divider>
-              <nldd-menu-item slot="overflow" text="Download als PDF" @select="download('pdf', exportAs)"></nldd-menu-item>
-              <nldd-menu-item slot="overflow" text="Download als JSON" @select="download('json', exportAs)"></nldd-menu-item>
-              <nldd-menu-item slot="overflow" text="Download als Markdown" @select="download('markdown', exportAs)"></nldd-menu-item>
-              <template v-if="isOwner">
-                <nldd-menu-divider slot="overflow"></nldd-menu-divider>
-                <nldd-menu-item slot="overflow" text="Assessment verwijderen" destructive @select="openDeleteModal"></nldd-menu-item>
-              </template>
-            </nldd-toolbar>
-          </nldd-title>
+          <template #header="{ tocCollapsed, tocOpen, toggleToc, exportAs, saveStatus }">
+          <template v-if="!editingName">
+            <nldd-container layout="row" gap="16">
+              <nldd-container grow>
+                <nldd-title size="display-3">
+                  <h1 ref="nameHeading" tabindex="-1">{{ displayName }}</h1>
+                </nldd-title>
+              </nldd-container>
+              <!-- A width that fits every status: one that changed with the words
+                   could make a long title wrap differently and move the form. -->
+              <nldd-container v-if="saveStatus && !tocCollapsed" width="10.5rem" min-width="10.5rem"
+                min-height="2.25rem" vertical-alignment="center">
+                <SaveStatusIndicator :status="saveStatus" align="right" />
+              </nldd-container>
+              <!-- Its overflow menu holds the assessment actions, so there is no
+                   kebab of our own beside it. -->
+              <nldd-container width="fit-content">
+                <nldd-toolbar size="sm" accessible-label="Assessmentacties">
+                  <!-- Only while the contents are folded into their sheet is there
+                       something to open; with the sidebar in view this would open
+                       what is already open. The item is mounted as a whole or not at
+                       all, so the toolbar can move it into the overflow menu when the
+                       row runs out of room. Lowest priority: first to give up its
+                       place in the row. -->
+                  <nldd-toolbar-item v-if="tocCollapsed" slot="end" priority="1">
+                    <nldd-button
+                      appearance="accent-transparent"
+                      size="sm"
+                      start-icon="bullet-list"
+                      text="Stappen"
+                      popup-type="dialog"
+                      :expanded="tocOpen || undefined"
+                      @click="toggleToc"
+                    ></nldd-button>
+                    <nldd-menu-item slot="overflow" icon="bullet-list" text="Stappen"
+                      @select="toggleToc"></nldd-menu-item>
+                  </nldd-toolbar-item>
+                  <template v-if="canEdit">
+                    <nldd-menu-item slot="overflow" text="Naam bewerken" icon="pencil" @select="startEditName"></nldd-menu-item>
+                    <nldd-menu-divider slot="overflow"></nldd-menu-divider>
+                  </template>
+                  <nldd-menu-item slot="overflow" text="Versiegeschiedenis" @select="handleVersionHistory"></nldd-menu-item>
+                  <nldd-menu-divider slot="overflow"></nldd-menu-divider>
+                  <nldd-menu-item slot="overflow" text="Download als PDF" @select="download('pdf', exportAs)"></nldd-menu-item>
+                  <nldd-menu-item slot="overflow" text="Download als JSON" @select="download('json', exportAs)"></nldd-menu-item>
+                  <nldd-menu-item slot="overflow" text="Download als Markdown" @select="download('markdown', exportAs)"></nldd-menu-item>
+                  <template v-if="isOwner">
+                    <nldd-menu-divider slot="overflow"></nldd-menu-divider>
+                    <nldd-menu-item slot="overflow" text="Assessment verwijderen" destructive @select="openDeleteModal"></nldd-menu-item>
+                  </template>
+                </nldd-toolbar>
+              </nldd-container>
+            </nldd-container>
+            <template v-if="saveStatus && tocCollapsed">
+              <nldd-spacer size="8"></nldd-spacer>
+              <SaveStatusIndicator :status="saveStatus" />
+            </template>
+          </template>
           <div v-else>
             <nldd-form-field :label="`Naam van deze ${assessmentTypeLabel}`">
               <nldd-text-field
