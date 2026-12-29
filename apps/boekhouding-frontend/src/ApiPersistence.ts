@@ -808,6 +808,52 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     syncInstances.value()
   }
 
+  // The same for edits that the session kept: the rows added here are not in the
+  // stores, which hold what the server has.
+  function makeRoomForKeptRows(entries: [string, KeptEdit][]): [string, KeptEdit][] {
+    const kept = new Map(entries)
+    const keep = (key: string, value: unknown) => kept.set(key, { key, value, base: null })
+    // Per group the rows that move: the index each one had, and the one it gets.
+    const movedIn = new Map<string, Map<number, number>>()
+
+    for (const [groupId, theirs] of nestedGroups(rowsInStore())) {
+      const rowKey = (index: number) => ROW_PREFIX + buildInstanceId(groupId, index)
+      const parent = parentOf(definedTasks()[groupId])!
+      const movedParents = movedIn.get(getMappedGroupId(parent, definedTasks())!) ?? new Map<number, number>()
+      const mine = Array.from(kept).filter(([key, { value }]) =>
+        typeof value === 'number' && key.startsWith(ROW_PREFIX) && taskIdOfField(key) === groupId)
+        .map(([key, { value, base }]) => ({ index: parseInstanceId(key).index!, parentIndex: value as number, base }))
+      const taken = new Set([...theirs.keys(), ...mine.map(({ index }) => index)])
+      const moved = new Map<number, number>()
+
+      for (const { index, parentIndex: keptParent, base } of mine) {
+        const parentIndex = movedParents.get(keptParent) ?? keptParent
+        if (parentIndex !== keptParent) keep(rowKey(index), parentIndex)
+        // At base it is still the row that this one replaced.
+        if (!theirs.has(index) || [parentIndex, base].includes(theirs.get(index))) continue
+
+        const to = Math.max(...taken) + 1
+        taken.add(to)
+        moved.set(index, to)
+        kept.delete(rowKey(index))
+        keep(rowKey(to), parentIndex)
+        for (const [key, { value }] of Array.from(kept)) {
+          const row = groupOfAnswer(key)
+          if (row?.groupId !== groupId || row.index !== index) continue
+          kept.delete(key)
+          keep(buildInstanceId(parseInstanceId(key).taskId, to), value)
+        }
+      }
+      // A parent row gets a row of its own index, unless an edit says otherwise.
+      for (const [from, to] of movedParents) {
+        if (kept.get(rowKey(from))?.value === false) kept.delete(rowKey(from))
+        if (!taken.has(to)) keep(rowKey(to), false)
+      }
+      movedIn.set(groupId, moved)
+    }
+    return Array.from(kept)
+  }
+
   function applyRowChanges(diff: Map<string, { newValue: unknown }>) {
     applyFieldChanges(Array.from(diff, ([fieldId, { newValue }]) => ({ fieldId, newValue }))
       .filter(change => change.fieldId.startsWith(ROW_PREFIX)))
@@ -1466,7 +1512,17 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
       // This runs after a request. The editor may have closed meanwhile, and the
       // stores may be empty or hold another assessment: the list from before the
       // request is then the last that is known of this one.
-      if (!disposed && ownsStores()) updatePendingChanges()
+      if (!disposed && ownsStores()) {
+        updatePendingChanges()
+        // A row under the parent row of its own index has no marker. After the
+        // login nothing else tells that it was added here.
+        for (const [groupId, rows] of nestedGroups(rowsInStore())) {
+          for (const [index, parentIndex] of rows) {
+            const key = ROW_PREFIX + buildInstanceId(groupId, index)
+            if (parentIndex === index && isUnsavedRow(groupId, index)) pendingChanges.set(key, { key, value: index, base: null })
+          }
+        }
+      }
       // A list that is there by then is of a later visit, with newer edits.
       else if (sessionStorage.getItem(keptEditsKey) !== null) return
       // Out first: where the new list does not fit, an older one must not pass for it.
@@ -1522,6 +1578,8 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
       // edit was typed over, a colleague changed the field while this user was
       // signed out, and sending the edit would overwrite that unseen.
       const baseline = lastSavedState!
+      // On a page that did not load, the form shows the edits under the index they had.
+      const edits = shown ? entries : makeRoomForKeptRows(entries)
       // After a load that failed, a poll can hold the server's value of a field back
       // for [Bijwerken], outside the baseline. An edit to such a field stays in the
       // form as it is: taking that value in asks about it before anything is sent.
@@ -1529,12 +1587,12 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
       const fields: ConflictField[] = []
       const changes: FieldChange[] = []
       let restored = false
-      for (const [fieldId, change] of entries) {
+      for (const [fieldId, change] of edits) {
         // Shown on a page that did not load, the edit is what the form held when the
         // answers came: the user may have typed over it there, or emptied the field.
         const myValue = shown ? valueIn(shown, fieldId) : change.value
         const theirValue = valueIn(baseline, fieldId)
-        if (heldBack(fieldId) || valuesEqual(theirValue, change.base)) {
+        if (heldBack(fieldId) || isNestedRow(fieldId) || valuesEqual(theirValue, change.base)) {
           changes.push({ fieldId, newValue: myValue })
           // A tick taken back or an answer removed can be what the baseline holds
           // already, and then there is nothing to send.
