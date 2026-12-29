@@ -849,6 +849,27 @@ describe('ProjectDetail', () => {
       expect(assessmentsCreate).not.toHaveBeenCalled()
     })
 
+    it('clears a failed start when the user picks another option', async () => {
+      detectImportType.mockReturnValue('dpia')
+      parseAndValidateImport.mockReturnValue({ answers: {}, metadata: {} })
+      assessmentsCreate.mockRejectedValueOnce(new Error('Interne serverfout'))
+      const wrapper = await mountDetail({ project: makeProject({ role: 'owner' }) })
+      await findButton(wrapper, 'Start DPIA')!.trigger('click')
+      await flushPromises()
+      const dialog = wrapper.find('nldd-modal-dialog[data-test="start-dialog"]')
+      await pickRadio(dialog, 'import')
+      await flushPromises()
+      const file = new File(['{}'], 'dpia.json', { type: 'application/json' })
+      await dialog.find('nldd-file-field').trigger('change', { detail: { files: [file] } })
+      await findButton(dialog, 'Start DPIA')!.trigger('click')
+      await flushPromises()
+      expect(dialog.find('nldd-banner[variant="critical"]').attributes('text')).toBe('Interne serverfout')
+
+      await pickRadio(dialog, 'empty')
+      await flushPromises()
+      expect(dialog.find('nldd-banner[variant="critical"]').exists()).toBe(false)
+    })
+
     it('imports a DPIA file (detectImportType=dpia) and uses the parsed state directly', async () => {
       detectImportType.mockReturnValue('dpia')
       const parsed = { answers: { '1.1': { value: 'a' } }, metadata: {} }

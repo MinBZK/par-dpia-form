@@ -93,6 +93,7 @@ watch(deleteProjectModalOpen, (open) => syncDialog(deleteProjectDialogRef.value,
 // The file field is re-created empty when its option is picked again
 watch(dialogOption, () => {
   uploadFile.value = null
+  dialogError.value = null
 })
 
 // NLDD fields deliver the value in event.detail; fall back to target.value

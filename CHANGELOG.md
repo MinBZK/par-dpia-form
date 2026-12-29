@@ -115,6 +115,7 @@ build) staan kort onder "Onder de motorkap".
 * Kies je bij het starten van een pre-scan, DPIA of IAMA een bestand en daarna
   toch een andere optie, dan wordt dat bestand vergeten. Ging je terug naar
   importeren, dan leek het veld leeg terwijl het oude bestand toch werd gebruikt.
+  Ook een foutmelding van de vorige optie verdwijnt nu als je wisselt.
 * Verwijderen jij en een collega tegelijk elk een andere rij en blijft er geen
   over, dan zie je meteen weer een lege rij om in te vullen.
 * Een tweede rij binnen een gegevensverwerking in de DPIA, zoals een extra
