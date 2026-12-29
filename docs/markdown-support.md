@@ -63,5 +63,3 @@ Drie gevallen zijn bewust zo geregeld dat de PDF toont wat de invuller in de tek
 ## Bekende beperkingen
 
 - **Afbeeldingen** leveren alleen hun alt-tekst op (bewuste securitykeuze)
-- **Een tabel, geneste lijst of horizontale lijn binnen een lijstitem** valt weg uit de PDF
-- **Een citaat of codeblok binnen een lijstitem** verliest zijn opmaak en plakt aan de tekst ervoor: `- a` met daaronder `> q` wordt "aq"
