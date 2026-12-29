@@ -8,6 +8,19 @@ function errorMessage(data: { detail?: string; error?: string }): string {
   return data.detail || data.error || 'Verzoek mislukt'
 }
 
+// A proxy in front of the API answers with HTML or nothing at all, so the body
+// is only a problem detail when it parses.
+function unreadableErrorMessage(status: number): string {
+  if (status === 413) return 'Het verzoek is te groot om te verwerken. Gebruik een kleiner bestand of kleinere afbeeldingen.'
+  if (status >= 500) return 'De server is tijdelijk niet bereikbaar. Probeer het later opnieuw.'
+  return 'Verzoek mislukt'
+}
+
+async function apiError(res: Response): Promise<ApiError> {
+  const message = await res.json().then(errorMessage, () => unreadableErrorMessage(res.status))
+  return new ApiError(message, res.status, retryAfterSeconds(res))
+}
+
 // RFC 9110 also allows Retry-After as an HTTP-date; callers only use the delta
 // form, so anything non-numeric is treated as absent.
 function retryAfterSeconds(res: Response): number | undefined {
@@ -29,10 +42,15 @@ async function sendRequest(path: string, options: RequestInit): Promise<Response
     headers['Content-Type'] = 'application/json'
   }
 
-  const res = await fetch(`${BASE}${path}`, {
-    ...options,
-    headers,
-  })
+  let res: Response
+  try {
+    res = await fetch(`${BASE}${path}`, {
+      ...options,
+      headers,
+    })
+  } catch {
+    throw new ApiError('Geen verbinding met de server. Controleer je internetverbinding en probeer het opnieuw.', 0)
+  }
 
   if (res.status === 401) {
     sessionExpired.value = true
@@ -47,26 +65,19 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 
   if (res.status === 204) return undefined as T
 
-  const data = await res.json()
+  if (!res.ok) throw await apiError(res)
 
-  if (!res.ok) {
-    throw new ApiError(errorMessage(data), res.status, retryAfterSeconds(res))
-  }
-
-  return data as T
+  return await res.json() as T
 }
 
 // Paged variant of `request`: returns the array plus the total row count read
 // from the X-Total-Count header (falls back to the page length when absent).
 async function requestPaged<T>(path: string, options: RequestInit = {}): Promise<{ items: T[]; total: number }> {
   const res = await sendRequest(path, options)
-  const data = await res.json()
 
-  if (!res.ok) {
-    throw new ApiError(errorMessage(data), res.status, retryAfterSeconds(res))
-  }
+  if (!res.ok) throw await apiError(res)
 
-  const items = data as T[]
+  const items = await res.json() as T[]
   const raw = res.headers.get('X-Total-Count')
   const total = raw !== null && Number.isFinite(Number(raw)) ? Number(raw) : items.length
   return { items, total }

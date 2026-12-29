@@ -122,6 +122,27 @@ describe('request() core behaviour', () => {
     await expect(api.projects.list()).rejects.toThrow('Verzoek mislukt')
   })
 
+  it.each([
+    [413, 'Het verzoek is te groot om te verwerken. Gebruik een kleiner bestand of kleinere afbeeldingen.'],
+    [502, 'De server is tijdelijk niet bereikbaar. Probeer het later opnieuw.'],
+    [404, 'Verzoek mislukt'],
+  ])('explains a %i whose body is not JSON', async (status, message) => {
+    globalThis.fetch = vi.fn().mockResolvedValue(
+      fetchResponse({ ok: false, status, json: () => Promise.reject(new SyntaxError("Unexpected token '<'")) }),
+    )
+    await expect(api.projects.get('p1')).rejects.toMatchObject({ name: 'ApiError', status, message })
+    await expect(api.projects.list(1, 20)).rejects.toMatchObject({ name: 'ApiError', status, message })
+  })
+
+  it('explains a request that never reached the server', async () => {
+    globalThis.fetch = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'))
+    await expect(api.projects.get('p1')).rejects.toMatchObject({
+      name: 'ApiError',
+      status: 0,
+      message: 'Geen verbinding met de server. Controleer je internetverbinding en probeer het opnieuw.',
+    })
+  })
+
   it('returns parsed JSON on a successful response', async () => {
     mockFetchOk({ id: 'p1', name: 'A', description: '', createdAt: '', updatedAt: '' })
     const result = await api.projects.get('p1')

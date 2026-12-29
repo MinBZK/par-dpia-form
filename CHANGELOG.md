@@ -27,6 +27,9 @@ build) staan kort onder "Onder de motorkap".
 * De versiegeschiedenis laat bij een toegevoegd of verwijderd actiepunt nu de
   tekst zien, zoals "Actiepunt: Plan een gesprek met de FG". Eerder stonden er
   technische namen als "lastEditedAt", of ontbrak de tekst.
+* Lukt importeren of opslaan niet doordat de verbinding wegvalt of de server niet
+  reageert, dan staat er nu een Nederlandse uitleg in plaats van een technische
+  melding zoals "Failed to fetch".
 * Zet je een verwijderd actiepunt terug met "Herstel dit antwoord", dan komt het
   met zijn tekst terug in de vragenlijst en blijven je andere actiepunten staan.
   Draai je juist het toevoegen terug, dan gaat ook de tekst weg.
