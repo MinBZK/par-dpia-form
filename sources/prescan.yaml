@@ -353,7 +353,9 @@ tasks:
           - value: 'Categorie gevoelige persoonsgegevens: Gebruikersnamen, wachtwoorden en andere inloggegevens'
           - value: 'Categorie gevoelige persoonsgegevens: Communicatie- en locatiegegevens'
           - value: 'Categorie gevoelige persoonsgegevens: Nationale identificatienummers (bijv. BSN)'
+          # The label carries the term from the begrippenkader; the value stays, for saved answers.
           - value: 'Categorie gevoelige persoonsgegevens: Strafrechtelijke gegevens'
+            label: 'Categorie gevoelige persoonsgegevens: Strafrechtelijke persoonsgegevens'
           - value: 'Categorie gevoelige persoonsgegevens: Andere gegevens die kunnen leiden tot stigmatisering of uitsluiting van de betrokkene'
         calculation:
           scoreKey: "gevoelig_persoonsgegeven"
@@ -747,9 +749,11 @@ tasks:
       - value: 'Lijst AP: Locatiegegevens'
       - value: 'Lijst AP: Samenwerkingsverbanden'
       - value: 'Lijst AP: Zwarte lijsten'
+      - value: 'Niet van toepassing'
+        exclusive: true
     calculation:
       scoreKey: "ap"
-      expression: "answers('3.1') | count"
+      expression: "countSelectedOptions('3.1')"
       riskScore:
         - when: "ap < 2"
           value: 0
@@ -783,9 +787,11 @@ tasks:
       - value: 'Lijst EDPB: Mensen beoordelen met persoonskenmerken (evaluatie of scoring)'
       - value: 'Lijst EDPB: Stelselmatige en grootschalige monitoring'
       - value: 'Lijst EDPB: Verwerking van persoonsgegevens over kwetsbare groepen of personen'
+      - value: 'Niet van toepassing'
+        exclusive: true
     calculation:
       scoreKey: "epdb"
-      expression: "answers('4.1') | count"
+      expression: "countSelectedOptions('4.1')"
       riskScore:
         - when: "epdb == 1"
           value: 1

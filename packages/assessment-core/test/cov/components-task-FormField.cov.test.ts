@@ -62,6 +62,55 @@ describe('FormField.vue', () => {
     answerStore.setActiveNamespace(FormType.DPIA)
   })
 
+  describe('the caret of a text field when its value changes from outside', () => {
+    // jsdom has no NLDD: give the host an input as the design system does, which
+    // takes the new value a moment later.
+    function mountWithInput(value: string) {
+      answerStore.setAnswer('1.1[0]', value)
+      const wrapper = mount(FormField, {
+        props: { task: flatTask(), instanceId: '1.1[0]' },
+        attachTo: document.body,
+      })
+      const field = wrapper.find('nldd-text-field').element as HTMLElement & { updateComplete?: Promise<void> }
+      const input = document.createElement('input')
+      input.value = value
+      field.attachShadow({ mode: 'open' }).append(input)
+      Object.defineProperty(field, 'updateComplete', {
+        get: async () => { input.value = String(answerStore.getAnswer('1.1[0]') ?? '') },
+      })
+      return { wrapper, input }
+    }
+    const settle = async () => { for (let i = 0; i < 4; i++) await nextTick() }
+
+    it('stays where the user was typing', async () => {
+      const { wrapper, input } = mountWithInput('een twee drie')
+      input.focus()
+      input.setSelectionRange(4, 8)
+
+      answerStore.setAnswer('1.1[0]', 'nul een twee drie')
+      await settle()
+
+      expect(input.value).toBe('nul een twee drie')
+      expect([input.selectionStart, input.selectionEnd]).toEqual([8, 12])
+      wrapper.unmount()
+    })
+
+    it('is left alone when the user typed the value, or is elsewhere', async () => {
+      const { wrapper, input } = mountWithInput('een')
+      const setRange = vi.spyOn(input, 'setSelectionRange')
+
+      answerStore.setAnswer('1.1[0]', 'een twee')
+      await settle()
+      input.focus()
+      input.value = 'een twee drie'
+      answerStore.setAnswer('1.1[0]', 'een twee drie')
+      await settle()
+
+      expect(setRange).not.toHaveBeenCalled()
+      wrapper.unmount()
+    })
+  })
+
   describe('label, description and open_text toggle', () => {
     it('renders the label and description blocks when provided', () => {
       const wrapper = mountField({
@@ -397,6 +446,30 @@ describe('FormField.vue', () => {
             box.element.dispatchEvent(new CustomEvent('change', { detail: { checked: true } }))
       await wrapper.vm.$nextTick()
       expect(answerStore.getAnswer('fresh[0]')).toEqual(['x'])
+    })
+
+    it('lets an exclusive option and the others rule each other out', async () => {
+      const wrapper = mountField({
+        task: flatTask({
+          type: ['checkbox_option'],
+          valueType: 'string[]',
+          options: [{ value: 'a' }, { value: 'b' }, { value: 'Niet van toepassing', exclusive: true }],
+        }),
+        instanceId: '1.1[0]',
+      })
+      const boxes = wrapper.findAll('.form-field__choice nldd-checkbox')
+      const tick = async (index: number, checked = true) => {
+        boxes[index].element.dispatchEvent(new CustomEvent('change', { detail: { checked } }))
+        await wrapper.vm.$nextTick()
+        return answerStore.getAnswer('1.1[0]')
+      }
+      expect(await tick(0)).toEqual(['a'])
+      expect(await tick(1)).toEqual(['a', 'b'])
+      expect(await tick(2)).toEqual(['Niet van toepassing'])
+      expect(await tick(2)).toEqual(['Niet van toepassing'])
+      expect(boxes.map((box) => box.attributes('checked') !== undefined)).toEqual([false, false, true])
+      expect(await tick(1)).toEqual(['b'])
+      expect(boxes.map((box) => box.attributes('checked') !== undefined)).toEqual([false, true, false])
     })
 
     it('leaves a click on the label to the checkbox itself', () => {

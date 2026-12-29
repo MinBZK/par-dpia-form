@@ -76,6 +76,7 @@ A task can have multiple types (array), e.g. `[open_text, select_option]`.
 options:
   - value: "option_value"         # Required: string, boolean, or null
     label: "Display label"        # Optional: if omitted, value is shown
+    exclusive: true               # Optional, checkboxes: rules out the others, e.g. "Niet van toepassing"
 ```
 
 ## Dependencies
@@ -135,7 +136,7 @@ calculation:
 - `answers('taskId')` — get the answer value for a task
 - `bool(value)` — convert to boolean
 - `count` — filter/transform that counts array items
-- `countSelectedOptions('taskId')` — count selected checkbox options
+- `countSelectedOptions('taskId')` — count selected checkbox options, without `exclusive` ones
 - `weightedCountMap(answers, weightMap)` — weighted count of selected options
 
 ## References

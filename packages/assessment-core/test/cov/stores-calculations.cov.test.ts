@@ -245,6 +245,31 @@ describe('useCalculationStore - setupJexl transforms & functions', () => {
     expect(store.calculatedScores.nonArr).toBe(0)
   })
 
+  it.each([
+    [['Niet van toepassing'], 7],
+    [['Niet van toepassing', 'a'], 1],
+  ])('countSelectedOptions: leaves out an exclusive option (%j)', async (value, score) => {
+    const tasks: any[] = [
+      {
+        id: '5',
+        task: 'Lijst',
+        type: ['checkbox_option'],
+        options: [{ value: 'a' }, { value: 'Niet van toepassing', exclusive: true }],
+        calculation: {
+          expression: 'countSelectedOptions("5")',
+          scoreKey: 'sel',
+          riskScore: [{ when: 'sel == 0', value: 7 }, { when: 'sel == 1', value: 1 }],
+        },
+      },
+    ]
+    const { answerStore } = setupStores(FormType.DPIA, buildSchema({ tasks }), tasks as Task[])
+    answerStore.answers[FormType.DPIA]['5'] = { value, lastEditedAt: '2024-01-01' }
+
+    const store = useCalculationStore()
+    store.init()
+    await flush()
+    expect(store.calculatedScores.sel).toBe(score)
+  })
   it('countSelectedOptions: 0 when instance exists but answer is null (no value stored)', async () => {
     const tasks: any[] = [
       {

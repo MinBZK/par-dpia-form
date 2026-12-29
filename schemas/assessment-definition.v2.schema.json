@@ -59,6 +59,10 @@
                             },
                             "label": {
                                 "type": "string"
+                            },
+                            "exclusive": {
+                                "type": "boolean",
+                                "description": "Rules out the other options and does not count as a selected option, such as \"Niet van toepassing\" in a list of checkboxes"
                             }
                         },
                         "required": [

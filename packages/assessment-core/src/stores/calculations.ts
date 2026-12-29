@@ -6,6 +6,7 @@ import { useSchemaStore } from './schemas'
 import * as jexl from 'jexl'
 import { FormType } from '../models/dpia'
 import { shouldShowTask } from '../utils/dependency'
+import { exclusiveValues } from '../utils/options'
 
 
 export interface Criterion {
@@ -105,7 +106,9 @@ export const useCalculationStore = defineStore('calculationStore', () => {
       const answer = shownAnswer(taskId)
       if (!Array.isArray(answer)) return 0
 
-      return answer.length
+      // "Niet van toepassing" says that nothing on the list applies.
+      const exclusive = exclusiveValues(taskStore.taskById(taskId).options)
+      return answer.filter((value) => !exclusive.includes(value)).length
     })
 
     jexlInstance.addFunction('criteriaCheck', (criteriaObj) => {

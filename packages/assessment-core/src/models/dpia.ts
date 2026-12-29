@@ -37,6 +37,7 @@ export const Option = t.intersection([
   // Optional properties
   t.partial({
     label: t.string,
+    exclusive: t.boolean,
   }),
 ])
 
