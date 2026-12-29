@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import '@nldd/design-system/banner'
 import '@nldd/design-system/container'
 import '@nldd/design-system/spacer'
+import '@nldd/design-system/rich-text-editor'
 import { useReferences, type ReferenceSuggestion } from '../composables/useReferences'
 import { type FlatTask } from '../stores/tasks'
 import { type AnswerValue } from '../stores/answers'
@@ -31,7 +32,12 @@ const formatAnswer = (answer: AnswerValue): string => {
         variant="warning"
         class="reference-suggestions__alert"
         :text="`Suggestie uit antwoord op vraag ${suggestion.sourceTaskId} - ${suggestion.sourceTaskTitle}:`"
-        :supporting-text="formatAnswer(suggestion.answer)"></nldd-banner>
+        :supporting-text="suggestion.isMarkdown ? undefined : formatAnswer(suggestion.answer)">
+        <!-- The field it was written in, read-only, so the formatting looks the same. -->
+        <nldd-rich-text-editor v-if="suggestion.isMarkdown" embedded readonly rows="1" dir="auto"
+          :accessible-label="`Antwoord op vraag ${suggestion.sourceTaskId}`"
+          :value="formatAnswer(suggestion.answer)"></nldd-rich-text-editor>
+      </nldd-banner>
     </nldd-container>
     <nldd-spacer size="16"></nldd-spacer>
   </template>

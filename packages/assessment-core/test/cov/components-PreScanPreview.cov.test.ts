@@ -25,6 +25,7 @@ interface PreviewItem {
   taskId: string
   taskTitle: string
   answer: AnswerValue
+  isMarkdown?: boolean
 }
 
 function item(taskId: string, taskTitle: string, answer: AnswerValue): PreviewItem {
@@ -163,6 +164,23 @@ describe('PreScanPreview formatAnswer branches', () => {
     const wrapper = await mountPreview()
     const paras = wrapper.findAll('.ui-accordion__content p')
     expect(paras[1].text()).toBe('Gewone tekst')
+  })
+})
+
+describe('PreScanPreview formatting', () => {
+  it('formats the answer to an open text field, and only that', async () => {
+    previewHolder.getPreviewDataForSection.mockReturnValue([
+      { ...item('1.1', 'Open', 'Een\n\n**twee** <b>x</b>'), isMarkdown: true },
+      { ...item('1.2', 'Kort', '**kaal**'), isMarkdown: false },
+    ])
+
+    const [open, short] = (await mountPreview()).findAll('.ui-accordion__content > div')
+    const editor = open.find('nldd-rich-text-editor')
+    expect(editor.attributes('value')).toBe('Een\n\n**twee** <b>x</b>')
+    expect(editor.attributes('readonly')).toBeDefined()
+    expect(editor.attributes('accessible-label')).toBe('1.1. Open')
+    expect(short.find('nldd-rich-text-editor').exists()).toBe(false)
+    expect(short.text()).toContain('**kaal**')
   })
 })
 
