@@ -483,7 +483,8 @@ export async function assessmentRoutes(app: FastifyInstance) {
     Params: { assessmentId: string; version: number }
     Querystring: { includeState?: string; checkState?: string }
   }>('/:assessmentId/versions/:version', {
-    // Above what the history page asks: one read for a restore.
+    // Above what the history page asks: one read for each version whose
+    // details open, and one for a restore.
     config: { rateLimit: { max: 60, timeWindow: '1 minute' } },
     schema: {
       tags: ['assessments'],

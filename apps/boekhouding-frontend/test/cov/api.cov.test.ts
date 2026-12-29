@@ -377,6 +377,12 @@ describe('assessments endpoints', () => {
     expect(f.mock.calls[0][0]).toBe('/api/v1/assessments/a1/versions/3?includeState=true')
   })
 
+  it('version with checkState -> GET that asks for the outcome only', async () => {
+    const f = mockFetchOk({})
+    await api.assessments.version('a1', 3, { checkState: true })
+    expect(f.mock.calls[0][0]).toBe('/api/v1/assessments/a1/versions/3?checkState=true')
+  })
+
   it('version with includeState false -> GET without query param', async () => {
     const f = mockFetchOk({})
     await api.assessments.version('a1', 3, { includeState: false })
