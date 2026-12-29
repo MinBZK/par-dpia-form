@@ -108,6 +108,8 @@ De frontend fetcht `/config.json` bij het laden. Dit bestand en `/.well-known/se
 | `LIVE_HEARTBEAT_INTERVAL` | `25` (s)                  | Tijd tussen twee hartslagen (websocket-ping) als de client er zelf geen kiest. Geclampt op `[1, 300]`. Ongeveer het tempo waarin de echte module straks zelf een bericht stuurt. Moet onder de idle-timeout van de ingress blijven, en die is nog te meten. |
 | `LIVE_MAX_MESSAGE_BYTES` | `16384`                    | Grootste bericht dat een client mag sturen. Ruim genoeg voor het inlogbericht met het token. Geclampt op `[1, 1048576]`. |
 | `LIVE_MAX_CONNECTIONS` | `100`                        | Open live-verbindingen **per pod**, ingelogd of niet. Daarboven krijgt een nieuwe verbinding een 503. Geclampt op `[1, 10000]`. |
+| `VERSION_IDLE_MINUTES` | `15` (min)                   | Na zoveel minuten zonder opslag sluit een versie in de versiegeschiedenis. De eerstvolgende opslag opent een nieuwe. Geclampt op `[1, 1440]`. Default is correct. |
+| `VERSION_MAX_MINUTES`  | `60` (min)                   | Zo lang na het openen sluit een versie, ook als er nog gewerkt wordt. Nooit lager dan `VERSION_IDLE_MINUTES`, hoogstens `1440`. Default is correct. |
 
 ### Connectiebudget (RIG-Postgres 20-cap)
 

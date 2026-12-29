@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import { db } from '../db/connection.js'
 import { assessmentInstances, assessmentVersions, comments, projectMembers } from '../db/schema.js'
-import { eq, and, count } from 'drizzle-orm'
+import { eq, and, count, desc, sql } from 'drizzle-orm'
 import { requireAuth } from '../middleware/auth.js'
 import { assessmentParams, dutchSchemaErrorFormatter } from '../utils/routeSchemas.js'
 import { latestVersionNumber } from '../utils/latestVersion.js'
@@ -10,7 +10,7 @@ import { latestVersionNumber } from '../utils/latestVersion.js'
  * Sync endpoint — exposes collaboration signals for polling clients. Separate from /comments to keep concerns isolated.
  *
  * Returns only the minimum data needed for clients to decide whether to refresh: the revision counter, the latest
- * version number, the last update timestamp, and whether the latest version was made by the requesting user.
+ * version number, the last update timestamp, and whether the last content change was made by the requesting user.
  *
  * Does NOT expose user UUIDs (AVG dataminimalisatie).
  *
@@ -29,7 +29,7 @@ export async function syncRoutes(app: FastifyInstance) {
     schema: {
       tags: ['sync'],
       params: assessmentParams,
-      description: 'Lightweight collaboration sync signal. Returns the revision counter of the assessment, the number of its latest version, the last update timestamp, and whether the latest version was made by the requesting user. Used by clients to decide whether to fetch updated state.',
+      description: 'Lightweight collaboration sync signal. Returns the revision counter of the assessment, the number of its latest version, the last update timestamp, and whether the last content change was made by the requesting user. Used by clients to decide whether to fetch updated state.',
       response: {
         200: {
           type: 'object',
@@ -43,7 +43,10 @@ export async function syncRoutes(app: FastifyInstance) {
               description: 'Number of the latest version in the version history, or null while the assessment has no version.',
             },
             updatedAt: { type: 'string', format: 'date-time' },
-            lastModifiedBySelf: { type: 'boolean' },
+            lastModifiedBySelf: {
+              type: 'boolean',
+              description: 'Whether the requesting user made the last save that changed content. Several members can write into one version, so this is not who opened the latest version.',
+            },
             commentCount: { type: 'integer' },
           },
           required: ['version', 'latestVersion', 'updatedAt', 'lastModifiedBySelf', 'commentCount'],
@@ -55,7 +58,7 @@ export async function syncRoutes(app: FastifyInstance) {
     const userId = request.user!.id
 
     // Two independent queries, run in parallel so a poll costs one round-trip.
-    // - row: assessment lookup + project membership + latest version author.
+    // - row: assessment lookup + project membership + last modifier.
     //   LEFT JOIN project_members yields a null role when the user has no access
     //   → the 403/404 decision below.
     // - count: see commentCount below.
@@ -69,17 +72,18 @@ export async function syncRoutes(app: FastifyInstance) {
           updatedAt: assessmentInstances.updatedAt,
           projectId: assessmentInstances.projectId,
           memberRole: projectMembers.role,
-          latestVersion: assessmentVersions.version,
-          latestVersionCreatedBy: assessmentVersions.createdBy,
+          latestVersion: latestVersionNumber,
+          // last_modified_by is null until the first save since the column
+          // exists. Whoever opened the newest version stands in until then.
+          // COALESCE only runs that lookup when it is needed.
+          lastModifiedBy: sql<string | null>`coalesce(${assessmentInstances.lastModifiedBy}, ${db
+            .select({ createdBy: assessmentVersions.createdBy })
+            .from(assessmentVersions)
+            .where(eq(assessmentVersions.assessmentInstanceId, assessmentInstances.id))
+            .orderBy(desc(assessmentVersions.version))
+            .limit(1)})`,
         })
         .from(assessmentInstances)
-        .leftJoin(
-          assessmentVersions,
-          and(
-            eq(assessmentVersions.assessmentInstanceId, assessmentInstances.id),
-            eq(assessmentVersions.version, latestVersionNumber),
-          ),
-        )
         .leftJoin(
           projectMembers,
           and(
@@ -126,7 +130,7 @@ export async function syncRoutes(app: FastifyInstance) {
       version: row.currentVersion,
       latestVersion: row.latestVersion,
       updatedAt: row.updatedAt.toISOString(),
-      lastModifiedBySelf: row.latestVersionCreatedBy === userId,
+      lastModifiedBySelf: row.lastModifiedBy === userId,
       commentCount: total,
     }
   })
