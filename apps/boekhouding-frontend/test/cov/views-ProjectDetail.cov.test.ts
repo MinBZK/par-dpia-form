@@ -55,9 +55,9 @@ import { nextTick } from 'vue'
 // The design system's radio reports its choice in a change event; picking one
 // means dispatching that, not setting a native input's value.
 const pickRadio = async (wrapper: { findAll: (s: string) => { element: Element }[] }, value: string) => {
-  const radio = wrapper.findAll('nldd-radio-button').find((r) => r.element.getAttribute('value') === value)
+  const radio = wrapper.findAll('nldd-radio-button-field').find((r) => r.element.getAttribute('value') === value)
   if (!radio) throw new Error(`geen radio met value "${value}"`)
-  radio.element.dispatchEvent(new CustomEvent('change', { detail: { checked: true } }))
+  radio.element.dispatchEvent(new CustomEvent('change', { detail: { checked: true, value }, bubbles: true }))
   await nextTick()
 }
 
@@ -595,7 +595,7 @@ describe('ProjectDetail', () => {
       return wrapper.find('nldd-modal-dialog[data-test="start-dialog"]')
     }
     const names = (group: DOMWrapper<Element>) =>
-      group.findAll('nldd-radio-button').map((r) => r.attributes('accessible-label'))
+      group.findAll('nldd-radio-button-field').map((r) => r.attributes('label'))
 
     it('names every start option in a radiogroup that holds radios only', async () => {
       const wrapper = await mountDetail({
@@ -604,22 +604,21 @@ describe('ProjectDetail', () => {
       })
       const dialog = await openDialog(wrapper, 'Start DPIA')
       expect(dialog.find('fieldset').exists()).toBe(false)
-      const group = dialog.get('.start-dialog__options')
-      expect(group.attributes('role')).toBe('radiogroup')
-      expect(group.attributes('aria-label')).toBe('Kies een startoptie')
+      const group = dialog.get('.start-dialog__options nldd-radio-button-group')
+      expect(group.attributes('accessible-label')).toBe('Kies een startoptie')
       expect(names(group)).toEqual([
         'Start een nieuwe DPIA',
         'Neem antwoorden over uit een pre-scan',
         'Importeer een bestaande DPIA of pre-scan',
       ])
       // The hint you need to choose is read with the option.
-      const importRadio = group.findAll('nldd-radio-button')[2]
+      const importRadio = group.findAll('nldd-radio-button-field')[2]
       expect(dialog.get(`#${importRadio.attributes('accessible-described-by')}`).text()).toContain('Upload een JSON- of PDF-bestand')
 
       await pickRadio(dialog, 'prescan-project')
-      expect(group.find('nldd-radio-button[name="prescanChoice"]').exists()).toBe(false)
-      const choice = dialog.get('.start-dialog__sub-options [role="radiogroup"]')
-      expect(dialog.get(`#${choice.attributes('aria-labelledby')}`).text()).toBe('Uit welke pre-scan?')
+      expect(group.find('[name="prescanChoice"]').exists()).toBe(false)
+      const choice = dialog.get('.start-dialog__sub-options nldd-radio-button-group')
+      expect(dialog.get(`#${choice.attributes('accessible-labeled-by')}`).text()).toBe('Uit welke pre-scan?')
       expect(names(choice)).toEqual(['Scan A (20 maart 2026)'])
 
       await pickRadio(dialog, 'import')
@@ -630,11 +629,11 @@ describe('ProjectDetail', () => {
     it('names the IAMA and pre-scan options too', async () => {
       const wrapper = await mountDetail({ project: makeProject({ role: 'owner' }) })
       let dialog = await openDialog(wrapper, 'Start IAMA')
-      expect(names(dialog.get('[role="radiogroup"]'))).toEqual(['Start een nieuwe IAMA', 'Importeer een bestaande IAMA'])
+      expect(names(dialog.get('nldd-radio-button-group'))).toEqual(['Start een nieuwe IAMA', 'Importeer een bestaande IAMA'])
       expect(dialog.get('#start-hint-iama-import').text()).toBe('Upload een JSON- of PDF-bestand en werk verder.')
 
       dialog = await openDialog(wrapper, 'Start pre-scan')
-      expect(names(dialog.get('[role="radiogroup"]'))).toEqual([
+      expect(names(dialog.get('nldd-radio-button-group'))).toEqual([
         'Start een nieuwe pre-scan',
         'Importeer een bestaande pre-scan (JSON- of PDF-bestand)',
       ])
@@ -710,9 +709,7 @@ describe('ProjectDetail', () => {
       await findButton(wrapper, 'Start DPIA')!.trigger('click')
       await flushPromises()
       const dialog = wrapper.find('nldd-modal-dialog[data-test="start-dialog"]')
-      const radio = dialog.findAll('nldd-radio-button').find((r) => r.element.getAttribute('value') === 'prescan-project')!
-      radio.element.dispatchEvent(new CustomEvent('change', { detail: { checked: true } }))
-      await nextTick()
+      await pickRadio(dialog, 'prescan-project')
       await flushPromises()
       await findButton(dialog, 'Start DPIA')!.trigger('click')
       await flushPromises()
@@ -733,10 +730,6 @@ describe('ProjectDetail', () => {
       await flushPromises()
       await pickRadio(dialog, 'ps1')
       await flushPromises()
-      // The outgoing radio fires a change too; that one must not clear the pick.
-      dialog.findAll('nldd-radio-button').find((r) => r.element.getAttribute('value') === 'ps1')!.element
-        .dispatchEvent(new CustomEvent('change', { detail: { checked: false } }))
-      await nextTick()
       await findButton(dialog, 'Start DPIA')!.trigger('click')
       await flushPromises()
       expect(dialog.find('nldd-banner[variant="critical"]').attributes('text')).toBe('De geselecteerde pre-scan bevat geen ingevulde gegevens')
@@ -1077,38 +1070,17 @@ describe('ProjectDetail', () => {
     })
   })
 
-  describe('radio change events without a choice', () => {
-    it('ignores a change that reports the option was unchecked', async () => {
-      const wrapper = await mountDetail({ project: makeProject({ role: 'owner' }) })
-      await findButton(wrapper, 'Start DPIA')!.trigger('click')
-      await flushPromises()
-      const dialog = wrapper.find('nldd-modal-dialog[data-test="start-dialog"]')
-      const radios = () => dialog.findAll('nldd-radio-button')
-      const importRadio = radios().find((r) => r.element.getAttribute('value') === 'import')!
-
-      // The outgoing option also fires a change; only the newly checked one counts.
-      importRadio.element.dispatchEvent(new CustomEvent('change', { detail: { checked: false } }))
-      await nextTick()
-      expect(importRadio.attributes('checked')).toBeUndefined()
-
-      wrapper.unmount()
-    })
-  })
-
   describe('"empty" radio re-selection (inline v-model update handler)', () => {
     it('re-selects the empty DPIA option after switching to import', async () => {
       const wrapper = await mountDetail({ project: makeProject({ role: 'owner' }) })
       await findButton(wrapper, 'Start DPIA')!.trigger('click')
       await flushPromises()
       const dialog = wrapper.find('nldd-modal-dialog[data-test="start-dialog"]')
-      const radios = () => dialog.findAll('nldd-radio-button')
-      radios().find((r) => r.element.getAttribute('value') === 'import')!.element
-        .dispatchEvent(new CustomEvent('change', { detail: { checked: true } }))
-      await nextTick()
+      const radios = () => dialog.findAll('nldd-radio-button-field')
+      await pickRadio(dialog, 'import')
       await flushPromises()
       const emptyRadio = radios().find((r) => r.element.getAttribute('value') === 'empty')!
-      emptyRadio.element.dispatchEvent(new CustomEvent('change', { detail: { checked: true } }))
-      await nextTick()
+      await pickRadio(dialog, 'empty')
       await flushPromises()
       expect(emptyRadio.attributes('checked')).toBeDefined()
     })
@@ -1118,14 +1090,11 @@ describe('ProjectDetail', () => {
       await findButton(wrapper, 'Start pre-scan')!.trigger('click')
       await flushPromises()
       const dialog = wrapper.find('nldd-modal-dialog[data-test="start-dialog"]')
-      const radios = () => dialog.findAll('nldd-radio-button')
-      radios().find((r) => r.element.getAttribute('value') === 'prescan-json-upload')!.element
-        .dispatchEvent(new CustomEvent('change', { detail: { checked: true } }))
-      await nextTick()
+      const radios = () => dialog.findAll('nldd-radio-button-field')
+      await pickRadio(dialog, 'prescan-json-upload')
       await flushPromises()
       const emptyRadio = radios().find((r) => r.element.getAttribute('value') === 'empty')!
-      emptyRadio.element.dispatchEvent(new CustomEvent('change', { detail: { checked: true } }))
-      await nextTick()
+      await pickRadio(dialog, 'empty')
       await flushPromises()
       expect(emptyRadio.attributes('checked')).toBeDefined()
     })
@@ -1184,7 +1153,7 @@ describe('ProjectDetail', () => {
       await flushPromises()
       expect(modal.show).toHaveBeenCalledTimes(1)
       expect(wrapper.find('nldd-modal-dialog[data-test="start-dialog"]').attributes('text')).toBe('Hoe wil je de IAMA starten?')
-      expect(wrapper.text()).toContain('Start een nieuwe IAMA')
+      expect(wrapper.find('nldd-radio-button-field[label="Start een nieuwe IAMA"]').exists()).toBe(true)
     })
 
     it('creates an empty IAMA and navigates', async () => {
@@ -1238,14 +1207,11 @@ describe('ProjectDetail', () => {
       await findButton(wrapper, 'Start IAMA')!.trigger('click')
       await flushPromises()
       const dialog = wrapper.find('nldd-modal-dialog[data-test="start-dialog"]')
-      const radios = () => dialog.findAll('nldd-radio-button')
-      radios().find((r) => r.element.getAttribute('value') === 'import')!.element
-        .dispatchEvent(new CustomEvent('change', { detail: { checked: true } }))
-      await nextTick()
+      const radios = () => dialog.findAll('nldd-radio-button-field')
+      await pickRadio(dialog, 'import')
       await flushPromises()
       const emptyRadio = radios().find((r) => r.element.getAttribute('value') === 'empty')!
-      emptyRadio.element.dispatchEvent(new CustomEvent('change', { detail: { checked: true } }))
-      await nextTick()
+      await pickRadio(dialog, 'empty')
       await flushPromises()
       expect(emptyRadio.attributes('checked')).toBeDefined()
     })

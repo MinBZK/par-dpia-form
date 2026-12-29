@@ -17,6 +17,10 @@ build) staan kort onder "Onder de motorkap".
 
 ### Opgelost
 
+* Klik je op de tekst van een antwoord en beweegt je muis daarbij een klein
+  stukje, dan wordt het antwoord nu vaker toch gekozen. Bij de keuze hoe je een
+  nieuw assessment start, gaat er geen klik meer verloren. Bij antwoorden met
+  een begrip in de tekst werkt het in Chrome en Edge, nog niet in Firefox.
 * De versiegeschiedenis laat bij een toegevoegd of verwijderd actiepunt nu de
   tekst zien, zoals "Actiepunt: Plan een gesprek met de FG". Eerder stonden er
   technische namen als "lastEditedAt", of ontbrak de tekst.
