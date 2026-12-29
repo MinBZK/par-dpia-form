@@ -6,6 +6,7 @@ import { useTaskStore, type FlatTask } from '../../src/stores/tasks'
 import { useAnswerStore } from '../../src/stores/answers'
 import { FormType, type Task } from '../../src/models/dpia'
 import FormField from '../../src/components/task/FormField.vue'
+import OptionTerms from '../../src/components/task/OptionTerms.vue'
 import { CONTENT_READONLY_KEY } from '../../src/injectionKeys'
 
 function flatTask(overrides: Partial<FlatTask> = {}): FlatTask {
@@ -18,6 +19,10 @@ function flatTask(overrides: Partial<FlatTask> = {}): FlatTask {
     ...overrides,
   }
 }
+
+// The markup script/definition_enricher.py puts around a term.
+const term = (name: string, explanation: string) =>
+  `<span class="aiv-definition">${name}<span class="aiv-definition-text">${explanation}</span></span>`
 
 type MountProps = {
   task: FlatTask
@@ -228,18 +233,18 @@ describe('FormField.vue', () => {
       expect(answerStore.getAnswer('1.1[0]')).toBe('nee')
     })
 
-    it('omits aria-labelledby on the native fallback when there is no label', () => {
+    it('names no group when there is no label', () => {
       const wrapper = mountField({
         task: flatTask({
           type: ['radio_option'],
           options: [
-            { value: null, label: '<span class="aiv-definition">Onbekend</span>' },
+            { value: null, label: 'Onbekend' },
             { value: 'ja', label: 'Ja' },
           ],
         }),
         instanceId: '1.1[0]',
       })
-      expect(wrapper.find('div.form-field__choices').attributes('aria-labelledby')).toBeUndefined()
+      expect(wrapper.find('nldd-radio-button-group').attributes('accessible-labeled-by')).toBeUndefined()
     })
 
     it('ignores a group change without a value', async () => {
@@ -269,37 +274,28 @@ describe('FormField.vue', () => {
       expect(wrapper.findAll('nldd-radio-button-field')).toHaveLength(0)
     })
 
-    it('splits the control from the label when an option carries definition markup', async () => {
-      answerStore.setAnswer('1.1[0]', 'ja')
+    it('shows a term in an option as plain text and explains it below the choices', async () => {
       const wrapper = mountField({
         task: flatTask({
           type: ['radio_option'],
           options: [
-            { value: 'ja', label: '<span class="aiv-definition">Ja</span>' },
-            { value: 'nee', label: 'Nee' },
+            { value: 'ja', label: `Ja, ${term('verenigbaar', 'Past bij het <strong>doel</strong>.')}` },
+            { value: 'nee', label: `Nee, niet ${term('verenigbaar', 'Past bij het <strong>doel</strong>.')}` },
+            { value: null },
           ],
         }),
         instanceId: '1.1[0]',
         label: 'Akkoord?',
       })
-      // nldd-radio-button-field takes plain text only, so the bare control does
-      // the drawing and the label stays in light DOM where markup renders.
-      expect(wrapper.find('nldd-radio-button-group').exists()).toBe(false)
-      expect(wrapper.find('div.form-field__choices').attributes('role')).toBe('radiogroup')
+      const radios = wrapper.findAll('nldd-radio-button-field')
+      expect(radios.map((r) => r.attributes('label'))).toEqual(['Ja, verenigbaar', 'Nee, niet verenigbaar', ''])
 
-      const radios = wrapper.findAll('.form-field__choice nldd-radio-button')
-      expect(radios).toHaveLength(2)
-      expect(radios[0].attributes('checked')).toBeDefined()
-      expect(radios[0].attributes('accessible-label')).toBe('Ja')
-
-      radios[1].element.dispatchEvent(new CustomEvent('change', { detail: { checked: true } }))
-      await wrapper.vm.$nextTick()
-      expect(answerStore.getAnswer('1.1[0]')).toBe('nee')
-
-      // A change reporting "unchecked" is the outgoing option; it must not clear.
-      radios[0].element.dispatchEvent(new CustomEvent('change', { detail: { checked: false } }))
-      await wrapper.vm.$nextTick()
-      expect(answerStore.getAnswer('1.1[0]')).toBe('nee')
+      const terms = wrapper.findComponent(OptionTerms)
+      expect(terms.props()).toEqual({
+        id: '1.1-1.1[0]',
+        question: 'Akkoord?',
+        terms: [{ name: 'verenigbaar', explanation: 'Past bij het <strong>doel</strong>.' }],
+      })
     })
 
     it('handles an option with a null/empty value and omits aria-labelledby without a label', () => {
@@ -368,8 +364,7 @@ describe('FormField.vue', () => {
         label: 'Gegevens',
       })
       expect(wrapper.find('div.form-field__choices').exists()).toBe(true)
-      expect(wrapper.findAll('label.form-field__choice')).toHaveLength(2)
-      const boxes = wrapper.findAll('.form-field__choice nldd-checkbox')
+      const boxes = wrapper.findAll('nldd-checkbox-field')
       expect(boxes).toHaveLength(2)
       expect(boxes[0].attributes('checked')).toBeDefined()
       expect(boxes[1].attributes('checked')).toBeUndefined()
@@ -393,27 +388,31 @@ describe('FormField.vue', () => {
         instanceId: 'fresh[0]',
         label: 'Keuze',
       })
-      const box = wrapper.find('.form-field__choice nldd-checkbox')
+      const box = wrapper.find('nldd-checkbox-field')
             box.element.dispatchEvent(new CustomEvent('change', { detail: { checked: true } }))
       await wrapper.vm.$nextTick()
       expect(answerStore.getAnswer('fresh[0]')).toEqual(['x'])
     })
 
-    it('leaves a click on the label to the checkbox itself', () => {
-      // NLDD 0.35.1: a <label> switches an nldd-checkbox. Toggling it here as
-      // well would switch it back.
+    it('shows a term in an option as plain text and explains it below the choices', () => {
       const wrapper = mountField({
         task: flatTask({
           type: ['checkbox_option'],
           valueType: 'string[]',
-          options: [{ value: 'email', label: 'E-mail' }],
+          options: [{ value: 'burgers', label: `${term('Burgers', 'Inwoners.')} van Nederland` }],
         }),
         instanceId: '1.1[0]',
       })
-      const box = wrapper.find('.form-field__choice nldd-checkbox').element as HTMLElement & { toggle?: () => void }
-      box.toggle = vi.fn()
-      box.dispatchEvent(new MouseEvent('click'))
-      expect(box.toggle).not.toHaveBeenCalled()
+      expect(wrapper.find('nldd-checkbox-field').attributes('label')).toBe('Burgers van Nederland')
+      expect(wrapper.findComponent(OptionTerms).props('terms')).toEqual([{ name: 'Burgers', explanation: 'Inwoners.' }])
+    })
+
+    it('offers no explanation when no option has a term', () => {
+      const wrapper = mountField({
+        task: flatTask({ type: ['checkbox_option'], valueType: 'string[]', options: [{ value: 'email', label: 'E-mail' }] }),
+        instanceId: '1.1[0]',
+      })
+      expect(wrapper.findComponent(OptionTerms).exists()).toBe(false)
     })
 
     it('handles an option with a null value via safeString', () => {
@@ -425,7 +424,7 @@ describe('FormField.vue', () => {
         }),
         instanceId: '1.1[0]',
       })
-      const box = wrapper.find('.form-field__choice nldd-checkbox')
+      const box = wrapper.find('nldd-checkbox-field')
       expect(box.exists()).toBe(true)
       // safeString(null) -> empty string; the field carries it as its value.
       expect(box.attributes('value')).toBe('')
@@ -722,7 +721,7 @@ describe('FormField.vue', () => {
         }),
         instanceId: '1.1[0]',
       })
-      const boxes = wrapper.findAll('.form-field__choice nldd-checkbox')
+      const boxes = wrapper.findAll('nldd-checkbox-field')
       expect(boxes[0].attributes('checked')).toBeDefined()
       expect(boxes[1].attributes('checked')).toBeUndefined()
     })
@@ -736,7 +735,7 @@ describe('FormField.vue', () => {
         }),
         instanceId: 'none[0]',
       })
-      const boxes = wrapper.findAll('.form-field__choice nldd-checkbox')
+      const boxes = wrapper.findAll('nldd-checkbox-field')
       expect(boxes[0].attributes('checked')).toBeUndefined()
     })
 
@@ -750,7 +749,7 @@ describe('FormField.vue', () => {
         }),
         instanceId: '1.1[0]',
       })
-      const boxes = wrapper.findAll('.form-field__choice nldd-checkbox')
+      const boxes = wrapper.findAll('nldd-checkbox-field')
       expect(boxes[1].attributes('checked')).toBeDefined()
     })
   })
@@ -861,7 +860,7 @@ describe('FormField.vue', () => {
         }),
         instanceId: 'defstr[0]',
       })
-      const boxes = wrapper.findAll('.form-field__choice nldd-checkbox')
+      const boxes = wrapper.findAll('nldd-checkbox-field')
       expect(boxes[0].attributes('checked')).toBeUndefined()
       expect(boxes[1].attributes('checked')).toBeUndefined()
     })
@@ -877,7 +876,7 @@ describe('FormField.vue', () => {
         }),
         instanceId: '1.1[0]',
       })
-      const box = wrapper.findAll('.form-field__choice nldd-checkbox')[0]
+      const box = wrapper.findAll('nldd-checkbox-field')[0]
             box.element.dispatchEvent(new CustomEvent('change', { detail: { checked: true } }))
       await wrapper.vm.$nextTick()
       expect(answerStore.getAnswer('1.1[0]')).toEqual(['a'])
@@ -893,7 +892,7 @@ describe('FormField.vue', () => {
         }),
         instanceId: '1.1[0]',
       })
-      const box = wrapper.findAll('.form-field__choice nldd-checkbox')[0]
+      const box = wrapper.findAll('nldd-checkbox-field')[0]
             box.element.dispatchEvent(new CustomEvent('change', { detail: { checked: true } }))
       await wrapper.vm.$nextTick()
       expect(answerStore.getAnswer('1.1[0]')).toEqual(['a'])
@@ -1134,7 +1133,6 @@ describe('FormField.vue', () => {
 
   describe('read-only role', () => {
     const choices = [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }]
-    const termChoices = [{ value: 'a', label: 'Een <span class="aiv-definition">term</span>' }]
 
     it('keeps a text answer readable and selectable instead of inert', () => {
       const wrapper = mountField(
@@ -1161,21 +1159,19 @@ describe('FormField.vue', () => {
     it('disables the choices so the chosen option is still announced', () => {
       const group = mountField({ task: flatTask({ type: ['radio_option'], options: choices }), instanceId: '1.1[0]' }, true)
       expect(group.find('nldd-radio-button-group').attributes('disabled')).toBeDefined()
-      const bare = mountField({ task: flatTask({ type: ['radio_option'], options: termChoices }), instanceId: '1.1[0]' }, true)
-      expect(bare.find('nldd-radio-button').attributes('disabled')).toBeDefined()
       const select = mountField({ task: flatTask({ type: ['select_option'], options: choices }), instanceId: '1.1[0]' }, true)
       expect(select.find('nldd-dropdown').attributes('disabled')).toBeDefined()
       const multi = mountField({ task: flatTask({ type: ['multiselect_scrollable'], valueType: 'string[]', options: choices }), instanceId: '1.1[0]' }, true)
       expect(multi.find('nldd-checkbox-field').attributes('disabled')).toBeDefined()
       const boxes = mountField({ task: flatTask({ type: ['checkbox_option'], valueType: 'string[]', options: choices }), instanceId: '1.1[0]' }, true)
-      expect(boxes.find('nldd-checkbox').attributes('disabled')).toBeDefined()
+      expect(boxes.find('nldd-checkbox-field').attributes('disabled')).toBeDefined()
     })
 
     it('leaves the choices enabled for an editor', () => {
       const group = mountField({ task: flatTask({ type: ['radio_option'], options: choices }), instanceId: '1.1[0]' })
       expect(group.find('nldd-radio-button-group').attributes('disabled')).toBeUndefined()
       const boxes = mountField({ task: flatTask({ type: ['checkbox_option'], valueType: 'string[]', options: choices }), instanceId: '1.1[0]' })
-      expect(boxes.find('nldd-checkbox').attributes('disabled')).toBeUndefined()
+      expect(boxes.find('nldd-checkbox-field').attributes('disabled')).toBeUndefined()
     })
 
     it('ignores an input event that still reaches a handler', () => {
@@ -1188,7 +1184,6 @@ describe('FormField.vue', () => {
 
   describe('group name and description for assistive tech', () => {
     const choices = [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }]
-    const termChoices = [{ value: 'a', label: 'Een <span class="aiv-definition">term</span>' }]
     const labelled = { instanceId: '1.1[0]', label: 'Vraag', description: 'Uitleg' }
     const labelId = 'label-1.1-1.1[0]'
     const descriptionId = 'description-1.1-1.1[0]'
@@ -1233,11 +1228,9 @@ describe('FormField.vue', () => {
       expect(date.find('nldd-date-field').attributes('accessible-described-by')).toBe(descriptionId)
     })
 
-    it('ties the description to the radio groups and the select', () => {
+    it('ties the description to the radio group and the select', () => {
       const group = mountField({ task: flatTask({ type: ['radio_option'], options: choices }), ...labelled })
       expect(group.find('nldd-radio-button-group').attributes('aria-describedby')).toBe(descriptionId)
-      const bare = mountField({ task: flatTask({ type: ['radio_option'], options: termChoices }), ...labelled })
-      expect(bare.find('[role="radiogroup"]').attributes('aria-describedby')).toBe(descriptionId)
       const select = mountField({ task: flatTask({ type: ['select_option'], options: choices }), ...labelled })
       expect(select.find('select').attributes('aria-describedby')).toBe(descriptionId)
     })

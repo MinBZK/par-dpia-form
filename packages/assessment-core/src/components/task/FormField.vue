@@ -9,7 +9,8 @@ import { useReferences } from '../../composables/useReferences'
 import ReferenceSuggestions from '../ReferenceSuggestions.vue'
 import ImageField from './ImageField.vue'
 import OpenTextToolbar from './OpenTextToolbar.vue'
-import { getPlainTextWithoutDefinitions } from '../../utils/stripHtml'
+import OptionTerms from './OptionTerms.vue'
+import { type DefinitionTerm, getDefinitionTerms, getPlainTextWithoutDefinitions } from '../../utils/stripHtml'
 import { CONTENT_READONLY_KEY } from '../../injectionKeys'
 import { computed, inject, ref } from 'vue'
 import '@nldd/design-system/container'
@@ -23,8 +24,6 @@ import '@nldd/design-system/inline-dialog'
 import '@nldd/design-system/radio-button-group'
 import '@nldd/design-system/radio-button-field'
 import '@nldd/design-system/checkbox-field'
-import '@nldd/design-system/checkbox'
-import '@nldd/design-system/radio-button'
 
 const props = defineProps<{
   task: FlatTask
@@ -174,10 +173,21 @@ function safeString(value: string | boolean | null): string {
   return value !== null ? String(value) : ''
 }
 
-// The label carries the definition markup; the value stays the stored answer.
+// A choice is plain text: a click on its label picks the answer, so a term in it
+// cannot be a control of its own. OptionTerms explains the terms below the choices.
 function optionLabel(option: Option): string {
-  return option.label ?? safeString(option.value)
+  return getPlainTextWithoutDefinitions(option.label ?? safeString(option.value))
 }
+
+const optionTerms = computed(() => {
+  const terms = new Map<string, DefinitionTerm>()
+  for (const option of props.task.options ?? []) {
+    for (const term of getDefinitionTerms(option.label ?? '')) {
+      if (!terms.has(term.name)) terms.set(term.name, term)
+    }
+  }
+  return [...terms.values()]
+})
 
 const hasType = (typeToCheck: TaskTypeValue): boolean => {
   return props.task.type?.includes(typeToCheck) || false
@@ -210,13 +220,6 @@ const handleSelectInput = (event: Event) => {
   setAnswer(target.value)
 }
 
-// Radio handler
-// The bare radio reports its own state; only the newly checked one matters.
-const handleRadioButtonChange = (event: Event, value: unknown) => {
-  const checked = (event as CustomEvent<{ checked?: boolean }>).detail?.checked
-  if (checked) setAnswer(value as string)
-}
-
 // The change detail carries the new state: set it rather than toggle.
 
 const handleCheckboxFieldChange = (event: Event, value: string) => {
@@ -228,14 +231,6 @@ const handleCheckboxFieldChange = (event: Event, value: string) => {
     : current.filter((v) => v !== value)
   setAnswer(next)
 }
-
-// A definition tooltip in a choice label is markup, and markup cannot cross the
-// shadow-DOM boundary of nldd-radio-button-field, which takes plain text only.
-// Options without it -- every yes/no question -- get the design system's group,
-// which brings arrow-key navigation and mutual exclusion of its own.
-const plainRadioOptions = computed(() =>
-  (props.task.options ?? []).every((option) => !optionLabel(option).includes('<')),
-)
 
 // The group re-emits the field's change, so one click arrives twice; reading
 // the value (rather than toggling) makes the duplicate harmless.
@@ -306,27 +301,15 @@ const handleRadioGroupChange = (event: Event) => {
   <!-- Select radio -->
   <div v-else-if="hasType('radio_option')" class="field-group">
     <div>
-      <nldd-radio-button-group v-if="plainRadioOptions" :name="`group-${task.id}-${instanceId}`"
+      <nldd-radio-button-group :name="`group-${task.id}-${instanceId}`"
         :accessible-labeled-by="labelId" :aria-describedby="descriptionId"
         :disabled="readonlyAttr" @change="handleRadioGroupChange">
         <nldd-radio-button-field v-for="option in task.options!" :key="String(option.value || '')"
           :value="safeString(option.value)" :label="optionLabel(option)"
           :checked="currentValue === option.value || undefined"></nldd-radio-button-field>
       </nldd-radio-button-group>
-      <div v-else class="form-field__choices" role="radiogroup" :aria-labelledby="labelId"
-        :aria-describedby="descriptionId">
-        <!-- Same split as the checkboxes: the design system draws the control,
-             the label stays in light DOM because it carries definition markup. -->
-        <label v-for="option in task.options!" :key="String(option.value || '')" class="form-field__choice">
-          <nldd-radio-button :value="safeString(option.value)"
-            :name="`group-${task.id}-${instanceId}`"
-            :accessible-label="getPlainTextWithoutDefinitions(optionLabel(option))"
-            :checked="currentValue === option.value || undefined"
-            :disabled="readonlyAttr"
-            @change="handleRadioButtonChange($event, option.value)"></nldd-radio-button>
-          <span v-html="optionLabel(option)"></span>
-        </label>
-      </div>
+      <OptionTerms v-if="optionTerms.length > 0" :id="`${task.id}-${instanceId}`"
+        :terms="optionTerms" :question="accessibleLabel" />
     </div>
   </div>
 
@@ -378,20 +361,14 @@ const handleRadioGroupChange = (event: Event) => {
     <div v-else-if="task.options && task.options.length > 0">
       <div class="form-field__choices" :role="groupRole" :aria-labelledby="labelId"
         :aria-describedby="descriptionId">
-        <!-- The box is the design system's; the label stays in light DOM because
-             it carries definition markup, which cannot cross the shadow-DOM
-             boundary. accessible-label gives the control the plain text. -->
-        <label v-for="option in task.options!" :key="safeString(option.value)"
-          class="form-field__choice">
-          <nldd-checkbox :value="safeString(option.value)"
-            :name="`group-${task.id}-${instanceId}`"
-            :accessible-label="getPlainTextWithoutDefinitions(optionLabel(option))"
-            :checked="Array.isArray(currentValue) && (currentValue as string[]).includes(safeString(option.value)) || undefined"
-            :disabled="readonlyAttr"
-            @change="handleCheckboxFieldChange($event, safeString(option.value))"></nldd-checkbox>
-          <span v-html="optionLabel(option)"></span>
-        </label>
+        <nldd-checkbox-field v-for="option in task.options!" :key="safeString(option.value)"
+          :label="optionLabel(option)" :value="safeString(option.value)" :name="`group-${task.id}-${instanceId}`"
+          :checked="Array.isArray(currentValue) && (currentValue as string[]).includes(safeString(option.value)) || undefined"
+          :disabled="readonlyAttr"
+          @change="handleCheckboxFieldChange($event, safeString(option.value))"></nldd-checkbox-field>
       </div>
+      <OptionTerms v-if="optionTerms.length > 0" :id="`${task.id}-${instanceId}`"
+        :terms="optionTerms" :question="accessibleLabel" />
     </div>
     <!-- Not an error the reader made: this field simply has nothing to show
          until another section is filled in. An inline dialog says that as a

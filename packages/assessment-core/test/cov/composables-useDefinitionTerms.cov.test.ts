@@ -3,7 +3,6 @@ import { defineComponent, h, nextTick } from 'vue'
 import { mount } from '@vue/test-utils'
 import {
   type DefinitionPopovers,
-  keepTermClickFromLabel,
   upgradeDefinitionTerms,
   useDefinitionTerms,
 } from '../../src/composables/useDefinitionTerms'
@@ -59,36 +58,6 @@ describe('upgradeDefinitionTerms', () => {
 
     expect(root.querySelector('.aiv-definition')).not.toBeNull()
     expect(target.host.children).toHaveLength(0)
-  })
-})
-
-describe('keepTermClickFromLabel', () => {
-  function clickOn(target: Element) {
-    const event = new MouseEvent('click', { bubbles: true, cancelable: true })
-    target.dispatchEvent(event)
-    return event
-  }
-
-  it('stops a click on a term from ticking the option its label belongs to', () => {
-    document.body.innerHTML = '<label><input type="checkbox"><span><nldd-term>Impact</nldd-term></span></label>'
-    document.addEventListener('click', keepTermClickFromLabel)
-    const event = clickOn(document.querySelector('nldd-term')!)
-    document.removeEventListener('click', keepTermClickFromLabel)
-    expect(event.defaultPrevented).toBe(true)
-    expect(document.querySelector('input')!.checked).toBe(false)
-  })
-
-  it('leaves other clicks alone, in a label or around a term outside one', () => {
-    document.body.innerHTML = '<label><input type="checkbox"><span>Optie</span></label><p><nldd-term>Impact</nldd-term></p>'
-    document.addEventListener('click', keepTermClickFromLabel)
-    const plain = clickOn(document.querySelector('label span')!)
-    const outside = clickOn(document.querySelector('nldd-term')!)
-    const onDocument = new MouseEvent('click', { cancelable: true })
-    keepTermClickFromLabel(onDocument)
-    document.removeEventListener('click', keepTermClickFromLabel)
-    expect(plain.defaultPrevented).toBe(false)
-    expect(outside.defaultPrevented).toBe(false)
-    expect(onDocument.defaultPrevented).toBe(false)
   })
 })
 
