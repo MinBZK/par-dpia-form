@@ -82,23 +82,10 @@ export function summariseImpact(
   }
 }
 
-function collectDescendantInstances(
-  instanceId: string,
-  taskStore: TaskStoreType,
-): string[] {
-  const result: string[] = [instanceId]
-  const instance = taskStore.getInstanceById(instanceId)
-  if (!instance) return result
-  for (const childId of instance.childInstanceIds) {
-    result.push(...collectDescendantInstances(childId, taskStore))
-  }
-  return result
-}
-
 /**
  * Every instance that goes when `instanceId` is deleted: the instance itself,
  * its descendants, and the sync_instances targets that map to one of those by
- * the same _index. Recursive, because cascades can chain (3.1 → 6.1 → 7.1).
+ * the same _index. Cascades can chain (3.1 → 6.1 → 7.1).
  */
 export function collectDeletedInstances(
   instanceId: string,
@@ -110,19 +97,15 @@ export function collectDeletedInstances(
     return task.repeatable && sourceId ? [{ taskId: task.id, sourceId }] : []
   })
 
-  const queue: string[] = [instanceId]
-  const deleted = new Set<string>()
-  while (queue.length > 0) {
-    for (const id of collectDescendantInstances(queue.shift()!, taskStore)) {
-      if (deleted.has(id)) continue
-      deleted.add(id)
+  // The loop also visits what it adds along the way.
+  const deleted = new Set([instanceId])
+  for (const id of deleted) {
+    for (const childId of taskStore.getInstanceById(id)?.childInstanceIds ?? []) deleted.add(childId)
 
-      const { taskId, index } = parseInstanceId(id)
-      for (const target of targets) {
-        if (target.sourceId !== taskId) continue
-        const targetInstance = taskStore.getInstanceById(buildInstanceId(target.taskId, index))
-        if (targetInstance) queue.push(targetInstance.id)
-      }
+    const { taskId, index } = parseInstanceId(id)
+    for (const target of targets) {
+      const targetId = buildInstanceId(target.taskId, index)
+      if (target.sourceId === taskId && taskStore.getInstanceById(targetId)) deleted.add(targetId)
     }
   }
   return Array.from(deleted)

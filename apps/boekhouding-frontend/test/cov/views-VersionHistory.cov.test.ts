@@ -78,6 +78,7 @@ const getTaskByIdFromNamespace = vi.fn(
 vi.mock('@overheid-assessment/core', async () => ({
   ...(await import('../../../../packages/assessment-core/src/utils/fieldUrn')),
   ...(await import('../../../../packages/assessment-core/src/utils/instanceId')),
+  ...(await import('../../../../packages/assessment-core/src/utils/dependency')),
   FormType: {
     DPIA: 'dpia',
     PRE_SCAN: 'prescan',
@@ -2033,6 +2034,7 @@ describe('VersionHistory — field-level restore', () => {
     })
 
     it('restores a row in a group with rows of its own', async () => {
+      apiVersion.mockResolvedValue({ state: null })
       const wrapper = await show([removed, edit('answer_change', PLAN, null)], { '1': [{ _index: 2 }], '1.a': [{ _index: 0 }] }, nested)
       expect(await restoredAnswers(wrapper)).toEqual({
         '1': [{ _index: 1, '1.a': PLAN }, { _index: 2 }],

@@ -110,6 +110,36 @@ describe('restoreRowLinks', () => {
     })
   })
 
+  describe('a question that is a row by itself', () => {
+    const purposes = [{ _index: 0, '5.1.1': answer }, { _index: 1, '5.1.1': answer }, { _index: 2, '5.1.1': answer }]
+    const stored = { answers: { '5.1': purposes, '5.1.1': [{ _index: 0 }, { _index: 1 }, { _index: 2, '5.1': 1 }] } }
+
+    it('gets back the row that the old tab left out', () => {
+      const sent = { answers: { '5.1': purposes, '5.1[2]': 1 } }
+      expect(restoreRowLinks(sent, stored)).toEqual({ answers: { '5.1': purposes, '5.1.1': [{ _index: 2, '5.1': 1 }] } })
+    })
+
+    it('gets it back next to the rows that were sent', () => {
+      const sent = { answers: { '5.1': purposes, '5.1.1': [{ _index: 0 }, { _index: 1 }], '5.1[2]': 1 } }
+      expect(restoreRowLinks(sent, stored)).toEqual({ answers: stored.answers })
+    })
+
+    it.each([
+      ['the answer', [purposes[0], purposes[1], { _index: 2 }]],
+      ['the row above', purposes.slice(0, 2)],
+      ['the group above', undefined],
+      ['a readable group above', 'x'],
+    ])('stays away when the old tab no longer has %s', (_, sentPurposes) => {
+      const sent = { answers: { '5.1': sentPurposes, '5.1[2]': 1 } }
+      expect(restoreRowLinks(sent, stored)).toEqual({ answers: { '5.1': sentPurposes } })
+    })
+
+    it('leaves a group that is no list for the schema to reject', () => {
+      const sent = { answers: { '5.1': purposes, '5.1.1': 'x', '5.1[2]': 1 } }
+      expect(restoreRowLinks(sent, stored)).toEqual({ answers: { '5.1': purposes, '5.1.1': 'x' } })
+    })
+  })
+
   it('lets a link in the row itself win', () => {
     const sent = { answers: { '6.1.1': [{ _index: 2, '6.1': 1 }], '6.1[2]': 0 } }
     expect(restoreRowLinks(sent, previous)).toEqual({ answers: { '6.1.1': [{ _index: 2, '6.1': 1 }] } })

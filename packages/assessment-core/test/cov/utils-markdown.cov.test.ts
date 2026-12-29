@@ -236,8 +236,56 @@ describe('markdownToPdfContent — block token handling (processBlockTokens)', (
     expect(content).toEqual({ text: '' })
   })
 
-  it('handles an unknown block token without a string text (default false branch)', () => {
-    const content = markdownToPdfContent('| a | b |\n|---|---|\n| 1 | 2 |')
-    expect(content).toEqual({ text: '' })
+  it('keeps a table as the pipe lines the user typed', () => {
+    const content = markdownToPdfContent('| a | b |\n|---|---|\n| 1 | 2 |') as any
+    expect(content.text).toBe('| a | b |\n|---|---|\n| 1 | 2 |')
+  })
+
+  it('drops a link reference definition (default branch)', () => {
+    expect(markdownToPdfContent('[ref]: https://example.com')).toEqual({ text: '' })
+  })
+
+  it('keeps a four-space indented line as prose, not a code block', () => {
+    const content = markdownToPdfContent('    ingesprongen regel') as any
+    expect(content.table).toBeUndefined()
+    expect(textArray(content).some((t: any) => typeof t === 'string' && t.includes('ingesprongen regel'))).toBe(true)
+  })
+
+  it('still renders a fenced code block as code', () => {
+    const content = markdownToPdfContent('```\ngefenced\n```') as any
+    expect(content.table.body[0][0].fillColor).toBe('#e8e8e8')
+  })
+
+  it('keeps the task markers in a tight list', () => {
+    const content = markdownToPdfContent('- [ ] todo\n- [x] done') as any
+    const items = content.ul.map((item: any) => item.text.join(''))
+    expect(items).toEqual(['[ ] todo', '[x] done'])
+  })
+
+  // A loose item carries paragraph tokens whose `text` still holds the literal
+  // '[x] ' marker, so this is the case that shows whether they are unwrapped.
+  it('keeps the task markers in a loose list', () => {
+    const content = markdownToPdfContent('- [ ] todo\n\n- [x] done') as any
+    const items = content.ul.map((item: any) => item.text.join(''))
+    expect(items).toEqual(['[ ] todo', '[x] done'])
+  })
+
+  it('puts a second paragraph in a list item on its own line', () => {
+    const content = markdownToPdfContent('- eerste\n\n    tweede alinea') as any
+    // The two spaces are what is left of the indent once the list marker is
+    // taken off; pdfmake drops leading whitespace, so the line starts flush.
+    expect(content.ul[0].text.join('')).toBe('eerste\n  tweede alinea')
+  })
+
+  it('keeps inline formatting inside a loose task item', () => {
+    const content = markdownToPdfContent('- [x] **vet** klaar\n\n- [ ] open') as any
+    const first = content.ul[0].text
+    expect(first[0]).toBe('[x] ')
+    expect(first.find((t: any) => typeof t === 'object' && t.bold)).toBeDefined()
+  })
+
+  it('keeps a nested block in a list item reachable', () => {
+    const content = markdownToPdfContent('- > citaat') as any
+    expect(content.ul[0].text.join('')).toContain('citaat')
   })
 })

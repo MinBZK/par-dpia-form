@@ -1,6 +1,7 @@
 import { type Answer } from '../stores/answers'
 import { type FlatTask, type TaskInstance, parseInstanceId, buildInstanceId } from '../stores/tasks'
 import { type IndexedGroupElement, type GroupedAnswerValue } from '../models/assessmentState'
+import { getParentGroupId } from './dependency'
 
 /**
  * Convert flat instance-keyed answers to grouped format for export/persistence.
@@ -69,28 +70,22 @@ export function groupAnswers(
     for (const [taskId, task] of Object.entries(flatTasks)) {
       if (!task.repeatable) continue
 
-      const parentTaskId = task.parentId && flatTasks[task.parentId]?.repeatable ? task.parentId : null
-      const existingIndices = new Set<number>()
-      const parentIndices = new Map<number, number>()
+      const parentTaskId = getParentGroupId(task, flatTasks)
+      // The rows by index, each with the link to its parent row if it needs one.
+      const rows = new Map<number, Record<string, number>>()
       for (const instance of Object.values(taskInstances)) {
-        if (instance.taskId === taskId) {
-          const { index } = parseInstanceId(instance.id)
-          if (index === undefined) continue
-          existingIndices.add(index)
-          const parentIndex = parentTaskId && instance.parentInstanceId
-            ? parseInstanceId(instance.parentInstanceId).index
-            : undefined
-          if (parentIndex !== undefined && parentIndex !== index) parentIndices.set(index, parentIndex)
-        }
+        if (instance.taskId !== taskId) continue
+        const { index } = parseInstanceId(instance.id)
+        if (index === undefined) continue
+        const parentIndex = parentTaskId ? parseInstanceId(instance.parentInstanceId ?? '').index : undefined
+        rows.set(index, parentIndex === undefined || parentIndex === index ? {} : { [parentTaskId!]: parentIndex })
       }
 
       // init() recreates instance 0 for every repeatable, so an untouched default
       // is not worth an empty group in every assessment. A lone instance with any
       // other index does have to be written: without it, a load hands the user
       // back instance 0 and the mapping to whatever depends on it shifts.
-      const onlyTheDefault =
-        parentIndices.size === 0 &&
-        (existingIndices.size === 0 || (existingIndices.size === 1 && existingIndices.has(0)))
+      const onlyTheDefault = Array.from(rows).every(([index, link]) => index === 0 && Object.keys(link).length === 0)
       if (onlyTheDefault && !grouped.has(taskId)) continue
 
       if (!grouped.has(taskId)) {
@@ -98,13 +93,8 @@ export function groupAnswers(
       }
       const parentMap = grouped.get(taskId)!
 
-      for (const index of existingIndices) {
-        if (!parentMap.has(index)) {
-          parentMap.set(index, { _index: index })
-        }
-      }
-      for (const [index, parentIndex] of parentIndices) {
-        parentMap.get(index)![parentTaskId!] = parentIndex
+      for (const [index, link] of rows) {
+        parentMap.set(index, { _index: index, ...parentMap.get(index), ...link })
       }
     }
   }
