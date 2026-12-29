@@ -19,6 +19,7 @@ import {
   useAnswerStore,
   useSchemaStore,
   FormType,
+  migrateOptionValueAnswers,
   sanitizeAnswers,
 } from '@overheid-assessment/core'
 
@@ -115,7 +116,10 @@ function mountEditor(serverState: Record<string, unknown> | undefined) {
         taskStore.setActiveNamespace(FormType.PRE_SCAN)
         answerStore.setActiveNamespace(FormType.PRE_SCAN)
         taskStore.init(preScanSchema.tasks as never)
-        answerStore.answers[FormType.PRE_SCAN] = sanitizeAnswers(prescanAnswers).answers as never
+        answerStore.answers[FormType.PRE_SCAN] = migrateOptionValueAnswers(
+          sanitizeAnswers(prescanAnswers).answers as never,
+          taskStore.flatTasks[FormType.PRE_SCAN],
+        )
         taskStore.setActiveNamespace(prev)
         answerStore.setActiveNamespace(prev)
       }

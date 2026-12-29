@@ -13,6 +13,7 @@ import {
   exportToPdf,
   PERSISTENCE_KEY,
   sanitizeAnswers,
+  migrateOptionValueAnswers,
   type NavigationFunctions,
   getPlainTextWithoutDefinitions,
   focusWhenReady,
@@ -82,13 +83,8 @@ const commentedRootTaskIds = computed(() => {
 // it, or its instance of a repeating group was removed. Its button goes with
 // it, so this step lists those questions where the comments stay reachable.
 function isShown(instanceId: string): boolean {
-  let instance = taskStore.getInstanceById(instanceId)
-  if (!instance) return false
-  while (instance) {
-    if (!shouldShowTask(instance.taskId, instance.id, taskStore, answerStore)) return false
-    instance = instance.parentInstanceId ? taskStore.getInstanceById(instance.parentInstanceId) : null
-  }
-  return true
+  const instance = taskStore.getInstanceById(instanceId)
+  return !!instance && shouldShowTask(instance.taskId, instance.id, taskStore, answerStore)
 }
 
 const hiddenCommentFields = computed(() => {
@@ -373,8 +369,11 @@ onMounted(async () => {
           answerStore.setActiveNamespace(FormType.PRE_SCAN)
           taskStore.init(preScanSchema.tasks)
           // These bypass applyStateToStores, so they need the same key and
-          // image check every other loaded answer gets.
-          answerStore.answers[FormType.PRE_SCAN] = sanitizeAnswers(prescanAnswers).answers as any
+          // image check and option values every other loaded answer gets.
+          answerStore.answers[FormType.PRE_SCAN] = migrateOptionValueAnswers(
+            sanitizeAnswers(prescanAnswers).answers as any,
+            taskStore.flatTasks[FormType.PRE_SCAN],
+          )
           taskStore.setActiveNamespace(prevNamespace)
           answerStore.setActiveNamespace(prevNamespace)
         }

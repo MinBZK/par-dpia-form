@@ -1,10 +1,11 @@
 import { defineStore } from 'pinia'
 import { ref, watch } from 'vue'
-import { useAnswerStore } from './answers'
+import { useAnswerStore, type AnswerValue } from './answers'
 import { useTaskStore } from './tasks'
 import { useSchemaStore } from './schemas'
 import * as jexl from 'jexl'
 import { FormType } from '../models/dpia'
+import { shouldShowTask } from '../utils/dependency'
 
 
 export interface Criterion {
@@ -55,6 +56,14 @@ export const useCalculationStore = defineStore('calculationStore', () => {
   const calculationErrors = ref<string[]>([])
   const isInitialized = ref(false)
 
+  // The answer in the first instance (tasks here do not repeat), null while the
+  // question is not shown.
+  function shownAnswer(taskId: string): AnswerValue {
+    const [instanceId] = taskStore.getInstanceIdsForTask(taskId)
+    if (!instanceId || !shouldShowTask(taskId, instanceId, taskStore, answerStore)) return null
+    return answerStore.getAnswer(instanceId)
+  }
+
   // Initialize JEXL with custom transforms and functions
   function setupJexl() {
     // Add transform for counting options
@@ -84,13 +93,7 @@ export const useCalculationStore = defineStore('calculationStore', () => {
     })
 
     // Add answer retrieval function
-    jexlInstance.addFunction('answers', (id: string) => {
-      const instanceIds = taskStore.getInstanceIdsForTask(id)
-      if (instanceIds.length === 0) return null
-
-      // Get answer for the first instance (for non-repeatable tasks)
-      return answerStore.getAnswer(instanceIds[0])
-    })
+    jexlInstance.addFunction('answers', shownAnswer)
 
     jexlInstance.addFunction('bool', (value) => {
       if (value === null || value === undefined) return false
@@ -99,11 +102,8 @@ export const useCalculationStore = defineStore('calculationStore', () => {
 
     // Add function to count selected options in a task
     jexlInstance.addFunction('countSelectedOptions', (taskId: string) => {
-      const instanceIds = taskStore.getInstanceIdsForTask(taskId)
-      if (instanceIds.length === 0) return 0
-
-      const answer = answerStore.getAnswer(instanceIds[0])
-      if (!answer || !Array.isArray(answer)) return 0
+      const answer = shownAnswer(taskId)
+      if (!Array.isArray(answer)) return 0
 
       return answer.length
     })

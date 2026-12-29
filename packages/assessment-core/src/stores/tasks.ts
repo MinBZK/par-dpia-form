@@ -294,11 +294,12 @@ export const useTaskStore = defineStore('TaskStore', () => {
   function findRelatedInstance(
     conditionTaskId: string,
     currentInstanceId: string,
+    namespace: FormType = activeNamespace.value,
   ): TaskInstance | null {
-    const currentInstance = taskInstances.value[activeNamespace.value][currentInstanceId]
+    const currentInstance = taskInstances.value[namespace][currentInstanceId]
     if (!currentInstance) return null
 
-    const relatedInstance = Object.values(taskInstances.value[activeNamespace.value]).find(
+    const relatedInstance = Object.values(taskInstances.value[namespace]).find(
       (instance) =>
         instance.taskId === conditionTaskId && instance.groupId === currentInstance.groupId,
     )
