@@ -38,6 +38,22 @@ build) staan kort onder "Onder de motorkap".
   keren per seconde blijven opslaan.
 * Verwijderen jij en een collega tegelijk elk een andere rij en blijft er geen
   over, dan zie je meteen weer een lege rij om in te vullen.
+* Een tweede rij binnen een gegevensverwerking in de DPIA, zoals een extra
+  betrokken partij bij vraag 6, blijft zichtbaar als je de vragenlijst opnieuw
+  opent. De antwoorden stonden nog in de gegevens en komen nu terug. In een
+  eerder opgeslagen vragenlijst staat niet bij welke gegevensverwerking zo'n
+  rij hoort, dus die kan bij de verkeerde staan. Loop vraag 5 tot en met 13
+  daarom even na.
+* Voeg je in de DPIA een gegevensverwerking toe, dan blijven de rijen van je
+  andere gegevensverwerkingen staan waar ze horen. Eerder kon bijvoorbeeld een
+  tweede betrokken partij naar de nieuwe gegevensverwerking verhuizen.
+* Het verwerkingsdoeleinde bij een extra bewaartermijn (vraag 10 van de DPIA)
+  verdwijnt niet meer.
+* Verwijder je een gegevensverwerking, dan verdwijnen ook de antwoorden die er
+  bij andere vragen onder vielen, zoals de melding al zei.
+* Zet je via de versiegeschiedenis een rij binnen een gegevensverwerking terug,
+  dan komt die weer bij de goede gegevensverwerking. Is die verwijderd, dan
+  krijg je daar een melding over.
 * Koos je in het standalone formulier (zonder account) voor "Start nieuwe ..."
   of "Wis alle opgeslagen gegevens", dan kwamen je oude antwoorden terug in het
   formulier zolang je de pagina niet opnieuw laadde. Nu zijn ze meteen weg, ook

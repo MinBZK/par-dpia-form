@@ -10,6 +10,7 @@ import {
   useSchemaStore,
   FormType,
   OUTPUT_SCHEMA_URL,
+  rebuildRepeatableInstances,
 } from '@overheid-assessment/core'
 
 // ApiError/SessionExpiredError must be real classes so `instanceof` checks inside ApiPersistence work.
@@ -97,13 +98,13 @@ function buildSchema(urn: string) {
   }
 }
 
-function initStores() {
+function initStores(dpia = buildSchema('urn:nl:dpia:3.0')) {
   const schemaStore = useSchemaStore()
-  schemaStore.init({ dpia: buildSchema('urn:nl:dpia:3.0'), preScan: buildSchema('urn:nl:prescan:1.0') })
+  schemaStore.init({ dpia, preScan: buildSchema('urn:nl:prescan:1.0') })
 
   const taskStore = useTaskStore()
   taskStore.setActiveNamespace(FormType.DPIA)
-  taskStore.init(buildSchema('urn:nl:dpia:3.0').tasks as never)
+  taskStore.init(dpia.tasks as never)
   taskStore.isInitialized[FormType.DPIA] = true
 
   const answerStore = useAnswerStore()
@@ -1886,6 +1887,34 @@ describe('handleRemoteChange', () => {
     const result = await p.sync.handleRemoteChange('9')
     expect(result.backgroundMerged).toBe(1)
     expect(result.backgroundSectionLabels.length).toBe(1)
+  })
+})
+
+describe('a group within a group that follows no other', () => {
+  it('keeps the outer row that a colleague removed while it holds unsent text', async () => {
+    const schema = buildSchema('urn:nl:dpia:3.0')
+    const outer = schema.tasks[2].tasks[0] as { tasks: unknown[] }
+    outer.tasks.push({
+      id: '2.1.3', task: 'Bronnen', type: ['task_group'], repeatable: true, is_official_id: true,
+      tasks: [{ id: '2.1.3.1', task: 'Bron', type: ['text_input'], is_official_id: true }],
+    })
+    const { taskStore, answerStore } = initStores(schema)
+    const state = (answers: object) => ({ metadata: { createdAt: '2026-01-01', urn: 'urn:nl:dpia:3.0' }, answers })
+    const before = state({ '2.1': [{ _index: 0 }, { _index: 1 }], '2.1.3': [{ _index: 0 }, { _index: 1 }] })
+    mockGet.mockResolvedValueOnce(getResponse({ state: before }))
+    const { createApiPersistence } = await loadModule()
+    const p = createApiPersistence('a1')
+    p.applyAppState((await p.loadAppState(FormType.DPIA))!)
+    rebuildRepeatableInstances(taskStore, answerStore, before.answers as never)
+    p.snapshotBaseline!()
+
+    answerStore.setAnswer('2.1.3.1[1]', 'bron')
+    mockGet.mockResolvedValueOnce(getResponse({
+      currentVersion: 2, state: state({ '2.1': [{ _index: 0 }], '2.1.3': [{ _index: 0 }] }),
+    }))
+    await p.sync.handleRemoteChange('0')
+    expect(taskStore.getInstanceIdsForTask('2.1')).toEqual(['2.1[0]', '2.1[1]'])
+    expect(taskStore.getInstanceIdsForTask('2.1.3', '2.1[1]')).toEqual(['2.1.3[1]'])
   })
 })
 
