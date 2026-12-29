@@ -19,6 +19,8 @@ type Shape = {
   // Groups with the answers their rows can hold.
   groups: Array<[string, string[]]>
   loose: string[]
+  // Of a nested group, the group whose rows its rows can name as their parent.
+  parentOf?: Record<string, string>
   // Whether the first state is stored as it was sent, as before this rule.
   storedFromBefore: boolean
 }
@@ -35,6 +37,13 @@ const SHAPES: Record<string, Shape> = {
   'a group inside a group': {
     groups: [['2.1', ['2.1.1', '2.1.2']], ['6.1', ['6.1.2']], ['6.1.1', ['6.1.1.3']], ['7.2', []]],
     loose: ['7.2[0]', '7.2[1]'],
+    storedFromBefore: false,
+  },
+  // The rows of a nested group name the parent row they belong to.
+  'groups inside a group, with their parent rows': {
+    groups: [['2.1', ['2.1.1', '2.1.2']], ['6.1', ['6.1.2']], ['6.1.1', ['6.1.1.3']], ['6.1.5', ['6.1.5.1']], ['7.2', []]],
+    loose: ['7.2[0]', '7.2[1]'],
+    parentOf: { '6.1.1': '6.1', '6.1.5': '6.1' },
     storedFromBefore: false,
   },
   // What the editor does not send: an answer under a loose key beside its
@@ -110,6 +119,7 @@ function statesOf(shape: Shape, seedStart: number) {
       const rows = [0, 1, 2].filter(() => random() < 0.6).map(index => ({
         _index: index,
         ...Object.fromEntries(children.filter(() => random() < 0.6).map(child => [child, answer(pick(values))])),
+        ...(shape.parentOf?.[key] && random() < 0.5 && { [shape.parentOf[key]]: pick([0, 1, 2]) }),
       }))
       if (rows.length > 0) entries.push([key, rows])
     }

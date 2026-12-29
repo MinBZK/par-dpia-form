@@ -193,6 +193,7 @@ afsluiten is nog niet vastgelegd.
 - elk antwoord, met de naam die de geschiedenis eraan geeft (`2.1.1[0]`)
 - de afgeronde onderdelen
 - lege rijen, behalve de eerste van een groep, want die staat er vanzelf
+- bij welke rij een rij binnen een andere rij hoort, als dat is vastgelegd
 
 Namen, tijdstippen en meegenomen pre-scan-antwoorden tellen niet mee. Een leeg antwoord telt
 als geen antwoord.
