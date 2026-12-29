@@ -193,6 +193,7 @@ afsluiten is nog niet vastgelegd.
 - elk antwoord, met de naam die de geschiedenis eraan geeft (`2.1.1[0]`)
 - de afgeronde onderdelen
 - lege rijen, behalve de eerste van een groep, want die staat er vanzelf
+- bij welke rij een rij binnen een andere rij hoort, als dat is vastgelegd
 
 Namen, tijdstippen en meegenomen pre-scan-antwoorden tellen niet mee. Een leeg antwoord telt
 als geen antwoord.
@@ -342,6 +343,9 @@ assessment-core. `test/answersByIdConformance.test.ts` bewaakt dat ze hetzelfde 
 - **Een rij die erbij komt of weggaat** krijgt één regel, met alle antwoorden van die rij.
 - **De eerste rij van een groep** staat er vanzelf al, dus het toevoegen ervan is geen
   wijziging. Elk antwoord in die rij krijgt wel een eigen regel.
+- **Een rij die bij een andere bovenliggende rij komt**, zoals een betrokken partij bij een
+  andere gegevensverwerking, krijgt een eigen regel (`instance_moved`). De versiegeschiedenis
+  toont die niet, want er is geen antwoord veranderd.
 - **Een antwoord dat van plek wisselt**, bijvoorbeeld van een rij naar een losse sleutel,
   krijgt een eigen regel naast die van de rij.
 - **Een vraag die een groep met rijen is geworden**, of andersom: het antwoord dat daardoor

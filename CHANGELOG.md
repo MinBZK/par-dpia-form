@@ -76,6 +76,19 @@ build) staan kort onder "Onder de motorkap".
   keren per seconde blijven opslaan.
 * Verwijderen jij en een collega tegelijk elk een andere rij en blijft er geen
   over, dan zie je meteen weer een lege rij om in te vullen.
+* Een tweede rij binnen een gegevensverwerking in de DPIA, zoals een extra
+  betrokken partij bij vraag 6, blijft zichtbaar als je de vragenlijst opnieuw
+  opent. De antwoorden stonden nog in de gegevens en komen nu terug. In een
+  eerder opgeslagen vragenlijst staat niet bij welke gegevensverwerking zo'n
+  rij hoort, dus die kan bij de verkeerde staan. Loop vraag 5 tot en met 13
+  daarom even na.
+* Voeg je in de DPIA een gegevensverwerking toe, dan blijven de rijen van je
+  andere gegevensverwerkingen staan waar ze horen. Eerder kon bijvoorbeeld een
+  tweede betrokken partij naar de nieuwe gegevensverwerking verhuizen.
+* Het verwerkingsdoeleinde bij een extra bewaartermijn (vraag 10 van de DPIA)
+  verdwijnt niet meer.
+* Verwijder je een gegevensverwerking, dan verdwijnen ook de antwoorden die er
+  bij andere vragen onder vielen, zoals de melding al zei.
 * Koos je in het standalone formulier (zonder account) voor "Start nieuwe ..."
   of "Wis alle opgeslagen gegevens", dan kwamen je oude antwoorden terug in het
   formulier zolang je de pagina niet opnieuw laadde. Nu zijn ze meteen weg, ook
@@ -86,6 +99,10 @@ build) staan kort onder "Onder de motorkap".
   verwijderen" en "Versie herstellen" ontbraken ze helemaal, in andere dialogen
   soms de tweede knop, zoals "Annuleer" als je bij het starten van een DPIA voor
   importeren kiest.
+* De PDF- en Markdown-export van de DPIA bevatten nu ook de tekst bij vraag 0,
+  "Inleiding". De Markdown-export bevat ook "Vaststelling en ondertekening".
+  Die antwoorden ontbraken in het bestand. Ze waren wel opgeslagen en stonden
+  in de JSON-export.
 * Het eerste antwoord in de eerste rij van een herhaalbare groep, zoals de
   eerste categorie persoonsgegevens, komt nu in de versiegeschiedenis. Eerder
   werd het opgeslagen zonder dat de geschiedenis het vastlegde. Een collega die
@@ -130,6 +147,39 @@ build) staan kort onder "Onder de motorkap".
 * Klapte je in de versiegeschiedenis snel na elkaar twee versies uit, dan kon je
   bij de tweede de wijzigingen van de eerste zien. Je ziet nu altijd de
   wijzigingen van de versie die open is.
+* Sluit je een tabblad, dan krijg je de waarschuwing voor niet-opgeslagen
+  wijzigingen nu alleen als er echt nog iets niet is opgeslagen. Eerder kwam ze
+  soms onterecht, en een enkele keer juist niet.
+* Wat je typt terwijl de wijzigingen van een collega binnenkomen, wordt nu
+  direct daarna opgeslagen. Eerder kon het blijven wachten tot je weer iets
+  typte, of verloren gaan.
+* Kies je bij een bewerkingsconflict voor "Jouw waarde", dan blijft jouw waarde
+  staan, ook op een trage verbinding. Eerder kon de waarde van je collega toch
+  terugkomen, zonder melding.
+* Lukt het ophalen van de wijzigingen van een collega niet, dan probeert het
+  formulier het opnieuw. Blijft het mislukken, dan krijg je een melding. Eerder
+  kon opslaan stilvallen zonder dat je het zag.
+* Werd je uitgelogd terwijl er nog iets niet was opgeslagen, dan wordt dat nu
+  direct na het opnieuw inloggen opgeslagen. Heeft een collega intussen
+  hetzelfde antwoord gewijzigd, dan kies je zelf welke waarde blijft. Eerder
+  overschreef jouw wijziging die van je collega ongemerkt.
+* Antwoorden op vragen die niet getoond worden, staan ook niet meer in de
+  JSON-export en in de gegevens die met de PDF meegaan. Koos je bij vraag 12
+  van de DPIA alsnog "Nee", dan ging wat je daar eerder had ingevuld nog mee.
+  In je vragenlijst zelf blijft het bewaard: kies je daar weer "Ja", dan staat
+  het er nog. Na het importeren van een export is het er niet meer.
+* Een antwoord op een vraag die niet getoond wordt, laat geen andere vraag
+  meer verschijnen. Zo bleef in de IAMA de vraag naar de wettelijke grondslag
+  (1.3.4) staan als je bij 1.3.1 alsnog "Ja" koos.
+* Kies je bij vraag 12 van de DPIA "Nee", dan verdwijnen alle rijen die je
+  daar had toegevoegd uit beeld. Eerst was dat alleen de eerste rij.
+* De uitkomst van de pre-scan kijkt alleen naar antwoorden op vragen die
+  getoond worden. Kies je bij vraag 6 dat je toch geen algoritme gebruikt, dan
+  vervalt ook het advies voor een IAMA.
+* Een DPIA die je begon met een oudere pre-scan, toont de gekozen opties uit
+  die pre-scan nu als gewone tekst. Eerst stond er HTML-code omheen.
+* De DPIA neemt uit de pre-scan alleen nog antwoorden over op vragen die daar
+  getoond worden, en wat al in je DPIA staat, blijft staan.
 
 ### Beveiliging
 
@@ -139,6 +189,9 @@ build) staan kort onder "Onder de motorkap".
   gewone tekst, ook als er HTML-code in staat.
 * De server controleert of je bent ingelogd voordat hij de inhoud van een
   verzoek leest.
+* Wat wordt bewaard als je wordt uitgelogd, hoort nu bij jou. Logt daarna
+  iemand anders in hetzelfde tabblad in, dan wordt het niet meer onder diens
+  naam opgeslagen.
 
 ### Onder de motorkap
 

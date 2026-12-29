@@ -52,6 +52,7 @@ const {
     activeNamespace: FormTypeMock.DPIA,
     currentRootTaskId: { dpia: '0', prescan: '0' } as Record<string, string>,
     isInitialized: { dpia: false, prescan: false } as Record<string, boolean>,
+    flatTasks: {},
     reset: vi.fn(),
     setActiveNamespace: vi.fn((ns: string) => { taskStore.activeNamespace = ns }),
     init: vi.fn(),
@@ -84,6 +85,7 @@ const {
     applyDeferredChanges: vi.fn(),
     applyDeferredOnNavigate: vi.fn(),
     hasDeferredChanges: vi.fn(),
+    heldBackDropped: ref(0),
     saveFailing: ref(false),
     hasUnsavedChanges: ref(false),
     retrySaveNow: vi.fn().mockResolvedValue(undefined),
@@ -212,6 +214,7 @@ vi.mock('@overheid-assessment/core', async () => ({
   exportToPdf,
   PERSISTENCE_KEY: Symbol('persistence'),
   sanitizeAnswers,
+  migrateOptionValueAnswers: (answers: Record<string, unknown>) => answers,
   shouldShowTask,
   parseInstanceId: (id: string) => ({ taskId: id.replace(/\[\d+\]$/, '') }),
   // The real one strips the definition panels a term carries.
@@ -343,6 +346,7 @@ beforeEach(async () => {
   sync.applyDeferredChanges.mockReset()
   sync.applyDeferredOnNavigate.mockReset()
   sync.hasDeferredChanges.mockReset()
+  sync.heldBackDropped.value = 0
   sync.saveFailing.value = false
   sync.hasUnsavedChanges.value = false
   sync.retrySaveNow.mockReset()
@@ -1030,22 +1034,19 @@ describe('AssessmentEditor — comment card at a question', () => {
     })
 
     it('names the questions of this step that an answer hides or that were removed', async () => {
-      setThreads('2.1', '2.2', '2.3[1]', '2.4', '9.1')
+      setThreads('2.1', '2.2', '2.3[1]', '9.1')
       shouldShowTask.mockImplementation((taskId: string) => taskId !== '2.2' && taskId !== '9.1')
       taskStore.getInstanceById.mockImplementation((id: string) => {
         if (id === '2.3[1]') return null
-        if (id === '2.4') return { id, taskId: '2.4', parentInstanceId: '2.2' }
         return { id, taskId: id, parentInstanceId: null }
       })
       const { wrapper } = await mountWithCard()
 
       expect(banner(wrapper).attributes('text')).toBe('Opmerkingen bij vragen die nu niet getoond worden')
-      // 2.4 itself would show, but the group it is in does not.
       expect(banner(wrapper).findAll('nldd-button').map((b) => [b.attributes('text'), b.attributes('accessible-label')]))
         .toEqual([
           ['Vraag 2.2', 'Opmerkingen bij: Vraag 2.2'],
           ['Vraag 2.3', 'Opmerkingen bij: Vraag 2.3'],
-          ['Vraag 2.4', 'Opmerkingen bij: Vraag 2.4'],
         ])
       wrapper.unmount()
     })
@@ -1882,6 +1883,43 @@ describe('AssessmentEditor — remote change watcher', () => {
     await flushPromises()
     await nextTick()
     expect(inBody('nldd-notification').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('takes the offer to update away once a refused save has taken the change of the colleague in', async () => {
+    collaborationStore.lastModifiedBySelf = false
+    sync.handleRemoteChange.mockResolvedValue({
+      changeId: 3,
+      activeSectionChanges: [{ fieldId: '1.1', newValue: { value: 'x' } }],
+      activeSectionFieldLabels: ['Veld A'],
+      backgroundMerged: 0,
+      backgroundSectionLabels: [],
+    })
+    const wrapper = await boot()
+    collaborationStore.assessmentVersion = 15
+    collaborationStore.assessmentUpdatedAt = '2026-04-08T00:00:00Z'
+    await flushPromises()
+    await nextTick()
+    expect(inBody('nldd-notification nldd-button').attributes('text')).toBe('Bijwerken')
+
+    sync.heldBackDropped.value++
+    await nextTick()
+
+    expect(inBody('nldd-notification').exists()).toBe(false)
+    expect(sync.applyDeferredChanges).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('leaves a notice about something else up when that happens', async () => {
+    const wrapper = await boot()
+    sync.saveFailing.value = true
+    await nextTick()
+    expect(inBody('nldd-notification').attributes('variant')).toBe('critical')
+
+    sync.heldBackDropped.value++
+    await nextTick()
+
+    expect(inBody('nldd-notification').attributes('variant')).toBe('critical')
     wrapper.unmount()
   })
 

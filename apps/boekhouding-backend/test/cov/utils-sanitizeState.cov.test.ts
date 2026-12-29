@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { stripUnknownStateKeys } from '../../src/utils/sanitizeState.js'
+import { restoreRowLinks, stripUnknownStateKeys } from '../../src/utils/sanitizeState.js'
 
 const SCHEMA_URL = 'https://github.com/MinBZK/par-dpia-form/blob/main/schemas/assessment-output.v2.schema.json'
 
@@ -78,4 +78,62 @@ describe('stripUnknownStateKeys', () => {
     expect(input).toHaveProperty('taskState')
     expect(input.metadata).toHaveProperty('activeNamespace')
   })
+})
+
+describe('restoreRowLinks', () => {
+  const answer = { value: 'x', lastEditedAt: '2026-01-01T00:00:00.000Z' }
+  const previous = {
+    answers: {
+      '0.1': answer,
+      '5.1.1': [{ _index: 2, '5.1': 1 }],
+      '6.1.1': [{ _index: 0 }, null, { _index: 2, '6.1': 0, '6.1.1.1': answer }],
+    },
+  }
+
+  it('drops the loose link of an old tab and puts it back in the row', () => {
+    const sent = {
+      metadata: {},
+      answers: {
+        '0.1': answer,
+        '5.1.1': [{ _index: 2 }],
+        '6.1.1': [{ _index: 0 }, { _index: 2, '6.1.1.1': answer }],
+        '6.1[2]': 0,
+      },
+    }
+    expect(restoreRowLinks(sent, previous)).toEqual({
+      metadata: {},
+      answers: {
+        '0.1': answer,
+        '5.1.1': [{ _index: 2 }],
+        '6.1.1': [{ _index: 0 }, { _index: 2, '6.1': 0, '6.1.1.1': answer }],
+      },
+    })
+  })
+
+  it('lets a link in the row itself win', () => {
+    const sent = { answers: { '6.1.1': [{ _index: 2, '6.1': 1 }], '6.1[2]': 0 } }
+    expect(restoreRowLinks(sent, previous)).toEqual({ answers: { '6.1.1': [{ _index: 2, '6.1': 1 }] } })
+  })
+
+  it('does not bring back a row that the old tab removed', () => {
+    const sent = { answers: { '6.1.1': [{ _index: 0 }], '6.1[2]': 0 } }
+    expect(restoreRowLinks(sent, previous)).toEqual({ answers: { '6.1.1': [{ _index: 0 }] } })
+  })
+
+  it('leaves a malformed row for the schema to reject', () => {
+    expect(restoreRowLinks({ answers: { '6.1.1': ['x'], '6.1[2]': 0 } }, previous))
+      .toEqual({ answers: { '6.1.1': ['x'] } })
+  })
+
+  it.each([[null], [{}]])('drops the loose link without a stored state (%j)', (stored) => {
+    expect(restoreRowLinks({ answers: { '6.1.1': [{ _index: 2 }], '6.1[2]': 0 } }, stored))
+      .toEqual({ answers: { '6.1.1': [{ _index: 2 }] } })
+  })
+
+  it.each([[null], [{}], [{ answers: { '6.1.1': [{ _index: 2 }] } }], [{ answers: { '6.1': 0 } }]])(
+    'returns a state without loose links as it is (%j)',
+    (state) => {
+      expect(restoreRowLinks(state, previous)).toBe(state)
+    },
+  )
 })

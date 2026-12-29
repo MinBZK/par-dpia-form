@@ -149,7 +149,7 @@
         },
         "indexedGroupElement": {
             "type": "object",
-            "description": "A single repetition within a grouped repeatable answer. Contains _index and child task answers.",
+            "description": "A single repetition within a grouped repeatable answer. Contains _index and child task answers. A repetition of a task nested in another repeatable task also carries, under the id of that parent task, the _index of the parent repetition it belongs to (e.g. '6.1': 0 in an element of '6.1.1'). It is left out when both have the same _index, and is missing from files saved before December 2026.",
             "properties": {
                 "_index": {
                     "type": "integer",
@@ -167,7 +167,7 @@
             "additionalProperties": {
                 "oneOf": [
                     { "$ref": "#/$defs/answer" },
-                    { "type": "integer" }
+                    { "type": "integer", "description": "The _index of the parent repetition, under the parent task ID" }
                 ]
             }
         }

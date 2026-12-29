@@ -132,6 +132,38 @@ describe('useReferences — reference routing', () => {
     expect(suggestions.some((s) => s.sourceTaskId === '3.3')).toBe(false)
   })
 
+  it('self suggestion: leaves out a source that is not shown', () => {
+    initNamespace(FormType.DPIA, [
+      { id: '5.1', task: 'DPIA suggestion target', type: ['text_input'] },
+      {
+        id: '5',
+        task: 'DPIA group',
+        type: ['task_group'],
+        tasks: [
+          { id: '5.2', task: 'DPIA condition', type: ['radio_option'] },
+          {
+            id: '5.3',
+            task: 'DPIA conditional source',
+            type: ['text_input'],
+            dependencies: [
+              { type: 'conditional', action: 'show', condition: { id: '5.2', operator: 'equals', value: true } },
+            ],
+            references: { DPIA: [{ id: '5.1', type: 'pre-view' }] },
+          },
+        ],
+      },
+    ] as unknown as Task[])
+    seedAnswer(FormType.DPIA, '5.2', 'true')
+    seedAnswer(FormType.DPIA, '5.3', 'Eerder ingevuld antwoord')
+
+    const { getSuggestionsForTask } = useReferences()
+    const target = taskStore.getTasksFromNamespace(FormType.DPIA)['5.1']
+    expect(getSuggestionsForTask(target)).toHaveLength(1)
+
+    seedAnswer(FormType.DPIA, '5.2', 'false')
+    expect(getSuggestionsForTask(target)).toEqual([])
+  })
+
   it('self suggestion: deduplicates multiple references from the same source task', () => {
     // Source task 4.2 has TWO pre-view references to target 4.1; the suggestion
     // list must contain that source only once (seen.has dedup branch).
