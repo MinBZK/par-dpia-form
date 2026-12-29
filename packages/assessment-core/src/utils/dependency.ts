@@ -113,6 +113,12 @@ export function shouldShowTask(
   return isShown(taskId, instanceId, taskStore, answerStore, namespace, new Map())
 }
 
+/** Whether a question outside any row has instances, and none of them is shown. */
+export function isHidden(task: FlatTask, taskStore: TaskStoreType, answerStore: AnswerStoreType): boolean {
+  const instanceIds = taskStore.getInstanceIdsForTask(task.id)
+  return instanceIds.length > 0 && !instanceIds.some(id => shouldShowTask(task.id, id, taskStore, answerStore))
+}
+
 function isShown(
   taskId: string,
   instanceId: string,

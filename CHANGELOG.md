@@ -15,6 +15,14 @@ build) staan kort onder "Onder de motorkap".
 
 ## [Unreleased]
 
+### Opgelost
+
+* In de PDF en Markdown van de IAMA staan nu ook de vragen boven een groepje
+  antwoorden, zoals "Wat voor type algoritme wordt ontwikkeld of gebruikt?".
+  Eerder ontbraken die. In de Markdown van de DPIA staan nu ook kopjes als
+  "Betrokken partijen". De kop van een onderdeel dat in het formulier
+  verborgen is, staat niet meer in de export.
+
 ## [2026.12.30]
 
 ### Let op

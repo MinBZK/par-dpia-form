@@ -22,6 +22,7 @@ import { useCalculationStore } from '../src/stores/calculations'
 import { useSchemaStore } from '../src/stores/schemas'
 import { useTaskStore } from '../src/stores/tasks'
 import { shouldShowTask } from '../src/utils/dependency'
+import { getPlainTextWithoutDefinitions } from '../src/utils/stripHtml'
 import { isTextBlock } from '../src/utils/taskUtils'
 import { exportToMarkdown } from '../src/utils/markdownExport'
 import { exportToPdf } from '../src/utils/pdfExport'
@@ -94,6 +95,43 @@ describe.each([FormType.DPIA, FormType.IAMA, FormType.PRE_SCAN])('the exports of
     for (const text of [await markdown(opened), await pdfPages(opened)]) {
       expect(shown.filter(([, answer]) => !text.includes(answer)).map(([id]) => id)).toEqual([])
     }
+  })
+})
+
+describe('the exports of an IAMA', () => {
+  it.each(['1.4.1', '2.1.1', '4.1.1.0', '4.1.2.0'])('hold the question of group %s', async (id) => {
+    const opened = open(FormType.IAMA)
+    const question = getPlainTextWithoutDefinitions(opened.taskStore.taskById(id).task)
+    expect(await markdown(opened)).toContain(`**${question}**`)
+    expect(await pdfPages(opened)).toContain(JSON.stringify(question))
+  })
+
+  it('give an answer without a question of its own the full width in the PDF', async () => {
+    const opened = open(FormType.IAMA)
+    opened.answerStore.setAnswer('2.1.1.1', 'zelflerend')
+    await pdfPages(opened)
+    const rows: { colSpan?: number }[][] = []
+    JSON.stringify(createPdf.mock.lastCall![0].content, (key, value) => {
+      if (key === 'body') rows.push(...value)
+      return value
+    })
+    const row = rows.find((cells) => JSON.stringify(cells[0]).includes('zelflerend'))
+    expect(row?.[0].colSpan).toBe(2)
+  })
+
+  it.each([
+    ['zelflerend', '2.2B', '2.2A'],
+    ['niet-zelflerend', '2.2A', '2.2B'],
+  ])('leave out the heading of the part that "%s" hides', async (answer, shown, hidden) => {
+    const opened = open(FormType.IAMA)
+    opened.answerStore.setAnswer('2.1.1.1', answer)
+    const title = (id: string) => opened.taskStore.taskById(id).task
+    const lines = (await markdown(opened)).split('\n')
+    const pages = await pdfPages(opened)
+    expect(lines).toContain(`### ${title(shown)}`)
+    expect(lines).not.toContain(`### ${title(hidden)}`)
+    expect(pages).toContain(JSON.stringify(title(shown)))
+    expect(pages).not.toContain(JSON.stringify(title(hidden)))
   })
 })
 

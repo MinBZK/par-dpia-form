@@ -418,7 +418,7 @@ describe('exportToMarkdown', () => {
     expect(md).toContain('[img-1]: data:image/jpeg;base64,xyz')
 
     expect(md).toContain('### Leeg veld')
-    expect(md).toMatch(/### Leeg veld\n\n### Verborgen groep/)
+    expect(md).not.toContain('Verborgen groep')
   })
 
   it('resolves nested mapped instances via the instance_mapping branch', async () => {

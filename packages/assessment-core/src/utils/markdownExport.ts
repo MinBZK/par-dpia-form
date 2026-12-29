@@ -2,7 +2,7 @@ import { type FlatTask, type TaskStoreType } from '../stores/tasks'
 import { type AnswerStoreType, type ImageValue, isImageValue } from '../stores/answers'
 import { FormType } from '../models/dpia'
 import { getPlainTextWithoutDefinitions, withoutDefinitionMarkup } from './stripHtml'
-import { hasInstanceMapping, shouldShowTask } from './dependency'
+import { hasInstanceMapping, isHidden, shouldShowTask } from './dependency'
 import { findIntroduction, isTextBlock, renderInstanceLabel } from './taskUtils'
 import { generateFilename } from './fileName'
 
@@ -146,6 +146,7 @@ function buildAnswerContent(
   if (task.type?.includes('task_group') && task.childrenIds?.length > 0) {
     for (const childId of task.childrenIds) {
       const childTask = taskStore.taskById(childId)
+      if (isHidden(childTask, taskStore, answerStore)) continue
       const prefix = '#'.repeat(Math.min(headingLevel, 6))
       lines.push(`${prefix} ${getPlainTextWithoutDefinitions(childTask.task)}`)
       lines.push('')
@@ -180,12 +181,12 @@ function processTaskWithInstances(
       : taskStore.getInstanceIdsForTask(task.id)
   }
 
+  instanceIds = instanceIds.filter(id => shouldShowTask(task.id, id, taskStore, answerStore))
   if (instanceIds.length === 0) return
 
   // Simple task
   if (!task.childrenIds || task.childrenIds.length === 0) {
     for (const instanceId of instanceIds) {
-      if (!shouldShowTask(task.id, instanceId, taskStore, answerStore)) continue
       if (isTextBlock(task)) {
         if (task.description) {
           lines.push(getPlainTextWithoutDefinitions(task.description))
@@ -200,9 +201,12 @@ function processTaskWithInstances(
   }
 
   // Task group with children
-  for (const instanceId of instanceIds) {
-    if (!shouldShowTask(task.id, instanceId, taskStore, answerStore)) continue
+  if (nestingLevel > 0) {
+    lines.push(`**${getPlainTextWithoutDefinitions(task.task)}**`)
+    lines.push('')
+  }
 
+  for (const instanceId of instanceIds) {
     // Instance label
     if (task.instance_label_template) {
       const label = renderInstanceLabel(instanceId, task.instance_label_template)
