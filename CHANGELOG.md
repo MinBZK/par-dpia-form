@@ -51,6 +51,9 @@ build) staan kort onder "Onder de motorkap".
   verdwijnt niet meer.
 * Verwijder je een gegevensverwerking, dan verdwijnen ook de antwoorden die er
   bij andere vragen onder vielen, zoals de melding al zei.
+* Zet je via de versiegeschiedenis een rij binnen een gegevensverwerking terug,
+  dan komt die weer bij de goede gegevensverwerking. Is die verwijderd, dan
+  krijg je daar een melding over.
 * Koos je in het standalone formulier (zonder account) voor "Start nieuwe ..."
   of "Wis alle opgeslagen gegevens", dan kwamen je oude antwoorden terug in het
   formulier zolang je de pagina niet opnieuw laadde. Nu zijn ze meteen weg, ook
