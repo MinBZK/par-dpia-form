@@ -30,6 +30,8 @@ build) staan kort onder "Onder de motorkap".
 * Lukt importeren of opslaan niet doordat de verbinding wegvalt of de server niet
   reageert, dan staat er nu een Nederlandse uitleg in plaats van een technische
   melding zoals "Failed to fetch".
+* Importeer je een bestand zonder antwoorden, dan krijg je daar nu een melding
+  van. Eerder begon je ongemerkt met een leeg formulier.
 * Importeer je een bestand met een afbeelding die niet wordt ondersteund, zoals
   een SVG, dan noemt de melding nu de vraag waar die afbeelding staat. Het losse
   formulier nam zo'n bestand eerder zonder melding over.
