@@ -116,10 +116,6 @@ build) staan kort onder "Onder de motorkap".
   verwijderen" en "Versie herstellen" ontbraken ze helemaal, in andere dialogen
   soms de tweede knop, zoals "Annuleer" als je bij het starten van een DPIA voor
   importeren kiest.
-* De PDF- en Markdown-export van de DPIA bevatten nu ook de tekst bij vraag 0,
-  "Inleiding". De Markdown-export bevat ook "Vaststelling en ondertekening".
-  Die antwoorden ontbraken in het bestand. Ze waren wel opgeslagen en stonden
-  in de JSON-export.
 * Het eerste antwoord in de eerste rij van een herhaalbare groep, zoals de
   eerste categorie persoonsgegevens, komt nu in de versiegeschiedenis. Eerder
   werd het opgeslagen zonder dat de geschiedenis het vastlegde. Een collega die
@@ -183,6 +179,10 @@ build) staan kort onder "Onder de motorkap".
   direct na het opnieuw inloggen opgeslagen. Heeft een collega intussen
   hetzelfde antwoord gewijzigd, dan kies je zelf welke waarde blijft. Eerder
   overschreef jouw wijziging die van je collega ongemerkt.
+* De PDF- en Markdown-export van de DPIA bevatten nu ook de tekst bij vraag 0,
+  "Inleiding". De Markdown-export bevat ook "Vaststelling en ondertekening".
+  Die antwoorden ontbraken in het bestand. Ze waren wel opgeslagen en stonden
+  in de JSON-export.
 * Antwoorden op vragen die niet getoond worden, staan ook niet meer in de
   JSON-export en in de gegevens die met de PDF meegaan. Koos je bij vraag 12
   van de DPIA alsnog "Nee", dan ging wat je daar eerder had ingevuld nog mee.
