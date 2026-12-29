@@ -75,7 +75,7 @@ Each task MUST have the following properties:
 Tasks MAY have the following additional properties:
 
 - `description`: Detailed explanation of the task
-- `options`: Array of selectable options for `select_option`, `checkbox_option`, or `radio_option` tasks
+- `options`: Array of selectable options for `select_option`, `checkbox_option`, or `radio_option` tasks. An option of a `checkbox_option` task with `exclusive: true` cannot be combined with the others and does not count in `countSelectedOptions`
 - `valueType`: Expected data type of the answer (e.g., `"string"`, `"boolean"`, `"string[]"`)
 - `defaultValue`: Pre-filled value that will be set as a default answer
 - `dependencies`: Rules for conditional display

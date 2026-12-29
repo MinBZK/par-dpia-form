@@ -15,6 +15,12 @@ build) staan kort onder "Onder de motorkap".
 
 ## [Unreleased]
 
+### Toegevoegd
+
+* Bij de lijst AP en de lijst EDPB in de pre-scan kun je "Niet van toepassing"
+  kiezen. Die keuze sluit de andere uit en telt niet mee voor de uitkomst
+  ([#775](https://github.com/MinBZK/par-dpia-form/issues/775)).
+
 ### Gewijzigd
 
 * De formulieren "Nieuw project" en "Lid toevoegen" gebruiken de meldingen
@@ -24,6 +30,13 @@ build) staan kort onder "Onder de motorkap".
 
 ### Opgelost
 
+* Typte je in een tekstveld van één regel terwijl er een wijziging van een
+  collega in dat veld binnenkwam, dan sprong de cursor naar het einde. Hij
+  blijft nu staan waar je typte
+  ([#777](https://github.com/MinBZK/par-dpia-form/issues/777)).
+* In de pre-scan staat nu uitleg bij de keuze "Strafrechtelijke
+  persoonsgegevens" onder de gevoelige persoonsgegevens
+  ([#776](https://github.com/MinBZK/par-dpia-form/issues/776)).
 * De versiegeschiedenis laat bij een toegevoegd of verwijderd actiepunt nu de
   tekst zien, zoals "Actiepunt: Plan een gesprek met de FG". Eerder stonden er
   technische namen als "lastEditedAt", of ontbrak de tekst.

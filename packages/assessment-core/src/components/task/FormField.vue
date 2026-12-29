@@ -10,8 +10,10 @@ import ReferenceSuggestions from '../ReferenceSuggestions.vue'
 import ImageField from './ImageField.vue'
 import OpenTextToolbar from './OpenTextToolbar.vue'
 import { getPlainTextWithoutDefinitions } from '../../utils/stripHtml'
+import { mapPosition } from '../../utils/caret'
+import { exclusiveValues } from '../../utils/options'
 import { CONTENT_READONLY_KEY } from '../../injectionKeys'
-import { computed, inject, ref } from 'vue'
+import { computed, inject, nextTick, ref, watch } from 'vue'
 import '@nldd/design-system/container'
 import '@nldd/design-system/text-field'
 import '@nldd/design-system/rich-text-editor'
@@ -191,6 +193,24 @@ const handleTextInput = (event: Event) => {
   setAnswer(detail?.value ?? target.value)
 }
 
+// A value from outside, such as the edit of a colleague, replaces the text of the
+// native input, and the browser then puts the caret at the end. Someone typing in
+// the middle would go on in the wrong place. nldd-rich-text-editor keeps the caret
+// itself.
+const textField = ref<(HTMLElement & { updateComplete?: Promise<unknown> }) | null>(null)
+watch(currentValue, async (value) => {
+  const root = textField.value?.shadowRoot
+  const input = root?.querySelector('input')
+  if (!input || root!.activeElement !== input) return
+  const before = input.value
+  const after = safeString(value as string | null)
+  if (before === after) return
+  const [start, end] = [input.selectionStart!, input.selectionEnd!]
+  await nextTick()
+  await textField.value!.updateComplete
+  input.setSelectionRange(mapPosition(start, before, after), mapPosition(end, before, after))
+})
+
 // nldd-date-field reports text that is no date as value '', the same value as
 // an emptied field. Saving that would replace the answer with nothing while the
 // text stays on screen, so a bad date marks the field and leaves the answer as
@@ -223,10 +243,11 @@ const handleCheckboxFieldChange = (event: Event, value: string) => {
   const checked = (event as CustomEvent<{ checked?: boolean }>).detail?.checked
   if (checked === undefined) return
   const current = Array.isArray(currentValue.value) ? [...(currentValue.value as string[])] : []
-  const next = checked
-    ? (current.includes(value) ? current : [...current, value])
-    : current.filter((v) => v !== value)
-  setAnswer(next)
+  if (!checked) return setAnswer(current.filter((v) => v !== value))
+  if (current.includes(value)) return
+  // "Niet van toepassing" and the other options rule each other out.
+  const exclusive = exclusiveValues(props.task.options)
+  setAnswer(exclusive.includes(value) ? [value] : [...current.filter((v) => !exclusive.includes(v)), value])
 }
 
 // A definition tooltip in a choice label is markup, and markup cannot cross the
@@ -272,7 +293,7 @@ const handleRadioGroupChange = (event: Event) => {
 
   <!-- Text input field -->
   <div v-if="hasType('text_input')" class="field-group">
-    <nldd-text-field :input-id="`field-${task.id}-${instanceId}`" dir="auto"
+    <nldd-text-field ref="textField" :input-id="`field-${task.id}-${instanceId}`" dir="auto"
       :accessible-label="accessibleLabel" :accessible-described-by="descriptionId"
       :readonly="readonlyAttr" :value="currentValue"
       @input="handleTextInput"></nldd-text-field>
