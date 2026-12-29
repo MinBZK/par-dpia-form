@@ -21,6 +21,7 @@ import '@nldd/design-system/visually-hidden'
 import KebabMenu from '../components/KebabMenu.vue'
 import { useBackLink } from '../composables/useBackLink'
 import { escapeHtml, stripHtml } from '../utils/html'
+import { dropRowsUnder, groupsWithoutRow, linkRestoredRow } from '../utils/nestedRows'
 
 const props = defineProps<{
   assessmentId: string
@@ -67,6 +68,8 @@ type DiffField = { fieldId: string; label: string; groupLabel?: string; editType
 type RestoreTarget = Pick<DiffField, 'fieldId' | 'label' | 'editType' | 'rawOldValue' | 'originVersion'>
 
 const diffFields = ref<DiffField[]>([])
+// The rows that went in the expanded version, with what they held.
+let removedRows: { key: string; fields: unknown }[] = []
 
 // show/hide are optional: they only exist once the custom element is upgraded
 // (not in jsdom unit tests).
@@ -117,6 +120,29 @@ function placeAnswer(answers: Record<string, any>, { namespace, key }: { namespa
   else delete holder[name]
 }
 
+// Puts the rows that a restore brings back under the parent row they had.
+// Returns false when that parent row is no longer there.
+async function placeRestoredRows(
+  answers: Record<string, unknown>,
+  { namespace, key }: { namespace?: string; key: string },
+  field: RestoreTarget,
+  before: Record<string, unknown>,
+  version: number,
+): Promise<boolean> {
+  const { taskId, index } = parseInstanceId(key)
+  const tasks = taskStore.getTasksFromNamespace(formTypeForNamespace(namespace))
+  const bringsBack = field.editType === 'instance_removed' || field.rawOldValue
+  if (index === undefined || !tasks || !bringsBack) return true
+
+  const restoredIds = [taskId, String(tasks[taskId]?.parentId), ...Object.keys(Object(field.rawOldValue))]
+  const groupIds = groupsWithoutRow(before, tasks, restoredIds, index)
+  if (groupIds.length === 0) return true
+
+  const shown = await assessmentsApi.version(props.assessmentId, version, { includeState: true })
+  const shownAnswers = (shown.state as { answers?: Record<string, unknown> } | undefined)?.answers ?? {}
+  return groupIds.every(groupId => linkRestoredRow(answers, tasks, groupId, index, shownAnswers, removedRows))
+}
+
 async function handleFieldRestore() {
   const field = fieldRestoreTarget.value
   const version = expandedVersion.value
@@ -160,6 +186,7 @@ async function handleFieldRestore() {
           }
           // An answer of the row itself is not in that array.
           placeAnswer(currentState.answers, parsed, null)
+          dropRowsUnder(currentState.answers, taskStore.getTasksFromNamespace(formTypeForNamespace(parsed.namespace)), parentKey, index)
         } else {
           // Undo remove = add the instance back with its old values
           if (!Array.isArray(currentState.answers[parentKey])) {
@@ -187,6 +214,12 @@ async function handleFieldRestore() {
         : null
 
       placeAnswer(currentState.answers, parsed, newAnswer)
+    }
+
+    const before = ((assessment.state as { answers?: Record<string, unknown> } | null)?.answers) ?? {}
+    if (!await placeRestoredRows(currentState.answers, parsed, field, before, version)) {
+      alert('Dit hoort bij een onderdeel dat is verwijderd, zoals een gegevensverwerking. Herstel dat onderdeel eerst.')
+      return
     }
 
     const originVer = field.originVersion ?? (version! - 1)
@@ -622,6 +655,7 @@ async function toggleDiff(version: number) {
 
   expandedVersion.value = version
   diffFields.value = []
+  removedRows = []
 
   if (version <= 1) {
     return
@@ -631,6 +665,9 @@ async function toggleDiff(version: number) {
   try {
     const edits = await assessmentsApi.versionEdits(props.assessmentId, version)
     diffFields.value = mapEditsToDiffFields(edits, version)
+    removedRows = edits
+      .filter(edit => edit.editType === 'instance_removed')
+      .map(edit => ({ key: toDotFieldId(edit.fieldId).replace(/^[a-z]+\./, ''), fields: edit.oldValue }))
   } catch {
     diffFields.value = []
   } finally {
