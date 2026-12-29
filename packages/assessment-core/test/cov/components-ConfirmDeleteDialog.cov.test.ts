@@ -17,11 +17,12 @@ function filledSummary(): ImpactSummary {
   }
 }
 
-function mountDialog(props: Partial<{ open: boolean; label: string; summary: ImpactSummary }> = {}) {
+function mountDialog(props: Partial<{ open: boolean; question: string; confirmText: string; summary: ImpactSummary }> = {}) {
   return mount(ConfirmDeleteDialog, {
     props: {
       open: false,
-      label: 'Verwerking 2',
+      question: 'Weet je zeker dat je "Verwerking 2" wilt verwijderen?',
+      confirmText: 'Ja, ga door met verwijderen',
       summary: emptySummary(),
       ...props,
     },
@@ -95,8 +96,8 @@ describe('ConfirmDeleteDialog close event', () => {
 })
 
 describe('ConfirmDeleteDialog content', () => {
-  it('renders the question with the instance label as the modal title', () => {
-    const wrapper = mountDialog({ label: 'Verwerking 2' })
+  it('renders the question as the modal title', () => {
+    const wrapper = mountDialog()
     const host = wrapper.find('nldd-modal-dialog')
     expect(host.attributes('text')).toBe('Weet je zeker dat je "Verwerking 2" wilt verwijderen?')
     expect(host.attributes('variant')).toBe('alert')

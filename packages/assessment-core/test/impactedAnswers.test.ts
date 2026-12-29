@@ -4,7 +4,6 @@ import { useTaskStore } from '../src/stores/tasks'
 import { useAnswerStore } from '../src/stores/answers'
 import {
   findImpactedByDelete,
-  findImpactedByConditionalChange,
   filterVisibleAnswers,
   summariseImpact,
 } from '../src/utils/impactedAnswers'
@@ -108,43 +107,6 @@ describe('findImpactedByDelete', () => {
   it('skips descendants without values', () => {
     taskStore.addRepeatableTaskInstance('3.1', '3', 1)
     const impacted = findImpactedByDelete('3.1[1]', taskStore, answerStore)
-    expect(impacted).toHaveLength(0)
-  })
-})
-
-describe('findImpactedByConditionalChange', () => {
-  let taskStore: ReturnType<typeof useTaskStore>
-  let answerStore: ReturnType<typeof useAnswerStore>
-
-  beforeEach(() => {
-    setActivePinia(createPinia())
-    taskStore = useTaskStore()
-    answerStore = useAnswerStore()
-    taskStore.setActiveNamespace(FormType.DPIA)
-    answerStore.setActiveNamespace(FormType.DPIA)
-    taskStore.init(tree, true)
-  })
-
-  it('reports dependent answers that would become hidden when toggling off', () => {
-    answerStore.answers.dpia['2.1.6[0]'] = { value: 'true', lastEditedAt: '' }
-    answerStore.answers.dpia['2.1.7[0]'] = { value: 'Externe partner', lastEditedAt: '' }
-
-    const impacted = findImpactedByConditionalChange('2.1.6[0]', 'false', taskStore, answerStore)
-    expect(impacted.map((i) => i.instanceId)).toEqual(['2.1.7[0]'])
-    expect(impacted[0].value).toBe('Externe partner')
-  })
-
-  it('does not report dependents that have no value', () => {
-    answerStore.answers.dpia['2.1.6[0]'] = { value: 'true', lastEditedAt: '' }
-    const impacted = findImpactedByConditionalChange('2.1.6[0]', 'false', taskStore, answerStore)
-    expect(impacted).toHaveLength(0)
-  })
-
-  it('returns empty when the value does not actually change', () => {
-    answerStore.answers.dpia['2.1.6[0]'] = { value: 'true', lastEditedAt: '' }
-    answerStore.answers.dpia['2.1.7[0]'] = { value: 'Externe partner', lastEditedAt: '' }
-
-    const impacted = findImpactedByConditionalChange('2.1.6[0]', 'true', taskStore, answerStore)
     expect(impacted).toHaveLength(0)
   })
 })

@@ -269,8 +269,9 @@ const cancelPendingDelete = () => {
         </template>
       </div>
 
-      <ConfirmDeleteDialog v-if="pendingDelete" :open="true" :label="pendingDelete.label"
-        :summary="pendingDelete.summary" @confirm="confirmPendingDelete" @cancel="cancelPendingDelete" />
+      <ConfirmDeleteDialog v-if="pendingDelete" :open="true"
+        :question="`Weet je zeker dat je &quot;${pendingDelete.label}&quot; wilt verwijderen?`"
+        confirm-text="Ja, ga door met verwijderen" :summary="pendingDelete.summary" @confirm="confirmPendingDelete" @cancel="cancelPendingDelete" />
 
       <!-- Button to delete the current task group instance (only shown for the parent component) -->
       <nldd-button v-if="isRepeatable && canEditInstances(taskId) && hasMoreThanOneInstance(taskId)"

@@ -6,7 +6,7 @@ import { useTaskStore, type FlatTask } from '../../src/stores/tasks'
 import { useAnswerStore } from '../../src/stores/answers'
 import { FormType, type Task } from '../../src/models/dpia'
 import FormField from '../../src/components/task/FormField.vue'
-import { CONTENT_READONLY_KEY } from '../../src/injectionKeys'
+import { ANSWER_QUESTION_KEY, CONTENT_READONLY_KEY } from '../../src/injectionKeys'
 
 function flatTask(overrides: Partial<FlatTask> = {}): FlatTask {
   return {
@@ -26,11 +26,11 @@ type MountProps = {
   description?: string
 }
 
-function mountField(props: MountProps, readonly = false) {
+function mountField(props: MountProps, readonly = false, provide: Record<symbol, unknown> = {}) {
   return mount(FormField, {
     props,
     global: {
-      provide: { [CONTENT_READONLY_KEY as symbol]: ref(readonly) },
+      provide: { [CONTENT_READONLY_KEY as symbol]: ref(readonly), ...provide },
       // Stub ImageField to keep the image-upload component out of the mount.
       stubs: {
         ImageField: { name: 'ImageField', props: ['task', 'instanceId', 'label', 'description'], template: '<div class="image-field-stub" />' },
@@ -1248,6 +1248,55 @@ describe('FormField.vue', () => {
       // The description lives in the label block, so without a label there is none.
       const noLabel = mountField({ task: flatTask(), instanceId: '1.1[0]', description: 'Uitleg' })
       expect(noLabel.find('nldd-text-field').attributes('accessible-described-by')).toBeUndefined()
+    })
+  })
+
+  describe('a choice the user still has to confirm', () => {
+    const options = [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }] as FlatTask['options']
+    const withTerm = [{ value: 'a', label: '<span>A</span>' }, { value: 'b', label: 'B' }] as FlatTask['options']
+    const ask = vi.fn(() => false)
+    const mountAsking = (task: Partial<FlatTask>, stored: string | string[]) => {
+      answerStore.setAnswer('1.1[0]', stored)
+      return mountField({ task: flatTask(task), instanceId: '1.1[0]' }, false, { [ANSWER_QUESTION_KEY as symbol]: ask })
+    }
+    type Control = HTMLElement & { checked?: boolean; value: string }
+    const change = (el: Element, detail: object) => el.dispatchEvent(new CustomEvent('change', { detail, bubbles: true }))
+
+    it('shows the stored choice of a radio group again, after the group has settled', async () => {
+      const group = mountAsking({ type: ['radio_option'], options }, 'a').get('nldd-radio-button-group').element as Control
+      group.value = 'b'
+      change(group, { value: 'b' })
+      expect(ask).toHaveBeenLastCalledWith('1.1[0]', 'b')
+      expect(group.value).toBe('b')
+      await nextTick()
+      expect(group.value).toBe('a')
+    })
+
+    it('shows the stored choice of loose radios again', async () => {
+      const radios = mountAsking({ type: ['radio_option'], options: withTerm }, 'a')
+        .findAll('nldd-radio-button').map(({ element }) => element as Control)
+      radios.forEach((radio, i) => { radio.value = ['a', 'b'][i]; radio.checked = i === 1 })
+      change(radios[1], { checked: true })
+      await nextTick()
+      expect(radios.map(({ checked }) => checked)).toEqual([true, false])
+    })
+
+    it('shows the stored choice of a dropdown again', async () => {
+      const select = mountAsking({ type: ['select_option'], options }, 'a').get('select')
+      await select.setValue('b')
+      expect(ask).toHaveBeenLastCalledWith('1.1[0]', 'b')
+      await nextTick()
+      expect(select.element.value).toBe('a')
+    })
+
+    it('shows a stored tick again', async () => {
+      const box = mountAsking({ type: ['checkbox_option'], options, valueType: 'string[]' }, ['a'])
+        .get('nldd-checkbox').element as Control
+      box.checked = false
+      change(box, { checked: false })
+      expect(ask).toHaveBeenLastCalledWith('1.1[0]', [])
+      await nextTick()
+      expect(box.checked).toBe(true)
     })
   })
 })

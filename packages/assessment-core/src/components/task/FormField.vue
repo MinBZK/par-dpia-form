@@ -10,8 +10,8 @@ import ReferenceSuggestions from '../ReferenceSuggestions.vue'
 import ImageField from './ImageField.vue'
 import OpenTextToolbar from './OpenTextToolbar.vue'
 import { getPlainTextWithoutDefinitions } from '../../utils/stripHtml'
-import { CONTENT_READONLY_KEY } from '../../injectionKeys'
-import { computed, inject, ref } from 'vue'
+import { ANSWER_QUESTION_KEY, CONTENT_READONLY_KEY } from '../../injectionKeys'
+import { computed, inject, nextTick, ref } from 'vue'
 import '@nldd/design-system/container'
 import '@nldd/design-system/text-field'
 import '@nldd/design-system/rich-text-editor'
@@ -39,6 +39,8 @@ const readonly = inject(CONTENT_READONLY_KEY, ref(false))
 const readonlyAttr = computed(() => readonly.value || undefined)
 
 const answerStore = useAnswerStore()
+const answerQuestion: (instanceId: string, value: AnswerValue) => boolean | void =
+  inject(ANSWER_QUESTION_KEY, answerStore.setAnswer)
 const taskStore = useTaskStore()
 const { getSourceOptions, getDependencySourceTaskId } = useTaskDependencies()
 const { getPrefillValueForTask } = useReferences()
@@ -166,8 +168,11 @@ const currentValue = computed(() => {
 
 // Every edit goes through here: a read-only role must not write, whatever
 // event still reaches a handler.
-function setAnswer(value: AnswerValue) {
-  if (!readonly.value) answerStore.setAnswer(props.instanceId, value)
+// A control shows a new choice by itself. While the user is still asked to
+// confirm it, `showStored` puts the stored answer back on screen.
+function setAnswer(value: AnswerValue, showStored?: () => void) {
+  // After the event: a radio group still settles its options during it.
+  if (!readonly.value && answerQuestion(props.instanceId, value) === false && showStored) nextTick(showStored)
 }
 
 function safeString(value: string | boolean | null): string {
@@ -207,14 +212,21 @@ const dateTranslations = { 'components.validation-list.invalid-text': 'Een geldi
 // Select handler
 const handleSelectInput = (event: Event) => {
   const target = event.target as HTMLSelectElement
-  setAnswer(target.value)
+  setAnswer(target.value, () => { target.value = safeString(currentValue.value as string | null) })
 }
+
+type CheckableElement = HTMLElement & { checked: boolean; value: string }
 
 // Radio handler
 // The bare radio reports its own state; only the newly checked one matters.
 const handleRadioButtonChange = (event: Event, value: unknown) => {
   const checked = (event as CustomEvent<{ checked?: boolean }>).detail?.checked
-  if (checked) setAnswer(value as string)
+  const radios = (event.target as HTMLElement).closest('[role="radiogroup"]')!.querySelectorAll('nldd-radio-button')
+  if (checked) setAnswer(value as string, () => {
+    for (const radio of radios as NodeListOf<CheckableElement>) {
+      radio.checked = radio.value === safeString(currentValue.value as string | boolean | null)
+    }
+  })
 }
 
 // The change detail carries the new state: set it rather than toggle.
@@ -226,7 +238,8 @@ const handleCheckboxFieldChange = (event: Event, value: string) => {
   const next = checked
     ? (current.includes(value) ? current : [...current, value])
     : current.filter((v) => v !== value)
-  setAnswer(next)
+  const box = event.target as CheckableElement
+  setAnswer(next, () => { box.checked = !checked })
 }
 
 // A definition tooltip in a choice label is markup, and markup cannot cross the
@@ -241,7 +254,10 @@ const plainRadioOptions = computed(() =>
 // the value (rather than toggling) makes the duplicate harmless.
 const handleRadioGroupChange = (event: Event) => {
   const value = (event as CustomEvent<{ value?: string }>).detail?.value
-  if (value !== undefined) setAnswer(value)
+  const group = event.currentTarget as HTMLElement & { value: string }
+  if (value !== undefined) setAnswer(value, () => {
+    group.value = safeString(currentValue.value as string | boolean | null)
+  })
 }
 
 </script>
