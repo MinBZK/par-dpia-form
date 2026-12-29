@@ -95,7 +95,7 @@ const { syncInstances } = useTaskDependencies()
 const persistence = inject(PERSISTENCE_KEY)!
 
 const { answerQuestion, pendingChoice, impact, confirmChoice, cancelChoice } = useConditionalHideReconcile()
-if (persistence.removesHiddenAnswers) provide(ANSWER_QUESTION_KEY, answerQuestion)
+provide(ANSWER_QUESTION_KEY, answerQuestion)
 
 // A read-only role has nothing to save, whatever the provider reports.
 const saveStatus = computed<SaveStatus | undefined>(() =>
@@ -558,6 +558,7 @@ const completeAnnouncement = computed(() => {
   <ConfirmDeleteDialog v-if="impact" :open="!!pendingChoice && !contentInert"
     question="Weet je zeker dat je dit antwoord wilt wijzigen?" confirm-text="Ja, wijzig en verwijder"
     :summary="impact" @confirm="confirmChoice" @cancel="cancelChoice">
-    <p>Een eigenaar kan ze later terugzetten via de versiegeschiedenis.</p>
+    <p v-if="persistence.hasVersionHistory">Een eigenaar kan ze later terugzetten via de versiegeschiedenis.</p>
+    <p v-else>Je kunt ze daarna niet meer terughalen.</p>
   </ConfirmDeleteDialog>
 </template>

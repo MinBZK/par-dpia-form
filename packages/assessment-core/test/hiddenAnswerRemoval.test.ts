@@ -316,15 +316,18 @@ describe('the form', () => {
     await flushPromises()
   }
 
-  it('takes out what the user hides, where a version history keeps it', async () => {
-    await openForm({ removesHiddenAnswers: true })
+  it.each([
+    ['a version history', true, 'Een eigenaar kan ze later terugzetten via de versiegeschiedenis.'],
+    ['no version history', undefined, 'Je kunt ze daarna niet meer terughalen.'],
+  ])('takes out what the user hides, with %s', async (_, hasVersionHistory, consequence) => {
+    await openForm({ hasVersionHistory })
     await choose('false')
     expect(stored()['2.1.6[0]'].value).toBe('true')
     const dialog = wrapper.get('.confirm-delete-dialog')
     expect(dialog.attributes('text')).toBe('Weet je zeker dat je dit antwoord wilt wijzigen?')
     expect(dialog.text()).toContain('Dit wist ook 1 ingevuld antwoord in:')
     expect(dialog.text()).toContain('Sectie 2. Persoonsgegevens')
-    expect(dialog.text()).toContain('Een eigenaar kan ze later terugzetten via de versiegeschiedenis.')
+    expect(dialog.findAll('p').at(-1)!.text()).toBe(consequence)
     await dialog.get('[text="Ja, wijzig en verwijder"]').trigger('click')
     expect(wrapper.getComponent(ConfirmDeleteDialog).props('open')).toBe(false)
     expect(stored()['2.1.6[0]'].value).toBe('false')
@@ -335,7 +338,7 @@ describe('the form', () => {
   })
 
   it('changes nothing when the user cancels', async () => {
-    await openForm({ removesHiddenAnswers: true })
+    await openForm({})
     const before = snapshot()
     await choose('false')
     await wrapper.get('.confirm-delete-dialog [text="Annuleer"]').trigger('click')
@@ -344,15 +347,8 @@ describe('the form', () => {
     wrapper.unmount()
   })
 
-  it.each(['false', ''])('keeps it where nothing else does (answered "%s")', async (hides) => {
-    await openForm({})
-    await choose(hides)
-    expect(stored()['2.1.7[0]']).toEqual({ value: 'Bron', lastEditedAt: EARLIER })
-    wrapper.unmount()
-  })
-
   it('takes nothing out for what arrives some other way', async () => {
-    await openForm({ removesHiddenAnswers: true })
+    await openForm({})
     put({ '2.1.6[0]': 'false' })
     await flushPromises()
     put({ '2.1.6[0]': '' })
@@ -364,7 +360,7 @@ describe('the form', () => {
   it('takes nothing out for a "Nee" that the pre-scan fills in', async () => {
     open(FormType.PRE_SCAN)
     put({ '1.2.1': 'false' })
-    await openForm({ removesHiddenAnswers: true })
+    await openForm({})
     put({ '12.1.2.5[0]': 'Land' })
     taskStore.setRootTask('12')
     await flushPromises()
@@ -374,7 +370,7 @@ describe('the form', () => {
   })
 
   it('takes nothing out for a reader', async () => {
-    await openForm({ removesHiddenAnswers: true }, true)
+    await openForm({}, true)
     await choose('false')
     expect(stored()['2.1.6[0]'].value).toBe('true')
     expect(stored()['2.1.7[0]']).toEqual({ value: 'Bron', lastEditedAt: EARLIER })

@@ -6,7 +6,7 @@ import { hasValue, summariseImpact, type ImpactSummary } from '../utils/impacted
 
 /**
  * Stores an answer that the user gives in this form, and takes the answers that
- * it hides out of the store, so the save removes them. Only the version history
+ * it hides out of the store, so the save removes them. Only a version history
  * still has them: choosing the old value again shows the questions empty.
  *
  * Where that takes out something filled in, nothing is stored yet: `pendingChoice`

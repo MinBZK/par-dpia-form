@@ -1,6 +1,7 @@
 /**
- * The standalone form has no version history to restore from, so an answer that
- * hides a question leaves the text there in the browser, however long it takes.
+ * The standalone form has no version history to restore from. What an answer
+ * hides leaves the browser only after the user was told so and agreed. Loading
+ * takes nothing out, also not what an earlier version left there hidden.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
@@ -50,18 +51,50 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
+const inBrowser = () => localStorage.getItem('app_state_dpia')
+const dialog = () => wrapper.get('.confirm-delete-dialog')
+const press = async (text: string) => {
+  await dialog().get(`[text="${text}"]`).trigger('click')
+  await vi.advanceTimersByTimeAsync(1000)
+}
+
 describe('an answer to a question that is not shown', () => {
-  it.each(['false', ''])('stays in the browser (parent answered with "%s")', async (hides) => {
+  beforeEach(async () => {
     await openForm()
     await choose('true')
     await answer('nldd-text-field[input-id="field-2.1.7-2.1.7[0]"]', 'input', 'RDW')
-    await choose(hides)
-    expect(wrapper.find('[input-id="field-2.1.7-2.1.7[0]"]').exists()).toBe(false)
-    expect(localStorage.getItem('app_state_dpia')).toContain('RDW')
+  })
 
+  it.each(['false', ''])('leaves the browser once the user agrees (parent answered with "%s")', async (hides) => {
+    await choose(hides)
+    expect(dialog().text()).toContain('Je kunt ze daarna niet meer terughalen.')
+    expect(inBrowser()).toContain('RDW')
+
+    await press('Ja, wijzig en verwijder')
+    expect(wrapper.find('[input-id="field-2.1.7-2.1.7[0]"]').exists()).toBe(false)
+    expect(inBrowser()).not.toContain('RDW')
+    await choose('true')
+    expect(useAnswerStore().getAnswer('2.1.7[0]')).toBeNull()
+  })
+
+  it('stays when the user cancels', async () => {
+    const before = useAnswerStore().getAnswer('2.1.6[0]')
+    await choose('false')
+    await press('Annuleer')
+    expect(useAnswerStore().getAnswer('2.1.6[0]')).toBe(before)
+    expect(wrapper.find('[input-id="field-2.1.7-2.1.7[0]"]').exists()).toBe(true)
+    expect(inBrowser()).toContain('RDW')
+  })
+
+  it('that was hidden already stays through a reload and returns with its question', async () => {
+    const state = JSON.parse(inBrowser()!)
+    state.answers['2.1'][0]['2.1.6'].value = 'false'
     wrapper.unmount()
+    localStorage.setItem('app_state_dpia', JSON.stringify(state))
+
     await openForm()
-    expect(localStorage.getItem('app_state_dpia')).toContain('RDW')
+    expect(wrapper.find('[input-id="field-2.1.7-2.1.7[0]"]').exists()).toBe(false)
+    expect(inBrowser()).toContain('RDW')
     await choose('true')
     expect(useAnswerStore().getAnswer('2.1.7[0]')).toBe('RDW')
   })
