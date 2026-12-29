@@ -63,6 +63,8 @@ build) staan kort onder "Onder de motorkap".
 * De PDF toont nu wat je in het tekstveld zag: een tabel verdwijnt niet meer,
   een ingesprongen regel wordt geen codeblok en een afvinklijstje houdt zijn
   vinkje.
+* Een lijst in een lijst staat nu ook in de PDF. Eerder viel die tekst weg, net
+  als een tabel in een lijst.
 * Dialogen tonen hun knoppen weer. Bij "Project verwijderen", "Assessment
   verwijderen" en "Versie herstellen" ontbraken ze helemaal, in andere dialogen
   soms de tweede knop, zoals "Annuleer" als je bij het starten van een DPIA voor

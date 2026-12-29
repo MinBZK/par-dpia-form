@@ -281,8 +281,6 @@ Paragraphs, headings, bold, italic, strikethrough, ordered/unordered lists, code
 ### Bekende beperkingen
 
 - Afbeeldingen leveren alleen hun alt-tekst op (security-first beslissing)
-- Een tabel, geneste lijst of horizontale lijn binnen een lijstitem valt weg
-- Een citaat of codeblok binnen een lijstitem verliest zijn opmaak en plakt aan de tekst ervoor
 
 ## Debugging en verificatie
 
