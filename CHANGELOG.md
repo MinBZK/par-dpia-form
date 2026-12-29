@@ -60,6 +60,9 @@ build) staan kort onder "Onder de motorkap".
   voor wie na jou op een gedeelde computer verdergaat.
 * Vet, cursief en doorgehaalde tekst in open tekstvelden komen nu in de
   PDF-export. Die tekst verscheen eerder als gewone tekst.
+* De PDF toont nu wat je in het tekstveld zag: een tabel verdwijnt niet meer,
+  een ingesprongen regel wordt geen codeblok en een afvinklijstje houdt zijn
+  vinkje.
 * Dialogen tonen hun knoppen weer. Bij "Project verwijderen", "Assessment
   verwijderen" en "Versie herstellen" ontbraken ze helemaal, in andere dialogen
   soms de tweede knop, zoals "Annuleer" als je bij het starten van een DPIA voor
