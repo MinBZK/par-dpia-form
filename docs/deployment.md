@@ -158,7 +158,7 @@ conflict is opgelost.
 | `tag-release.yaml`         | Handmatig (Run workflow, versie als invoer) | Draait álle release-guards en zet de tag **pas** als ze slagen; pusht de tag en start `release.yaml` |
 | `release.yaml`             | CalVer-tag                             | Valideert tag, maakt GitHub-release met changelog-notes, **start daarna `deploy-productie`**, en hangt het standalone formulier (offline single-file) als release-asset aan |
 | `deploy-productie.yaml`    | Gestart door `release.yaml` (of handmatig) | Promoot de acceptatie-images naar de CalVer-tag (geen rebuild) en werkt ZAD-deployment `productie` bij |
-| `build-standalone.yaml`    | Push/PR naar `main`                    | Bouwt standalone formulier (artifact)                             |
+| `build-standalone.yaml`    | Push/PR naar `main`                    | Bouwt standalone formulier (artifact) en opent het in Chromium    |
 
 De deploy-workflows zetten uitsluitend de container-*images* van de componenten
 (`[{name, image}]` via `zad-actions/deploy`). Domeinen, redirects en env-vars
