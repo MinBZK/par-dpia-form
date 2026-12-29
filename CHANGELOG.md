@@ -138,6 +138,17 @@ build) staan kort onder "Onder de motorkap".
   inhoud opbouwen als wat hij opslaat, en meldt een verschil in het log. Een
   opslag die een antwoord zou wijzigen zonder vastgelegde wijziging, weigert
   hij met een 500. Er is geen invoer bekend waarbij dat gebeurt.
+* De server weigert sleutels die langer zijn dan een vragenlijst ooit gebruikt.
+  Een antwoordsleutel en het id van een afgeronde sectie hebben hooguit 32 delen
+  en 256 tekens, en de urn hooguit 256 tekens. Een rijnummer heeft hooguit
+  9 cijfers en geen voorloopnullen.
+* Voor het opbouwen van een oude versie gelden grenzen: 400.000 wijzigingen,
+  2.000 MiB aan antwoorden en 45 seconden. Daarboven krijgt een verzoek met
+  `includeState=true` een 422.
+* Per gebruiker bouwt de server één oude versie tegelijk op, en hooguit vier
+  verzoeken wachten op hun beurt. Een verzoek daarboven krijgt een 429, en wie
+  langer dan 10 seconden wacht een 503. Voor het lezen van één versie geldt een
+  limiet van 60 verzoeken per minuut per gebruiker.
 * Hoe lang een versie open blijft, is instelbaar met `VERSION_IDLE_MINUTES`
   (standaard 15) en `VERSION_MAX_MINUTES` (standaard 60). De database meet die
   tijd zelf, zodat een afwijkende klok op de server geen invloed heeft.

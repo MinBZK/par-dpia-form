@@ -386,6 +386,65 @@ in het log, zonder inhoud:
   grenzen zijn `REPLAY_CHECK_MAX_BYTES` en `REPLAY_CHECK_MAX_STEPS` in
   `src/routes/assessments.ts`.
 
+### Hoe lang een sleutel mag zijn
+
+De server weigert sleutels die geen enkele vragenlijst gebruikt. Een opslag met zo'n sleutel
+krijgt een 400:
+
+- Een antwoordsleutel (`2.1.1[0]`) en het id van een afgerond onderdeel hebben hooguit 32
+  delen, gescheiden door punten, en 256 tekens. De vragenlijsten komen niet verder dan 5
+  delen en 30 tekens.
+- De URN heeft hooguit 256 tekens.
+- Een rijnummer heeft hooguit 9 cijfers en geen voorloopnullen: `2.1.1[1]` en niet
+  `2.1.1[01]`. In een wijzigingsregel is het rijnummer een getal. Twee schrijfwijzen zouden
+  daar hetzelfde veld zijn.
+
+De grenzen staan in `schemas/assessment-output.v2.schema.json`. De editor houdt dezelfde aan,
+met `isValidAnswerKey` en `isValidTaskId` in assessment-core.
+
+### Grenzen aan het herbouwen
+
+Tijdens het herbouwen houdt de server één databaseverbinding bezet. Andere gebruikers moeten
+intussen gewoon kunnen lezen en opslaan. Daarom heeft een herbouw grenzen. Ze staan in
+`rebuildLimits` in `src/utils/rebuildState.ts`:
+
+| Grens | Waarde | `limit` in het log |
+|---|---|---|
+| Wijzigingsregels | 400.000 | `edits` |
+| Veld-id's en waarden samen | 2.000 MiB | `bytes` |
+| Stappen bij het afspelen (een rij, een antwoord of een regel) | 2.000.000 | `steps` |
+| Tijd | 45 seconden | `time` |
+
+Gaat een versie over een grens, dan geeft `GET /versions/:version` met `includeState=true` of
+`checkState=true` een 422, en nooit een halve inhoud. Bij `time` zegt de melding dat een latere
+poging kan slagen. In het log staat `Version has too long a history to rebuild` (`warn`). De
+versielijst en de versie zonder inhoud blijven werken.
+
+De regels komen in porties binnen. Een portie eindigt bij 500 regels of 16 MiB. Regels van
+één opslag waarvan de volgorde niet uitmaakt, blijven bij elkaar.
+
+Een query mag nooit langer lopen dan de tijd die de herbouw nog heeft. Breekt de database een
+query af omdat haar tijd om is (`DB_STATEMENT_TIMEOUT`), dan geldt dat ook als `time`.
+
+### Om de beurt herbouwen
+
+Een pod gebruikt hooguit een kwart van zijn databaseverbindingen om te herbouwen, en minstens
+één. Bij `DB_POOL_MAX=9` zijn dat er 2. De rest blijft vrij voor lezen en opslaan. Een
+volgende herbouw wacht op zijn **beurt** (`src/utils/rebuildTurns.ts`):
+
+- Eén gebruiker heeft één beurt tegelijk en hooguit 4 wachtende verzoeken. Een verzoek
+  daarboven krijgt een 429.
+- Komt een beurt vrij, dan gaat die naar de gebruiker die het langst zonder beurt wacht.
+- Duurt het wachten langer dan 10 seconden, dan volgt een 503. De versie is dan wel te
+  herbouwen, alleen nu niet.
+
+De 429 en de 503 noemen in `Retry-After` na hoeveel seconden een nieuwe poging zin heeft. Een
+versie die de pod al onthoudt, heeft geen beurt nodig.
+
+Verbreekt de client de verbinding, dan vervalt zijn wachtende verzoek. Een herbouw die al
+loopt, stopt zodra de lopende query klaar is. Antwoordt de database niet meer, dan komt de
+beurt 5 seconden na de tijdsgrens terug.
+
 ## Schalen en de connectie-limiet
 
 De gedeelde RIG-Postgres (`rig-db`) staat op `max_connections: 200` met
@@ -412,6 +471,9 @@ Operations Manager, buiten deze repo - deze rekensom is dus handwerk bij elke
 schaalwijziging. Wil je echt naar veel gelijktijdige gebruikers schalen, dan is een
 **connection pooler (PgBouncer)** de juiste route (al voorzien als rig-cluster-*future*)
 i.p.v. een grotere pool per pod.
+
+Een versie herbouwen houdt een connectie vast. Daarvoor gebruikt een pod hooguit een kwart van
+zijn pool, zie [Om de beurt herbouwen](#om-de-beurt-herbouwen).
 
 De in-memory rate-limit is per pod: bij meerdere replica's is de effectieve limiet een
 veelvoud van `RATE_LIMIT_MAX` respectievelijk `RATE_LIMIT_USER_MAX`.
@@ -566,6 +628,8 @@ staat los van de algemene limiet. Het verzoek boven de limiet krijgt een 429, in
 vorm als bij de algemene limiet.
 
 - `POST /versions/_close`: 20 per minuut, zie [De sluit-aanroep](#de-sluit-aanroep).
+- `GET /versions/:version`: 60 per minuut, ook zonder `includeState` of `checkState`. De
+  versiegeschiedenis doet één verzoek per herstel.
 
 ## Graceful shutdown in Kubernetes
 
