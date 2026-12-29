@@ -1073,6 +1073,29 @@ describe('exportToPdf (IAMA namespace)', () => {
     expect(texts.filter((t) => t === 'Vraag is niet ingevuld of er is geen waarde geselecteerd.')).toHaveLength(1)
   })
 
+  it('keeps the lists in a description', async () => {
+    taskStore.init(
+      [
+        {
+          task: 'Deel 1',
+          id: '1',
+          type: ['task_group'],
+          description: 'Betrek:<ul><li>Jurist</li><li>Projectleider</li></ul>',
+          tasks: [
+            { task: 'Inhoud', id: '1.0', type: ['task_group'], description: 'Onderdelen:<ol><li>Doel</li><li>Data</li></ol>', tasks: [] },
+          ],
+        },
+      ] as unknown as Task[],
+      true,
+    )
+
+    await exportToPdf(taskStore, answerStore, calculationStore)
+
+    const content = JSON.stringify(lastDocDefinition().content)
+    expect(content).toContain('"ul":["Jurist","Projectleider"]')
+    expect(content).toContain('"ol":["Doel","Data"]')
+  })
+
   it('names the invulhulpen on the cover page and in the PDF metadata', async () => {
     taskStore.init(
       [{ task: 'Vragen', id: '0', type: ['task_group'], tasks: [{ task: 'Veld', id: '0.1', type: ['text_input'] }] }] as unknown as Task[],

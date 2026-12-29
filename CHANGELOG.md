@@ -15,6 +15,12 @@ build) staan kort onder "Onder de motorkap".
 
 ## [Unreleased]
 
+### Opgelost
+
+* Opsommingen in de uitleg van de IAMA staan nu als lijst in de PDF- en
+  Markdown-export, met dezelfde nummers of opsommingstekens als in het
+  formulier. Eerder waren het losse regels.
+
 ## [2026.12.30]
 
 ### Let op

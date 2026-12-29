@@ -34,6 +34,43 @@ export function getPlainTextWithoutDefinitions(html: string | undefined | null):
   return tempElement.textContent || '';
 }
 
+export type DescriptionBlock =
+  | { type: 'text'; text: string }
+  | { type: 'list'; ordered: boolean; items: string[] }
+
+/** Split a schema description into plain text and the lists between it. */
+export function getDescriptionBlocks(html: string): DescriptionBlock[] {
+  const root = document.createElement('div');
+  // Safe: html comes from trusted schema definitions, not user input
+  root.innerHTML = html; // nosec: trusted schema content
+  if (!root.querySelector(':scope > ul, :scope > ol')) {
+    return [{ type: 'text', text: getPlainTextWithoutDefinitions(html) }];
+  }
+
+  const blocks: DescriptionBlock[] = [];
+  let run = document.createElement('div');
+  const flushText = () => {
+    const text = getPlainTextWithoutDefinitions(run.innerHTML).trim();
+    if (text) blocks.push({ type: 'text', text });
+    run = document.createElement('div');
+  };
+  for (const node of [...root.childNodes]) {
+    if (node instanceof HTMLUListElement || node instanceof HTMLOListElement) {
+      flushText();
+      blocks.push({
+        type: 'list',
+        ordered: node instanceof HTMLOListElement,
+        items: [...node.children].map(item =>
+          getPlainTextWithoutDefinitions(item.innerHTML).replace(/\s+/g, ' ').trim()),
+      });
+    } else {
+      run.append(node);
+    }
+  }
+  flushText();
+  return blocks;
+}
+
 // Marker of the definition markup the enrichment pipeline injects into labels.
 export const DEFINITION_CLASS = 'aiv-definition'
 

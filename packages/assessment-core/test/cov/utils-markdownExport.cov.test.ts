@@ -648,4 +648,30 @@ describe('exportToMarkdown text blocks', () => {
     // Only the real empty question (0.1) keeps the "not answered" marker.
     expect(md.match(/\*Niet ingevuld\*/g)).toHaveLength(1)
   })
+
+  it('keeps the lists in a description', async () => {
+    const taskStore = useTaskStore()
+    const answerStore = useAnswerStore()
+    taskStore.setActiveNamespace(FormType.IAMA)
+    answerStore.setActiveNamespace(FormType.IAMA)
+    taskStore.init(
+      [
+        {
+          task: 'Deel 1',
+          id: '1',
+          type: ['task_group'],
+          description: 'Betrek:<ul><li>Jurist</li><li>Projectleider</li></ul>',
+          tasks: [
+            { task: 'Inhoud', id: '1.0', type: ['task_group'], description: 'Onderdelen:<ol><li>Doel</li><li>Data</li></ol>', tasks: [] },
+          ],
+        },
+      ] as unknown as Task[],
+      true,
+    )
+
+    const md = await runExport({ taskStore, answerStore })
+
+    expect(md).toContain('*Betrek:*\n\n- Jurist\n- Projectleider\n')
+    expect(md).toContain('Onderdelen:\n\n1. Doel\n2. Data\n')
+  })
 })

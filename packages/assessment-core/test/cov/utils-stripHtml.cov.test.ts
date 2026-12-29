@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { cleanDefinitions, getPlainTextWithoutDefinitions, withoutDefinitionMarkup } from '../../src/utils/stripHtml'
+import { cleanDefinitions, getPlainTextWithoutDefinitions, withoutDefinitionMarkup, getDescriptionBlocks } from '../../src/utils/stripHtml'
 
 describe('cleanDefinitions', () => {
   it('returns empty string for empty string input', () => {
@@ -108,5 +108,28 @@ describe('withoutDefinitionMarkup', () => {
     const legacy =
       '<span class="aiv-definition">Toelaatbaar<span class="aiv-definition-text">de uitleg</span></span> op grond van recht'
     expect(withoutDefinitionMarkup(legacy)).toBe('Toelaatbaar op grond van recht')
+  })
+})
+
+describe('getDescriptionBlocks', () => {
+  it('keeps a description without a list as one text, line breaks included', () => {
+    expect(getDescriptionBlocks('Eerste <strong>alinea</strong>\n\nTweede')).toEqual([
+      { type: 'text', text: 'Eerste alinea\n\nTweede' },
+    ])
+  })
+
+  it('splits off the lists and keeps the text around them in order', () => {
+    const html = 'Betrek <em>deze</em> functies:\n<ul>\n  <li>Projectleider</li>\n  <li>Data\n    scientist</li>\n</ul>\nEn daarna:<ol><li>een</li></ol>'
+    expect(getDescriptionBlocks(html)).toEqual([
+      { type: 'text', text: 'Betrek deze functies:' },
+      { type: 'list', ordered: false, items: ['Projectleider', 'Data scientist'] },
+      { type: 'text', text: 'En daarna:' },
+      { type: 'list', ordered: true, items: ['een'] },
+    ])
+  })
+
+  it('leaves definition texts out of a list item', () => {
+    const html = '<ul><li>Data <span class="aiv-definition">kwaliteit<span class="aiv-definition-text">uitleg</span></span></li></ul>'
+    expect(getDescriptionBlocks(html)).toEqual([{ type: 'list', ordered: false, items: ['Data kwaliteit'] }])
   })
 })
