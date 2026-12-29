@@ -19,6 +19,87 @@ function validState(answers: Record<string, unknown> = {}) {
 
 const answer = (value: unknown) => ({ value, lastEditedAt: '2026-01-01T00:00:00.000Z' })
 
+// The deepest task id in the forms is this one of the IAMA, which is also the
+// longest. packages/assessment-core/test/schemaConformance.test.ts holds every
+// task id of the forms against the same pattern.
+describe('validateState, the size of an answer key', () => {
+  const segments = (count: number) => `2.${Array.from({ length: count - 1 }, () => 'a').join('.')}`
+  const characters = (count: number) => `2.${'a'.repeat(count - 2)}`
+
+  it('accepts the deepest task id of the forms, alone and in a row', () => {
+    expect(validateState(validState({ '2.2B.4.afbeeldingen.afbeelding[12]': answer('x') })).valid).toBe(true)
+    expect(validateState(validState({ '2.2B.4.afbeeldingen': [{ _index: 12, '2.2B.4.afbeeldingen.afbeelding': answer('x') }] })).valid).toBe(true)
+  })
+
+  it('accepts a key of 32 segments and refuses one of 33, alone and in a row', () => {
+    expect(validateState(validState({ [segments(32)]: answer('x') })).valid).toBe(true)
+    expect(validateState(validState({ [segments(33)]: answer('x') })).valid).toBe(false)
+    expect(validateState(validState({ '2': [{ _index: 0, [segments(32)]: answer('x') }] })).valid).toBe(true)
+    expect(validateState(validState({ '2': [{ _index: 0, [segments(33)]: answer('x') }] })).valid).toBe(false)
+  })
+
+  it('accepts a key of 256 characters and refuses one of 257, alone and in a row', () => {
+    expect(validateState(validState({ [characters(256)]: answer('x') })).valid).toBe(true)
+    expect(validateState(validState({ [characters(257)]: answer('x') })).valid).toBe(false)
+    expect(validateState(validState({ '2': [{ _index: 0, [characters(256)]: answer('x') }] })).valid).toBe(true)
+    expect(validateState(validState({ '2': [{ _index: 0, [characters(257)]: answer('x') }] })).valid).toBe(false)
+  })
+})
+
+describe('validateState, the size of the other ids', () => {
+  const segments = (count: number) => `2.${Array.from({ length: count - 1 }, () => 'a').join('.')}`
+  const withMetadata = (metadata: Record<string, unknown>) => {
+    const state = validState({})
+    return { ...state, metadata: { ...state.metadata, ...metadata } }
+  }
+
+  it('accepts a urn of 256 characters and refuses one of 257', () => {
+    const urn = (length: number) => `urn:nl:${'a'.repeat(length - 'urn:nl::3.0'.length)}:3.0`
+    expect(urn(256)).toHaveLength(256)
+    expect(validateState(withMetadata({ urn: urn(256) })).valid).toBe(true)
+    expect(validateState(withMetadata({ urn: urn(257) })).valid).toBe(false)
+  })
+
+  it('accepts the root ids of the forms as completed sections', () => {
+    expect(validateState(withMetadata({ completedTasks: ['0', '11', '2'] })).valid).toBe(true)
+  })
+
+  it('accepts a completed section of 32 segments and refuses one of 33', () => {
+    expect(validateState(withMetadata({ completedTasks: [segments(32)] })).valid).toBe(true)
+    expect(validateState(withMetadata({ completedTasks: [segments(33)] })).valid).toBe(false)
+  })
+
+  it('accepts a completed section of 256 characters and refuses one of 257', () => {
+    expect(validateState(withMetadata({ completedTasks: [`2.${'a'.repeat(254)}`] })).valid).toBe(true)
+    expect(validateState(withMetadata({ completedTasks: [`2.${'a'.repeat(255)}`] })).valid).toBe(false)
+  })
+})
+
+// The index of a field id in the history is a number, so two spellings of one
+// index ("[1]" and "[01]") would be two answers with one field id. A number
+// past what a double holds exactly would be another number once it is read.
+describe('validateState, the index in an answer key', () => {
+  it.each(['2.1[0]', '2.1[7]', '2.1[10]', '2.1[999999999]'])('accepts %s, beside the groups and in a row', (key) => {
+    expect(validateState(validState({ [key]: answer('x') })).valid).toBe(true)
+    expect(validateState(validState({ '2.9': [{ _index: 0, [key]: answer('x') }] })).valid).toBe(true)
+  })
+
+  it.each(['2.1[01]', '2.1[00]', '2.1[007]', '2.1[1000000000]', '2.1[9007199254740993]', '2.1[]'])('refuses %s, beside the groups and in a row', (key) => {
+    expect(validateState(validState({ [key]: answer('x') })).valid).toBe(false)
+    expect(validateState(validState({ '2.9': [{ _index: 0, [key]: answer('x') }] })).valid).toBe(false)
+  })
+
+  it('refuses the two spellings of one index together', () => {
+    expect(validateState(validState({ '2.1[1]': answer('x'), '2.1[01]': answer('y') })).valid).toBe(false)
+  })
+
+  it('holds the number of a row to the largest index a key can name', () => {
+    expect(validateState(validState({ '2.1': [{ _index: 999999999, '2.1.1': answer('x') }] })).valid).toBe(true)
+    expect(validateState(validState({ '2.1': [{ _index: 1000000000, '2.1.1': answer('x') }] })).valid).toBe(false)
+    expect(validateState(validState({ '2.1': [{ _index: 1e21, '2.1.1': answer('x') }] })).valid).toBe(false)
+  })
+})
+
 describe('validateState', () => {
   it('accepts a conforming export-shaped state', () => {
     const result = validateState(validState({ '0.1': answer('Inleiding') }))
