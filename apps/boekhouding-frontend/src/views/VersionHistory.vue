@@ -21,7 +21,7 @@ import '@nldd/design-system/visually-hidden'
 import KebabMenu from '../components/KebabMenu.vue'
 import { useBackLink } from '../composables/useBackLink'
 import { escapeHtml, stripHtml } from '../utils/html'
-import { dropRowsUnder, groupsWithoutRow, linkRestoredRow } from '../utils/nestedRows'
+import { dropRowsUnder, groupsUnder, groupsWithoutRow, linkRestoredRow } from '../utils/nestedRows'
 
 const props = defineProps<{
   assessmentId: string
@@ -135,13 +135,23 @@ async function placeRestoredRows(
   if (index === undefined || !tasks || !bringsBack) return true
 
   const restoredIds = [taskId, String(tasks[taskId]?.parentId), ...Object.keys(Object(field.rawOldValue))]
-  const groupIds = groupsWithoutRow(before, tasks, restoredIds, index)
-  if (groupIds.length === 0) return true
-
-  const shown = await assessmentsApi.version(props.assessmentId, version, { includeState: true })
-  const shownAnswers = (shown.state as { answers?: Record<string, unknown> } | undefined)?.answers ?? {}
-  return groupIds.every(groupId => linkRestoredRow(answers, tasks, groupId, index, shownAnswers, removedRows))
+  const loadShown = async () => {
+    const shown = await assessmentsApi.version(props.assessmentId, version, { includeState: true })
+    return Object((shown.state as { answers?: Record<string, unknown> } | null)?.answers)
+  }
+  for (const groupId of groupsWithoutRow(before, tasks, restoredIds, index)) {
+    if (!await linkRestoredRow(answers, tasks, groupId, index, removedRows, loadShown)) return false
+  }
+  return true
 }
+
+// Undoing an added row takes the rows under it along, such as the parties of a processing.
+const restoreTakesRowsAlong = computed(() => {
+  const target = fieldRestoreTarget.value
+  if (target?.editType !== 'instance_added') return false
+  const tasks = taskStore.getTasksFromNamespace(formTypeForNamespace(target.fieldId.split('.')[0]))
+  return groupsUnder(tasks, parseInstanceId(keyOf(target.fieldId)).taskId).length > 0
+})
 
 async function handleFieldRestore() {
   const field = fieldRestoreTarget.value
@@ -218,7 +228,7 @@ async function handleFieldRestore() {
 
     const before = ((assessment.state as { answers?: Record<string, unknown> } | null)?.answers) ?? {}
     if (!await placeRestoredRows(currentState.answers, parsed, field, before, version)) {
-      alert('Dit hoort bij een onderdeel dat is verwijderd, zoals een gegevensverwerking. Herstel dat onderdeel eerst.')
+      alert('Dit hoort bij een onderdeel dat is verwijderd, zoals een gegevensverwerking of een betrokken partij. Herstel dat onderdeel eerst.')
       return
     }
 
@@ -639,6 +649,11 @@ function toDotFieldId(fieldId: string): string {
   return `${parsed.namespace}.${parsed.key}`
 }
 
+/** The part of a fieldId after the namespace, such as "6.1.1[2]". */
+function keyOf(fieldId: string): string {
+  return toDotFieldId(fieldId).replace(/^[a-z]+\./, '')
+}
+
 /** Map the namespace out of a field ID onto the assessment it belongs to. */
 function formTypeForNamespace(namespace?: string): FormType {
   if (namespace === 'dpia') return FormType.DPIA
@@ -667,7 +682,7 @@ async function toggleDiff(version: number) {
     diffFields.value = mapEditsToDiffFields(edits, version)
     removedRows = edits
       .filter(edit => edit.editType === 'instance_removed')
-      .map(edit => ({ key: toDotFieldId(edit.fieldId).replace(/^[a-z]+\./, ''), fields: edit.oldValue }))
+      .map(edit => ({ key: keyOf(edit.fieldId), fields: edit.oldValue }))
   } catch {
     diffFields.value = []
   } finally {
@@ -991,6 +1006,10 @@ function mapEditsToDiffFields(
       <p>
         Weet je zeker dat je <strong>"{{ fieldRestoreTarget?.label }}"</strong>
         wilt herstellen naar de waarde uit versie {{ fieldRestoreTarget?.originVersion ?? (expandedVersion! - 1) }}?
+      </p>
+      <p v-if="restoreTakesRowsAlong">
+        Hiermee verdwijnen ook de antwoorden die hieronder vallen bij andere vragen, ook als ze later zijn ingevuld.
+        Je vindt ze terug in de versiegeschiedenis.
       </p>
       <nldd-button slot="actions" appearance="primary" text="Herstellen" @click="handleFieldRestore"></nldd-button>
       <nldd-button slot="actions" appearance="secondary" text="Annuleer" @click="fieldRestoreModalOpen = false"></nldd-button>

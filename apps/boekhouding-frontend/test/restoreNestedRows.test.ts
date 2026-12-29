@@ -33,6 +33,10 @@ const partyB = { _index: 1, '6.1.1.1': text('partij B') }
 const extraPartyB = { _index: 2, '6.1': 1, '6.1.1.1': text('partij B2') }
 const purposeA = { _index: 0, '5.1.1': text('doel A') }
 const purposeB = { _index: 1, '5.1.1': text('doel B') }
+const interestA = { _index: 0, '7.1.1': text('belang A') }
+const interestB = { _index: 1, '7.1.1': text('belang B') }
+const interestB2 = { _index: 2, '7.1.1': text('belang B2') }
+const extraInterestB = { _index: 3, '7.1.1': text('nog een belang B') }
 const extraPurposeB = { _index: 2, '5.1.1': text('doel B2') }
 
 const complete: Answers = {
@@ -40,16 +44,21 @@ const complete: Answers = {
   '5.1': [purposeA, purposeB, extraPurposeB],
   '5.1.1': [{ _index: 0 }, { _index: 1 }, { _index: 2, '5.1': 1 }],
   '6.1.1': [partyA, partyB, extraPartyB],
+  // 7.1 has a row per party, so the interests of B are under two of them.
+  '7.1': [interestA, interestB, interestB2, extraInterestB],
+  '7.1.1': [{ _index: 0 }, { _index: 1 }, { _index: 2 }, { _index: 3, '7.1': 1 }],
 }
 const withoutExtraRows: Answers = {
   '3.1': processings,
   '5.1': [purposeA, purposeB],
   '5.1.1': [{ _index: 0 }, { _index: 1 }],
   '6.1.1': [partyA, partyB],
+  '7.1': [interestA, interestB],
+  '7.1.1': [{ _index: 0 }, { _index: 1 }],
 }
-const withoutB: Answers = { '3.1': [processings[0]], '5.1': [purposeA], '6.1.1': [partyA] }
+const withoutB: Answers = { '3.1': [processings[0]], '5.1': [purposeA], '6.1.1': [partyA], '7.1': [interestA] }
 
-/** What the form shows after opening these answers: per processing its purposes and parties. */
+/** What the form shows after opening these answers: per processing its purposes and parties, per party its interests. */
 function opened(answers: Answers) {
   setActivePinia(createPinia())
   useSchemaStore().init({ preScan: PreScanDPIA, dpia: DPIA, iama: IAMA } as never)
@@ -65,8 +74,10 @@ function opened(answers: Answers) {
     tasks.getInstanceIdsForTask(nestedId.slice(0, -2)).map(parent => [parent, tasks.getInstancesForTask(nestedId)
       .filter(({ parentInstanceId }) => parentInstanceId === parent)
       .map(({ id }) => store.answers[FormType.DPIA][id.replace(nestedId, answerId)]?.value ?? '')]))
-  return { ...under('5.1.1', '5.1.1'), ...under('6.1.1', '6.1.1.1') }
+  return { ...under('5.1.1', '5.1.1'), ...under('6.1.1', '6.1.1.1'), ...under('7.1.1', '7.1.1') }
 }
+
+let dialogText = ''
 
 /** Restore one change of the version that went from `before` to `after`, on top of `now`. */
 async function restore(label: string, before: Answers, after: Answers, now = after) {
@@ -85,6 +96,7 @@ async function restore(label: string, before: Answers, after: Answers, now = aft
   expect(row, wrapper.text()).toBeDefined()
   await row!.findAll('nldd-menu-item').find(el => el.attributes('text') === 'Herstel dit antwoord')!.trigger('select')
   const dialog = wrapper.findAll('nldd-modal-dialog').find(el => el.attributes('text')?.includes('Antwoord herstellen'))!
+  dialogText = dialog.text()
   await dialog.findAll('nldd-button').find(el => el.attributes('text') === 'Herstellen')!.trigger('click')
   await flushPromises()
   return api.update.mock.calls[0]?.[1].answers as Answers | undefined
@@ -103,12 +115,21 @@ describe('restoring rows inside a processing', () => {
     expect(all).toEqual({
       '5.1[0]': ['doel A'], '5.1[1]': ['doel B', 'doel B2'],
       '6.1[0]': ['partij A'], '6.1[1]': ['partij B', 'partij B2'],
+      '7.1[0]': ['belang A'], '7.1[1]': ['belang B', 'nog een belang B'], '7.1[2]': ['belang B2'],
     })
   })
 
   it('puts a deleted party back under its own processing', async () => {
     const saved = await restore('partij B2', complete, withoutExtraRows)
     expect(opened(saved!)['6.1[1]']).toEqual(['partij B', 'partij B2'])
+    expect(dialogText).not.toContain('verdwijnen')
+  })
+
+  it('puts a deleted interest back under its own party', async () => {
+    const without = { ...complete, '7.1': [interestA, interestB, interestB2], '7.1.1': [{ _index: 0 }, { _index: 1 }, { _index: 2 }] }
+    const saved = await restore('nog een belang B', complete, without)
+    expect(opened(saved!)).toEqual(all)
+    expect(api.version).not.toHaveBeenCalled()
   })
 
   it('puts a deleted purpose back under its own processing', async () => {
@@ -124,7 +145,8 @@ describe('restoring rows inside a processing', () => {
 
   it('takes the rows of a processing along when its adding is undone', async () => {
     const saved = await restore('#2', { ...complete, '3.1': [processings[0]] }, complete)
-    expect(opened(saved!)).toEqual({ '5.1[0]': ['doel A'], '6.1[0]': ['partij A'] })
+    expect(opened(saved!)).toEqual({ '5.1[0]': ['doel A'], '6.1[0]': ['partij A'], '7.1[0]': ['belang A'] })
+    expect(dialogText).toContain('verdwijnen ook de antwoorden')
   })
 
   it('refuses a party whose processing is gone', async () => {

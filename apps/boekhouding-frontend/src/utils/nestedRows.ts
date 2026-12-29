@@ -49,27 +49,33 @@ export function groupsWithoutRow(answers: Answers, tasks: Tasks, taskIds: string
 
 /**
  * Put a restored row back under the parent it had in the version it comes from:
- * `shown` is the state of that version and `removed` the rows that went in it.
+ * `removed` are the rows that went in that version. `loadShown` gives its state,
+ * and is only called when those rows do not tell: the server can refuse it.
  *
  * Returns false when that parent is gone. A row from before rows named their
  * parent can have an unknown one, and is left for the editor to place.
  */
-export function linkRestoredRow(
+export async function linkRestoredRow(
   answers: Answers,
   tasks: Tasks,
   groupId: string,
   index: number,
-  shown: Answers,
   removed: RemovedRow[],
-): boolean {
+  loadShown: () => Promise<Answers>,
+): Promise<boolean> {
   const parentId = parentGroup(groupId, tasks)!
   const source = sourceGroup(parentId, tasks)
   const removedRow = removed.find(({ key }) => key === `${groupId}[${index}]`)
-  const row = rowsOf(shown, groupId).find((el) => el._index === index)
-  const hadParent = (at: number) => hasRow(shown, source, at) || removed.some(({ key }) => key === `${source}[${at}]`)
 
-  const parentIndex = linkOf(removedRow?.fields as Row | undefined, parentId) ?? linkOf(row, parentId)
-    ?? (hadParent(index) ? index : undefined)
+  let parentIndex = linkOf(removedRow?.fields as Row | undefined, parentId)
+  // A row that names no parent has the index of its parent.
+  const parentIsKnown = hasRow(answers, source, index) || removed.some(({ key }) => key === `${source}[${index}]`)
+  if (parentIndex === undefined && removedRow && parentIsKnown) parentIndex = index
+  if (parentIndex === undefined) {
+    const shown = await loadShown()
+    const row = rowsOf(shown, groupId).find((el) => el._index === index)
+    parentIndex = linkOf(row, parentId) ?? (parentIsKnown || hasRow(shown, source, index) ? index : undefined)
+  }
   if (parentIndex === undefined) return true
   if (!hasRow(answers, source, parentIndex)) return false
 
@@ -84,15 +90,19 @@ export function linkRestoredRow(
   return true
 }
 
+/** The nested groups whose rows lie under a row of this group, each with its parent group. */
+export function groupsUnder(tasks: Tasks, groupId: string): { nestedId: string; parentId: string }[] {
+  // The rows of a group that follows another do not go by themselves.
+  if (!tasks[groupId] || sourceGroup(groupId, tasks) !== groupId) return []
+  return Object.keys(tasks).flatMap((nestedId) => {
+    const parentId = parentGroup(nestedId, tasks)
+    return parentId && sourceGroup(parentId, tasks) === groupId ? [{ nestedId, parentId }] : []
+  })
+}
+
 /** Take the rows out that lie under a row that goes, as deleting it in the editor does. */
 export function dropRowsUnder(answers: Answers, tasks: Tasks, groupId: string, index: number): void {
-  // The rows of a group that follows another do not go by themselves.
-  if (!tasks[groupId] || sourceGroup(groupId, tasks) !== groupId) return
-
-  for (const nestedId of Object.keys(tasks)) {
-    const parentId = parentGroup(nestedId, tasks)
-    if (!parentId || sourceGroup(parentId, tasks) !== groupId) continue
-
+  for (const { nestedId, parentId } of groupsUnder(tasks, groupId)) {
     const rows = rowsOf(answers, nestedId)
     const gone = new Set(rows.filter((row) => (linkOf(row, parentId) ?? row._index) === index).map((row) => row._index))
     // A row with the index of its parent need not be there.
@@ -108,5 +118,7 @@ export function dropRowsUnder(answers: Answers, tasks: Tasks, groupId: string, i
       const { taskId, index: at } = parseInstanceId(key)
       if (at !== undefined && gone.has(at) && (taskId === nestedId || tasks[taskId]?.parentId === nestedId)) delete answers[key]
     }
+    // Interests (7.1) follow the parties, which follow the processings.
+    for (const at of gone) dropRowsUnder(answers, tasks, nestedId, at)
   }
 }
