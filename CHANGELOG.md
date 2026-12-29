@@ -67,6 +67,8 @@ build) staan kort onder "Onder de motorkap".
 * In de versiegeschiedenis staat het pijltje om een versie uit te klappen nu in
   dezelfde kolom als het nummer. Het label "Lopend" staat eronder. Alle tekst
   heeft de gewone grootte en het gewone lettertype.
+* Op het voorblad van een PDF staat de datum nu op een eigen regel. Eerder brak
+  de regel midden in de datum af.
 
 ### Opgelost
 

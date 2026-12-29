@@ -1090,7 +1090,7 @@ describe('exportToPdf (IAMA namespace)', () => {
 
     await exportToPdf(taskStore, answerStore, calculationStore)
 
-    expect(allTexts().some((t) => t.startsWith('Gegenereerd met de Invulhulpen voor pre-scan, DPIA en IAMA op '))).toBe(true)
+    expect(allTexts().some((t) => t.startsWith('Gegenereerd met de Invulhulpen voor pre-scan, DPIA en IAMA\nop '))).toBe(true)
     expect(allTexts().some((t) => t.includes('Rapportagemodel Editor'))).toBe(false)
     expect(lastDocDefinition().info.author).toBe('Invulhulpen voor pre-scan, DPIA en IAMA')
     expect(lastDocDefinition().info.creator).toBe('Invulhulpen voor pre-scan, DPIA en IAMA')
@@ -1147,7 +1147,7 @@ describe('the version an export names', () => {
 
     expect(cover()).toEqual([
       { text: 'DPIA', style: 'title' },
-      { text: expect.stringMatching(/^Gegenereerd met de Invulhulpen voor pre-scan, DPIA en IAMA op /), style: 'subsubtitle' },
+      { text: expect.stringMatching(/^Gegenereerd met de Invulhulpen voor pre-scan, DPIA en IAMA\nop /), style: 'subsubtitle' },
     ])
     expect(Object.keys(embedded().metadata)).toEqual(['urn', 'createdAt'])
   })
@@ -1157,7 +1157,7 @@ describe('the version an export names', () => {
 
     expect(cover().map((line: { text: string }) => line.text)).toEqual([
       'DPIA',
-      expect.stringMatching(/^Gegenereerd met de Invulhulpen voor pre-scan, DPIA en IAMA op /),
+      expect.stringMatching(/^Gegenereerd met de Invulhulpen voor pre-scan, DPIA en IAMA\nop /),
       'Versie 12',
     ])
     expect(embedded().metadata).toMatchObject({ version: 12, versionHash: HASH })

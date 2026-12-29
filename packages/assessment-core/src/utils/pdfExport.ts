@@ -127,7 +127,7 @@ export async function exportToPdf(
           stack: [
             { text: formType, style: 'title' },
             {
-              text: `Gegenereerd met de ${TOOL_NAME} op ${dutchDateFormatter.format(new Date())}`,
+              text: `Gegenereerd met de ${TOOL_NAME}\nop ${dutchDateFormatter.format(new Date())}`,
               style: 'subsubtitle',
             },
             ...(stamp ? [
