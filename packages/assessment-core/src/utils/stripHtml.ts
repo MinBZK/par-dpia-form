@@ -46,3 +46,23 @@ export function withoutDefinitionMarkup(value: string): string {
   if (!value.includes(DEFINITION_CLASS)) return value
   return getPlainTextWithoutDefinitions(value)
 }
+
+export interface DefinitionTerm {
+  name: string
+  explanation: string
+}
+
+/** The terms marked in a piece of schema content, with their explanation as HTML. */
+export function getDefinitionTerms(html: string): DefinitionTerm[] {
+  if (!html.includes(DEFINITION_CLASS)) return []
+
+  const tempElement = document.createElement('div')
+  // Safe: html comes from trusted schema definitions, not user input
+  tempElement.innerHTML = html; // nosec: trusted schema content
+
+  return Array.from(tempElement.querySelectorAll('span.aiv-definition-text'), (panel) => {
+    const term = panel.parentElement as HTMLElement
+    panel.remove()
+    return { name: term.textContent.trim(), explanation: panel.innerHTML }
+  })
+}

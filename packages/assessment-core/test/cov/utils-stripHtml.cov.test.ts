@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { cleanDefinitions, getPlainTextWithoutDefinitions, withoutDefinitionMarkup } from '../../src/utils/stripHtml'
+import { cleanDefinitions, getDefinitionTerms, getPlainTextWithoutDefinitions, withoutDefinitionMarkup } from '../../src/utils/stripHtml'
 
 describe('cleanDefinitions', () => {
   it('returns empty string for empty string input', () => {
@@ -108,5 +108,21 @@ describe('withoutDefinitionMarkup', () => {
     const legacy =
       '<span class="aiv-definition">Toelaatbaar<span class="aiv-definition-text">de uitleg</span></span> op grond van recht'
     expect(withoutDefinitionMarkup(legacy)).toBe('Toelaatbaar op grond van recht')
+  })
+})
+
+describe('getDefinitionTerms', () => {
+  const span = (name: string, text: string) =>
+    `<span class="aiv-definition">${name}<span class="aiv-definition-text">${text}</span></span>`
+
+  it('finds no terms in text without definition markup', () => {
+    expect(getDefinitionTerms('Ja & <nee>')).toEqual([])
+  })
+
+  it('returns each term with its explanation, markup included, in reading order', () => {
+    expect(getDefinitionTerms(`Een ${span(' verwerker ', 'Verwerkt<br><strong>één</strong>')} of ${span('derde', 'Ander')}`)).toEqual([
+      { name: 'verwerker', explanation: 'Verwerkt<br><strong>één</strong>' },
+      { name: 'derde', explanation: 'Ander' },
+    ])
   })
 })

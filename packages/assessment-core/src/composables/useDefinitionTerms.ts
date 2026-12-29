@@ -57,14 +57,6 @@ export function upgradeDefinitionTerms(root: ParentNode, popovers: DefinitionPop
   })
 }
 
-// A term in an option's label is not interactive content to the browser, so a
-// click on it would also tick the option. The term has handled the click by the
-// time it bubbles here; cancelling it stops only the label.
-export function keepTermClickFromLabel(event: MouseEvent): void {
-  const target = event.target as Element | null
-  if (target?.closest?.('nldd-term')?.closest('label')) event.preventDefault()
-}
-
 export function useDefinitionTerms() {
   const popovers: DefinitionPopovers = { host: document.createElement('div'), ids: new Map() }
   // Terms arrive through v-html on every step change.
@@ -72,14 +64,12 @@ export function useDefinitionTerms() {
 
   onMounted(() => {
     document.body.append(popovers.host)
-    document.addEventListener('click', keepTermClickFromLabel)
     upgradeDefinitionTerms(document.body, popovers)
     observer.observe(document.body, { childList: true, subtree: true })
   })
 
   onBeforeUnmount(() => {
     observer.disconnect()
-    document.removeEventListener('click', keepTermClickFromLabel)
     popovers.host.remove()
   })
 }

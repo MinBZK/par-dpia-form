@@ -79,12 +79,11 @@ hoeft daar niets voor te doen.
 Een `nldd-term` kan niet in het `label` van `nldd-form-field`,
 `nldd-radio-button-field` of `nldd-checkbox-field`, en dat komt er ook niet
 (besluit in [#549](https://github.com/NederlandseDigitaleDienst/design-system/issues/549)).
-Daarom heeft een vraag of antwoord met een begrip een eigen `<label>` met een
-kaal `nldd-radio-button` of `nldd-checkbox` en een platte `accessible-label`
-(`FormField.vue`). Een klik op een begrip in zo'n `<label>` zet anders ook de
-keuze om: `keepTermClickFromLabel` houdt hem tegen. NLDD raadt aan de uitleg in
-de hulptekst van het veld te zetten. Doen we dat, dan kan dit terug naar de
-`*-field`-componenten.
+Een antwoord is daarom platte tekst in een `*-field`-component. De begrippen uit
+de antwoorden staan met hun uitleg in een `nldd-sheet`, die opent met de knop
+"Uitleg van de begrippen" onder de antwoorden (`OptionTerms.vue`, het patroon
+"Uitleg bij een vraag" van NLDD). Een vraag met een begrip houdt een eigen
+`<label>`, want dat hoort niet bij een enkel invoerveld.
 
 ## Gebruik wat het DS al heeft
 
