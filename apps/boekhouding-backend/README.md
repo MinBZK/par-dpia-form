@@ -159,8 +159,8 @@ moet een versie vaststaan. De server legt daarom bij een afgesloten versie drie 
   antwoorden geven dezelfde hash, en één gewijzigd antwoord geeft een andere.
 - **`contentUrn`**: de URN van de vragenlijst waaronder de hash is berekend. Is de
   vragenlijst later vernieuwd, dan blijft de hash van een oude versie zo te controleren.
-  Alleen het antwoord op `PATCH /versions/:version` bevat dit veld, de versielijst en
-  `GET /versions/:version` niet. Zie [De URN van een assessment](#de-urn-van-een-assessment).
+  Dit veld is alleen voor intern gebruik, de API geeft het niet terug. Zie
+  [De URN van een assessment](#de-urn-van-een-assessment).
 
 Alle drie worden per versie één keer geschreven en nooit overschreven. Versies van vóór deze
 release hebben ze niet.

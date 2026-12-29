@@ -421,6 +421,21 @@ describe('a description', () => {
     expect(await save(sam, assessmentId, { '0.1': answer('twee') })).toMatchObject({ latestVersion: 2 })
   })
 
+  it('is answered without the URN the hash is taken under', async () => {
+    const { sam, assessmentId } = await team()
+    await save(sam, assessmentId, { '0.1': answer('een') })
+
+    const closing = await describeVersion(sam, assessmentId, 2, 'Mijlpaal')
+    const cleared = await describeVersion(sam, assessmentId, 2, null)
+
+    for (const res of [closing, cleared]) {
+      expect(res.statusCode).toBe(200)
+      expect(res.json()).toMatchObject({ version: 2, contentHash: hashOf({ '0.1': answer('een') }) })
+      expect(res.json()).not.toHaveProperty('contentUrn')
+    }
+    expect(await storedVersion(assessmentId, 2)).toMatchObject({ contentUrn: URN })
+  })
+
   // A description and a save take the same row first, so one of them is done
   // before the other reads the version. Requests are served in the order they
   // came.

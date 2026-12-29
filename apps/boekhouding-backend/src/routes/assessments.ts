@@ -876,7 +876,8 @@ export async function assessmentRoutes(app: FastifyInstance) {
       })
     }
 
-    return updated
+    const { contentUrn: _contentUrn, ...versionData } = updated
+    return versionData
   })
 
   // Get edit audit log
