@@ -165,6 +165,31 @@ function dropAnswer(answers: Record<string, unknown>, key: string, taskId: strin
   }
 }
 
+// Puts an answer where the form saves it: in the row of the group its question
+// is in, or under a key of its own. null takes the answer out.
+function placeAnswer(answers: Record<string, any>, { namespace, key }: { namespace?: string; key: string }, answer: unknown) {
+  const { taskId, index } = parseInstanceId(key)
+  const tasks = taskStore.getTasksFromNamespace(formTypeForNamespace(namespace))
+  const groupId = tasks?.[taskId]?.parentId
+  let holder = answers
+  let name = key
+  if (index !== undefined && groupId && tasks[groupId]?.repeatable) {
+    const rows: Record<string, unknown>[] = Array.isArray(answers[groupId]) ? answers[groupId] : []
+    let row = rows.find((el) => el._index === index)
+    if (!row) {
+      if (!answer) return
+      row = { _index: index }
+      rows.push(row)
+      rows.sort((a: any, b: any) => a._index - b._index)
+      answers[groupId] = rows
+    }
+    holder = row
+    name = taskId
+  }
+  if (answer) holder[name] = answer
+  else delete holder[name]
+}
+
 async function handleFieldRestore() {
   const field = fieldRestoreTarget.value
   const version = expandedVersion.value
@@ -211,16 +236,22 @@ async function handleFieldRestore() {
           for (const { id, parentId } of Object.values(flatTasks)) {
             if (parentId === parentKey) dropAnswer(currentState.answers, `${id}[${index}]`, id, index)
           }
+          // An answer of the row itself is not in that array.
+          dropAnswer(currentState.answers, key, parentKey, index)
         } else {
           // Undo remove = add the instance back with its old values
           if (!Array.isArray(currentState.answers[parentKey])) {
-            currentState.answers[parentKey] = []
+            // Without an array there is one row, 0. An array has to name it, or
+            // the form drops that row.
+            currentState.answers[parentKey] = index === 0 ? [] : [{ _index: 0 }]
           }
           const arr = currentState.answers[parentKey] as Array<Record<string, unknown>>
           if (!arr.find((el: any) => el._index === index)) {
             const element: Record<string, unknown> = { _index: index }
             if (field.rawOldValue && typeof field.rawOldValue === 'object') {
-              Object.assign(element, field.rawOldValue)
+              const { [parentKey]: own, ...fields } = field.rawOldValue as Record<string, unknown>
+              Object.assign(element, fields)
+              if (own) placeAnswer(currentState.answers, parsed, own)
             }
             arr.push(element)
             arr.sort((a: any, b: any) => a._index - b._index)
@@ -234,48 +265,7 @@ async function handleFieldRestore() {
         ? { value: rawVal.value, lastEditedAt: new Date().toISOString() }
         : null
       dropAnswer(currentState.answers, key, taskId, index)
-
-      if (index !== undefined) {
-        // Repeatable field: find parent group and update element in grouped array
-        const formType = formTypeForNamespace(parsed.namespace)
-        const flatTasks = taskStore.getTasksFromNamespace(formType)
-        const task = flatTasks?.[taskId]
-        const parentId = task?.parentId
-        const parent = parentId ? flatTasks?.[parentId] : null
-
-        if (parent?.repeatable && parentId) {
-          // Find or create the grouped array
-          if (!Array.isArray(currentState.answers[parentId])) {
-            currentState.answers[parentId] = []
-          }
-          const arr = currentState.answers[parentId] as Array<Record<string, unknown>>
-          let element = arr.find((el: any) => el._index === index)
-          if (!element) {
-            element = { _index: index }
-            arr.push(element)
-            arr.sort((a: any, b: any) => a._index - b._index)
-          }
-          if (newAnswer) {
-            element[taskId] = newAnswer
-          } else {
-            delete element[taskId]
-          }
-        } else {
-          // Indexed but no repeatable parent found — write as flat key
-          if (newAnswer) {
-            currentState.answers[key] = newAnswer
-          } else {
-            delete currentState.answers[key]
-          }
-        }
-      } else {
-        // Non-repeatable field
-        if (newAnswer) {
-          currentState.answers[key] = newAnswer
-        } else {
-          delete currentState.answers[key]
-        }
-      }
+      placeAnswer(currentState.answers, parsed, newAnswer)
     }
 
     const origin = field.originVersion === undefined ? '' : ` uit versie ${field.originVersion}`
@@ -755,6 +745,15 @@ async function toggleDiff(version: number) {
   diffLoading.value = false
 }
 
+function isRowEdit(edit: VersionEdit): boolean {
+  return edit.editType === 'instance_added' || edit.editType === 'instance_removed'
+}
+
+// The fields of a row, with the answer the row itself holds.
+function withAnswer(fields: unknown, taskId: string, answer: unknown): unknown {
+  return answer ? { ...(fields as Record<string, unknown> | null), [taskId]: answer } : fields
+}
+
 function mapEditsToDiffFields(
   edits: VersionEdit[],
   originVersion: number | undefined,
@@ -770,25 +769,35 @@ function mapEditsToDiffFields(
     edit.editType !== 'task_instance_remove',
   )
 
-  const collapsed = new Map<string, { editType: string; fieldId: string; oldValue: unknown; newValue: unknown; authors: Map<string, string> }>()
+  // A question that is a row by itself, such as an action point, has one field
+  // id for the row and for its answer: keep the two apart until both are known.
+  const byField = new Map<string, { rows: VersionEdit[]; answers: VersionEdit[]; authors: Map<string, string> }>()
   for (const edit of relevant) {
     const dotId = toDotFieldId(edit.fieldId)
-    let field = collapsed.get(dotId)
-    if (field) {
-      // Keep original oldValue, update newValue to latest
-      field.newValue = edit.newValue
-    } else {
-      field = {
-        editType: edit.editType,
-        fieldId: edit.fieldId,
-        oldValue: edit.oldValue,
-        newValue: edit.newValue,
-        authors: new Map(),
-      }
-      collapsed.set(dotId, field)
-    }
+    const field = byField.get(dotId) ?? { rows: [], answers: [], authors: new Map() }
+    byField.set(dotId, field)
+    ;(isRowEdit(edit) ? field.rows : field.answers).push(edit)
     // Keyed by user, so that two people with the same name both count.
     if (edit.editedByName) field.authors.set(edit.editedBy, edit.editedByName)
+  }
+
+  const collapsed = new Map<string, Pick<VersionEdit, 'editType' | 'fieldId' | 'oldValue' | 'newValue'> & { authors: Map<string, string> }>()
+  for (const [dotId, { rows, answers, authors }] of byField) {
+    const added = rows[0]?.editType === 'instance_added'
+    const present = rows.at(-1)?.editType === 'instance_added'
+    // Added and removed again, without answers in it: nothing is left to show.
+    if (added && !present && !rows.at(-1)!.oldValue) continue
+    // Removed and added again under the same number: the row stayed, and what
+    // changed is its answer.
+    const replaced = rows.length > 0 && !added && present
+    const edits = rows.length === 0 || (replaced && answers.length > 0) ? answers : rows
+    const net = { editType: edits[0].editType, fieldId: edits[0].fieldId, oldValue: edits[0].oldValue, newValue: edits.at(-1)!.newValue, authors }
+    if (edits === rows && answers.length > 0) {
+      const { taskId } = parseInstanceId(parseFieldUrn(net.fieldId)?.key ?? net.fieldId)
+      net.oldValue = withAnswer(net.oldValue, taskId, answers[0].oldValue)
+      net.newValue = withAnswer(net.newValue, taskId, answers.at(-1)!.newValue)
+    }
+    collapsed.set(dotId, net)
   }
 
   const result: DiffField[] = []
