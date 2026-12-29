@@ -220,7 +220,8 @@ maakt nooit een versie aan.
 - **`false`**: ze verschillen. De server sluit niets en noemt geen versie: `version`,
   `contentHash` en `closedAt` zijn `null`.
 - **`null`**: de client stuurde geen antwoorden mee. De server doet dan hetzelfde als bij
-  `true`.
+  `true`. De editor doet dit vlak na een eigen opslag. Is `currentVersion` in het antwoord
+  dan de stand die hij zelf opsloeg, dan heeft het tabblad de opgeslagen inhoud.
 
 Verder staan in het antwoord de revisieteller (`currentVersion`) en de `urn` van de opgeslagen
 inhoud. Daaraan ziet een client of de vragenlijst intussen is vernieuwd.
@@ -236,6 +237,17 @@ grootte van een opslag (`STATE_BODY_LIMIT`).
 
 De OpenAPI-specificatie noemt de body verplicht, omdat `@fastify/swagger` elke body met een
 schema zo beschrijft. De route neemt een verzoek zonder body aan.
+
+### De versie in een export
+
+Een export noemt het nummer en de hash van de versie waaruit hij komt. Op het voorblad van
+een PDF staat alleen het nummer, de hash zit in de ingesloten gegevens. In een JSON-export
+staan ze in `metadata.version` en `metadata.versionHash`. Een import neemt ze niet over. Is
+er geen versie te noemen, dan gaat de export door zonder.
+
+De hash hoort bij de versie en niet bij het bestand. Een export bevat alleen de antwoorden
+die in het formulier zichtbaar zijn, in zijn eigen opmaak. Uit een bestand is de hash dus
+niet na te rekenen.
 
 ### De URN van een assessment
 
@@ -277,8 +289,9 @@ gebeuren:
   een nieuwe versie, en vanaf daar klopt het weer.
 - **Hij opent een versie zonder de vorige af te sluiten.** Die vorige houdt `closedAt` en
   `contentHash` leeg.
-- **Hij verhoogt het nummer van de lopende versie** (tot en met release 2026.12.18). De hash
-  hoort dan bij het nieuwe nummer. Een nummer dat iemand al had genoteerd, kan verdwijnen.
+- **Hij verhoogt het nummer van de lopende versie** (tot en met release 2026.12.18). De
+  hash hoort dan bij het nieuwe nummer. Een nummer dat al in een export staat, kan
+  daardoor verdwijnen.
 
 Er gaat geen opslag verloren en nummers blijven uniek.
 

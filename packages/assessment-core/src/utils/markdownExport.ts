@@ -5,6 +5,7 @@ import { getPlainTextWithoutDefinitions, withoutDefinitionMarkup } from './strip
 import { hasInstanceMapping, shouldShowTask } from './dependency'
 import { findIntroduction, isTextBlock, renderInstanceLabel } from './taskUtils'
 import { generateFilename } from './fileName'
+import type { VersionStamp } from '../models/assessmentState'
 
 let imageRefCounter = 0
 let imageRefLines: string[] = []
@@ -13,6 +14,7 @@ export async function exportToMarkdown(
   taskStore: TaskStoreType,
   answerStore: AnswerStoreType,
   filename?: string,
+  stamp?: VersionStamp,
 ): Promise<void> {
   const activeNamespace = taskStore.activeNamespace
   const formType = activeNamespace === FormType.DPIA
@@ -27,6 +29,10 @@ export async function exportToMarkdown(
   lines.push(`*Gegenereerd op ${new Intl.DateTimeFormat('nl-NL', {
     day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit',
   }).format(new Date())}*`)
+  if (stamp) {
+    lines.push('')
+    lines.push(`*Inhoud van versie ${stamp.version} · ${stamp.versionHash.slice(0, 8)}. Volledige hash van die versie: ${stamp.versionHash}*`)
+  }
   lines.push('')
   lines.push('---')
   lines.push('')

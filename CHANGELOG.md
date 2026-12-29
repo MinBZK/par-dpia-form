@@ -17,6 +17,15 @@ build) staan kort onder "Onder de motorkap".
 
 ### Toegevoegd
 
+* Een export (PDF, Markdown of JSON) van een vragenlijst waar je met een
+  account aan werkt, noemt nu de versie waaruit hij komt, bijvoorbeeld "versie
+  12". In Markdown en JSON staat ook de hash van die versie. Exporteren sluit
+  de lopende versie af, dus je volgende wijziging begint een nieuwe versie. Is
+  er geen versie te noemen, bijvoorbeeld omdat de verbinding weg is, dan krijg
+  je de export toch. Een melding zegt dan waarom er geen versienummer in staat.
+  Je krijgt ook een melding als er antwoorden zijn op vragen die niet meer
+  getoond worden: die bewaart de versie wel, maar ze staan niet in het bestand.
+  Het formulier zonder account kent geen versies en exporteert zoals altijd.
 * De versiegeschiedenis toont in de details van een versie het nummer met een
   korte hash. Klik je op die hash, dan zie je de volledige hash en kun je hem
   kopiëren. De hash is een kenmerk dat uit de inhoud is berekend: twee versies
@@ -58,6 +67,8 @@ build) staan kort onder "Onder de motorkap".
 * In de versiegeschiedenis staat het pijltje om een versie uit te klappen nu in
   dezelfde kolom als het nummer. Het label "Lopend" staat eronder. Alle tekst
   heeft de gewone grootte en het gewone lettertype.
+* Op het voorblad van een PDF staat de datum nu op een eigen regel. Eerder brak
+  de regel midden in de datum af.
 
 ### Opgelost
 
@@ -153,6 +164,9 @@ build) staan kort onder "Onder de motorkap".
 * Wat je typt terwijl de wijzigingen van een collega binnenkomen, wordt nu
   direct daarna opgeslagen. Eerder kon het blijven wachten tot je weer iets
   typte, of verloren gaan.
+* Typ je terwijl de wijzigingen van een collega door een trage verbinding nog
+  binnenkomen, dan draait een verouderde stand jouw tekst of die van je collega
+  niet meer terug.
 * Kies je bij een bewerkingsconflict voor "Jouw waarde", dan blijft jouw waarde
   staan, ook op een trage verbinding. Eerder kon de waarde van je collega toch
   terugkomen, zonder melding.
@@ -180,6 +194,9 @@ build) staan kort onder "Onder de motorkap".
   die pre-scan nu als gewone tekst. Eerst stond er HTML-code omheen.
 * De DPIA neemt uit de pre-scan alleen nog antwoorden over op vragen die daar
   getoond worden, en wat al in je DPIA staat, blijft staan.
+* Lukt het maken van een PDF niet, bijvoorbeeld door een beschadigde
+  afbeelding, dan krijg je daar nu een melding van. Eerder kwam er via
+  "Download als PDF" geen bestand en ook geen melding.
 
 ### Beveiliging
 
@@ -219,6 +236,11 @@ build) staan kort onder "Onder de motorkap".
   begintoestand terug in `cachedState`, waar eerder een leeg object stond.
 * Een opslag met twee rijen met hetzelfde nummer in één herhaalbare groep wordt
   geweigerd. De editor las zulke rijen al als één rij en slaat ze zo op.
+* Voeg je in de DPIA een gegevensverwerking toe, dan worden de lege rijen bij
+  de vragen die daarop verdergaan meteen mee opgeslagen. Eerder gebeurde dat
+  pas bij het volgende antwoord dat je gaf.
+* De JSON-export kent twee nieuwe, optionele velden in `metadata`: `version` en
+  `versionHash`. Een import neemt die niet over.
 * Een opslag met de urn van een ander soort assessment, zoals de urn van een
   IAMA bij een DPIA, wordt geweigerd met een 400.
 * De server controleert bij een opslag of de vastgelegde wijzigingen dezelfde
