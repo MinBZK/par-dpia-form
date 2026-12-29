@@ -15,6 +15,12 @@ build) staan kort onder "Onder de motorkap".
 
 ## [Unreleased]
 
+### Opgelost
+
+* Het overzicht van de actiepunten in deel 5 van het IAMA toont opmaak zoals je
+  die hebt ingevoerd, in plaats van losse tekens als "##". Boven de actiepunten
+  van deel 1 staat nu ook de hele titel van het deel.
+
 ## [2026.12.30]
 
 ### Let op
