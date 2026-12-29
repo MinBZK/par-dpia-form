@@ -120,6 +120,30 @@ describe('a pre-scan uploaded on the start page of the DPIA', () => {
     expect(dpiaAnswer('1.1')).toBe('Naam uit de pre-scan')
   })
 
+  it('leaves the rows within a data processing where they are after a reload', async () => {
+    await press('Start DPIA')
+    await upload(exported, 'Beginnen met de DPIA')
+    const tasks = useTaskStore()
+    await goTo('3')
+    useAnswerStore().setAnswer('3.1.1[0]', 'Eerste verwerking')
+    tasks.addRepeatableTaskInstance('3.1', '3')
+    useAnswerStore().setAnswer('3.1.1[1]', 'Tweede verwerking')
+    await goTo('6')
+    tasks.addRepeatableTaskInstance('6.1.1', '6.1[0]')
+    useAnswerStore().setAnswer('6.1.1.1[2]', 'Tweede partij')
+    await flushPromises()
+
+    for (let reload = 0; reload < 2; reload++) {
+      await visit()
+      await resume(0)
+      await goTo('1')
+      expect(dpiaAnswer('1.1')).toBe('Naam uit de pre-scan')
+      expect(useTaskStore().getInstanceIdsForTask('6.1.1', '6.1[0]')).toEqual(['6.1.1[0]', '6.1.1[2]'])
+      expect(useTaskStore().getInstanceIdsForTask('6.1.1', '6.1[1]')).toEqual(['6.1.1[1]'])
+    }
+    expect(stored(FormType.DPIA).answers['6.1.1'][2]).toMatchObject({ _index: 2, '6.1': 0 })
+  })
+
   it('does not end up in a pre-scan the user starts next, and stays with the DPIA', async () => {
     await press('Start DPIA')
     await upload(exported, 'Beginnen met de DPIA')

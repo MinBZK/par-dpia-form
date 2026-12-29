@@ -3,7 +3,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { useTaskStore } from '../../src/stores/tasks'
 import { useAnswerStore } from '../../src/stores/answers'
 import { useSchemaStore } from '../../src/stores/schemas'
-import { applyStateToStores, rebuildRepeatableInstances } from '../../src/utils/applyState'
+import { applyStateToStores, rebuildNestedInstances, rebuildRepeatableInstances, rowsOfState } from '../../src/utils/applyState'
 import type { AssessmentState, GroupedAnswerValue } from '../../src/models/assessmentState'
 import { FormType, type Task } from '../../src/models/dpia'
 
@@ -325,9 +325,10 @@ describe('rebuildRepeatableInstances', () => {
         '0.1[1]': { value: 'B', lastEditedAt: '2024-01-01' },
       }
 
-      rebuildRepeatableInstances(taskStore, answerStore)
+      rebuildRepeatableInstances(taskStore, answerStore, { '0': [{ _index: 0 }, { _index: 2 }] })
 
-      expect(taskStore.getInstanceIdsForTask('0')).toEqual(['0[0]', '0[1]'])
+      expect(taskStore.getInstanceIdsForTask('0')).toEqual(['0[0]', '0[1]', '0[2]'])
+      expect(rowsOfState(taskStore.flatTasks.dpia, answerStore.answers.dpia, {}).get('0')?.size).toBe(2)
     })
   })
 
@@ -351,7 +352,7 @@ describe('rebuildRepeatableInstances', () => {
       expect(taskStore.getInstanceIdsForTask('0.1')).toEqual(['0.1'])
     })
 
-    it('skips a repeatable nested under a repeatable parent (parentTask?.repeatable continue)', () => {
+    it('rebuilds the rows of a repeatable nested under a repeatable parent', () => {
       const nestedRepeatableTree: Task[] = [
         {
           id: '3',
@@ -379,8 +380,6 @@ describe('rebuildRepeatableInstances', () => {
 
       taskStore.init(nestedRepeatableTree, true)
 
-      const before = taskStore.getInstanceIdsForTask('3.1.1')
-
       answerStore.answers[FormType.DPIA] = {
         '3.1.1.1[0]': { value: 'A', lastEditedAt: '2024-01-01' },
         '3.1.1.1[1]': { value: 'B', lastEditedAt: '2024-01-01' },
@@ -388,8 +387,11 @@ describe('rebuildRepeatableInstances', () => {
 
       rebuildRepeatableInstances(taskStore, answerStore)
 
-      const after = taskStore.getInstanceIdsForTask('3.1.1')
-      expect(after).toEqual(before)
+      expect(taskStore.getInstanceIdsForTask('3.1.1', '3.1[0]')).toEqual(['3.1.1[0]', '3.1.1[1]'])
+
+      taskStore.removeRepeatableTaskInstance('3.1[0]')
+      rebuildNestedInstances('3.1.1', '3.1', new Map([[0, { isFilled: true }]]), taskStore)
+      expect(taskStore.getInstanceIdsForTask('3.1.1')).toEqual([])
     })
   })
 })
