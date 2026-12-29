@@ -57,6 +57,10 @@ export function stripUnknownStateKeys(state: unknown): { state: unknown; dropped
  * an answer. It sends the row back without it, plus a loose `"6.1[2]": 0` that the
  * schema rejects, so every save from that tab would fail. The loose number is
  * dropped and the row gets the link it has in the stored state.
+ *
+ * A question that is a row by itself, such as a purpose (5.1.1), has its answer in
+ * the row of the group above. Its own row holds nothing but the link, and the old
+ * tab leaves that row out. It comes back for as long as the answer is there.
  */
 export function restoreRowLinks(state: unknown, previousState: unknown): unknown {
   if (!isPlainObject(state) || !isPlainObject(state.answers)) return state
@@ -70,22 +74,41 @@ export function restoreRowLinks(state: unknown, previousState: unknown): unknown
   const previousAnswers = isPlainObject(previousState) && isPlainObject(previousState.answers)
     ? previousState.answers
     : {}
-  const rowsByIndex = (groupId: string) => {
-    const rows = previousAnswers[groupId]
+  const rowsByIndex = (groupId: string, from = previousAnswers) => {
+    const rows = from[groupId]
     return new Map(Array.isArray(rows) ? rows.filter(isPlainObject).map((row) => [row._index, row]) : [])
   }
 
-  const answers = entries
+  const answers: Record<string, unknown> = Object.fromEntries(entries
     .filter(([key]) => !looseLinks.has(key))
     .map(([key, value]) => {
       if (!Array.isArray(value)) return [key, value]
       const previousRows = rowsByIndex(key)
       return [key, value.map((row) => {
         if (!isPlainObject(row)) return row
-        const links = Object.entries(previousRows.get(row._index) ?? {})
-          .filter(([parentId, link]) => typeof link === 'number' && looseLinks.has(`${parentId}[${row._index}]`))
-        return { ...Object.fromEntries(links), ...row }
+        return { ...linksOf(previousRows.get(row._index), looseLinks), ...row }
       })]
-    })
-  return { ...state, answers: Object.fromEntries(answers) }
+    }))
+
+  // Once per group: a lookup per row takes time quadratic in the rows.
+  const parentIds = new Set(Array.from(looseLinks, (key) => key.slice(0, key.lastIndexOf('['))))
+  const sentRows = new Map(Array.from(parentIds, (parentId) => [parentId, rowsByIndex(parentId, answers)]))
+  for (const groupId of Object.keys(previousAnswers)) {
+    const sent = answers[groupId] ?? []
+    if (!Array.isArray(sent)) continue
+    const present = rowsByIndex(groupId, answers)
+    const missing = Array.from(rowsByIndex(groupId).values())
+      .filter((row) => !present.has(row._index))
+      .map((row) => ({ _index: row._index, ...linksOf(row, looseLinks) }))
+      .filter(({ _index, ...links }) => Object.keys(links)
+        .some((parentId) => groupId in (sentRows.get(parentId)!.get(_index) ?? {})))
+    if (missing.length > 0) answers[groupId] = [...sent, ...missing]
+  }
+  return { ...state, answers }
+}
+
+/** The links of a stored row that the old tab sent back as loose numbers. */
+function linksOf(row: Record<string, unknown> | undefined, looseLinks: Set<string>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(row ?? {})
+    .filter(([parentId, link]) => typeof link === 'number' && looseLinks.has(`${parentId}[${row!._index}]`)))
 }

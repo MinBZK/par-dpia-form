@@ -11,6 +11,7 @@ import { useAnswerStore } from '../src/stores/answers'
 import { parseInstanceId, useTaskStore } from '../src/stores/tasks'
 import { applyStateToStores, rebuildRepeatableInstances, rowsOfState } from '../src/utils/applyState'
 import { collectDeletedInstances, findImpactedByDelete } from '../src/utils/impactedAnswers'
+import { shouldShowTask } from '../src/utils/dependency'
 import { flattenGroupedAnswers, groupAnswers } from '../src/utils/groupedAnswers'
 
 type Answers = Record<string, GroupedAnswerValue>
@@ -213,6 +214,21 @@ describe('the rows a stored state gives', () => {
     open(answers)
     const flat = flattenGroupedAnswers(answers)
     expect(sorted(rowsOfState(taskStore.flatTasks.dpia, flat, answers))).toEqual(sorted(parentsInStore()))
+  })
+})
+
+describe('a question with a condition in a second row', () => {
+  it('follows the answer in its own row after a reload', () => {
+    const ground = 'Toelaatbaar op grond van Unie- of lidstaatrechtelijk recht'
+    open()
+    addProcessing('Verwerking B')
+    addRow('13.1.1', '13.1[0]', '13.1.1.5', ground)
+    answerStore.setAnswer('13.1.1.5[0]', 'Anders')
+    open(save())
+
+    expect(rows('13.1.1', '13.1[0]')).toEqual(['13.1.1[0]', '13.1.1[2]'])
+    const isShown = (index: number) => shouldShowTask('13.1.1.6', `13.1.1.6[${index}]`, taskStore, answerStore)
+    expect([0, 1, 2].map(isShown)).toEqual([false, false, true])
   })
 })
 

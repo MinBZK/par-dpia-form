@@ -117,20 +117,22 @@ build) staan kort onder "Onder de motorkap".
   verdwijnt niet meer.
 * Verwijder je een gegevensverwerking, dan verdwijnen ook de antwoorden die er
   bij andere vragen onder vielen, zoals de melding al zei.
+* Zet je via de versiegeschiedenis een rij binnen een gegevensverwerking terug,
+  dan komt die weer bij de goede gegevensverwerking. Is die verwijderd, dan
+  krijg je daar een melding over.
 * Koos je in het standalone formulier (zonder account) voor "Start nieuwe ..."
   of "Wis alle opgeslagen gegevens", dan kwamen je oude antwoorden terug in het
   formulier zolang je de pagina niet opnieuw laadde. Nu zijn ze meteen weg, ook
   voor wie na jou op een gedeelde computer verdergaat.
 * Vet, cursief en doorgehaalde tekst in open tekstvelden komen nu in de
   PDF-export. Die tekst verscheen eerder als gewone tekst.
+* De PDF toont nu wat je in het tekstveld zag: een tabel verdwijnt niet meer,
+  een ingesprongen regel wordt geen codeblok en een afvinklijstje houdt zijn
+  vinkje.
 * Dialogen tonen hun knoppen weer. Bij "Project verwijderen", "Assessment
   verwijderen" en "Versie herstellen" ontbraken ze helemaal, in andere dialogen
   soms de tweede knop, zoals "Annuleer" als je bij het starten van een DPIA voor
   importeren kiest.
-* De PDF- en Markdown-export van de DPIA bevatten nu ook de tekst bij vraag 0,
-  "Inleiding". De Markdown-export bevat ook "Vaststelling en ondertekening".
-  Die antwoorden ontbraken in het bestand. Ze waren wel opgeslagen en stonden
-  in de JSON-export.
 * Het eerste antwoord in de eerste rij van een herhaalbare groep, zoals de
   eerste categorie persoonsgegevens, komt nu in de versiegeschiedenis. Eerder
   werd het opgeslagen zonder dat de geschiedenis het vastlegde. Een collega die
@@ -175,25 +177,13 @@ build) staan kort onder "Onder de motorkap".
 * Klapte je in de versiegeschiedenis snel na elkaar twee versies uit, dan kon je
   bij de tweede de wijzigingen van de eerste zien. Je ziet nu altijd de
   wijzigingen van de versie die open is.
-* Sluit je een tabblad, dan krijg je de waarschuwing voor niet-opgeslagen
-  wijzigingen nu alleen als er echt nog iets niet is opgeslagen. Eerder kwam ze
-  soms onterecht, en een enkele keer juist niet.
-* Wat je typt terwijl de wijzigingen van een collega binnenkomen, wordt nu
-  direct daarna opgeslagen. Eerder kon het blijven wachten tot je weer iets
-  typte, of verloren gaan.
 * Typ je terwijl de wijzigingen van een collega door een trage verbinding nog
   binnenkomen, dan draait een verouderde stand jouw tekst of die van je collega
   niet meer terug.
-* Kies je bij een bewerkingsconflict voor "Jouw waarde", dan blijft jouw waarde
-  staan, ook op een trage verbinding. Eerder kon de waarde van je collega toch
-  terugkomen, zonder melding.
-* Lukt het ophalen van de wijzigingen van een collega niet, dan probeert het
-  formulier het opnieuw. Blijft het mislukken, dan krijg je een melding. Eerder
-  kon opslaan stilvallen zonder dat je het zag.
-* Werd je uitgelogd terwijl er nog iets niet was opgeslagen, dan wordt dat nu
-  direct na het opnieuw inloggen opgeslagen. Heeft een collega intussen
-  hetzelfde antwoord gewijzigd, dan kies je zelf welke waarde blijft. Eerder
-  overschreef jouw wijziging die van je collega ongemerkt.
+* De PDF- en Markdown-export van de DPIA bevatten nu ook de tekst bij vraag 0,
+  "Inleiding". De Markdown-export bevat ook "Vaststelling en ondertekening".
+  Die antwoorden ontbraken in het bestand. Ze waren wel opgeslagen en stonden
+  in de JSON-export.
 * Antwoorden op vragen die niet getoond worden, staan ook niet meer in de
   JSON-export en in de gegevens die met de PDF meegaan. Koos je bij vraag 12
   van de DPIA alsnog "Nee", dan ging wat je daar eerder had ingevuld nog mee.
@@ -214,6 +204,22 @@ build) staan kort onder "Onder de motorkap".
 * Lukt het maken van een PDF niet, bijvoorbeeld door een beschadigde
   afbeelding, dan krijg je daar nu een melding van. Eerder kwam er via
   "Download als PDF" geen bestand en ook geen melding.
+* Sluit je een tabblad, dan krijg je de waarschuwing voor niet-opgeslagen
+  wijzigingen nu alleen als er echt nog iets niet is opgeslagen. Eerder kwam ze
+  soms onterecht, en een enkele keer juist niet.
+* Wat je typt terwijl de wijzigingen van een collega binnenkomen, wordt nu
+  direct daarna opgeslagen. Eerder kon het blijven wachten tot je weer iets
+  typte, of verloren gaan.
+* Kies je bij een bewerkingsconflict voor "Jouw waarde", dan blijft jouw waarde
+  staan, ook op een trage verbinding. Eerder kon de waarde van je collega toch
+  terugkomen, zonder melding.
+* Lukt het ophalen van de wijzigingen van een collega niet, dan probeert het
+  formulier het opnieuw. Blijft het mislukken, dan krijg je een melding. Eerder
+  kon opslaan stilvallen zonder dat je het zag.
+* Werd je uitgelogd terwijl er nog iets niet was opgeslagen, dan wordt dat nu
+  direct na het opnieuw inloggen opgeslagen. Heeft een collega intussen
+  hetzelfde antwoord gewijzigd, dan kies je zelf welke waarde blijft. Eerder
+  overschreef jouw wijziging die van je collega ongemerkt.
 
 ### Beveiliging
 

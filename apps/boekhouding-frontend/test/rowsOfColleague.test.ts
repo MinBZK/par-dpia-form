@@ -481,6 +481,65 @@ describe('rows within a data processing of a colleague', () => {
     })
   })
 
+  describe('after a login that expired', () => {
+    // What this tab has not sent goes into the session. The colleague saves, and
+    // the page opens again.
+    async function signInAgain(answers: Record<string, unknown>) {
+      server.sessionExpired = true
+      await pastDebounce()
+      server.sessionExpired = false
+      cleanups.splice(0).forEach(cleanup => cleanup())
+      colleagueSaves(answers)
+      const editor = await openEditor(FormType.DPIA)
+      expect(editor.p.conflictState.active).toBe(false)
+      const here = shown(editor)
+      await pastDebounce()
+      const saved = await openEditor(FormType.DPIA)
+      expect(shown(saved)).toEqual(here)
+      return { here, tasks: saved.tasks, answers: saved.answers }
+    }
+
+    it('keeps two parties apart that were added at the same time', async () => {
+      const editor = await openEditor(FormType.DPIA)
+      await addParty(editor, 0, 'van Sam')
+      await editor.type('7.1.1[2]', 'belang van Sam')
+      const { here, tasks, answers } = await signInAgain({
+        '6.1.1': [...parties, party(2, 'van Noor', 1)],
+        '7.1': [{ _index: 2, '7.1.1': answer('belang van Noor') }, { _index: 3, '7.1.1': answer('tweede belang van A') }],
+        '7.1.1': [{ _index: 0 }, { _index: 1 }, { _index: 2 }, { _index: 3, '7.1': 0 }],
+      })
+      expect(here).toEqual({ '6.1[0]': ['Partij A', 'van Sam'], '6.1[1]': ['Partij B', 'van Noor'] })
+      const interests = (parent: string) => tasks.getInstanceIdsForTask('7.1.1', parent).map(id => answers.getAnswer(id))
+      expect(interests('7.1[0]')).toEqual([null, 'tweede belang van A'])
+      expect(interests('7.1[2]')).toEqual(['belang van Noor'])
+      expect(interests('7.1[3]')).toEqual(['belang van Sam'])
+    })
+
+    it('keeps the party of a processing added here apart from one added there', async () => {
+      start('urn:nl:dpia:3.0', { '3.1': processings('A'), '6.1.1': [parties[0]] })
+      const editor = await openEditor(FormType.DPIA)
+      await editor.addRow('3.1')
+      useTaskDependencies().syncInstances.value()
+      await editor.type('3.1.1[1]', 'B')
+      await editor.type('6.1.1.1[1]', 'van B')
+      const { here } = await signInAgain({ '6.1.1': [parties[0], party(1, 'tweede van A', 0)] })
+      expect(here).toEqual({ '6.1[0]': ['Partij A', 'tweede van A'], '6.1[1]': ['van B'] })
+    })
+
+    it('leaves out the interests that were removed from an added party', async () => {
+      const editor = await openEditor(FormType.DPIA)
+      await addParty(editor, 0, 'van Sam')
+      editor.tasks.addRepeatableTaskInstance('7.1.1', '7.1[2]')
+      const last = editor.tasks.addRepeatableTaskInstance('7.1.1', '7.1[2]')
+      await editor.type(last, 'derde belang')
+      await editor.deleteRow('7.1.1', 2)
+      await editor.deleteRow('7.1.1', 3)
+      const { here, tasks } = await signInAgain({ '6.1.1': [...parties, party(2, 'van Noor', 1)] })
+      expect(here).toEqual({ '6.1[0]': ['Partij A', 'van Sam'], '6.1[1]': ['Partij B', 'van Noor'] })
+      expect(tasks.getInstanceIdsForTask('7.1.1', '7.1[3]')).toEqual([last])
+    })
+  })
+
   it('does not move the parties of a removed processing while their removal waits', async () => {
     start('urn:nl:dpia:3.0', { '3.1': processings('A', 'B'), '6.1.1': [...parties, party(2, 'van B', 1)] })
     const editor = await openEditor(FormType.DPIA)
