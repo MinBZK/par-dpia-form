@@ -54,6 +54,13 @@ import { nextTick } from 'vue'
 
 // The design system's radio reports its choice in a change event; picking one
 // means dispatching that, not setting a native input's value.
+const expectFileError = (dialog: DOMWrapper<Element>, message: string) => {
+  const field = dialog.get('nldd-file-field')
+  expect(field.attributes('invalid')).toBeDefined()
+  expect(dialog.get(`#${field.attributes('unmet')}`).text()).toBe(message)
+  expect(dialog.find('nldd-banner').exists()).toBe(false)
+}
+
 const pickRadio = async (wrapper: { findAll: (s: string) => { element: Element }[] }, value: string) => {
   const radio = wrapper.findAll('nldd-radio-button-field').find((r) => r.element.getAttribute('value') === value)
   if (!radio) throw new Error(`geen radio met value "${value}"`)
@@ -596,6 +603,12 @@ describe('ProjectDetail', () => {
     }
     const names = (group: DOMWrapper<Element>) =>
       group.findAll('nldd-radio-button-field').map((r) => r.attributes('label'))
+    const fileField = (dialog: DOMWrapper<Element>) => {
+      const fields = dialog.findAll('nldd-form-field')
+      expect(fields).toHaveLength(1)
+      expect(fields[0].find('nldd-file-field').exists()).toBe(true)
+      return { label: fields[0].attributes('label'), help: fields[0].attributes('help-text') }
+    }
 
     it('names every start option in a radiogroup that holds radios only', async () => {
       const wrapper = await mountDetail({
@@ -604,39 +617,50 @@ describe('ProjectDetail', () => {
       })
       const dialog = await openDialog(wrapper, 'Start DPIA')
       expect(dialog.find('fieldset').exists()).toBe(false)
-      const group = dialog.get('.start-dialog__options nldd-radio-button-group')
+      const group = dialog.get('nldd-radio-button-group[name="startOption"]')
       expect(group.attributes('accessible-label')).toBe('Kies een startoptie')
       expect(names(group)).toEqual([
         'Start een nieuwe DPIA',
         'Neem antwoorden over uit een pre-scan',
         'Importeer een bestaande DPIA of pre-scan',
       ])
-      // The hint you need to choose is read with the option.
-      const importRadio = group.findAll('nldd-radio-button-field')[2]
-      expect(dialog.get(`#${importRadio.attributes('accessible-described-by')}`).text()).toContain('Upload een JSON- of PDF-bestand')
+      // An option shows its own field only once it is chosen.
+      expect(dialog.find('nldd-form-field').exists()).toBe(false)
 
       await pickRadio(dialog, 'prescan-project')
       expect(group.find('[name="prescanChoice"]').exists()).toBe(false)
-      const choice = dialog.get('.start-dialog__sub-options nldd-radio-button-group')
-      expect(dialog.get(`#${choice.attributes('accessible-labeled-by')}`).text()).toBe('Uit welke pre-scan?')
-      expect(names(choice)).toEqual(['Scan A (20 maart 2026)'])
+      const choice = dialog.get('nldd-form-field')
+      expect(choice.attributes('label')).toBe('Uit welke pre-scan?')
+      expect(names(choice.get('nldd-radio-button-group[name="prescanChoice"]'))).toEqual(['Scan A (20 maart 2026)'])
 
       await pickRadio(dialog, 'import')
       expect(group.find('nldd-file-field').exists()).toBe(false)
-      expect(dialog.find('.start-dialog__sub-options nldd-file-field').exists()).toBe(true)
+      expect(fileField(dialog)).toEqual({
+        label: 'Bestand',
+        help: 'Upload een JSON- of PDF-bestand dat je in deze tool hebt geëxporteerd en werk verder. Pre-scanantwoorden worden automatisch overgenomen naar de DPIA.',
+      })
     })
 
     it('names the IAMA and pre-scan options too', async () => {
       const wrapper = await mountDetail({ project: makeProject({ role: 'owner' }) })
       let dialog = await openDialog(wrapper, 'Start IAMA')
       expect(names(dialog.get('nldd-radio-button-group'))).toEqual(['Start een nieuwe IAMA', 'Importeer een bestaande IAMA'])
-      expect(dialog.get('#start-hint-iama-import').text()).toBe('Upload een JSON- of PDF-bestand en werk verder.')
+      await pickRadio(dialog, 'import')
+      expect(fileField(dialog)).toEqual({
+        label: 'Bestand',
+        help: 'Upload een JSON- of PDF-bestand dat je in deze tool hebt geëxporteerd en werk verder.',
+      })
 
       dialog = await openDialog(wrapper, 'Start pre-scan')
       expect(names(dialog.get('nldd-radio-button-group'))).toEqual([
         'Start een nieuwe pre-scan',
-        'Importeer een bestaande pre-scan (JSON- of PDF-bestand)',
+        'Importeer een bestaande pre-scan',
       ])
+      await pickRadio(dialog, 'prescan-json-upload')
+      expect(fileField(dialog)).toEqual({
+        label: 'Bestand',
+        help: 'Upload een JSON- of PDF-bestand dat je in deze tool hebt geëxporteerd en werk verder.',
+      })
     })
   })
 
@@ -814,7 +838,7 @@ describe('ProjectDetail', () => {
       await flushPromises()
       await findButton(dialog, 'Start DPIA')!.trigger('click')
       await flushPromises()
-      expect(dialog.find('nldd-banner[variant="critical"]').attributes('text')).toBe('Selecteer een JSON- of PDF-bestand')
+      expectFileError(dialog, 'Selecteer een JSON- of PDF-bestand')
       expect(assessmentsCreate).not.toHaveBeenCalled()
     })
 
@@ -867,7 +891,7 @@ describe('ProjectDetail', () => {
       )
     })
 
-    it('surfaces a thrown error message via dialogError', async () => {
+    it('shows why a file cannot be read at the file field', async () => {
       detectImportType.mockReturnValue('dpia')
       parseAndValidateImport.mockImplementation(() => {
         throw new Error('Ongeldig bestand')
@@ -884,7 +908,46 @@ describe('ProjectDetail', () => {
       await flushPromises()
       await findButton(dialog, 'Start DPIA')!.trigger('click')
       await flushPromises()
-      expect(dialog.find('nldd-banner[variant="critical"]').attributes('text')).toBe('Ongeldig bestand')
+      expectFileError(dialog, 'Ongeldig bestand')
+    })
+
+    it('drops the file error once another file or another option is chosen', async () => {
+      const wrapper = await mountDetail({ project: makeProject({ role: 'owner' }) })
+      await findButton(wrapper, 'Start DPIA')!.trigger('click')
+      const dialog = wrapper.find('nldd-modal-dialog[data-test="start-dialog"]')
+      await pickRadio(dialog, 'import')
+      await findButton(dialog, 'Start DPIA')!.trigger('click')
+      await flushPromises()
+      expectFileError(dialog, 'Selecteer een JSON- of PDF-bestand')
+
+      const file = new File(['{}'], 'x.json', { type: 'application/json' })
+      await dialog.get('nldd-file-field').trigger('change', { detail: { files: [file] } })
+      expect(dialog.get('nldd-file-field').attributes('invalid')).toBeUndefined()
+      expect(dialog.find('nldd-validation-list').exists()).toBe(false)
+
+      await dialog.get('nldd-file-field').trigger('change')
+      await findButton(dialog, 'Start DPIA')!.trigger('click')
+      await flushPromises()
+      expectFileError(dialog, 'Selecteer een JSON- of PDF-bestand')
+      await pickRadio(dialog, 'empty')
+      await pickRadio(dialog, 'import')
+      expect(dialog.get('nldd-file-field').attributes('invalid')).toBeUndefined()
+    })
+
+    it('reports a failed create in the banner, not at the file field', async () => {
+      detectImportType.mockReturnValue('dpia')
+      parseAndValidateImport.mockReturnValue({ answers: {} })
+      assessmentsCreate.mockRejectedValue(new Error('Verzoek mislukt'))
+      const wrapper = await mountDetail({ project: makeProject({ role: 'owner' }) })
+      await findButton(wrapper, 'Start DPIA')!.trigger('click')
+      const dialog = wrapper.find('nldd-modal-dialog[data-test="start-dialog"]')
+      await pickRadio(dialog, 'import')
+      const file = new File(['{}'], 'x.json', { type: 'application/json' })
+      await dialog.get('nldd-file-field').trigger('change', { detail: { files: [file] } })
+      await findButton(dialog, 'Start DPIA')!.trigger('click')
+      await flushPromises()
+      expect(dialog.get('nldd-banner[variant="critical"]').attributes('text')).toBe('Verzoek mislukt')
+      expect(dialog.get('nldd-file-field').attributes('invalid')).toBeUndefined()
     })
 
     it('falls back to a default message when the thrown error has no message', async () => {
@@ -921,7 +984,7 @@ describe('ProjectDetail', () => {
       await flushPromises()
       await findButton(dialog, 'Start pre-scan')!.trigger('click')
       await flushPromises()
-      expect(dialog.find('nldd-banner[variant="critical"]').attributes('text')).toBe('Selecteer een JSON- of PDF-bestand')
+      expectFileError(dialog, 'Selecteer een JSON- of PDF-bestand')
     })
 
     it('errors when the uploaded pre-scan file has no answers', async () => {
@@ -939,7 +1002,7 @@ describe('ProjectDetail', () => {
       await flushPromises()
       await findButton(dialog, 'Start pre-scan')!.trigger('click')
       await flushPromises()
-      expect(dialog.find('nldd-banner[variant="critical"]').attributes('text')).toBe('Het bestand bevat geen pre-scan antwoorden')
+      expectFileError(dialog, 'Het bestand bevat geen pre-scanantwoorden')
     })
 
     it('errors when the uploaded pre-scan file has a missing answers field', async () => {
@@ -957,7 +1020,7 @@ describe('ProjectDetail', () => {
       await flushPromises()
       await findButton(dialog, 'Start pre-scan')!.trigger('click')
       await flushPromises()
-      expect(dialog.find('nldd-banner[variant="critical"]').attributes('text')).toBe('Het bestand bevat geen pre-scan antwoorden')
+      expectFileError(dialog, 'Het bestand bevat geen pre-scanantwoorden')
     })
 
     it('creates a pre-scan from a valid uploaded file', async () => {
@@ -996,7 +1059,7 @@ describe('ProjectDetail', () => {
       await flushPromises()
       await findButton(dialog, 'Start pre-scan')!.trigger('click')
       await flushPromises()
-      expect(dialog.find('nldd-banner[variant="critical"]').attributes('text')).toBe('Selecteer een JSON- of PDF-bestand')
+      expectFileError(dialog, 'Selecteer een JSON- of PDF-bestand')
     })
   })
 
@@ -1177,7 +1240,7 @@ describe('ProjectDetail', () => {
       await flushPromises()
       await findButton(dialog, 'Start IAMA')!.trigger('click')
       await flushPromises()
-      expect(dialog.find('nldd-banner[variant="critical"]').attributes('text')).toBe('Selecteer een JSON- of PDF-bestand')
+      expectFileError(dialog, 'Selecteer een JSON- of PDF-bestand')
       expect(assessmentsCreate).not.toHaveBeenCalled()
     })
 
@@ -1256,7 +1319,7 @@ describe('ProjectDetail', () => {
       await findButton(dialog, 'Start IAMA')!.trigger('click')
       await flushPromises()
       expect(assessmentsCreate).not.toHaveBeenCalled()
-      expect(dialog.find('nldd-banner[variant="critical"]').attributes('text')).toBe('Het bestand bevat een DPIA-assessment, maar er werd een IAMA-bestand verwacht.')
+      expectFileError(dialog, 'Het bestand bevat een DPIA-assessment, maar er werd een IAMA-bestand verwacht.')
     })
 
     it('rejects an import whose type is undetectable (detected=null → "onbekend")', async () => {
@@ -1275,7 +1338,7 @@ describe('ProjectDetail', () => {
       await findButton(dialog, 'Start IAMA')!.trigger('click')
       await flushPromises()
       expect(assessmentsCreate).not.toHaveBeenCalled()
-      expect(dialog.find('nldd-banner[variant="critical"]').attributes('text')).toBe('Het bestand bevat een onbekend-assessment, maar er werd een IAMA-bestand verwacht.')
+      expectFileError(dialog, 'Het bestand bevat een onbekend-assessment, maar er werd een IAMA-bestand verwacht.')
     })
   })
 })

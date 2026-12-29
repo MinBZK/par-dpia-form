@@ -15,6 +15,14 @@ build) staan kort onder "Onder de motorkap".
 
 ## [Unreleased]
 
+### Gewijzigd
+
+* Het venster waarin je kiest hoe je een pre-scan, DPIA of IAMA start, is
+  rustiger. De uitleg over importeren zie je pas als je die keuze maakt, en
+  staat dan bij het bestandsveld. Er staat ook bij dat je alleen een bestand
+  kunt gebruiken dat je in deze tool hebt geëxporteerd. Klopt er iets niet met
+  je bestand, dan staat de melding direct bij het veld.
+
 ### Opgelost
 
 * Klik je op de tekst van een antwoord en beweegt je muis daarbij een klein
