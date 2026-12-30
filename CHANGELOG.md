@@ -54,8 +54,8 @@ build) staan kort onder "Onder de motorkap".
   betrokkenen. Bij de EDPB-lijst staat ook hoe het aantal criteria de uitkomst
   bepaalt.
 * De resultaatpagina van de pre-scan adviseert om de resultaten te bespreken
-  met de privacyprofessional van je organisatie, en zegt dat het advies pas
-  volledig is als alle vragen zijn ingevuld.
+  met de privacyprofessional van je organisatie, en zegt dat het advies nog
+  kan veranderen als je overgeslagen vragen alsnog invult.
 * Op de startpagina staat dat alleen het SSO-systeem van de Rijksoverheid is
   aangesloten.
 * "Over Invulhulpen" noemt een e-mailadres voor vragen en tips.

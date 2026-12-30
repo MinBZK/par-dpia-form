@@ -63,7 +63,7 @@ Op basis van de backlog "informatiemodel en invulhulpen" besluiten we over acht 
 | Pre-scan 0.5.2, bij cloudgebruik "Ja" | "Omdat er een cloudoplossing wordt gebruikt moet er, overeenkomstig het cloudbeleid, ook contact worden opgenomen met CIO en CTO. Het cloudgebruik moet waarschijnlijk ook worden opgenomen in een cloudregister." |
 | Pre-scan, resultaatpagina | "Advies: bespreek de resultaten van de pre-scan met de privacyprofessional van je organisatie." |
 | Pre-scan 6.1.2, hoog-risico AI-systeem | "Raadpleeg artikel 6, bijlage I en bijlage III uit de AI Verordening, …", met links naar artikel 6, bijlage I en bijlage III op EUR-Lex. Was: "Raadpleeg artikel 6 en Annex III uit de AI Verordening". |
-| Pre-scan, resultaatpagina (toegevoegd, geen voorstel uit de backlog) | "Dit advies is pas volledig als alle vragen zijn ingevuld." |
+| Pre-scan, resultaatpagina (toegevoegd, geen voorstel uit de backlog) | "Heb je vragen overgeslagen? Dan kan het advies nog veranderen als je ze alsnog invult." |
 | Startpagina, bij Inloggen | "Op dit moment is alleen het SSO-systeem van de Rijksoverheid aangesloten." |
 | Over Invulhulpen | "Heb je vragen of tips om de invulhulpen te verbeteren? Mail dan naar privacy-ciorijk@minbzk.nl." |
 | Privacyverklaring, klacht indienen | "Als je een klacht hebt over de verwerking van je persoonsgegevens, kun je deze indienen via privacy-ciorijk@minbzk.nl. Komen we er samen niet uit, dan kun je terecht bij de Functionaris gegevensbescherming van het ministerie van Binnenlandse Zaken en Koninkrijksrelaties (BZK), ook als je bij een andere organisatie werkt. BZK is namelijk verantwoordelijk voor Invulhulpen. Je kunt ook altijd direct een klacht indienen bij de Autoriteit Persoonsgegevens." |
@@ -114,7 +114,7 @@ De vraag bij 4.1 spreekt van "criteria" omdat het begrippenkader de lijst EDPB o
 - De teksten bij punt 7 zijn aannames en moeten nog worden bevestigd.
 - In de definitie van "Lijst EDPB" in het begrippenkader staat "op gront van". Het begrippenkader komt van J&V; dit melden we daar.
 
-- Een pre-scan kan op "DPIA niet verplicht" uitkomen terwijl niet alle vragen zijn ingevuld. De resultaatpagina zegt nu dat het advies pas volledig is als alle vragen zijn ingevuld. Of de uitkomst bij een onvolledige pre-scan anders moet werken, bijvoorbeeld geen uitkomst tonen of de ontbrekende vragen noemen, is nog niet besloten.
+- Een pre-scan kan op "DPIA niet verplicht" uitkomen terwijl niet alle vragen zijn ingevuld. De resultaatpagina zegt nu dat het advies nog kan veranderen als je overgeslagen vragen alsnog invult. Of de uitkomst bij een onvolledige pre-scan anders moet werken, bijvoorbeeld geen uitkomst tonen of de ontbrekende vragen noemen, is nog niet besloten.
 
 - De inhoud en de plek van het colofon van de pre-scan, zie [#666](https://github.com/MinBZK/par-dpia-form/issues/666).
 - De vraag bij 2.1.6 spreekt van een "derde partij". De definitie van Bron persoonsgegevens in het begrippenkader spreekt van een "betrokken partij". In het begrippenkader is "derde" een smallere term dan "betrokken partij": een derde is onder meer geen verwerker of verwerkingsverantwoordelijke. Vraag en definitie moeten op elkaar worden afgestemd.
