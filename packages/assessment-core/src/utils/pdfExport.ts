@@ -5,7 +5,7 @@ import { type CalculationStoreType } from '../stores/calculations'
 import { FormType } from '../models/dpia'
 import { getPlainTextWithoutDefinitions, withoutDefinitionMarkup } from './stripHtml'
 import { markdownToPdfContent } from './markdown'
-import { hasInstanceMapping, shouldShowTask } from './dependency'
+import { hasInstanceMapping, isHidden, shouldShowTask } from './dependency'
 import { findIntroduction, isTextBlock, renderInstanceLabel } from './taskUtils'
 import { generateFilename } from './fileName'
 import { buildOutputData } from './jsonExport'
@@ -463,6 +463,7 @@ function buildAnswer(
 
     for (const childId of task.childrenIds) {
       const childTask = taskStore.taskById(childId)
+      if (isHidden(childTask, taskStore, answerStore)) continue
       childElements.push({ text: getPlainTextWithoutDefinitions(childTask.task), style: 'subSubHeader' })
 
       const contentItems = processTaskWithInstances(childTask, null, taskStore, answerStore, 0)
@@ -500,39 +501,34 @@ function processTaskWithInstances(
       : taskStore.getInstanceIdsForTask(task.id)
   }
 
+  instanceIds = instanceIds.filter(id => shouldShowTask(task.id, id, taskStore, answerStore))
   if (instanceIds.length === 0) {
     return elements
   }
 
   if (!task.childrenIds || task.childrenIds.length === 0) {
     for (const instanceId of instanceIds) {
-      if (shouldShowTask(task.id, instanceId, taskStore, answerStore)) {
-        const answer = answerStore.getAnswer(instanceId)
-        if (isTextBlock(task)) {
-          if (task.description) elements.push(buildTextBlockDescription(task.description))
-        } else if (isImageValue(answer)) {
-          elements.push(buildImageContent(answer))
-        } else {
-          elements.push(formatAnswerContent(answer))
-        }
+      const answer = answerStore.getAnswer(instanceId)
+      if (isTextBlock(task)) {
+        if (task.description) elements.push(buildTextBlockDescription(task.description))
+      } else if (isImageValue(answer)) {
+        elements.push(buildImageContent(answer))
+      } else {
+        elements.push(formatAnswerContent(answer))
       }
     }
     return elements
   }
 
-  if (nestingLevel > 0 && instanceIds.length > 0 && task.repeatable) {
+  if (nestingLevel > 0) {
     elements.push({
       text: getPlainTextWithoutDefinitions(task.task),
-      style: 'category',
+      bold: true,
       margin: [nestingLevel * 10, 10, 0, 5],
     })
   }
 
   for (const instanceId of instanceIds) {
-    if (!shouldShowTask(task.id, instanceId, taskStore, answerStore)) {
-      continue
-    }
-
     const { tableRows, imageBlocks } = buildTableRows(instanceId, task, taskStore, answerStore)
     if (tableRows.length > 0) {
       elements.push(createTableElement(tableRows, ['35%', '65%'], nestingLevel * 10))
@@ -635,9 +631,14 @@ function buildTableRows(
         imageBlocks.push(buildImageContent(value))
         continue
       }
+      const question = getPlainTextWithoutDefinitions(childTask.task)
+      if (!question) {
+        tableRows.push([{ stack: [formatAnswerContent(value)], colSpan: 2, margin: [0, 3, 0, 3] }, {}])
+        continue
+      }
       tableRows.push([
         {
-          text: getPlainTextWithoutDefinitions(childTask.task),
+          text: question,
           bold: true,
           margin: [0, 3, 0, 3],
           fillColor: '#f5f5f5',
