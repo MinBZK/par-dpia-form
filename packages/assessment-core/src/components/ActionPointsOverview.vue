@@ -4,6 +4,7 @@ import { useAnswerStore } from '../stores/answers'
 import { computed, inject, ref } from 'vue'
 import { HEADING_LEVEL_KEY } from '../injectionKeys'
 import '@nldd/design-system/inline-dialog'
+import '@nldd/design-system/rich-text-editor'
 
 const taskStore = useTaskStore()
 const answerStore = useAnswerStore()
@@ -24,14 +25,7 @@ const actionPointGroups = computed<ActionPointGroup[]>(() => {
     .sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }))
 
   return groupTasks.map((groupTask) => {
-    // Derive the section label from the parent deel (e.g. "1" from "1.actiepunten")
-    const deelNummer = groupTask.id.split('.')[0]
-    let deelLabel: string
-    try {
-      deelLabel = taskStore.taskById(deelNummer).task
-    } catch {
-      deelLabel = `Deel ${deelNummer}`
-    }
+    const deelLabel = tasks[groupTask.parentId ?? groupTask.id].task
 
     const items: string[] = []
     for (const childId of groupTask.childrenIds) {
@@ -73,7 +67,9 @@ const hasAnyActionPoints = computed(() =>
                 v-for="(item, index) in group.items"
                 :key="index"
               >
-                {{ item }}
+                <nldd-rich-text-editor embedded readonly rows="1" dir="auto"
+                  :accessible-label="`Actiepunt ${index + 1}, ${group.deelLabel}`"
+                  :value="item"></nldd-rich-text-editor>
               </li>
             </ul>
           </template>

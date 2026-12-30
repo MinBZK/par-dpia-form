@@ -29,6 +29,10 @@ function mountOverview(headingLevel?: 1 | 2) {
   })
 }
 
+function shownItems(wrapper: ReturnType<typeof mountOverview>) {
+  return wrapper.findAll('ul > li > nldd-rich-text-editor').map((editor) => editor.attributes('value'))
+}
+
 describe('ActionPointsOverview.vue', () => {
   it('renders the empty-state message when there are no action_point_group tasks at all', () => {
     initTasks([
@@ -86,18 +90,18 @@ describe('ActionPointsOverview.vue', () => {
     ] as unknown as Task[])
 
     answerStore.setAnswer('1.actiepunten.1', '  Eerste actiepunt  ')
-    answerStore.setAnswer('1.actiepunten.2', 'Tweede actiepunt')
+    answerStore.setAnswer('1.actiepunten.2', '## Kop\n\n**Tweede** actiepunt')
 
     const wrapper = mountOverview()
     // Deel label resolved from task '1'.
     const heading = wrapper.find('h2')
     expect(heading.text()).toBe('Eerste deel')
 
-    const items = wrapper.findAll('ul > li')
-    expect(items).toHaveLength(2)
     // Values are trimmed.
-    expect(items[0].text()).toBe('Eerste actiepunt')
-    expect(items[1].text()).toBe('Tweede actiepunt')
+    expect(shownItems(wrapper)).toEqual(['Eerste actiepunt', '## Kop\n\n**Tweede** actiepunt'])
+    const editor = wrapper.find('nldd-rich-text-editor')
+    expect(editor.attributes('accessible-label')).toBe('Actiepunt 1, Eerste deel')
+    expect(editor.attributes('readonly')).toBeDefined()
   })
 
   it('skips non-string and whitespace-only answers but keeps the valid ones', () => {
@@ -127,35 +131,44 @@ describe('ActionPointsOverview.vue', () => {
     answerStore.setAnswer('1.actiepunten.3', ['x', 'y']) // non-string -> skipped
 
     const wrapper = mountOverview()
-    const items = wrapper.findAll('ul > li')
-    expect(items).toHaveLength(1)
-    expect(items[0].text()).toBe('Bewaar mij')
+    expect(shownItems(wrapper)).toEqual(['Bewaar mij'])
   })
 
-  it('falls back to "Deel <n>" when the parent deel task cannot be resolved (taskById throws)', () => {
-    // The action group id "9.actiepunten" yields deelNummer "9", but there is no
-    // task "9" -> taskById throws -> catch branch sets "Deel 9".
+  it('takes the title from the part around the group, whatever its id', () => {
     initTasks([
       {
-        id: '1',
-        task: 'Bestaand deel',
+        id: '1.0',
+        task: 'Deel 1 – Waarom?',
         type: ['task_group'],
         tasks: [
           {
-            id: '9.actiepunten',
-            task: 'Wees-actiepunten',
+            id: '1.actiepunten',
+            task: 'Actiepunten Deel 1',
             type: ['task_group'],
             action_point_group: true,
-            tasks: [{ id: '9.actiepunten.1', task: 'A', type: ['text_input'] }],
+            tasks: [{ id: '1.actiepunten.1', task: 'A', type: ['text_input'] }],
           },
         ],
       },
     ] as unknown as Task[])
+    answerStore.setAnswer('1.actiepunten.1', 'Een actiepunt')
 
+    expect(mountOverview().find('h2').text()).toBe('Deel 1 – Waarom?')
+  })
+
+  it('uses the title of the group itself when there is no part around it', () => {
+    initTasks([
+      {
+        id: '9.actiepunten',
+        task: 'Losse actiepunten',
+        type: ['task_group'],
+        action_point_group: true,
+        tasks: [{ id: '9.actiepunten.1', task: 'A', type: ['text_input'] }],
+      },
+    ] as unknown as Task[])
     answerStore.setAnswer('9.actiepunten.1', 'Een actiepunt')
 
-    const wrapper = mountOverview()
-    expect(wrapper.find('h2').text()).toBe('Deel 9')
+    expect(mountOverview().find('h2').text()).toBe('Losse actiepunten')
   })
 
   it('hides a group section whose items are empty while showing another group that has items', () => {
