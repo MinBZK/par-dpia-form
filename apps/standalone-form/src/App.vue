@@ -71,27 +71,27 @@ const navigateTo = (view: ViewState) => {
   currentView.value = view
 }
 
+// Answers of the other forms are cleared first: left in the store, they would
+// prefill this form through its references (a pre-scan you filled in earlier
+// ending up in a new DPIA). The DPIA gets back only the pre-scan that was
+// uploaded for it, from its own saved state. The form's own answers stay, in
+// case saving them failed.
+const openForm = (namespace: FormType, view: ViewState) => {
+  if (namespace === FormType.PRE_SCAN) persistence.dropPreScanOfDpia()
+  for (const other of [FormType.PRE_SCAN, FormType.DPIA, FormType.IAMA]) {
+    if (other !== namespace) answerStore.answers[other] = {}
+  }
+  taskStore.setActiveNamespace(namespace)
+  answerStore.setActiveNamespace(namespace)
+  taskStore.isInitialized[namespace] = false
+  navigateTo(view)
+}
+
 const navigationFunctions: NavigationFunctions = {
   goToLanding: () => navigateTo(ViewState.Landing),
-  goToDPIA: () => {
-    taskStore.setActiveNamespace(FormType.DPIA)
-    answerStore.setActiveNamespace(FormType.DPIA)
-    taskStore.isInitialized[FormType.DPIA] = false
-    navigateTo(ViewState.DPIA)
-  },
-  goToPreScanDPIA: () => {
-    persistence.dropPreScanOfDpia()
-    taskStore.setActiveNamespace(FormType.PRE_SCAN)
-    answerStore.setActiveNamespace(FormType.PRE_SCAN)
-    taskStore.isInitialized[FormType.PRE_SCAN] = false
-    navigateTo(ViewState.PreScanDPIA)
-  },
-  goToIAMA: () => {
-    taskStore.setActiveNamespace(FormType.IAMA)
-    answerStore.setActiveNamespace(FormType.IAMA)
-    taskStore.isInitialized[FormType.IAMA] = false
-    navigateTo(ViewState.IAMA)
-  },
+  goToDPIA: () => openForm(FormType.DPIA, ViewState.DPIA),
+  goToPreScanDPIA: () => openForm(FormType.PRE_SCAN, ViewState.PreScanDPIA),
+  goToIAMA: () => openForm(FormType.IAMA, ViewState.IAMA),
 }
 
 // "Nieuwe starten": discard the saved session, then open a fresh form.
@@ -110,10 +110,13 @@ const startFresh = (type: FormType) => {
 
 // Wiping every namespace at once, for someone leaving a shared computer.
 const clearAll = () => {
-  ;[FormType.PRE_SCAN, FormType.DPIA, FormType.IAMA].forEach((type) => persistence.clearSavedState(type))
+  // Also what is still in memory: the next person on this computer must not see
+  // it. The task store first, so the save watcher sees no open form and does not
+  // write the emptied state straight back.
   taskStore.reset()
   answerStore.reset()
   calculationStore.reset()
+  ;[FormType.PRE_SCAN, FormType.DPIA, FormType.IAMA].forEach((type) => persistence.clearSavedState(type))
   refreshCachedTypes()
 }
 

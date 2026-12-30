@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 
-import { buildStandaloneCsp, injectMeta } from '../build/cspHashPlugin'
+import { buildStandaloneCsp, cspHashPlugin, injectMeta } from '../build/cspHashPlugin'
 
 const sha256 = (s: string) => `'sha256-${createHash('sha256').update(s, 'utf8').digest('base64')}'`
 
@@ -54,5 +54,26 @@ describe('injectMeta', () => {
   it('prepends the meta when there is no head element', () => {
     const out = injectMeta('<body>x</body>', "default-src 'self'")
     expect(out.startsWith('<meta http-equiv="Content-Security-Policy"')).toBe(true)
+  })
+})
+
+describe('cspHashPlugin', () => {
+  it('hashes the script as the browser reads it when the build emits a raw U+0000', () => {
+    const page = {
+      type: 'asset',
+      fileName: 'index.html',
+      source: '<html><head></head><body><script>k=`${a}\0${b}`</script></body></html>',
+    }
+    const emitted: { source: string }[] = []
+    const { handler } = cspHashPlugin().generateBundle as unknown as {
+      handler: (this: unknown, options: unknown, bundle: unknown) => void
+    }
+    handler.call({ emitFile: (file: { source: string }) => emitted.push(file) }, {}, { page })
+
+    const parsed = new DOMParser().parseFromString(page.source, 'text/html')
+    const script = parsed.querySelector('script')!.textContent!
+    expect(script).toBe('k=`${a}\\x00${b}`')
+    expect(parsed.querySelector('meta')!.content).toContain(sha256(script))
+    expect(emitted[0].source).toContain(sha256(script))
   })
 })

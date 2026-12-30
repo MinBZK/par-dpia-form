@@ -100,8 +100,21 @@ describe('sanitizeAnswers', () => {
       '2.1': [{ _index: 0, '2.1.1': { data: 'data:text/html;base64,PGI+' } }],
     })
 
-    expect(invalidImages).toEqual(['2.1.2.1.1'])
+    expect(invalidImages).toEqual(['2.1.1'])
     expect(answers).toEqual({ '2.1': [{ _index: 0 }] })
+  })
+
+  it('reports an unsupported image in an exported answer, but keeps it for a stored form', () => {
+    const answer = { value: { data: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=' }, lastEditedAt: '2026-01-01T00:00:00Z' }
+    const input = { '3.1': answer, '1.2': [{ _index: 0, '1.2.1': answer }] }
+    const { answers, invalidImages } = sanitizeAnswers(input)
+
+    expect([...invalidImages].sort()).toEqual(['1.2.1', '3.1'])
+    expect(answers).toEqual(input)
+  })
+
+  it('accepts null as an answer', () => {
+    expect(sanitizeAnswers({ '3.1': null })).toEqual({ answers: { '3.1': null }, dropped: [], invalidImages: [] })
   })
 
   it('keeps a supported image untouched', () => {

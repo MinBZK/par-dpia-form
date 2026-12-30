@@ -479,11 +479,12 @@ describe('FormField.vue', () => {
 
   describe('checkbox_option with no options shows a dependency error', () => {
     const tree: Task[] = [
-      { id: '5', task: 'Sectie vijf', type: ['task_group'], tasks: [{ id: '5.1', task: 'Iets', type: ['text_input'] }] },
+      { id: '5', task: 'Sectie vijf', type: ['task_group'], is_official_id: true, tasks: [{ id: '5.1', task: 'Iets', type: ['text_input'] }] },
       { id: '0', task: 'Inleiding', type: ['task_group'], tasks: [{ id: '0.1', task: 'Iets', type: ['text_input'] }] },
+      { id: '19', task: 'Ondertekening', type: ['signing'], is_official_id: true, tasks: [{ id: '19.1', task: 'Iets', type: ['text_input'] }] },
     ]
 
-    it('shows the section-named error when source section id is not in the exempt list', () => {
+    it('names the section with its number when the step list shows one', () => {
       taskStore.init(tree, true)
       const checkboxTask = flatTask({
         id: '6.1',
@@ -499,7 +500,8 @@ describe('FormField.vue', () => {
       expect(err.attributes('supporting-text')).toContain('Sectie vijf')
     })
 
-    it('shows the generic error when source section id is in the exempt list', () => {
+    // The pre-scan has no official ids, so none of its sections carries a number.
+    it('names the section without a number when it has no official id', () => {
       taskStore.init(tree, true)
       const checkboxTask = flatTask({
         id: '6.1',
@@ -527,8 +529,21 @@ describe('FormField.vue', () => {
       const wrapper = mountField({ task: checkboxTask, instanceId: '6.1[0]' })
       const err = wrapper.find('nldd-inline-dialog.form-field__dependency')
       expect(err.exists()).toBe(true)
-      expect(err.attributes('supporting-text')).toContain('Vul eerst sectie 9')
-      expect(err.attributes('supporting-text')).toContain('""')
+      expect(err.attributes('supporting-text')).toBe('Vul eerst sectie "" in.')
+    })
+
+    it('names a signing section without a number, even with an official id', () => {
+      taskStore.init(tree, true)
+      const checkboxTask = flatTask({
+        id: '6.1',
+        type: ['checkbox_option'],
+        dependencies: [
+          { type: 'source_options', action: 'fill', condition: { id: '19.1', operator: 'eq' } },
+        ],
+      })
+      const wrapper = mountField({ task: checkboxTask, instanceId: '6.1[0]', label: 'Cat' })
+      expect(wrapper.find('nldd-inline-dialog.form-field__dependency').attributes('supporting-text'))
+        .toBe('Vul eerst sectie "Ondertekening" in.')
     })
 
     it('renders the generic-but-empty error when there are no dependencies at all', () => {

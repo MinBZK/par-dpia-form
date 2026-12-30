@@ -3,7 +3,7 @@ import { useTaskDependencies } from '../../composables/useTaskDependencies'
 import { type Option, TaskTypeValue } from '../../models/dpia'
 import { type AnswerValue, useAnswerStore } from '../../stores/answers'
 import { type FlatTask } from '../../stores/tasks'
-import { useTaskStore } from '../../stores/tasks'
+import { useTaskStore, taskIsOfTaskType } from '../../stores/tasks'
 import { usePrefixQuestionIds } from '../../composables/usePrefixQuestionIds'
 import { useReferences } from '../../composables/useReferences'
 import ReferenceSuggestions from '../ReferenceSuggestions.vue'
@@ -89,25 +89,26 @@ function getSourceTaskId(task: FlatTask): string {
   return sourceIdWithPath?.split('.')[0] || '';
 }
 
-const dependencyTaskName = computed(() => {
+const dependencySourceTask = computed(() => {
   const sourceId = getSourceTaskId(props.task);
-  if (!sourceId) return '';
+  if (!sourceId) return null;
 
   try {
-    const sourceTask = taskStore.taskById(sourceId);
-    return sourceTask.task;
+    return taskStore.taskById(sourceId);
   } catch (error) {
-    return '';
+    return null;
   }
 });
 
-// Sections 0 and 18-20 carry no number the reader would recognise, so those
-// are named without one.
+// A section is named by its number only where the step list shows that number
+// (the rule of ProgressTracker): not for a section without an official id, which
+// is every section of the pre-scan, nor for a signing or informational step.
 const dependencyMessage = computed(() => {
-  const id = getSourceTaskId(props.task)
-  return ['0', '18', '19', '20'].includes(id)
-    ? `Vul eerst sectie "${dependencyTaskName.value}" in.`
-    : `Vul eerst sectie ${id} "${dependencyTaskName.value}" in.`
+  const source = dependencySourceTask.value
+  const name = source?.task ?? ''
+  const numbered = !!source?.is_official_id
+    && !taskIsOfTaskType(source, 'signing') && !taskIsOfTaskType(source, 'informational')
+  return numbered ? `Vul eerst sectie ${source.id} "${name}" in.` : `Vul eerst sectie "${name}" in.`
 })
 
 

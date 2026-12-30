@@ -40,7 +40,8 @@
                             "description": "Email address of the user"
                         }
                     },
-                    "required": ["name"]
+                    "required": ["name"],
+                    "additionalProperties": false
                 },
                 "completedTasks": {
                     "type": "array",
@@ -130,7 +131,8 @@
                     "description": "Display name of the user who last edited this answer (optional, for audit exports)"
                 }
             },
-            "required": ["value", "lastEditedAt"]
+            "required": ["value", "lastEditedAt"],
+            "additionalProperties": false
         },
         "imageValue": {
             "type": "object",
@@ -177,7 +179,7 @@
             "additionalProperties": {
                 "oneOf": [
                     { "$ref": "#/$defs/answer" },
-                    { "type": "integer", "description": "The _index of the parent repetition, under the parent task ID" }
+                    { "type": "integer", "minimum": 0, "maximum": 999999999, "description": "The _index of the parent repetition, under the parent task ID" }
                 ]
             }
         }

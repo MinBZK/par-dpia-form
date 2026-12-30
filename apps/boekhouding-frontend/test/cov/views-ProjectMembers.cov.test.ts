@@ -22,6 +22,7 @@ const membersList = vi.fn()
 const membersAdd = vi.fn()
 const membersUpdate = vi.fn()
 const membersRemove = vi.fn()
+const projectsGet = vi.fn()
 vi.mock('../../src/api', () => ({
   members: {
     list: async (...args: unknown[]) => {
@@ -31,6 +32,9 @@ vi.mock('../../src/api', () => ({
     add: (...args: unknown[]) => membersAdd(...args),
     update: (...args: unknown[]) => membersUpdate(...args),
     remove: (...args: unknown[]) => membersRemove(...args),
+  },
+  projects: {
+    get: (...args: unknown[]) => projectsGet(...args),
   },
 }))
 
@@ -99,6 +103,8 @@ beforeEach(() => {
   membersAdd.mockResolvedValue({ userId: 'new', role: 'editor' })
   membersUpdate.mockResolvedValue(editor)
   membersRemove.mockResolvedValue(undefined)
+  projectsGet.mockReset()
+  projectsGet.mockResolvedValue({ id: 'p1', role: 'owner' })
 })
 
 describe('ProjectMembers', () => {
@@ -229,46 +235,31 @@ describe('ProjectMembers', () => {
   })
 
   describe('handleInvite()', () => {
-    it('returns early without calling add() when the email is empty', async () => {
+    it('leaves validation to the design system', async () => {
       const wrapper = await mountPage()
-      await wrapper.find('form').trigger('submit.prevent')
-      await flushPromises()
-      expect(membersAdd).not.toHaveBeenCalled()
+      expect(wrapper.find('form').attributes('novalidate')).toBeUndefined()
+      expect(wrapper.find('nldd-form').attributes('novalidate')).toBeUndefined()
       const field = wrapper.find('[input-id="inviteEmail"]')
-      expect(field.attributes('invalid')).toBe('true')
-      expect(field.attributes('unmet')).toBe('invite-email-error')
-      expect(wrapper.find('form').attributes('novalidate')).toBeDefined()
-      expect(wrapper.find('nldd-validation-item#invite-email-error').text()).toBe('Vul een e-mailadres in.')
+      expect(field.attributes('type')).toBe('email')
+      expect(field.attributes('required')).toBeDefined()
+
+      const items = wrapper.findAll('nldd-validation-list nldd-validation-item')
+      expect(items.map(i => [i.attributes('id'), i.attributes('match'), i.text()])).toEqual([
+        ['invite-email-domain', '^$|@[^@\\s]+\\.[^@\\s]+', 'Een geldig e-mailadres zoals naam@voorbeeld.nl.'],
+      ])
+      const match = new RegExp(items[0].attributes('match')!)
+      expect(match.test('naam@organisatie.nl')).toBe(true)
+      expect(match.test('naam@organisatie')).toBe(false)
+      expect(match.test('')).toBe(true)
     })
 
-    it('rejects an address that is not shaped like an email', async () => {
+    it('submits from a button inside the form', async () => {
       const wrapper = await mountPage()
-      wrapper.find('[input-id="inviteEmail"]').element
-        .dispatchEvent(new CustomEvent('input', { detail: { value: 'geen-adres' } }))
-      await wrapper.find('form').trigger('submit.prevent')
-      await flushPromises()
-      expect(membersAdd).not.toHaveBeenCalled()
-      expect(wrapper.find('nldd-validation-item').text())
-        .toBe('Vul een geldig e-mailadres in, bijvoorbeeld naam@organisatie.nl.')
+      const button = wrapper.find('form nldd-button[type="submit"]')
+      expect(button.exists()).toBe(true)
     })
 
-    it('clears the error as soon as the field is edited again', async () => {
-      const wrapper = await mountPage()
-      await wrapper.find('form').trigger('submit.prevent')
-      await flushPromises()
-      expect(wrapper.find('nldd-validation-item').text()).not.toBe('')
-
-      wrapper.find('[input-id="inviteEmail"]').element
-        .dispatchEvent(new CustomEvent('input', { detail: { value: 'a@b.nl' } }))
-      await flushPromises()
-      // The list is only rendered while there is something to say, so editing
-      // the field takes it away rather than leaving an empty one behind.
-      expect(wrapper.find('nldd-validation-item').exists()).toBe(false)
-      expect(wrapper.find('[input-id="inviteEmail"]').attributes('invalid')).toBeUndefined()
-      expect(wrapper.find('[input-id="inviteEmail"]').attributes('unmet')).toBeUndefined()
-    })
-
-    it('trims surrounding whitespace before validating and sending', async () => {
+    it('trims surrounding whitespace before sending', async () => {
       const wrapper = await mountPage()
       wrapper.find('[input-id="inviteEmail"]').element
         .dispatchEvent(new CustomEvent('input', { detail: { value: '  ruimte@example.com  ' } }))
@@ -284,12 +275,15 @@ describe('ProjectMembers', () => {
 
       const emailField = wrapper.find('[input-id="inviteEmail"]')
       emailField.element.dispatchEvent(new CustomEvent('input', { detail: { value: 'new@example.com' } }))
+      const reset = vi.spyOn(wrapper.find('form').element as HTMLFormElement, 'reset')
       await wrapper.find('form').trigger('submit.prevent')
       await flushPromises()
 
       expect(membersAdd).toHaveBeenCalledWith('p1', 'new@example.com', 'editor')
       expect(membersList).toHaveBeenCalledWith('p1', 1, 100)
       expect(emailField.attributes('value')).toBe('')
+      // Withdraws the judgement of nldd-form, so the next address starts unmarked.
+      expect(reset).toHaveBeenCalledOnce()
     })
 
     it('falls back to target.value when the input event carries no detail', async () => {
@@ -319,9 +313,11 @@ describe('ProjectMembers', () => {
       wrapper.find('[input-id="inviteEmail"]').element.dispatchEvent(
         new CustomEvent('input', { detail: { value: 'dup@example.com' } }),
       )
+      const reset = vi.spyOn(wrapper.find('form').element as HTMLFormElement, 'reset')
       await wrapper.find('form').trigger('submit.prevent')
       await flushPromises()
       expect(wrapper.find('nldd-banner').attributes('text')).toBe('E-mailadres al uitgenodigd')
+      expect(reset).not.toHaveBeenCalled()
     })
 
     it('clears a previous error on a subsequent successful invite', async () => {
@@ -646,5 +642,89 @@ describe('ProjectMembers — load more', () => {
     await wrapper.find('.version-list__more nldd-button').trigger('click')
     await flushPromises()
     expect(wrapper.find('.version-list__error').text()).toContain('mislukt')
+  })
+
+  describe('read-only for a member who is not an owner', () => {
+    it('lists the members and their roles without anything to manage', async () => {
+      projectsGet.mockResolvedValue({ id: 'p1', role: 'editor' })
+      const wrapper = await mountPage()
+
+      expect(projectsGet).toHaveBeenCalledWith('p1')
+      expect(wrapper.find('h1').text()).toBe('Leden')
+      expect(document.title).toBe('Leden - Invulhulpen')
+      expect(wrapper.find('nldd-list').attributes('type')).toBe('list')
+      expect(wrapper.findAll('.member-row .member-col--role').map((cell) => cell.attributes('text')))
+        .toEqual(['Project eigenaar', 'Bewerker'])
+      // How to hand over the last owner role is only news to whoever can do it.
+      expect(whoCells(wrapper).flat().join(' ')).not.toContain('Enige eigenaar')
+      expect(wrapper.find('select').exists()).toBe(false)
+      expect(wrapper.find('.member-col--action').exists()).toBe(false)
+      expect(wrapper.find('.member-col--menu').exists()).toBe(false)
+      expect(wrapper.find('form').exists()).toBe(false)
+      expect(wrapper.text()).not.toContain('Lid toevoegen')
+    })
+
+    it('shows the management controls to an owner', async () => {
+      const wrapper = await mountPage()
+
+      expect(wrapper.find('h1').text()).toBe('Leden beheren')
+      expect(document.title).toBe('Leden beheren - Invulhulpen')
+      expect(wrapper.find('nldd-list').attributes('type')).toBe('form')
+      expect(wrapper.find('select').exists()).toBe(true)
+      expect(wrapper.find('form').exists()).toBe(true)
+    })
+
+    it('still lists the members, read-only, when the role cannot be read', async () => {
+      projectsGet.mockRejectedValue(new Error('netwerk'))
+      const wrapper = await mountPage()
+
+      expect(wrapper.find('nldd-banner').attributes('text'))
+        .toBe('Kan niet nagaan of je leden mag beheren. Probeer het later opnieuw.')
+      expect(wrapper.findAll('.member-row')).toHaveLength(2)
+      expect(wrapper.find('form').exists()).toBe(false)
+    })
+
+    it('reports the member list, not the role, when both fail', async () => {
+      membersList.mockRejectedValue(new Error('netwerk'))
+      projectsGet.mockRejectedValue(new Error('netwerk'))
+      const wrapper = await mountPage()
+
+      expect(wrapper.find('nldd-banner').attributes('text')).toBe('Kan leden niet laden. Probeer het later opnieuw.')
+    })
+
+    it('drops the management controls once an owner removes themselves', async () => {
+      membersList.mockResolvedValue([owner, owner2])
+      const wrapper = await mountPage()
+      stubModal(wrapper)
+
+      membersList.mockRejectedValue(new Error('Geen lid van dit project'))
+      projectsGet.mockRejectedValue(new Error('Geen lid van dit project'))
+      await deleteAction(wrapper, 0).trigger('click')
+      await flushPromises()
+      await modalButton(wrapper, 'Verwijderen').trigger('click')
+      await flushPromises()
+
+      expect(membersRemove).toHaveBeenCalledWith('p1', 'owner1')
+      expect(wrapper.find('form').exists()).toBe(false)
+      expect(wrapper.find('select').exists()).toBe(false)
+    })
+
+    it('drops the management controls once an owner makes themselves editor, and keeps focus on the list', async () => {
+      membersList.mockResolvedValue([owner, owner2])
+      const wrapper = mount(ProjectMembers, { props: { projectId: 'p1' }, attachTo: document.body })
+      await flushPromises()
+      expect(wrapper.find('form').exists()).toBe(true)
+
+      projectsGet.mockResolvedValue({ id: 'p1', role: 'editor' })
+      await wrapper.findAll('select.member-select')[0].setValue('editor')
+      await wrapper.find('nldd-button.member-role-save').trigger('click')
+      await flushPromises()
+
+      expect(membersUpdate).toHaveBeenCalledWith('p1', 'owner1', 'editor')
+      expect(wrapper.find('h1').text()).toBe('Leden')
+      expect(wrapper.find('form').exists()).toBe(false)
+      expect(document.activeElement).toBe(wrapper.find('nldd-list').element)
+      wrapper.unmount()
+    })
   })
 })

@@ -284,8 +284,45 @@ describe('markdownToPdfContent — block token handling (processBlockTokens)', (
     expect(first.find((t: any) => typeof t === 'object' && t.bold)).toBeDefined()
   })
 
-  it('keeps a nested block in a list item reachable', () => {
-    const content = markdownToPdfContent('- > citaat') as any
-    expect(content.ul[0].text.join('')).toContain('citaat')
+  it('keeps a nested list, at every depth', () => {
+    const content = markdownToPdfContent('- a\n  - b\n    1. c\n- d') as any
+    const [first, last] = content.ul
+    expect(first.stack[0].text).toEqual(['a'])
+    const nested = first.stack[1].ul[0]
+    expect(nested.stack[0].text).toEqual(['b'])
+    expect(nested.stack[1].ol[0].text).toEqual(['c'])
+    expect(last.text).toEqual(['d'])
+  })
+
+  it('keeps a table in a list item as pipe lines', () => {
+    const content = markdownToPdfContent('- a\n\n  | x | y |\n  |---|---|\n  | 1 | 2 |') as any
+    expect(content.ul[0].stack[0].text).toEqual(['a'])
+    expect(content.ul[0].stack[1].text).toBe('| x | y |\n|---|---|\n| 1 | 2 |')
+  })
+
+  it('keeps a quote and a code block in a list item apart from the text around them', () => {
+    const content = markdownToPdfContent('- a\n\n  > q\n\n  ```\n  code\n  ```\n\n  b') as any
+    const [before, quote, code, after] = content.ul[0].stack
+    expect(before.text).toEqual(['a'])
+    expect(quote.table.body[0][0].stack[0].text).toEqual(['q'])
+    expect(code.table.body[0][0].text).toBe('code')
+    expect(after.text).toEqual(['b'])
+  })
+
+  it('keeps a horizontal rule in a list item', () => {
+    const content = markdownToPdfContent('- a\n\n  ---\n\n  b') as any
+    expect(content.ul[0].stack).toHaveLength(3)
+    expect(content.ul[0].stack[1].table.body[0][0].border).toEqual([false, false, false, true])
+  })
+
+  // pdfmake draws no marker for an item that is itself a list, so it needs the stack.
+  it('wraps an item that holds only a block in a stack', () => {
+    const content = markdownToPdfContent('- - b') as any
+    expect(content.ul[0].stack[0].ul[0].text).toEqual(['b'])
+  })
+
+  it('keeps an empty list item', () => {
+    const content = markdownToPdfContent('- a\n-\n- b') as any
+    expect(content.ul.map((item: any) => item.text)).toEqual([['a'], [], ['b']])
   })
 })
