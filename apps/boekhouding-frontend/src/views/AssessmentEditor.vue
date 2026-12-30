@@ -162,6 +162,7 @@ const { selectionIn } = useCommentAnchors(formContainerRef, (fieldId) => {
 // persists, so it stays up until that state clears.
 interface SyncToast {
   message: string
+  supportingText?: string
   action?: () => void
   actionLabel?: string
   kind?: 'failure' | 'offer'
@@ -175,6 +176,7 @@ function showSyncToast(message: string, action?: () => void, options: Omit<SyncT
   const failure = options.kind === 'failure'
   syncNotification.show({
     text: message,
+    supportingText: options.supportingText,
     variant: failure ? 'critical' : 'accent',
     duration: action || failure ? 0 : 3000,
     actions: action ? [{ text: options.actionLabel ?? 'Bijwerken', onClick: action }] : undefined,
@@ -405,11 +407,18 @@ onMounted(async () => {
 watch(
   [
     () => sync.saveFailing.value,
+    () => sync.saveRefusal.value,
     () => collaborationStore.syncFailing,
     () => collaborationStore.commentActionError,
   ],
-  ([saveFailing, syncFailing, commentActionError]) => {
-    if (saveFailing) {
+  ([saveFailing, saveRefusal, syncFailing, commentActionError]) => {
+    if (saveRefusal) {
+      showSyncToast(
+        'Je laatste wijzigingen zijn niet opgeslagen',
+        handleDownloadJson,
+        { supportingText: saveRefusal, actionLabel: 'Download als JSON', kind: 'failure' },
+      )
+    } else if (saveFailing) {
       showSyncToast(
         'Geen verbinding met de server. Opslaan lukt even niet, we proberen het opnieuw.',
         () => { sync.retrySaveNow() },

@@ -61,6 +61,19 @@ function readKeptEdits(raw: string, userId: string | undefined): [string, KeptEd
   }
 }
 
+// Why the server will not take this save, or null for a failure that can pass on
+// its own: no connection, a server error, a time-out or too many requests.
+function describeRefusal(error: unknown): string | null {
+  const status = error instanceof ApiError ? error.status : 0
+  if (status < 400 || status >= 500 || status === 408 || status === 429) return null
+
+  const download = 'Download je antwoorden voordat je deze pagina verlaat.'
+  if (status === 403) return `Je mag dit assessment niet meer bewerken. ${download}`
+  if (status === 404) return `Dit assessment bestaat niet meer. ${download}`
+  if (status === 413) return 'Het assessment is te groot. Verwijder een afbeelding of gebruik een kleinere.'
+  return 'De server accepteert een van je antwoorden niet. Maak je laatste wijziging ongedaan. Helpt dat niet, download dan je antwoorden voordat je deze pagina verlaat.'
+}
+
 export interface ConflictState {
   active: boolean
   fields: ConflictField[]
@@ -93,6 +106,8 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
   // Surfaced to the editor: saveFailing only after a retry has also failed, so a
   // single blip stays invisible; hasUnsavedChanges drives the unload guard.
   const saveFailing = ref(false)
+  // Set when the server refused the save, which needs the user and not a retry.
+  const saveRefusal = ref<string | null>(null)
   const hasUnsavedChanges = ref(false)
   const knownVersion = ref<number | undefined>()
   const knownUpdatedAt = ref<string | undefined>()
@@ -455,6 +470,7 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
   function clearSaveFailure() {
     failedSaves = 0
     saveFailing.value = false
+    saveRefusal.value = null
     // An edit made while the request was under way still waits for its own save.
     updatePendingChanges()
     hasUnsavedChanges.value = pendingChanges.size > 0 || instancesDirty
@@ -471,15 +487,20 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
   // stop typing at the wrong moment and the work is never sent.
   function registerSaveFailure(error: unknown) {
     failedSaves++
-    saveFailing.value = failedSaves >= 2
+    saveRefusal.value = describeRefusal(error)
+    saveFailing.value = saveRefusal.value !== null || failedSaves >= 2
     hasUnsavedChanges.value = true
+
+    if (retryTimer) clearTimeout(retryTimer)
+    retryTimer = null
+    // The same answers get the same refusal. The next edit sends them again.
+    if (saveRefusal.value) return
 
     const retryAfter = error instanceof ApiError ? error.retryAfterSeconds : undefined
     const delay = retryAfter !== undefined
       ? retryAfter * 1000
       : RETRY_DELAYS_MS[Math.min(failedSaves - 1, RETRY_DELAYS_MS.length - 1)]
 
-    if (retryTimer) clearTimeout(retryTimer)
     retryTimer = setTimeout(() => {
       retryTimer = null
       saveAppState()
@@ -1662,6 +1683,7 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
     hasDeferredChanges,
     heldBackDropped,
     saveFailing,
+    saveRefusal,
     hasUnsavedChanges,
     retrySaveNow,
   }

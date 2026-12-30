@@ -87,6 +87,7 @@ const {
     hasDeferredChanges: vi.fn(),
     heldBackDropped: ref(0),
     saveFailing: ref(false),
+    saveRefusal: ref<string | null>(null),
     hasUnsavedChanges: ref(false),
     retrySaveNow: vi.fn().mockResolvedValue(undefined),
   }
@@ -348,6 +349,7 @@ beforeEach(async () => {
   sync.hasDeferredChanges.mockReset()
   sync.heldBackDropped.value = 0
   sync.saveFailing.value = false
+  sync.saveRefusal.value = null
   sync.hasUnsavedChanges.value = false
   sync.retrySaveNow.mockReset()
   sync.retrySaveNow.mockResolvedValue(undefined)
@@ -2032,6 +2034,26 @@ describe('AssessmentEditor — reporting a stuck save or sync', () => {
     // and nothing would bring the notification back.
     await toastAction(wrapper).trigger('click')
     expect(sync.retrySaveNow).toHaveBeenCalled()
+    expect(inBody('nldd-notification').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('explains a refused save and offers the answers as a download', async () => {
+    const wrapper = await mountEditor()
+
+    sync.saveFailing.value = true
+    await nextTick()
+    sync.saveRefusal.value = 'Je mag dit assessment niet meer bewerken.'
+    await nextTick()
+
+    expect(toastText(wrapper)).toBe('Je laatste wijzigingen zijn niet opgeslagen')
+    expect(inBody('nldd-notification').attributes('supporting-text')).toBe('Je mag dit assessment niet meer bewerken.')
+    expect(inBody('nldd-notification').attributes('variant')).toBe('critical')
+    expect(toastAction(wrapper).attributes('text')).toBe('Download als JSON')
+
+    await toastAction(wrapper).trigger('click')
+    expect(exportToJson).toHaveBeenCalled()
+    expect(sync.retrySaveNow).not.toHaveBeenCalled()
     expect(inBody('nldd-notification').exists()).toBe(true)
     wrapper.unmount()
   })

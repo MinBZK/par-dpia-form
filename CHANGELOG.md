@@ -15,6 +15,13 @@ build) staan kort onder "Onder de motorkap".
 
 ## [Unreleased]
 
+### Opgelost
+
+* Weigert de server je wijzigingen op te slaan, dan lees je nu waarom en wat je
+  kunt doen, bijvoorbeeld als je een assessment niet meer mag bewerken. Eerder
+  stond er dat er geen verbinding was. Je kunt je antwoorden meteen downloaden
+  vanuit de melding.
+
 ## [2026.12.30]
 
 ### Let op
