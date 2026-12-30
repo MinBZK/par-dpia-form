@@ -94,19 +94,6 @@ nldd-card p {
   margin-block-end: 1rem;
 }
 
-.start-dialog__option {
-  display: flex;
-  align-items: baseline;
-  gap: 0.5rem;
-  padding: 0.5rem 0;
-  cursor: pointer;
-}
-
-.start-dialog__option input[type="radio"] {
-  flex-shrink: 0;
-  margin-top: 0.2em;
-}
-
 .start-dialog__option-hint {
   display: block;
   /* Text you have to read to pick an option, so it keeps the text colour; the

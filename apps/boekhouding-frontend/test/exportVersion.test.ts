@@ -267,7 +267,7 @@ describe('what goes along with the call that closes the version', () => {
 describe('an export that gets no version', () => {
   it('says the server gave no answer when none came', async () => {
     const tab = await openEditor()
-    server.failClose = () => new TypeError('Failed to fetch')
+    server.failClose = () => new ApiError(0)
 
     expect(await tab.exportVersion()).toEqual({ reason: 'unanswered' })
   })
@@ -297,7 +297,7 @@ describe('an export that gets no version', () => {
   it('says the edits are not saved when saving fails, and closes no version without them', async () => {
     const tab = await openEditor()
     await tab.type('1.1.2', 'komt niet aan')
-    const failPut = vi.fn(() => new TypeError('Failed to fetch'))
+    const failPut = vi.fn(() => new ApiError(0))
     server.failPut = failPut
 
     expect(await tab.exportVersion()).toEqual({ reason: 'unsaved' })
@@ -386,7 +386,7 @@ describe('an export that gets no version', () => {
   it('says a colleague is ahead when the newer content cannot be fetched', async () => {
     const tab = await openEditor()
     colleagueSaves({ '2.1.1': 'collega elders' })
-    server.failGet = () => new TypeError('Failed to fetch')
+    server.failGet = () => new ApiError(0)
 
     expect(await tab.exportVersion()).toEqual({ reason: 'behind' })
   })
@@ -943,7 +943,7 @@ describe('an export that stopped waiting', () => {
 
   it.each([
     ['while the version was being closed, which failed', () => { server.failClose = () => new ApiError(500) }],
-    ['while the version was being closed, which got no answer', () => { server.failClose = () => new TypeError('Failed to fetch') }],
+    ['while the version was being closed, which got no answer', () => { server.failClose = () => new ApiError(0) }],
   ])('still sends an edit that was typed %s', async (_when, arrange) => {
     vi.useFakeTimers()
     const tab = await openEditor()
@@ -988,7 +988,7 @@ describe('an export that stopped waiting', () => {
     vi.useFakeTimers()
     const tab = await openEditor()
     await tab.type('1.1.2', 'komt later aan')
-    server.failPut = () => new TypeError('Failed to fetch')
+    server.failPut = () => new ApiError(0)
 
     expect(await tab.exportVersion()).toEqual({ reason: 'unsaved' })
     server.failPut = null

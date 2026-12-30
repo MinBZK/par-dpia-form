@@ -29,6 +29,12 @@ function looksLikeImage(value: unknown): boolean {
   return typeof data === 'string' && data.startsWith('data:')
 }
 
+// An answer as stored and exported: { value, lastEditedAt }.
+function isUnsupportedImageAnswer(answer: unknown): boolean {
+  const value = (answer as { value?: unknown } | null)?.value
+  return looksLikeImage(value) && !isImageValue(value)
+}
+
 /**
  * Copy answers into a fresh object, keeping only keys that are valid task ids.
  *
@@ -58,6 +64,9 @@ export function sanitizeAnswers(answers: Record<string, unknown>): SanitizedAnsw
         invalidImages.push(key)
         continue
       }
+      // Reported for the import, which refuses the file. Kept here, because
+      // loading a stored form runs through this function too.
+      if (isUnsupportedImageAnswer(value)) invalidImages.push(key)
       out[key] = value
       continue
     }
@@ -75,8 +84,9 @@ export function sanitizeAnswers(answers: Record<string, unknown>): SanitizedAnsw
         if (childKey !== '_index' && !isValidAnswerKey(childKey)) {
           dropped.push(`${key}.${childKey}`)
         } else if (looksLikeImage(childValue) && !isImageValue(childValue)) {
-          invalidImages.push(`${key}.${childKey}`)
+          invalidImages.push(childKey)
         } else {
+          if (isUnsupportedImageAnswer(childValue)) invalidImages.push(childKey)
           clean[childKey] = childValue
         }
       }

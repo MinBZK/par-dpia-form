@@ -110,7 +110,11 @@ useBackLink().set(previousPage.value ?? { text: 'Startpagina', to: '/' })
     <h2>Klacht indienen</h2>
     <p>
       Als je een klacht hebt over de verwerking van je persoonsgegevens, kun je deze indienen
-      bij de <a href="https://www.autoriteitpersoonsgegevens.nl/een-tip-of-klacht-indienen-bij-de-ap" target="_blank" rel="noopener noreferrer">Autoriteit Persoonsgegevens</a>.
+      via <a href="mailto:privacy-ciorijk@minbzk.nl">privacy-ciorijk@minbzk.nl</a>. Komen we er samen niet uit,
+      dan kun je terecht bij de Functionaris gegevensbescherming van het ministerie van
+      Binnenlandse Zaken en Koninkrijksrelaties (BZK), ook als je bij een andere organisatie werkt.
+      BZK is namelijk verantwoordelijk voor Invulhulpen. Je kunt ook altijd direct een klacht
+      indienen bij de <a href="https://www.autoriteitpersoonsgegevens.nl/een-tip-of-klacht-indienen-bij-de-ap" target="_blank" rel="noopener noreferrer">Autoriteit Persoonsgegevens</a>.
     </p>
 
     <h2>Contact</h2>
