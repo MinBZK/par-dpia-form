@@ -54,7 +54,7 @@ Op basis van de backlog "informatiemodel en invulhulpen" passen we de invulhulpe
 
 Waar de DPIA zichzelf noemt, staat in de pre-scan "pre-scan". De automatisch toegevoegde resultaatpagina van de pre-scan schuift daardoor van nummer 8 naar 10.
 
-**3. Importtekst.** De uploadtekst en de importopties in een project vermelden dat alleen een in deze invulhulp geëxporteerd PDF- of JSON-bestand kan worden ingeladen.
+**3. Importtekst.** De uploadtekst vermeldt dat het gaat om een in deze invulhulp geëxporteerd PDF- of JSON-bestand. Voor het startvenster in een project gebeurt dat in #791, waar dat venster is herzien.
 
 **4. Formulier zonder account.** Bij het openen van een formulier worden de antwoorden van de andere formulieren uit het geheugen gewist. Het formulier laadt zijn eigen antwoorden opnieuw uit de browseropslag. "Start nieuwe …" wist ook het formulier zelf. Een pre-scan-bestand dat bij de start van een DPIA wordt ingeladen, wordt als bron gebruikt en vult de DPIA vooraf in, zoals `_prescanAnswers` in de projectomgeving.
 

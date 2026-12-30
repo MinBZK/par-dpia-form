@@ -634,16 +634,13 @@ describe('ProjectDetail', () => {
       const wrapper = await mountDetail({ project: makeProject({ role: 'owner' }) })
       let dialog = await openDialog(wrapper, 'Start IAMA')
       expect(names(dialog.get('[role="radiogroup"]'))).toEqual(['Start een nieuwe IAMA', 'Importeer een bestaande IAMA'])
-      expect(dialog.get('#start-hint-iama-import').text())
-        .toBe('Upload een JSON- of PDF-bestand dat je in deze tool hebt geëxporteerd en werk verder.')
+      expect(dialog.get('#start-hint-iama-import').text()).toBe('Upload een JSON- of PDF-bestand en werk verder.')
 
       dialog = await openDialog(wrapper, 'Start pre-scan')
       expect(names(dialog.get('[role="radiogroup"]'))).toEqual([
         'Start een nieuwe pre-scan',
-        'Importeer een bestaande pre-scan',
+        'Importeer een bestaande pre-scan (JSON- of PDF-bestand)',
       ])
-      expect(dialog.get('#start-hint-prescan-import').text())
-        .toBe('Upload een JSON- of PDF-bestand dat je in deze tool hebt geëxporteerd en werk verder.')
     })
   })
 

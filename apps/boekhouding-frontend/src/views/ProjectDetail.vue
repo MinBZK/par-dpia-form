@@ -551,7 +551,7 @@ const formatDate = (dateStr: string) =>
               @change="onStartOption($event, 'import')"></nldd-radio-button>
             <span class="start-dialog__option-label">
               Importeer een bestaande DPIA of pre-scan
-              <span id="start-hint-dpia-import" class="start-dialog__option-hint">Upload een JSON- of PDF-bestand dat je in deze tool hebt geëxporteerd en werk verder. Pre-scan antwoorden worden automatisch overgenomen naar de DPIA.</span>
+              <span id="start-hint-dpia-import" class="start-dialog__option-hint">Upload een JSON- of PDF-bestand en werk verder. Pre-scan antwoorden worden automatisch overgenomen naar de DPIA.</span>
             </span>
           </label>
         </div>
@@ -599,7 +599,7 @@ const formatDate = (dateStr: string) =>
               @change="onStartOption($event, 'import')"></nldd-radio-button>
             <span class="start-dialog__option-label">
               Importeer een bestaande IAMA
-              <span id="start-hint-iama-import" class="start-dialog__option-hint">Upload een JSON- of PDF-bestand dat je in deze tool hebt geëxporteerd en werk verder.</span>
+              <span id="start-hint-iama-import" class="start-dialog__option-hint">Upload een JSON- of PDF-bestand en werk verder.</span>
             </span>
           </label>
         </div>
@@ -624,14 +624,10 @@ const formatDate = (dateStr: string) =>
 
           <label class="start-dialog__option">
             <nldd-radio-button name="startOption" value="prescan-json-upload"
-              accessible-label="Importeer een bestaande pre-scan"
-              accessible-described-by="start-hint-prescan-import"
+              accessible-label="Importeer een bestaande pre-scan (JSON- of PDF-bestand)"
               :checked="dialogOption === 'prescan-json-upload' || undefined"
               @change="onStartOption($event, 'prescan-json-upload')"></nldd-radio-button>
-            <span class="start-dialog__option-label">
-              Importeer een bestaande pre-scan
-              <span id="start-hint-prescan-import" class="start-dialog__option-hint">Upload een JSON- of PDF-bestand dat je in deze tool hebt geëxporteerd en werk verder.</span>
-            </span>
+            <span class="start-dialog__option-label">Importeer een bestaande pre-scan (JSON- of PDF-bestand)</span>
           </label>
         </div>
 

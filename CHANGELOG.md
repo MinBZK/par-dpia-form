@@ -26,9 +26,9 @@ build) staan kort onder "Onder de motorkap".
 * In de DPIA heet het veld bij persoonsgegevens (vraag 2) nu "Bron
   persoonsgegevens" in plaats van "Bron betrokkenen", met de vraag of de
   persoonsgegevens via een derde partij zijn gekomen.
-* Bij het inladen van een eerdere pre-scan, DPIA of IAMA staat nu dat dit
-  alleen kan met een PDF- of JSON-bestand dat je in deze invulhulp hebt
-  geëxporteerd.
+* Bij het inladen van een eerdere pre-scan, DPIA of IAMA in het formulier
+  zonder account staat nu dat je daarvoor het PDF- of JSON-bestand gebruikt dat
+  je in deze invulhulp hebt geëxporteerd.
 * De inleiding van de pre-scan noemt ook organisatiespecifieke afspraken over
   het uitvoeren van een DPIA, en dat de ingevulde gegevens herbruikbaar zijn
   voor bijvoorbeeld het verwerkingsregister, ook als er geen DPIA nodig is.
