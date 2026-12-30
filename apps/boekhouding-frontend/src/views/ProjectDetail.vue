@@ -90,6 +90,12 @@ const syncDialog = (dialog: ModalDialogElement | null, open: boolean) => {
 watch(dialogOpen, (open) => syncDialog(startDialogRef.value, open))
 watch(deleteProjectModalOpen, (open) => syncDialog(deleteProjectDialogRef.value, open))
 
+// The file field is re-created empty when its option is picked again
+watch(dialogOption, () => {
+  uploadFile.value = null
+  dialogError.value = null
+})
+
 // NLDD fields deliver the value in event.detail; fall back to target.value
 // for native inputs.
 const eventValue = (event: Event): string =>

@@ -112,6 +112,10 @@ build) staan kort onder "Onder de motorkap".
 * Voeg je een rij toe terwijl een collega iets opslaat, dan slaat je tabblad één
   keer op. Eerder konden twee tabbladen elkaar aan de gang houden en meerdere
   keren per seconde blijven opslaan.
+* Kies je bij het starten van een pre-scan, DPIA of IAMA een bestand en daarna
+  toch een andere optie, dan wordt dat bestand vergeten. Ging je terug naar
+  importeren, dan leek het veld leeg terwijl het oude bestand toch werd gebruikt.
+  Ook een foutmelding van de vorige optie verdwijnt nu als je wisselt.
 * Verwijderen jij en een collega tegelijk elk een andere rij en blijft er geen
   over, dan zie je meteen weer een lege rij om in te vullen.
 * Een tweede rij binnen een gegevensverwerking in de DPIA, zoals een extra
