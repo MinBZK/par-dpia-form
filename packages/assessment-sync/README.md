@@ -297,8 +297,12 @@ Zonder `previous` en `stamp` krijg je alleen waarden terug. Het schema eist
 Het document moet de urn van `previous` hebben. Heeft het een andere, dan
 weigert `stateFromDoc` met het probleem `meta#urn`. De urn bepaalt de veld-id's
 in `assessment_edits`, dus een document mag niet ongemerkt van vragenlijst
-wisselen. Zonder `previous` geef je de verwachte urn mee als `urn`. Zonder
-beide komt de urn uit het document zoals hij er staat.
+wisselen. `applyStateToDoc` weigert daarom een state voor een andere
+vragenlijst. Een andere versie van dezelfde vragenlijst mag wel: alleen het
+laatste deel van de urn verschilt dan, en het document neemt de urn van de state
+over. De teksten en hun schrijvers blijven zoals ze zijn. Zonder `previous` geef
+je de verwachte urn mee als `urn`. Zonder beide komt de urn uit het document
+zoals hij er staat.
 
 `_prescanAnswers` is de uitzondering: die antwoorden zijn een kopie die naast
 een DPIA wordt meegedragen. Ze staan per sleutel als geheel in `prescan`, met
@@ -413,8 +417,9 @@ De eerste drie hebben een eigen hoofdstuk.
 6. **Tijdstempels en auteurs** zet de server met `stamp`.
 7. **`meta` en `prescan` zijn van de server.** Een update van een browser hoort
    ze niet te raken (`changes.meta` en `changes.prescan` leeg). Het pakket
-   schrijft `meta` alleen bij het maken van het document. `prescan` draagt zijn
-   eigen tijdstempels, en daar komt `stamp` niet aan.
+   schrijft `meta` bij het maken van het document, en `applyStateToDoc` past de
+   urn aan als de state voor een andere versie van dezelfde vragenlijst is.
+   `prescan` draagt zijn eigen tijdstempels, en daar komt `stamp` niet aan.
 8. **Waarden valideren** doet de server met `readAnswer` en zijn eigen
    validator, voor elk adres dat `changesOf` noemt. Dat geldt ook voor een
    `raw`: het pakket bewaart daar elke JSON die geen antwoord is, het schema

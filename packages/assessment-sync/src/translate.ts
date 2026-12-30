@@ -28,6 +28,9 @@ interface FlatState {
   prescan: Map<string, Json>
 }
 
+// The urn without the version at its end.
+const questionnaireOf = (urn: unknown): string => String(urn).replace(/:[^:]*$/, '')
+
 function flattenState(state: unknown): FlatState {
   if (!isPlainObject(state) || !isPlainObject(state.metadata) || !isPlainObject(state.answers)) {
     throw new InvalidStateError('the state needs a metadata object and an answers object')
@@ -88,6 +91,8 @@ export interface TranslateOptions {
 
 /**
  * Make the document hold exactly this state, with as few writes as it takes.
+ * The state can be for another version of the questionnaire, which the document
+ * is for from then on.
  * Throws before it writes anything. Returns the number of writes, 0 when the
  * document already held the state.
  */
@@ -96,7 +101,7 @@ export function applyStateToDoc(doc: Y.Doc, state: AssessmentState, options: Tra
   const { meta, answers, instances, completed, prescan } = rootsOf(doc)
   const urn = meta.get('urn')
   const layout = meta.get('layout')
-  if (urn !== undefined && urn !== want.urn) {
+  if (urn !== undefined && questionnaireOf(urn) !== questionnaireOf(want.urn)) {
     throw new InvalidStateError(`the state is for ${want.urn}, the document holds ${String(urn)}`)
   }
   if (layout !== undefined && layout !== LAYOUT_VERSION) {
@@ -133,7 +138,7 @@ export function applyStateToDoc(doc: Y.Doc, state: AssessmentState, options: Tra
     }
   }
   doc.transact(() => {
-    if (urn === undefined) put(meta, 'urn', want.urn)
+    if (urn !== want.urn) put(meta, 'urn', want.urn)
     if (layout === undefined) put(meta, 'layout', LAYOUT_VERSION)
 
     for (const address of heldAddresses(doc)) {
