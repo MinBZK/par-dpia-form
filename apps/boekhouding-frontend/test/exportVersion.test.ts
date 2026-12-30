@@ -475,6 +475,18 @@ describe('content that was stored in a shape this form no longer has', () => {
   })
 })
 
+it('has no version in a page from before the questionnaire was renewed', async () => {
+  serverHolds(dpiaState({ '1.1': answer('Voorstel') }))
+  const tab = await openEditor(FormType.DPIA)
+  await tab.type('1.1', 'Een beter voorstel')
+  await expectStamp(tab)
+
+  server.renewsTo = 'urn:nl:dpia:99.0'
+  await tab.type('1.1', 'Het beste voorstel')
+
+  expect(await tab.exportVersion()).toEqual({ reason: 'reload' })
+})
+
 // A new name makes every tab fetch, and leaves the revision as it is. Nothing
 // in the content was changed by anyone, so a reload is not the advice.
 it('has no version until the next change either, for a form that fetched the same content once more', async () => {

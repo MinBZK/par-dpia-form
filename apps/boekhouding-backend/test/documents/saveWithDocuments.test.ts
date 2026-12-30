@@ -12,6 +12,7 @@ import { db } from '../../src/db/connection.js'
 import { assessmentDocuments } from '../../src/db/schema.js'
 import { addMember, createProject, createUser, type SeededUser } from '../helpers/fixtures.js'
 import { answer, headersFor, put, stateOf, storedAssessment, storedDocument } from '../helpers/savesClient.js'
+import { serverHas } from '../helpers/questionnaires.js'
 import { getJwks } from '../helpers/testContext.js'
 import { truncateAll } from '../helpers/testDb.js'
 
@@ -131,15 +132,14 @@ describe('with documents on', () => {
     expect(after?.state).toEqual(before?.state)
   })
 
-  it('another version of the questionnaire starts a new generation', async () => {
+  it('another version of the questionnaire goes into the same document', async () => {
     const id = await create(on, start)
     await save(on, id, stateOf({ '1.1': answer('Een voorstel') }))
     const warn = vi.spyOn(on.log, 'warn')
+    serverHas('urn:nl:dpia:4.0')
     await save(on, id, stateOf({ '1.1': answer('Een voorstel') }, {}, 'urn:nl:dpia:4.0'))
-    expect(await storedDocument(id)).toMatchObject({ generation: 2, revision: 3, isUpToDate: true })
-    expect(warn.mock.calls.filter(([, line]) => line?.startsWith('Document:'))).toEqual([
-      [{ assessmentId: id, reason: 'urn', generation: 2 }, 'Document: rebuilt'],
-    ])
+    expect(await storedDocument(id)).toMatchObject({ generation: 1, revision: 3, isUpToDate: true })
+    expect(warn).not.toHaveBeenCalled()
   })
 
   /** A state the route accepts and no document can take. */

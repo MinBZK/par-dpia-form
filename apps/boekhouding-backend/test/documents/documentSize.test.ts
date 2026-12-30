@@ -13,7 +13,7 @@ import { storeUpdates } from '../../src/documents/documentUpdates.js'
 import { STATE_BODY_LIMIT } from '../../src/utils/routeSchemas.js'
 import { base64, bytesOf, call, open, positionOf, replicaOf, updateOf, type Replica } from '../helpers/documentClient.js'
 import { addMember, createAssessment, createProject, createUser, type SeededUser } from '../helpers/fixtures.js'
-import { answer, stateOf, storedAssessment, storedDocument } from '../helpers/savesClient.js'
+import { answer, stateOf, storedAssessment, storedDocument, URN } from '../helpers/savesClient.js'
 import { getJwks } from '../helpers/testContext.js'
 import { truncateAll } from '../helpers/testDb.js'
 
@@ -53,8 +53,8 @@ const sizeOfState = async () => Buffer.byteLength(JSON.stringify((await storedAs
 const sizeOfDocument = async () => (await storedDocument(assessmentId))!.state.length
 
 /** A page on an assessment with an open answer that makes its state this large. */
-async function pageAt(bytes: number, more: Record<string, unknown> = {}): Promise<Replica> {
-  const stateWith = (text: string) => stateOf({ '4': answer(text), '1.1': answer('Kort'), ...more })
+async function pageAt(bytes: number, more: Record<string, unknown> = {}, urn = URN): Promise<Replica> {
+  const stateWith = (text: string) => stateOf({ '4': answer(text), '1.1': answer('Kort'), ...more }, {}, urn)
   const length = bytes - Buffer.byteLength(JSON.stringify(stateWith('')))
   await db.update(assessmentInstances).set({ cachedState: stateWith('x'.repeat(length)) })
   const page = replicaOf((await open(app, sam, assessmentId)).json())
@@ -116,6 +116,13 @@ describe('an assessment', () => {
 })
 
 describe('an assessment above the limit', () => {
+  it('gets smaller on its way to a later version of its questionnaire', async () => {
+    const page = await pageAt(LIMIT + 5_000, {}, 'urn:nl:dpia:2.9')
+    expect((await write(page, doc => answerText(doc, '4').delete(0, 100))).statusCode).toBe(200)
+    expect(await sizeOfState()).toBe(LIMIT + 4_900)
+    expect((await storedAssessment(assessmentId)).cachedState).toMatchObject({ metadata: { urn: URN } })
+  })
+
   it('can only get smaller', async () => {
     const page = await pageAt(LIMIT + 5_000)
     expect((await send(page, updateOf(replicaCopy(page), doc => answerText(doc, '4').insert(0, 'z')))).json()).toMatchObject(TOO_LARGE)

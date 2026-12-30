@@ -1103,3 +1103,58 @@ describe('who may write', () => {
     expect((await storedAssessment(assessmentId)).currentVersion).toBe(1)
   })
 })
+
+describe('a questionnaire that this server has a later version of', () => {
+  const EARLIER = 'urn:nl:dpia:2.9'
+
+  beforeEach(async () => {
+    const { metadata, ...rest } = STATE
+    assessmentId = (await createAssessment(projectId, sam.id, {
+      cachedState: { ...rest, metadata: { ...metadata, urn: EARLIER } },
+    })).id
+  })
+
+  const renewal = { fieldId: URN, editType: 'questionnaire_renewed', editedBy: null, newValue: URN }
+
+  it('is renewed with the first change, in the same document and in nobody\'s name', async () => {
+    const [page, other] = [await tab(noor), await tab()]
+
+    const answered = await write(page, doc => answerText(doc, '1.1').insert(3, ' nieuw'), noor)
+
+    expect(answered.lineage).toBe(page.lineage)
+    expect(page.doc.getMap('meta').get('urn')).toBe(URN)
+    const { cachedState } = await storedAssessment(assessmentId)
+    expect(cachedState).toMatchObject({ metadata: { urn: URN }, answers: { '1.1': { value: 'Een nieuw systeem' } } })
+    const edits = await editsOf()
+    expect(edits).toHaveLength(2)
+    expect(edits).toEqual(expect.arrayContaining([
+      renewal, expect.objectContaining({ fieldId: field('1.1'), editType: 'answer_change', editedBy: noor.id }),
+    ]))
+
+    // A page that was open goes on, and what it typed keeps its writer.
+    await write(other, doc => answerText(doc, '1.1').insert(0, 'Sam '))
+    const clients = await db.select().from(assessmentDocumentClients).where(eq(assessmentDocumentClients.assessmentInstanceId, assessmentId))
+    expect(clients.map(({ clientId, userId }) => [clientId, userId])).toEqual(expect.arrayContaining([
+      [page.doc.clientID, noor.id], [other.doc.clientID, sam.id],
+    ]))
+    expect((await editsOf()).filter(({ editType }) => editType === 'questionnaire_renewed')).toHaveLength(1)
+  })
+
+  it('tells that there is more than was sent, and only once', async () => {
+    const page = await tab()
+    const send = async (text: string) => {
+      const update = inspectUpdate(updateOf(page.doc, doc => answerText(doc, '1.1').insert(0, text)))
+      return (await storeUpdates(assessmentId, page.lineage, [{ userId: sam.id, update }], leads.log)).result
+    }
+    expect(await send('A')).toEqual([{ stored: true, dropped: [], hasMore: true }])
+    expect(await send('B')).toEqual([{ stored: true, dropped: [] }])
+  })
+
+  it('stays as it is when nothing is stored', async () => {
+    const page = await tab()
+    const update = updateOf(page.doc, doc => setValue(doc, '99.9', 'bestaat niet'))
+    expect((await sendUpdate(page, update)).statusCode).toBeGreaterThanOrEqual(400)
+    expect((await storedAssessment(assessmentId)).cachedState).toMatchObject({ metadata: { urn: EARLIER } })
+    expect(await editsOf()).toEqual([])
+  })
+})

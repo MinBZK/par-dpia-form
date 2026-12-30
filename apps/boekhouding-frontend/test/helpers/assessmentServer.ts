@@ -29,6 +29,8 @@ const start = () => ({
   closedHash: null as string | null,
   // What every closed version holds, by its number.
   closed: new Map<number, State>(),
+  // The version of the questionnaire that every save goes on to.
+  renewsTo: null as string | null,
   puts: 0,
   gets: 0,
   // Each call that closes a version, by whether content went along to compare.
@@ -74,6 +76,7 @@ function read(state: State): State {
 export function save(state: State) {
   const previous = server.state
   const next = dropRepeatedAnswers(read(state)).state as State
+  if (server.renewsTo) next.metadata.urn = server.renewsTo
   server.state = next
   server.updatedAt = new Date().toISOString()
   if (diffStates(previous, next, 'someone').length === 0

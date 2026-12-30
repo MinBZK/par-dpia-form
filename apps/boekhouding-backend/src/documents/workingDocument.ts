@@ -226,6 +226,13 @@ export class WorkingDocument {
     return dropped
   }
 
+  /** Makes this the document of another version of its questionnaire. */
+  renew(urn: string): void {
+    const count = this.steps.length
+    this.doc.getMap('meta').set('urn', urn)
+    this.checkSize(count, true)
+  }
+
   private keepNumbers({ instances, answers }: DocChanges): void {
     for (const name of [...instances, ...answers]) rowNumberIn(name).forEach(number => this.rowNumbers.add(number))
   }

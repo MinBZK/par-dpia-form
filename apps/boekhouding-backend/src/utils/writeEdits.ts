@@ -10,7 +10,7 @@ import { isEmpty } from './versionHash.js'
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0]
 type Run = {
   id: string
-  editedBy: string
+  editedBy: string | null
   // What went from the text since someone else joined, null until then.
   removed: number | null
   // Whether anyone can go on in it now.
@@ -139,7 +139,7 @@ export async function writeEdits(tx: Transaction, versionId: string, edits: Edit
       })
 
     const joined = block.flatMap(({ edit, run }) =>
-      run && run.editedBy !== edit.editedBy ? [{ assessmentEditId: run.id, userId: edit.editedBy, joinedAt: editedAt }] : [])
+      run && run.editedBy !== edit.editedBy ? [{ assessmentEditId: run.id, userId: edit.editedBy!, joinedAt: editedAt }] : [])
     if (joined.length > 0) await tx.insert(assessmentEditAuthors).values(joined).onConflictDoNothing()
   }
   return time

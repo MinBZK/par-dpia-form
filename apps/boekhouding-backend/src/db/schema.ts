@@ -129,7 +129,8 @@ export const assessmentEdits = pgTable('assessment_edits', {
   editType: text('edit_type').notNull().default('answer_change'),
   oldValue: jsonb('old_value'),
   newValue: jsonb('new_value'),
-  editedBy: uuid('edited_by').notNull().references(() => users.id),
+  // Null for what the server did of its own accord.
+  editedBy: uuid('edited_by').references(() => users.id),
   editedAt: timestamp('edited_at', { withTimezone: true }).notNull().defaultNow(),
   // The last change in a row that a colleague can go on in, see writeEdits.
   // Null on every other row.

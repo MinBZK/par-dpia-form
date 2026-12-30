@@ -9,7 +9,8 @@ import { asc, eq, sql } from 'drizzle-orm'
 import { buildApp } from '../../src/app.js'
 import { db } from '../../src/db/connection.js'
 import { assessmentEdits, assessmentInstances, assessmentVersions } from '../../src/db/schema.js'
-import { versionHash } from '../../src/utils/versionHash.js'
+import { stateUrn, versionHash } from '../../src/utils/versionHash.js'
+import { serverHas } from '../helpers/questionnaires.js'
 import { getJwks } from '../helpers/testContext.js'
 import { truncateAll } from '../helpers/testDb.js'
 import {
@@ -257,6 +258,7 @@ describe('closing the running version', () => {
   it('names the definition the content was saved with', async () => {
     const { sam, assessmentId } = await team()
     const { currentVersion } = await instance(assessmentId)
+    serverHas('urn:nl:dpia:3.1')
     const res = await put(sam, assessmentId, makeState({ '0.1': answer('een') }, 'urn:nl:dpia:3.1'), currentVersion)
     expect(res.statusCode).toBe(200)
 
@@ -582,8 +584,9 @@ describe('a stale save that waited for the row', () => {
     const { sam, noor, assessmentId } = await team()
     await save(sam, assessmentId, { '0.1': answer('een') })
     const headers = { sam: await headersFor(sam), noor: await headersFor(noor) }
-    // No edit to record, other content: the same answers under another URN.
-    const fromOldTab = makeState({ '0.1': answer('een') }, 'urn:nl:dpia:2.9')
+    // Other content: the same answers for a later version of the questionnaire.
+    serverHas('urn:nl:dpia:3.1')
+    const fromNewForm = makeState({ '0.1': answer('een') }, 'urn:nl:dpia:3.1')
 
     const { pending } = await withRowLock(assessmentId, async () => {
       const first = app.inject({ method: 'POST', url: `/api/v1/assessments/${assessmentId}/versions/_close`, headers: headers.sam }).then(r => r)
@@ -592,7 +595,7 @@ describe('a stale save that waited for the row', () => {
         method: 'PUT',
         url: `/api/v1/assessments/${assessmentId}`,
         headers: headers.noor,
-        payload: { state: fromOldTab, expectedVersion: 2 },
+        payload: { state: fromNewForm, expectedVersion: 2 },
       }).then(r => r)
       await waitingForTheRow(2)
       return { pending: [first, second] }
@@ -605,7 +608,7 @@ describe('a stale save that waited for the row', () => {
     await expectNoStampThatDoesNotMatchTheContent(assessmentId, exported)
 
     const after = await close(sam, assessmentId)
-    expect(after).toMatchObject({ version: 3, contentHash: versionHash(fromOldTab), currentVersion: 3 })
+    expect(after).toMatchObject({ version: 3, contentHash: versionHash(fromNewForm), currentVersion: 3 })
     await expectNoStampThatDoesNotMatchTheContent(assessmentId, after)
   })
 })
@@ -627,6 +630,7 @@ describe('content that changes behind an open tab', () => {
     await save(sam, assessmentId, shown)
     const revisionOfTabA = (await instance(assessmentId)).currentVersion
 
+    serverHas(stateUrn(fromTabB)!)
     const res = await put(noor, assessmentId, fromTabB, revisionOfTabA)
     const stamp = await close(sam, assessmentId)
 

@@ -27,6 +27,8 @@ function store(states: AssessmentState[]): StoredDocument[] {
   return held
 }
 
+const questionnaireOf = (state: AssessmentState) => String(state.metadata.urn).split(':')[2]
+
 function open(stored: StoredDocument): Y.Doc {
   const doc = new Y.Doc()
   Y.applyUpdate(doc, stored.state)
@@ -57,12 +59,12 @@ describe('the stored document', () => {
       }),
     ))
 
-  it('is built anew for another version of the questionnaire and for nothing else', () =>
+  it('is built anew for another questionnaire and for nothing else, not for another version of it', () =>
     holds(
       fc.property(saves, (states) => {
         let expected = 1
         store(states).forEach((stored, n) => {
-          if (n > 0 && states[n].metadata.urn !== states[n - 1].metadata.urn) expected++
+          if (n > 0 && questionnaireOf(states[n]) !== questionnaireOf(states[n - 1])) expected++
           expect(stored.generation).toBe(expected)
         })
       }),

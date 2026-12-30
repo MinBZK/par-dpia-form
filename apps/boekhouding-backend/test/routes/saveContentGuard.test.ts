@@ -10,6 +10,7 @@ import { config } from '../../src/config.js'
 import { db } from '../../src/db/connection.js'
 import { assessmentEdits, assessmentInstances, assessmentVersions } from '../../src/db/schema.js'
 import { versionHash } from '../../src/utils/versionHash.js'
+import { serverHas } from '../helpers/questionnaires.js'
 import { getJwks } from '../helpers/testContext.js'
 import { truncateAll } from '../helpers/testDb.js'
 import { createUser, createProject, addMember, createAssessment, type SeededUser } from '../helpers/fixtures.js'
@@ -144,9 +145,10 @@ describe('a save without an edit', () => {
     expect(warn).not.toHaveBeenCalled()
   })
 
-  it('raises the revision when it carries another URN, and says so in the log without content', async () => {
+  it('raises the revision when it carries another version of the questionnaire, and records that in nobody\'s name', async () => {
     const { sam, assessmentId } = await newAssessment({ '0.1': answer('vertrouwelijk antwoord') })
     const warn = vi.spyOn(app.log, 'warn')
+    serverHas('urn:nl:dpia:3.1')
     const renamed = makeState({ '0.1': answer('vertrouwelijk antwoord') }, { urn: 'urn:nl:dpia:3.1' })
 
     const res = await put(sam, assessmentId, renamed, 1)
@@ -154,19 +156,54 @@ describe('a save without an edit', () => {
     expect(res.statusCode).toBe(200)
     expect(res.json()).toMatchObject({ currentVersion: 2 })
     expect(await stored(assessmentId)).toMatchObject({ currentVersion: 2, cachedState: renamed })
-    expect(await editCount(assessmentId)).toBe(0)
-    expect(warn).toHaveBeenCalledWith(
-      { assessmentId, urnChanged: true },
-      'Save changes the content without an edit to record',
-    )
-    expect(JSON.stringify(warn.mock.calls)).not.toContain('vertrouwelijk')
+    expect(await editCount(assessmentId)).toBe(1)
+    const listed = await app.inject({
+      method: 'GET', url: `/api/v1/assessments/${assessmentId}/versions/2/edits`, headers: await headersFor(sam),
+    })
+    expect(listed.json()).toEqual([expect.objectContaining({
+      editType: 'questionnaire_renewed', editedBy: null, editedByName: null, authors: [], oldValue: URN, newValue: 'urn:nl:dpia:3.1',
+    })])
+    expect(warn).not.toHaveBeenCalled()
+  })
+
+  it('does not take the assessment back to an earlier version of the questionnaire', async () => {
+    const { sam, assessmentId } = await newAssessment({ '0.1': answer('een') })
+    const fromOldTab = (value: string) => makeState({ '0.1': answer(value) }, { urn: 'urn:nl:dpia:2.9' })
+
+    expect((await put(sam, assessmentId, fromOldTab('een'), 1)).json()).toMatchObject({ currentVersion: 1 })
+    expect((await put(sam, assessmentId, fromOldTab('twee'), 1)).json()).toMatchObject({ currentVersion: 2 })
+
+    expect((await stored(assessmentId)).cachedState).toEqual(makeState({ '0.1': answer('twee') }))
+    expect(await editCount(assessmentId)).toBe(1)
+  })
+
+  it('takes the assessment along when the page is from before the release', async () => {
+    const { sam, assessmentId } = await newAssessment({ '0.1': answer('een') })
+    serverHas('urn:nl:dpia:3.1')
+
+    expect((await put(sam, assessmentId, makeState({ '0.1': answer('twee') }), 1)).json()).toMatchObject({ currentVersion: 2 })
+
+    expect((await stored(assessmentId)).cachedState).toEqual(makeState({ '0.1': answer('twee') }, { urn: 'urn:nl:dpia:3.1' }))
+    expect(await editCount(assessmentId)).toBe(2)
+  })
+
+  it('does not take the assessment to a version of the questionnaire that this server does not have', async () => {
+    const { sam, assessmentId } = await newAssessment({ '0.1': answer('een') })
+
+    const res = await put(sam, assessmentId, makeState({ '0.1': answer('twee') }, { urn: 'urn:nl:dpia:99.0' }), 1)
+
+    expect(res.json()).toMatchObject({ currentVersion: 2 })
+    expect((await stored(assessmentId)).cachedState).toEqual(makeState({ '0.1': answer('twee') }))
+    expect(await editCount(assessmentId)).toBe(1)
   })
 
   it('is checked against the revision like any save that changes content', async () => {
     const { sam, assessmentId } = await newAssessment({ '0.1': answer('een') })
+    serverHas('urn:nl:dpia:3.1')
     const renamed = makeState({ '0.1': answer('een') }, { urn: 'urn:nl:dpia:3.1' })
     expect((await put(sam, assessmentId, renamed, 1)).statusCode).toBe(200)
 
+    serverHas('urn:nl:dpia:3.2')
     const stale = await put(sam, assessmentId, makeState({ '0.1': answer('een') }, { urn: 'urn:nl:dpia:3.2' }), 1)
 
     expect(stale.statusCode).toBe(409)

@@ -9,6 +9,7 @@ import { db } from '../../src/db/connection.js'
 import { assessmentEdits, assessmentInstances, assessmentVersions } from '../../src/db/schema.js'
 import { clearRebuildCache } from '../../src/utils/rebuildStateCache.js'
 import { versionHash } from '../../src/utils/versionHash.js'
+import { serverHas } from '../helpers/questionnaires.js'
 import { getJwks } from '../helpers/testContext.js'
 import { truncateAll } from '../helpers/testDb.js'
 import { createUser, createProject, addMember, createAssessment, rewindVersion, type SeededUser } from '../helpers/fixtures.js'
@@ -163,6 +164,7 @@ describe('a rebuilt version that matches its hash', () => {
   it('holds when the URN changed without an edit', async () => {
     const { sam, assessmentId } = await newAssessment()
     await save(sam, assessmentId, makeState({ '0.1': answer('een') }))
+    serverHas('urn:nl:dpia:3.1')
     await save(sam, assessmentId, makeState({ '0.1': answer('een') }, 'urn:nl:dpia:3.1'))
     const closed = await closeLatestBySavingOn(sam, assessmentId, makeState({ '0.1': answer('een') }, 'urn:nl:dpia:3.1'), { newVersion: true })
 
@@ -175,9 +177,11 @@ describe('a rebuilt version that matches its hash', () => {
   it('holds when the URN changed without an edit and the assessment has moved to a newer one since', async () => {
     const { sam, assessmentId } = await newAssessment()
     await save(sam, assessmentId, makeState({ '0.1': answer('een') }))
+    serverHas('urn:nl:dpia:3.1')
     await save(sam, assessmentId, makeState({ '0.1': answer('een') }, 'urn:nl:dpia:3.1'))
     const closed = await closeLatestBySavingOn(sam, assessmentId, makeState({ '0.1': answer('een') }, 'urn:nl:dpia:3.1'), { newVersion: true })
     await save(sam, assessmentId, makeState({ '0.1': answer('twee') }, 'urn:nl:dpia:3.1'))
+    serverHas('urn:nl:dpia:3.2')
     await save(sam, assessmentId, makeState({ '0.1': answer('drie') }, 'urn:nl:dpia:3.2'))
 
     expect(await view(sam, assessmentId, closed)).toMatchObject({ stateMatchesHash: true })
@@ -188,7 +192,9 @@ describe('a rebuilt version that matches its hash', () => {
   it('holds when the URN changed without an edit and the next save brings another URN', async () => {
     const { sam, assessmentId } = await newAssessment()
     await save(sam, assessmentId, makeState({ '0.1': answer('een') }))
+    serverHas('urn:nl:dpia:3.1')
     await save(sam, assessmentId, makeState({ '0.1': answer('een') }, 'urn:nl:dpia:3.1'))
+    serverHas('urn:nl:dpia:3.2')
     const closed = await closeLatestBySavingOn(sam, assessmentId, makeState({ '0.1': answer('een'), '0.2': answer('twee') }, 'urn:nl:dpia:3.2'))
 
     expect(await storedClosing(assessmentId, closed)).toEqual({
@@ -198,14 +204,16 @@ describe('a rebuilt version that matches its hash', () => {
     expect(await view(sam, assessmentId, closed, '?checkState=true')).toMatchObject({ version: 2, stateMatchesHash: true })
   })
 
-  it('holds for a version without edits, which a save under another URN opened', async () => {
+  it('holds for a version that a save under another URN opened', async () => {
     const { sam, assessmentId } = await newAssessment()
     await save(sam, assessmentId, makeState({ '0.1': answer('een') }))
+    serverHas('urn:nl:dpia:3.1')
     expect(await closeLatestBySavingOn(sam, assessmentId, makeState({ '0.1': answer('een') }, 'urn:nl:dpia:3.1'))).toBe(2)
+    serverHas('urn:nl:dpia:3.2')
     const closed = await closeLatestBySavingOn(sam, assessmentId, makeState({ '0.1': answer('een'), '0.2': answer('twee') }, 'urn:nl:dpia:3.2'))
 
     expect(closed).toBe(3)
-    expect(await editsOf(assessmentId, closed)).toBe(0)
+    expect(await editsOf(assessmentId, closed)).toBe(1)
     expect(await storedClosing(assessmentId, 2)).toMatchObject({ contentUrn: URN })
     expect(await storedClosing(assessmentId, closed)).toMatchObject({ contentUrn: 'urn:nl:dpia:3.1' })
     expect(await view(sam, assessmentId, 2, '?checkState=true')).toMatchObject({ stateMatchesHash: true })

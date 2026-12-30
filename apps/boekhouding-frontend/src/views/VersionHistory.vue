@@ -72,7 +72,7 @@ const canRestore = computed(() => role.value === 'owner')
 // Expandable diff state
 const expandedVersion = ref<number | null>(null)
 const diffLoading = ref(false)
-type DiffField = { fieldId: string; label: string; groupLabel?: string; editType?: string; oldValue: string; newValue: string; rawOldValue?: unknown; oldTimestamp?: string; originVersion?: number; authors: string[]; canRestore: boolean }
+type DiffField = { fieldId: string; label: string; groupLabel?: string; editType?: string; oldValue: string; newValue: string; rawOldValue?: unknown; oldTimestamp?: string; originVersion?: number; authors: string[]; isAutomatic?: boolean; canRestore: boolean }
 type RestoreTarget = Pick<DiffField, 'fieldId' | 'label' | 'editType' | 'rawOldValue' | 'originVersion'>
 
 const diffFields = ref<DiffField[]>([])
@@ -484,7 +484,7 @@ async function handleRestore() {
     const currentMeta = (currentState.metadata || {}) as Record<string, unknown>
     const restoredMeta = (restoredState.metadata || {}) as Record<string, unknown>
 
-    // Merge metadata: urn and createdAt from current (not tracked in edits),
+    // Merge metadata: urn and createdAt from current (a rebuild does not follow them),
     // completedTasks from the restored version
     restoredState.metadata = {
       ...currentMeta,
@@ -769,6 +769,8 @@ function isSame(a: unknown, b: unknown): boolean {
   return content(a) === content(b)
 }
 
+const versionOfUrn = (urn: unknown) => escapeHtml(String(urn).replace(/^.*:/, ''))
+
 function mapEditsToDiffFields(
   edits: VersionEdit[],
   version: number,
@@ -795,7 +797,7 @@ function mapEditsToDiffFields(
     field.last = edit
     // Keyed by user, so that two people with the same name both count.
     const { editedBy: userId, editedByName: displayName } = edit
-    for (const author of edit.authors ?? (displayName ? [{ userId, displayName }] : [])) {
+    for (const author of edit.authors ?? (displayName ? [{ userId: userId!, displayName }] : [])) {
       field.authors.set(author.userId, author.displayName)
     }
     if (!isBlank(edit.oldValue)) field.content = edit.oldValue
@@ -818,6 +820,19 @@ function mapEditsToDiffFields(
   const result: DiffField[] = []
 
   for (const [dotId, { first, last, content, typedHere, authors: byUser }] of collapsed) {
+    if (first.editType === 'questionnaire_renewed') {
+      result.push({
+        fieldId: dotId,
+        label: 'Versie van de vragenlijst',
+        oldValue: versionOfUrn(first.oldValue),
+        newValue: versionOfUrn(first.newValue),
+        authors: [],
+        isAutomatic: true,
+        canRestore: false,
+      })
+      continue
+    }
+
     const gone = last.newValue === null && last.editType !== 'instance_added'
     const edit = { ...(gone ? last : first), oldValue: gone ? content : first.oldValue, newValue: last.newValue }
     const unchanged = isSame(edit.oldValue, edit.newValue)
@@ -1039,6 +1054,7 @@ function mapEditsToDiffFields(
                           <nldd-tag class="diff-value__label" size="sm" color="success" text="Wordt"></nldd-tag>
                           <span v-html="field.newValue.replace(/\n/g, '<br>')"></span>
                           <nldd-text v-if="field.authors.length" :text="`Gewijzigd door ${nameList.format(field.authors)}`"></nldd-text>
+                          <nldd-text v-else-if="field.isAutomatic" text="Automatisch bijgewerkt"></nldd-text>
                         </nldd-container>
                       </nldd-box>
                     </nldd-container>

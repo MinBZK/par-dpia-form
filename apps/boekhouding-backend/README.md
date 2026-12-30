@@ -391,18 +391,48 @@ een schema zo beschrijft. De route neemt een verzoek zonder body aan.
 revisieteller niet op. Dat pad geldt alleen als er geen wijzigingsregels zijn én de hash
 van de oude en de nieuwe inhoud gelijk is. Ook deze opslag toetst `expectedVersion` en
 geeft een 409 als iemand intussen heeft opgeslagen. Verschilt de hash terwijl er geen
-wijzigingsregel is, dan zijn er twee gevallen. Verschillen alleen de URN of de rijen die
-als leeg tellen, zoals na een vernieuwd formulier, dan loopt de opslag het gewone pad: de
-revisieteller gaat omhoog onder de lock en er komt een logregel
-`Save changes the content without an edit to record`, zonder inhoud. Verschilt een
-antwoord of een afgeronde sectie, dan heeft de vergelijking een wijziging gemist. Die
-opslag krijgt een 500 (`application/problem+json`) en er wordt niets opgeslagen, want
-anders zou een antwoord veranderen zonder spoor in de versiegeschiedenis. In het log staat
-dan op `error`-niveau de regel
-`Save changes an answer without an edit to record: nothing is stored`, met het id van het
-assessment en zonder inhoud. Er is geen invoer bekend waarbij dat gebeurt. Het tabblad
-behandelt de 500 als elke mislukte opslag: het houdt de wijziging vast en probeert het
-opnieuw.
+wijzigingsregel is, dan zijn er twee gevallen. Verschillen alleen de rijen die als leeg
+tellen, of krijgt een inhoud zonder URN er een, dan loopt de opslag het gewone pad: de
+revisieteller gaat omhoog onder de lock en er komt een logregel `Save changes the content
+without an edit to record`, zonder inhoud. Verschilt een antwoord of een afgeronde
+sectie, dan heeft de vergelijking een wijziging gemist. Die opslag krijgt een 500
+(`application/problem+json`) en er wordt niets opgeslagen, want anders zou een antwoord
+veranderen zonder spoor in de versiegeschiedenis. In het log staat dan op `error`-niveau
+de regel `Save changes an answer without an edit to record: nothing is stored`, met het
+id van het assessment en zonder inhoud. Er is geen invoer bekend waarbij dat gebeurt. Het
+tabblad behandelt de 500 als elke mislukte opslag: het houdt de wijziging vast en
+probeert het opnieuw.
+
+**Een nieuwe versie van de vragenlijst.** Een vragenlijst verandert soms: er komt een
+vraag bij of er vervalt er een. Het versienummer staat achteraan in de URN, zoals `3.0`
+in `urn:nl:dpia:3.0`. Een assessment dat met een eerdere versie begon, gaat bij de
+eerstvolgende opgeslagen wijziging over naar de versie die de invulhulp dan gebruikt.
+Openen alleen verandert niets.
+
+De overgang staat als eigen regel in de geschiedenis, met `questionnaire_renewed` als
+soort en de oude en nieuwe URN als waarden. `edited_by` is dan leeg, want geen gebruiker
+koos ervoor. De antwoorden zelf veranderen er niet door. Een antwoord op een vraag die is
+vervallen, blijft bewaard onder zijn eigen nummer.
+
+De server bepaalt naar welke versie een assessment gaat, ook als een tabblad een andere
+noemt. Een tabblad van vóór de vernieuwing brengt het assessment dus niet terug. Noemt
+een tabblad een versie die deze server niet kent, dan worden de antwoorden gewoon
+opgeslagen, onder de versie van de server. Staat er al een latere versie opgeslagen,
+bijvoorbeeld na het terugdraaien van een release, dan blijft die staan. De versies staan
+in `ASSESSMENT_TYPE_URNS` in `src/utils/normalizeCreateState.ts` en horen gelijk te zijn
+aan die in `sources/`.
+
+Een export uit zo'n ouder tabblad noemt geen versienummer. In dat bestand staat nog de
+oude versie van de vragenlijst, en de hash hoort bij de nieuwe. Een melding vraagt dan om
+de pagina opnieuw te laden.
+
+Rol deze regels uit vóór de eerste vragenlijst die een nieuw versienummer krijgt. Een
+server van daarvoor neemt een oudere URN gewoon over en bouwt het document dan opnieuw
+op.
+
+Krijgt een vraag in een nieuwe versie een ander nummer, dan verhuist haar antwoord niet
+mee. Dat doet de invulhulp nergens. Wie zo'n verhuizing bouwt, moet in het document de
+tekst zelf meenemen, anders gaat verloren wie haar typte.
 
 Een groep met twee rijen met hetzelfde `_index` wordt geweigerd met een 400. Zulke rijen
 kunnen alleen uit een geïmporteerd of met de hand gemaakt bestand komen. De editor leest
@@ -661,9 +691,13 @@ hoger nummer dan 0 heeft, of als de verwerking waar de rij bij hoort er niet mee
 
 **Herbouwen.** Kan het opgeslagen document de state niet aan, dan maakt de server een
 nieuw document uit de state en verhoogt hij `generation`. Dat gebeurt als de state voor
-een andere vragenlijst of een andere versie ervan is, als de indeling een nieuwe versie
-heeft, en als de bytes onvolledig, niet volgens de indeling of niet binnen vijf seconden te
-lezen zijn (`MAX_DOCUMENT_MS`).
+een andere vragenlijst is, als de indeling een nieuwe versie heeft, en als de bytes
+onvolledig, niet volgens de indeling of niet binnen vijf seconden te lezen zijn
+(`MAX_DOCUMENT_MS`).
+
+Na een herbouw staat alle tekst op naam van de server. Wie wat typte, is dan niet meer
+uit het document te halen. Een nieuwe versie van dezelfde vragenlijst geeft daarom geen
+herbouw: het document wisselt alleen van URN en elk teken houdt zijn schrijver.
 
 Het gebeurt ook als het document te veel onthoudt van wat er niet meer is. Yjs bewaart de
 sleutel van elke rij en elk antwoord dat is weggehaald, en van een open antwoord ook de
@@ -737,7 +771,7 @@ In de log staan deze regels, altijd met `assessmentId` en nooit met inhoud:
 | Regel | Niveau | Betekenis |
 |---|---|---|
 | `Document: was behind the stored state` | `info` | Het document liep `behind` revisies achter: er is opgeslagen zonder document, of het was leeggemaakt. Nu is het weer bij, tenzij er `Document: not written` op volgt. Bij een leidend document kan `behind` ook 0 zijn: de revisie klopte en de inhoud niet |
-| `Document: rebuilt` | `warn` | Herbouwd, met `reason` en de nieuwe `generation`. Bij `urn` hoort dat zo: de invulhulp ging naar een andere versie van de vragenlijst. Bij `layout` ook, na een release met een nieuwe indeling. `outgrown` kan voorkomen als er heel veel rijen zijn bijgekomen en weer weggehaald, en bij een document waar lang in gewerkt is. `undecodable`, `pending` en `malformed` horen niet voor te komen |
+| `Document: rebuilt` | `warn` | Herbouwd, met `reason` en de nieuwe `generation`. Bij `layout` hoort dat zo, na een release met een nieuwe indeling. `outgrown` kan voorkomen als er heel veel rijen zijn bijgekomen en weer weggehaald, en bij een document waar lang in gewerkt is. `urn` (een andere vragenlijst), `undecodable`, `pending` en `malformed` horen niet voor te komen |
 | `Document: not written` | `warn` | Opgeslagen of geopend zonder document, met de naam van de fout in `error`. Een document dat er al was, is nu leeg. Hoort niet voor te komen |
 | `Document: edits outside the reported changes` | `warn` | De versiegeschiedenis kreeg `count` wijzigingen in velden die in het document niet veranderden. Hoort niet voor te komen: straks bepaalt het document welke velden de server vergelijkt |
 | `Document: update refused` | `warn` | Een wijziging uit een browser is geweigerd, met `reason` en bij `update-refused` en `too-large` in `check` welke controle dat was. `ahead` en `too-large` kunnen voorkomen. Bij `too-large` staat er `state` of `document`, zie [een assessment dat te groot is](#een-assessment-dat-te-groot-is). `update-refused` hoort niet voor te komen: de invulhulp stuurt dan iets wat de server niet verwacht |

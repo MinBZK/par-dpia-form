@@ -112,7 +112,7 @@ describe('writeDocument', () => {
   it('builds the document anew when it cannot take the state, and says why', async () => {
     await save(stateOf({ '1.1': answer('Een voorstel') }), 1)
     const [{ lineage }] = await rows()
-    const state = stateOf({ '1.1': answer('Een voorstel') }, 'urn:nl:dpia:4.0')
+    const state = stateOf({ '1.1.1': answer('Een voorstel') }, 'urn:nl:iama:2.0')
     expect((await save(state, 2)).kind).toBe('rebuilt')
 
     const [row, ...others] = await rows()
@@ -236,7 +236,7 @@ describe('the edits of a save next to what it changed in the document', () => {
   it('are not compared when the document did not hold the previous state', async () => {
     await save(first, 1, 2, outside)
     await save(next, 5, 6, outside)
-    await save(stateOf({ '1.1': answer('Een voorstel') }, 'urn:nl:dpia:4.0'), 6, 7, outside)
+    await save(stateOf({ '1.1.1': answer('Een voorstel') }, 'urn:nl:iama:2.0'), 6, 7, outside)
     expect(log.warn.mock.calls.map(([, line]) => line)).toEqual(['Document: rebuilt'])
   })
 })

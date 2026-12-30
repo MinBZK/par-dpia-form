@@ -15,6 +15,8 @@ import { assessmentDocuments, assessmentEdits, assessmentVersions } from '../../
 import { syncState } from '../../src/documents/documentCodec.js'
 import { inFirstRows } from '../../src/documents/firstRows.js'
 import { dropRepeatedAnswers } from '../../src/utils/answersById.js'
+import { ASSESSMENT_TYPE_URNS } from '../../src/utils/normalizeCreateState.js'
+import { withUrn } from '../../src/utils/questionnaireVersion.js'
 import { rebuildState } from '../../src/utils/rebuildState.js'
 import { versionHash } from '../../src/utils/versionHash.js'
 import { addMember, createProject, createUser, type SeededUser } from '../helpers/fixtures.js'
@@ -55,10 +57,8 @@ beforeEach(async () => {
   for (const person of people) await addMember(projectId, person.id, 'owner')
 })
 
-// Another version of the questionnaire is all that a document cannot go on with.
 afterEach(() => {
-  const ofDocuments = warnings.filter(([, line]) => String(line).startsWith('Document:'))
-  expect(ofDocuments.filter(([fields]) => (fields as { reason?: string }).reason !== 'urn')).toEqual([])
+  expect(warnings.filter(([, line]) => String(line).startsWith('Document:'))).toEqual([])
   vi.restoreAllMocks()
 })
 
@@ -138,6 +138,9 @@ function stamped(state: any, previous: any, by: number, n: number): any {
   return Object.fromEntries(Object.entries(state).map(([key, item]) => [key, stamped(item, previous?.[key], by, n)]))
 }
 
+/** The state for the version of the questionnaire that every save goes to. */
+const renewed = <State extends AssessmentState>(state: State): State => withUrn(state, ASSESSMENT_TYPE_URNS.dpia)
+
 function sessionOf(shape: Shape, seed: number, saves: number) {
   const session = workSession(shape, seed, saves, people.length)
   // With the answers of first rows in place, so that a server without documents
@@ -146,7 +149,8 @@ function sessionOf(shape: Shape, seed: number, saves: number) {
   const start = full(session.start)
   let previous = start
   const steps: Step[] = session.saves.map(({ by, opens, state }, n) => {
-    previous = { ...full(state), answers: stamped(full(state).answers, previous.answers, by, n) }
+    const next = full(state)
+    previous = { ...next, answers: stamped(next.answers, previous.answers, by, n) }
     return { by, opens, state: previous }
   })
   return { start, steps }
@@ -172,7 +176,7 @@ describe.each(Object.entries(SHAPES))('sessions in %s', (_shape, shape) => {
           // Creating an assessment makes no document unless it leads.
           if (server !== 'without' && (n >= 0 || server !== 'follows')) await expectSame(id)
           const { cachedState } = await storedAssessment(id)
-          if (n >= 0) expect(normalForm(cachedState)).toEqual(normalForm(steps[n].state))
+          if (n >= 0) expect(normalForm(cachedState)).toEqual(normalForm(renewed(steps[n].state)))
         })
         const plain = await play(steps, () => 'without', start, async () => {})
 
@@ -190,20 +194,20 @@ describe.each(Object.entries(SHAPES))('sessions in %s', (_shape, shape) => {
 })
 
 describe('any state the route takes', () => {
-  const URNS = ['urn:nl:dpia:3.0', 'urn:nl:dpia:4.0']
+  const URNS = ['urn:nl:dpia:2.9', 'urn:nl:dpia:3.0', 'urn:nl:dpia:4.0']
   const saves = fc.array(
-    fc.tuple(savedState, fc.constantFrom(...URNS)).map(([state, urn]) => ({ ...state, metadata: { ...state.metadata, urn } })),
+    fc.tuple(savedState, fc.constantFrom(...URNS)).map(([state, urn]) => withUrn(state, urn)),
     { minLength: 1, maxLength: 5 },
   )
 
   it('comes back from the document as it was saved, with every time and name', async () => {
     await fc.assert(
-      fc.asyncProperty(saves, async (states) => {
-        const steps = states.map(state => ({ by: 0, opens: false, state }))
+      fc.asyncProperty(saves, async (sent) => {
+        const steps = sent.map(state => ({ by: 0, opens: false, state }))
         await play(steps, n => (n % 2 ? 'leads' : 'alsoLeads'), undefined, async (_server, id, n) => {
           await expectSame(id)
           if (n < 0) return
-          const { note: _unknown, ...known } = dropRepeatedAnswers(states[n]).state as AssessmentState & { note?: unknown }
+          const { note: _unknown, ...known } = dropRepeatedAnswers(renewed(sent[n])).state as AssessmentState & { note?: unknown }
           expect((await storedAssessment(id)).cachedState).toEqual(placed(known))
         })
         expect(await db.$count(assessmentDocuments)).toBeGreaterThan(0)

@@ -267,6 +267,14 @@ describe('applyStateToDoc: what it refuses', () => {
     )
   })
 
+  it('takes a state for another version of the questionnaire', () => {
+    const doc = docFromState(stateOf({ '0.1': answer('blijft') }), { isText })
+    const renewed = { ...stateOf({ '0.1': answer('blijft') }), metadata: { urn: 'urn:nl:dpia:4.0' } }
+    expect(applyStateToDoc(doc, renewed, { isText })).toBe(1)
+    expect(rootsOf(doc).meta.get('urn')).toBe('urn:nl:dpia:4.0')
+    expect(applyStateToDoc(doc, renewed, { isText })).toBe(0)
+  })
+
   it('a document with a layout it does not know', () => {
     const doc = new Y.Doc()
     rootsOf(doc).meta.set('layout', 2)
