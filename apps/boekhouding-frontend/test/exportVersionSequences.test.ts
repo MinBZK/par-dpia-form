@@ -18,7 +18,7 @@ import { versionContent, versionHash } from '../../boekhouding-backend/src/utils
 
 vi.mock('../src/api', () => import('./helpers/assessmentServer'))
 
-import { save, server, serverHolds, SessionExpiredError, type State } from './helpers/assessmentServer'
+import { ApiError, save, server, serverHolds, SessionExpiredError, type State } from './helpers/assessmentServer'
 import { answer, closeEditors, dpiaState, iamaState, markdownAfterLoad, openEditor, type EditorTab } from './helpers/editorTab'
 
 const SEQUENCES = Number(process.env.EXPORT_SEQUENCES ?? 10)
@@ -398,9 +398,9 @@ describe('two people in the same questions, with a server that is slow, fails an
       if (versions.length > 0) save(pick(versions))
     }
     const fault = () => pick([
-      () => { server.failPut = server.failPut ? null : () => new TypeError('Failed to fetch') },
-      () => { server.failGet = server.failGet ? null : () => new TypeError('Failed to fetch') },
-      () => { server.failClose = server.failClose ? null : () => new TypeError('Failed to fetch') },
+      () => { server.failPut = server.failPut ? null : () => new ApiError(0) },
+      () => { server.failGet = server.failGet ? null : () => new ApiError(0) },
+      () => { server.failClose = server.failClose ? null : () => new ApiError(0) },
       () => { server.loseAnswer = true },
     ])()
     let expired = false

@@ -86,21 +86,31 @@ function processInlineTokens(tokens: Token[]): PdfText[] {
   return parts
 }
 
-// Unwrap the paragraphs of a loose list item so both list shapes reach
-// processInlineTokens, which is where a task marker becomes a checkbox. A loose
-// paragraph's `text` still holds the literal marker, so it is no fallback.
-function processListItemTokens(tokens: Token[]): PdfText[] {
-  const parts: PdfText[] = []
+// Text of a list item goes through processInlineTokens, which is where a task
+// marker becomes a checkbox. A loose paragraph is unwrapped first: its `text`
+// still holds the literal marker. Any other block keeps its own layout.
+function processListItem(tokens: Token[]): Content {
+  const stack: Content[] = []
+  let text: PdfText[] = []
+  const flushText = () => {
+    if (text.length > 0) stack.push({ text: text as any })
+    text = []
+  }
   for (const token of tokens) {
     if (token.type === 'space') continue
     if (token.type === 'paragraph') {
-      if (parts.length > 0) parts.push('\n')
-      parts.push(...processInlineTokens((token as Tokens.Paragraph).tokens))
-      continue
+      if (text.length > 0) text.push('\n')
+      text.push(...processInlineTokens((token as Tokens.Paragraph).tokens))
+    } else if (token.type === 'text' || token.type === 'checkbox') {
+      text.push(...processInlineTokens([token]))
+    } else {
+      flushText()
+      stack.push(...processBlockTokens([token]))
     }
-    parts.push(...processInlineTokens([token]))
   }
-  return parts
+  if (stack.length === 0) return { text: text as any }
+  flushText()
+  return { stack }
 }
 
 function processBlockTokens(tokens: Token[]): Content[] {
@@ -119,16 +129,12 @@ function processBlockTokens(tokens: Token[]): Content[] {
       case 'list':
         if (t.ordered) {
           content.push({
-            ol: t.items.map(item => ({
-              text: processListItemTokens(item.tokens) as any,
-            })),
+            ol: t.items.map(item => processListItem(item.tokens)),
             margin: [0, 0, 0, 5],
           } as Content)
         } else {
           content.push({
-            ul: t.items.map(item => ({
-              text: processListItemTokens(item.tokens) as any,
-            })),
+            ul: t.items.map(item => processListItem(item.tokens)),
             margin: [0, 0, 0, 5],
           } as Content)
         }

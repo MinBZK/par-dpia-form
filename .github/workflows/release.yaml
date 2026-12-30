@@ -136,6 +136,9 @@ jobs:
           cd apps/standalone-form
           pnpm build
 
+      - name: CSP hash guard on the built file
+        run: pnpm check:standalone
+
       # index.html is self-contained via viteSingleFile + inlined favicon (the
       # offline download). --clobber makes a re-run idempotent.
       - name: Hang standalone formulier aan de release

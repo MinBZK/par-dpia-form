@@ -127,6 +127,10 @@ describe('leaving nothing of an earlier session behind', () => {
     rows: ['1.1[0]', '1.1[1]'],
     step: '1',
   }
+  // Opening another form takes the answers out of memory, so they cannot
+  // pre-fill it. They stay in storage.
+  const LEFT = { ...FILLED, answers: [] }
+  const stored = (type: FormType) => localStorage.getItem(`app_state_${type}`)
 
   beforeEach(async () => {
     const pinia = createPinia()
@@ -142,9 +146,13 @@ describe('leaving nothing of an earlier session behind', () => {
     calculationStore = useCalculationStore()
     wrapper = mount(App, { global: { plugins: [pinia] }, attachTo: document.body })
 
-    // The pre-scan last: filled in first, it would pre-fill the DPIA.
+    // The pre-scan last: its result stays in memory until the next form opens.
     for (const type of [FormType.DPIA, FormType.IAMA, FormType.PRE_SCAN]) await fillIn(type)
-    for (const type of TYPES) expect(inMemory(type)).toEqual(FILLED)
+    expect(inMemory(FormType.PRE_SCAN)).toEqual(FILLED)
+    for (const type of [FormType.DPIA, FormType.IAMA]) {
+      expect(inMemory(type)).toEqual(LEFT)
+      expect(stored(type)).toContain(`${type}-geheim`)
+    }
     expect(calculationStore.assessmentResults).toHaveLength(1)
   })
 
@@ -152,20 +160,20 @@ describe('leaving nothing of an earlier session behind', () => {
 
   it.each(TYPES)('"Start nieuwe" empties %s and leaves the other forms alone', async (type) => {
     const others = TYPES.filter((other) => other !== type)
-    const storedOthers = others.map((other) => localStorage.getItem(`app_state_${other}`))
+    const storedOthers = others.map((other) => stored(other))
 
     await press(LABELS[type].fresh)
     await press(LABELS[type].confirm)
 
     expect(inMemory(type)).toEqual({ answers: [], completed: [], rows: ['1.1[0]'], step: '0' })
-    expect(localStorage.getItem(`app_state_${type}`)).toBeNull()
+    expect(stored(type)).toBeNull()
     expect(calculationStore.assessmentResults).toHaveLength(type === FormType.PRE_SCAN ? 0 : 1)
 
     await press(LABELS[type].begin)
     expect(fieldValues()).toEqual([''])
 
-    for (const other of others) expect(inMemory(other)).toEqual(FILLED)
-    expect(others.map((other) => localStorage.getItem(`app_state_${other}`))).toEqual(storedOthers)
+    for (const other of others) expect(inMemory(other)).toEqual(LEFT)
+    expect(others.map((other) => stored(other))).toEqual(storedOthers)
   })
 
   it('"Wis alle opgeslagen gegevens" empties every form without a reload', async () => {
@@ -174,7 +182,7 @@ describe('leaving nothing of an earlier session behind', () => {
 
     for (const type of TYPES) {
       expect(inMemory(type)).toEqual({ answers: [], completed: [], rows: [], step: '0' })
-      expect(localStorage.getItem(`app_state_${type}`)).toBeNull()
+      expect(stored(type)).toBeNull()
     }
     expect(calculationStore.assessmentResults).toEqual([])
     expect(calculationStore.calculatedScores).toEqual({})

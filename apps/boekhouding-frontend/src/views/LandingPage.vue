@@ -117,6 +117,9 @@ const assessments = [
               en IAMA's in projecten en nodig anderen uit. Inclusief versiebeheer en de
               mogelijkheid om opmerkingen te plaatsen.
             </p>
+            <p v-if="!isAuthenticated">
+              Op dit moment is alleen het SSO-systeem van de Rijksoverheid aangesloten.
+            </p>
           </nldd-container>
           <nldd-container slot="footer" padding="16" padding-top="0">
             <nldd-button
