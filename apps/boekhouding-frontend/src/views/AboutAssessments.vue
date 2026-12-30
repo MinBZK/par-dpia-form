@@ -28,6 +28,11 @@ useBackLink().set(previousPage.value ?? { text: 'Startpagina', to: '/' })
       Ze sluiten aan op rijksbrede kaders.
     </p>
 
+    <p>
+      Heb je vragen of tips om de invulhulpen te verbeteren? Mail dan naar
+      <a href="mailto:privacy-ciorijk@minbzk.nl">privacy-ciorijk@minbzk.nl</a>.
+    </p>
+
     <h2>Pre-scan</h2>
     <p>
       De pre-scan is een hulpmiddel om te bepalen of een DPIA, IAMA, DTIA of KIA nodig is. Door een
