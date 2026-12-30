@@ -24,6 +24,9 @@ build) staan kort onder "Onder de motorkap".
 
 ### Toegevoegd
 
+* De pre-scan heeft versienummer 2.1, omdat vraagteksten en de berekening van
+  de uitkomst zijn veranderd. Een pre-scan van versie 2.0 open en importeer je
+  nog gewoon.
 * Ook als je geen eigenaar van een project bent, zie je wie er lid is en met
   welke rol, via "Leden" bij de projectacties. Leden toevoegen, rollen
   wijzigen en leden verwijderen blijft voorbehouden aan eigenaren.

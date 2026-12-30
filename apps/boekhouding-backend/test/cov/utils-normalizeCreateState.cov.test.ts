@@ -7,7 +7,7 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/
 describe('ASSESSMENT_TYPE_URNS', () => {
   it('carries a versioned URN per assessment type', () => {
     expect(ASSESSMENT_TYPE_URNS).toEqual({
-      prescan: 'urn:nl:prescan:2.0',
+      prescan: 'urn:nl:prescan:2.1',
       dpia: 'urn:nl:dpia:3.0',
       iama: 'urn:nl:iama:2.0',
     })
@@ -25,7 +25,7 @@ describe('normalizeCreateState', () => {
   })
 
   it('derives the URN from the assessment type', () => {
-    expect((normalizeCreateState({}, 'prescan').metadata as Record<string, unknown>).urn).toBe('urn:nl:prescan:2.0')
+    expect((normalizeCreateState({}, 'prescan').metadata as Record<string, unknown>).urn).toBe('urn:nl:prescan:2.1')
     expect((normalizeCreateState({}, 'iama').metadata as Record<string, unknown>).urn).toBe('urn:nl:iama:2.0')
   })
 

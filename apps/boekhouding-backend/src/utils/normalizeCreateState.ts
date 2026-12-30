@@ -7,7 +7,7 @@ import { OUTPUT_SCHEMA_URL } from './validateState.js'
 // the client on the first save; a version drift here is cosmetic, since the namespace
 // is derived from the urn prefix and the value self-corrects on the next save.
 export const ASSESSMENT_TYPE_URNS = {
-  prescan: 'urn:nl:prescan:2.0',
+  prescan: 'urn:nl:prescan:2.1',
   dpia: 'urn:nl:dpia:3.0',
   iama: 'urn:nl:iama:2.0',
 } as const
