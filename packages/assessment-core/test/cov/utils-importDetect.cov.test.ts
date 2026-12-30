@@ -45,6 +45,11 @@ describe('parseAndValidateImport', () => {
     ).toThrow('Bestand bevat geen DPIA-, pre-scan- of IAMA-antwoorden')
   })
 
+  it.each(['urn:nl:dpia:3.0', 'urn:nl:prescan:2.0', 'urn:nl:iama:2.0'])('throws on an export without answers (%s)', (urn) => {
+    const raw = JSON.stringify({ metadata: { urn, createdAt: '2026-01-01T00:00:00Z', completedTasks: ['1'] }, answers: {} })
+    expect(() => parseAndValidateImport(raw)).toThrow('Bestand bevat geen antwoorden')
+  })
+
   it('parses and normalizes a valid modern DPIA export (success path)', () => {
     const raw = JSON.stringify({
       $schema: 'https://github.com/MinBZK/par-dpia-form/blob/main/schemas/assessment-output.v2.schema.json',

@@ -49,6 +49,9 @@ export function parseAndValidateImport(rawText: string): AssessmentState {
       + `${invalidImages.slice(0, 3).join(', ')}. Voeg de afbeelding opnieuw toe via de uploadknop.`,
     )
   }
+  if (Object.keys(answers).length === 0) {
+    throw new Error('Bestand bevat geen antwoorden')
+  }
   state.answers = answers as AssessmentState['answers']
 
   return state
