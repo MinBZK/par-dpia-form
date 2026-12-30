@@ -15,14 +15,18 @@ build) staan kort onder "Onder de motorkap".
 
 ## [Unreleased]
 
+### Let op
+
+* **Heb je een pre-scan met internationale doorgifte en cloudgebruik? Bekijk de
+  uitkomst dan opnieuw.** Opslag of support buiten de EER telt nu zwaarder mee.
+  Een pre-scan die eerder op "Niet verplicht" uitkwam, kan nu op "DPIA
+  verplicht" uitkomen.
+
 ### Toegevoegd
 
 * Ook als je geen eigenaar van een project bent, zie je wie er lid is en met
   welke rol, via "Leden" bij de projectacties. Leden toevoegen, rollen
   wijzigen en leden verwijderen blijft voorbehouden aan eigenaren.
-* De pre-scan heeft een colofon, zoals de DPIA: versie, status, dossier,
-  documentbeheerder en advies FG, en een onderdeel voor vaststelling en
-  ondertekening.
 * In de DPIA heet het veld bij persoonsgegevens (vraag 2) nu "Bron
   persoonsgegevens" in plaats van "Bron betrokkenen", met de vraag of de
   persoonsgegevens via een derde partij zijn gekomen.
@@ -53,9 +57,10 @@ build) staan kort onder "Onder de motorkap".
   aangesloten.
 * "Over Invulhulpen" noemt een e-mailadres voor vragen en tips.
 * Een klacht over de verwerking van je persoonsgegevens dien je volgens de
-  privacyverklaring eerst in bij CIO Rijk (privacy-ciorijk@minbzk.nl), daarna
-  bij de Functionaris gegevensbescherming van BZK of de Autoriteit
-  Persoonsgegevens.
+  privacyverklaring in bij CIO Rijk (privacy-ciorijk@minbzk.nl). Kom je er
+  samen niet uit, dan kun je terecht bij de Functionaris gegevensbescherming
+  van BZK. Bij de Autoriteit Persoonsgegevens kun je altijd direct een klacht
+  indienen.
 * Een nieuwe DPIA in het formulier zonder account neemt geen antwoorden meer
   over uit een pre-scan die je eerder in dezelfde sessie had ingevuld, en
   "Start nieuwe DPIA" begint echt leeg. Wil je de pre-scan meenemen, laad dan

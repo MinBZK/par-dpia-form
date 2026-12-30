@@ -33,9 +33,9 @@ describe('a pre-scan uploaded for a DPIA', () => {
       {
         metadata: { createdAt: '2026-10-27T00:00:00Z' },
         answers: {},
-        // 0.2 maps one-to-one onto DPIA 1.1. 8.1.1 is a colofon answer, an id
-        // the DPIA also has: it must stay in the pre-scan.
-        _prescanAnswers: { '0.2': { value: 'Verwerking van aanvragen' }, '8.1.1': { value: 'v1.0' } },
+        // 0.2 maps one-to-one onto DPIA 1.1. 2.1.1 is about transfers here and
+        // about personal data in the DPIA: it must stay in the pre-scan.
+        _prescanAnswers: { '0.2': { value: 'Verwerking van aanvragen' }, '2.1.1': { value: 'true' } },
       },
       taskStore,
       answerStore,

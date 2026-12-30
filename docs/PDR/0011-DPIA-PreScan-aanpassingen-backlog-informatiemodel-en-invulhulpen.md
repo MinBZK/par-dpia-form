@@ -8,14 +8,14 @@ Voorgesteld
 
 ## Besluit
 
-Op basis van de backlog "informatiemodel en invulhulpen" passen we de invulhulpen op acht punten aan:
+Op basis van de backlog "informatiemodel en invulhulpen" besluiten we over acht punten:
 
 1. DPIA-vraag 2.1.6 heet **Bron persoonsgegevens** in plaats van "Bron betrokkenen". De vraag luidt: "Zijn de persoonsgegevens via een derde partij gekomen?"
-2. De pre-scan krijgt een colofon. De onderdelen 19 en 20 van de DPIA worden overgenomen als onderdeel 8 en 9 van de pre-scan.
+2. De pre-scan krijgt nu nog geen colofon. Over de inhoud staat een vraag open; het colofon volgt apart ([#666](https://github.com/MinBZK/par-dpia-form/issues/666)).
 3. Bij het inladen van een bestand staat dat alleen een PDF- of JSON-bestand kan worden ingeladen dat in deze invulhulp is geëxporteerd.
 4. In het formulier zonder account neemt een formulier geen antwoorden meer over uit een ander formulier dat in dezelfde sessie is ingevuld. Wie de pre-scan wil meenemen in de DPIA, laadt het geëxporteerde pre-scan-bestand in bij de start van de DPIA.
 5. Elk lid van een project ziet wie er lid is en met welke rol. Alleen eigenaren kunnen leden beheren.
-6. De tekstvoorstellen uit de backlog voor de pre-scan, de startpagina, "Over Invulhulpen" en de privacyverklaring nemen we over. We corrigeren alleen de spelling en het klachtadres.
+6. De tekstvoorstellen uit de backlog voor de pre-scan, de startpagina, "Over Invulhulpen" en de privacyverklaring nemen we over. We corrigeren de spelling en het klachtadres, en verduidelijken waar je met een klacht terechtkunt.
 7. De vragen bij de lijst AP en de lijst EDPB vragen naar de verwerking en de criteria, niet naar betrokkenen. Bij de lijst EDPB staat hoe het aantal criteria de uitkomst bepaalt. Deze teksten zijn aannames.
 8. Begrippen die eindigen op een haakje tonen hun eigen definitie en toelichting.
 
@@ -23,7 +23,7 @@ Op basis van de backlog "informatiemodel en invulhulpen" passen we de invulhulpe
 
 **Bron persoonsgegevens (2.1.6).** De titel "Bron betrokkenen" paste niet bij de vraag. Het veld gaat over de herkomst van de persoonsgegevens, niet over de betrokkenen. De term "Bron persoonsgegevens" staat al in het begrippenkader (`bron_persoonsgegevens`). Met de nieuwe titel toont de invulhulp ook de definitie uit het begrippenkader.
 
-**Colofon pre-scan.** De DPIA heeft een colofon (onderdeel 19: versie, status, dossier, documentbeheerder en advies FG) en een onderdeel voor vaststelling en ondertekening (onderdeel 20). De pre-scan had dat niet. Daardoor was een pre-scan niet als formeel document vast te leggen en te ondertekenen.
+**Colofon pre-scan.** De DPIA heeft een colofon (onderdeel 19: versie, status, dossier, documentbeheerder en advies FG) en een onderdeel voor vaststelling en ondertekening (onderdeel 20). De pre-scan heeft dat niet. Daardoor is een pre-scan niet als formeel document vast te leggen en te ondertekenen.
 
 **Importtekst.** Gebruikers probeerden pre-scans, DPIA's en IAMA's uit andere hulpmiddelen in te laden. Dat kan niet: de invulhulp leest alleen haar eigen export. De uploadtekst zei dat niet.
 
@@ -36,7 +36,6 @@ Op basis van de backlog "informatiemodel en invulhulpen" passen we de invulhulpe
 ## Overweging
 
 - Titels en vragen volgen de termen uit het begrippenkader, zodat de invulhulp en het informatiemodel dezelfde taal spreken.
-- De pre-scan en de DPIA leggen hun administratieve gegevens op dezelfde manier vast, zodat een gebruiker niet twee werkwijzen hoeft te kennen.
 - Een gebruiker moet kunnen zien waar een vooraf ingevuld antwoord vandaan komt. Een overname die alleen in het geheugen van de browser bestaat, voldoet daar niet aan. Een ingeladen bestand wel: de gebruiker kiest het zelf.
 - Het formulier zonder account gedraagt zich bij het meenemen van een pre-scan zoveel mogelijk als de projectomgeving.
 - Wie in een project werkt, mag weten wie er nog meer toegang heeft. Beheer blijft bij de eigenaar.
@@ -45,14 +44,7 @@ Op basis van de backlog "informatiemodel en invulhulpen" passen we de invulhulpe
 
 **1. DPIA 2.1.6.** In `sources/dpia.yaml` wijzigen titel en omschrijving van vraag 2.1.6. Het ID en de antwoordopties blijven gelijk.
 
-**2. Colofon pre-scan.** In `sources/prescan.yaml` komen twee onderdelen bij, met dezelfde velden als DPIA 19 en 20:
-
-| Onderdeel pre-scan | Overgenomen uit DPIA | Inhoud |
-|---|---|---|
-| 8. Versie, Status, Dossier, Documentbeheerder en Advies FG | 19 | versie, status, dossier, documentbeheerder, advies FG |
-| 9. Vaststelling en ondertekening | 20 | vaststelling en ondertekening door de verwerkingsverantwoordelijke(n) |
-
-Waar de DPIA zichzelf noemt, staat in de pre-scan "pre-scan". De automatisch toegevoegde resultaatpagina van de pre-scan schuift daardoor van nummer 8 naar 10.
+**2. Colofon pre-scan.** Een eerdere versie van dit besluit nam DPIA 19 en 20 over als onderdeel 8 en 9 van de pre-scan. Het voorstel in de backlog wijkt daarvan af: zonder advies FG, met afstemming met de privacy officer (en waarom wel of niet), met ondertekening door de proceseigenaar, en onder Resultaten. Na een release kunnen er al antwoorden in het colofon staan. Daarom kiezen we eerst de inhoud.
 
 **3. Importtekst.** De uploadtekst vermeldt dat het gaat om een in deze invulhulp geëxporteerd PDF- of JSON-bestand. Voor het startvenster in een project gebeurt dat in #791, waar dat venster is herzien.
 
@@ -74,7 +66,7 @@ Waar de DPIA zichzelf noemt, staat in de pre-scan "pre-scan". De automatisch toe
 | Pre-scan, resultaatpagina (toegevoegd, geen voorstel uit de backlog) | "Dit advies is pas volledig als alle vragen zijn ingevuld." |
 | Startpagina, bij Inloggen | "Op dit moment is alleen het SSO-systeem van de Rijksoverheid aangesloten." |
 | Over Invulhulpen | "Heb je vragen of tips om de invulhulpen te verbeteren? Mail dan naar privacy-ciorijk@minbzk.nl." |
-| Privacyverklaring, klacht indienen | "Als je een klacht hebt over de verwerking van je persoonsgegevens, kun je deze indienen via privacy-ciorijk@minbzk.nl. Wordt je klacht niet naar tevredenheid opgelost, dan kun je een klacht indienen bij de Functionaris gegevensbescherming van het ministerie van Binnenlandse Zaken of bij de Autoriteit Persoonsgegevens." |
+| Privacyverklaring, klacht indienen | "Als je een klacht hebt over de verwerking van je persoonsgegevens, kun je deze indienen via privacy-ciorijk@minbzk.nl. Komen we er samen niet uit, dan kun je terecht bij de Functionaris gegevensbescherming van het ministerie van Binnenlandse Zaken en Koninkrijksrelaties (BZK), ook als je bij een andere organisatie werkt. BZK is namelijk verantwoordelijk voor Invulhulpen. Je kunt ook altijd direct een klacht indienen bij de Autoriteit Persoonsgegevens." |
 
 Aangepast ten opzichte van het voorstel:
 
@@ -85,7 +77,8 @@ Aangepast ten opzichte van het voorstel:
 | Privacyverklaring | vai | via | spelling |
 | Privacyverklaring | RIG@rijksoverheid.nl | privacy-ciorijk@minbzk.nl | klachten gaan naar CIO Rijk |
 | Privacyverklaring | "…minbzk.nl ." | "…minbzk.nl." | spatie voor de punt |
-| Privacyverklaring | Binnenlandse zaken | Binnenlandse Zaken | spelling |
+| Privacyverklaring | Binnenlandse zaken | Binnenlandse Zaken en Koninkrijksrelaties (BZK) | spelling en volledige naam |
+| Privacyverklaring | klacht bij de FG of de Autoriteit Persoonsgegevens als die niet naar tevredenheid is opgelost | eerst samen, dan de FG; bij de Autoriteit Persoonsgegevens altijd direct | een klacht bij de Autoriteit Persoonsgegevens kan altijd (artikel 77 AVG) |
 | Pre-scan, inleiding | "DPIA  nodig" | "DPIA nodig" | dubbele spatie |
 | Pre-scan, inleiding | "…herbruikbare informatie" | "…herbruikbare informatie." | ontbrekende punt |
 | Pre-scan 0.5.2 | "…in een cloudregister" | "…in een cloudregister." | ontbrekende punt |
@@ -107,17 +100,14 @@ De vraag bij 4.1 spreekt van "criteria" omdat het begrippenkader de lijst EDPB o
 
 ## Impact
 
-- Gebruikers: de pre-scan, de startpagina, "Over Invulhulpen" en de privacyverklaring tonen de afgestemde teksten. De titel van 2.1.6 wijzigt, de pre-scan heeft twee onderdelen meer en kan worden vastgesteld en ondertekend, en het formulier zonder account neemt alleen nog over wat de gebruiker zelf inlaadt. Iedereen in een project ziet de ledenlijst.
-- Datamodel: nieuwe vraag-ID's 8 en 9 (met onderliggende vragen) in de pre-scan. De ID's en antwoorden van de DPIA veranderen niet.
-- Bestaande pre-scans: wie bij het hervatten op de resultaatpagina stond, komt uit op het eerste colofononderdeel, twee stappen ervoor. Een voltooiing van nummer 8 kan niet zijn opgeslagen, omdat de resultaatpagina geen vinkje "Markeer als voltooid" heeft.
-- Export: de nieuwe onderdelen komen mee in de PDF- en JSON-export. De PDF zet het colofon van de pre-scan nog als gewone onderdelen achteraan. Bij de DPIA staat het colofon apart.
-- Ontwikkelteam: bij een wijziging van DPIA 19 of 20 ook pre-scan 8 en 9 bijwerken.
+- Gebruikers: de pre-scan, de startpagina, "Over Invulhulpen" en de privacyverklaring tonen de afgestemde teksten. De titel van 2.1.6 wijzigt, en het formulier zonder account neemt alleen nog over wat de gebruiker zelf inlaadt. Iedereen in een project ziet de ledenlijst.
+- Datamodel: de vraag-ID's van de pre-scan en de DPIA veranderen niet.
 
 ## Alternatieven
 
 1. **De titel "Bron betrokkenen" houden en alleen de vraag aanpassen.** Niet gekozen: de titel zou dan blijven afwijken van het begrippenkader, en de definitie zou niet zichtbaar worden.
 2. **Pre-scan-antwoorden in het formulier zonder account automatisch blijven overnemen, met een melding.** Niet gekozen: de antwoorden staan alleen in het geheugen van de browser en verdwijnen bij herladen. Een ingeladen bestand is controleerbaar en werkt na herladen nog.
-3. **Het colofon van de pre-scan los van de DPIA ontwerpen.** Niet gekozen: twee verschillende colofons vragen van gebruikers en beheerders twee werkwijzen voor hetzelfde doel.
+3. **Het colofon van de DPIA nu al overnemen in de pre-scan.** Niet gekozen: velden later weghalen is lastiger dan later toevoegen, omdat er dan al antwoorden in kunnen staan.
 
 ## Open punten
 
@@ -126,5 +116,5 @@ De vraag bij 4.1 spreekt van "criteria" omdat het begrippenkader de lijst EDPB o
 
 - Een pre-scan kan op "DPIA niet verplicht" uitkomen terwijl niet alle vragen zijn ingevuld. De resultaatpagina zegt nu dat het advies pas volledig is als alle vragen zijn ingevuld. Of de uitkomst bij een onvolledige pre-scan anders moet werken, bijvoorbeeld geen uitkomst tonen of de ontbrekende vragen noemen, is nog niet besloten.
 
-- Het colofon van de pre-scan wijkt af van het voorstel in de backlog: daar is Advies FG niet nodig, en zijn afstemming met de PO (en waarom wel of niet) en ondertekening door de proceseigenaar wel nodig. Het voorstel noemt als plek "onder Resultaten".
+- De inhoud en de plek van het colofon van de pre-scan, zie [#666](https://github.com/MinBZK/par-dpia-form/issues/666).
 - De vraag bij 2.1.6 spreekt van een "derde partij". De definitie van Bron persoonsgegevens in het begrippenkader spreekt van een "betrokken partij". In het begrippenkader is "derde" een smallere term dan "betrokken partij": een derde is onder meer geen verwerker of verwerkingsverantwoordelijke. Vraag en definitie moeten op elkaar worden afgestemd.
