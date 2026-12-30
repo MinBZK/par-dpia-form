@@ -15,5 +15,6 @@
   "packages/assessment-core/src/components/task/TaskSection.vue::v-html::tidyDescriptionHtml(task.description)",
   "packages/assessment-core/src/components/task/TaskSection.vue::v-html::tidyDescriptionHtml(taskStore.taskById(childId).description)",
   "packages/assessment-core/src/utils/stripHtml.ts::innerHTML::cleanedHtml::body:7e26acade82c",
+  "packages/assessment-core/src/utils/stripHtml.ts::innerHTML::html",
   "packages/assessment-core/src/utils/stripHtml.ts::innerHTML::html"
 ]

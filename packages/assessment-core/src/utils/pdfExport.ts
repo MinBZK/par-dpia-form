@@ -3,7 +3,7 @@ import { type AnswerStoreType, isImageValue, type ImageValue } from '../stores/a
 import { convertWebpToPng } from './imageResize'
 import { type CalculationStoreType } from '../stores/calculations'
 import { FormType } from '../models/dpia'
-import { getPlainTextWithoutDefinitions, withoutDefinitionMarkup } from './stripHtml'
+import { getDescriptionBlocks, getPlainTextWithoutDefinitions, withoutDefinitionMarkup } from './stripHtml'
 import { markdownToPdfContent } from './markdown'
 import { hasInstanceMapping, shouldShowTask } from './dependency'
 import { findIntroduction, isTextBlock, renderInstanceLabel } from './taskUtils'
@@ -374,17 +374,23 @@ function buildNumberedSection(
   }
 }
 
-function buildSectionDescription(description?: string): Content {
+function buildSectionDescription(description: string): Content {
   return {
     stack: [
       { text: 'Beschrijving', style: 'subSubHeader' },
-      { text: `${getPlainTextWithoutDefinitions(description)}`, style: 'description' },
+      buildTextBlockDescription(description),
     ],
   }
 }
 
 function buildTextBlockDescription(description: string): Content {
-  return { text: getPlainTextWithoutDefinitions(description), style: 'description' }
+  const content = getDescriptionBlocks(description).map((block): Content => {
+    if (block.type === 'text') return { text: block.text }
+    return block.ordered
+      ? { ol: block.items, margin: [0, 3, 0, 8] }
+      : { ul: block.items, margin: [0, 3, 0, 8] }
+  })
+  return { stack: content, style: 'description' }
 }
 
 function formatAnswerValue(value: unknown[]): string {

@@ -1,7 +1,7 @@
 import { type FlatTask, type TaskStoreType } from '../stores/tasks'
 import { type AnswerStoreType, type ImageValue, isImageValue } from '../stores/answers'
 import { FormType } from '../models/dpia'
-import { getPlainTextWithoutDefinitions, withoutDefinitionMarkup } from './stripHtml'
+import { getDescriptionBlocks, getPlainTextWithoutDefinitions, withoutDefinitionMarkup } from './stripHtml'
 import { hasInstanceMapping, shouldShowTask } from './dependency'
 import { findIntroduction, isTextBlock, renderInstanceLabel } from './taskUtils'
 import { generateFilename } from './fileName'
@@ -109,7 +109,7 @@ function buildSection(
   lines.push('')
 
   if (task.description) {
-    lines.push(`*${getPlainTextWithoutDefinitions(task.description)}*`)
+    lines.push(formatDescription(task.description, text => `*${text}*`))
     lines.push('')
   }
 
@@ -129,7 +129,7 @@ function buildNumberedSection(
   lines.push('')
 
   if (task.description) {
-    lines.push(`*${getPlainTextWithoutDefinitions(task.description)}*`)
+    lines.push(formatDescription(task.description, text => `*${text}*`))
     lines.push('')
   }
 
@@ -188,7 +188,7 @@ function processTaskWithInstances(
       if (!shouldShowTask(task.id, instanceId, taskStore, answerStore)) continue
       if (isTextBlock(task)) {
         if (task.description) {
-          lines.push(getPlainTextWithoutDefinitions(task.description))
+          lines.push(formatDescription(task.description))
           lines.push('')
         }
         continue
@@ -223,7 +223,7 @@ function processTaskWithInstances(
         if (!shouldShowTask(childId, childInstanceId, taskStore, answerStore)) continue
         if (isTextBlock(childTask)) {
           textBlocks.push(childTask.description
-            ? `**${getPlainTextWithoutDefinitions(childTask.task)}**\n\n${getPlainTextWithoutDefinitions(childTask.description)}`
+            ? `**${getPlainTextWithoutDefinitions(childTask.task)}**\n\n${formatDescription(childTask.description)}`
             : `**${getPlainTextWithoutDefinitions(childTask.task)}**`)
           continue
         }
@@ -299,6 +299,14 @@ function nestHeadings(text: string, minLevel: number): string {
     lines[i] = '#'.repeat(Math.min(level + shift, 6)) + lines[i].slice(level)
   }
   return lines.join('\n')
+}
+
+function formatDescription(description: string, formatText = (text: string) => text): string {
+  return getDescriptionBlocks(description)
+    .map(block => block.type === 'text'
+      ? formatText(block.text)
+      : block.items.map((item, i) => `${block.ordered ? `${i + 1}.` : '-'} ${item}`).join('\n'))
+    .join('\n\n')
 }
 
 function formatAnswerValue(value: unknown): string {
