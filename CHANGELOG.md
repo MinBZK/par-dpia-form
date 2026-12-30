@@ -15,6 +15,75 @@ build) staan kort onder "Onder de motorkap".
 
 ## [Unreleased]
 
+### Let op
+
+* **Heb je een pre-scan met internationale doorgifte en cloudgebruik? Bekijk de
+  uitkomst dan opnieuw.** Opslag of support buiten de EER telt nu zwaarder mee.
+  Een pre-scan die eerder op "Niet verplicht" uitkwam, kan nu op "DPIA
+  verplicht" uitkomen.
+
+### Toegevoegd
+
+* De pre-scan heeft versienummer 2.1, omdat vraagteksten en de berekening van
+  de uitkomst zijn veranderd. Een pre-scan van versie 2.0 open en importeer je
+  nog gewoon.
+* Ook als je geen eigenaar van een project bent, zie je wie er lid is en met
+  welke rol, via "Leden" bij de projectacties. Leden toevoegen, rollen
+  wijzigen en leden verwijderen blijft voorbehouden aan eigenaren.
+* In de DPIA heet het veld bij persoonsgegevens (vraag 2) nu "Bron
+  persoonsgegevens" in plaats van "Bron betrokkenen", met de vraag of de
+  persoonsgegevens via een derde partij zijn gekomen.
+* Bij het inladen van een eerdere pre-scan, DPIA of IAMA in het formulier
+  zonder account staat nu dat je daarvoor het PDF- of JSON-bestand gebruikt dat
+  je in deze invulhulp hebt geëxporteerd.
+* De inleiding van de pre-scan noemt ook organisatiespecifieke afspraken over
+  het uitvoeren van een DPIA, en dat de ingevulde gegevens herbruikbaar zijn
+  voor bijvoorbeeld het verwerkingsregister, ook als er geen DPIA nodig is.
+* Bij de grondslagvraag in de pre-scan staat dat een grondslag altijd nodig is
+  en dat je bij twijfel contact opneemt met de privacyprofessional van je
+  organisatie.
+* Als je in de pre-scan aangeeft dat er een cloudoplossing wordt gebruikt,
+  wijst de invulhulp op het cloudbeleid, het contact met CIO en CTO en het
+  cloudregister.
+* Bij de vraag of het algoritme een hoog-risico AI-systeem is (pre-scan 6.1.2)
+  verwijst de toelichting naar artikel 6, bijlage I en bijlage III van de
+  AI-verordening, met links naar de officiële tekst.
+* In de pre-scan vraagt de AP-lijst nu welke van de genoemde
+  gegevensverwerkingen gaan plaatsvinden, en de EDPB-lijst welke criteria van
+  toepassing zijn. Eerder vroegen beide naar groepen of categorieën
+  betrokkenen. Bij de EDPB-lijst staat ook hoe het aantal criteria de uitkomst
+  bepaalt.
+* De resultaatpagina van de pre-scan adviseert om de resultaten te bespreken
+  met de privacyprofessional van je organisatie, en zegt dat het advies nog
+  kan veranderen als je overgeslagen vragen alsnog invult.
+* Op de startpagina staat dat alleen het SSO-systeem van de Rijksoverheid is
+  aangesloten.
+* "Over Invulhulpen" noemt een e-mailadres voor vragen en tips.
+* Een klacht over de verwerking van je persoonsgegevens dien je volgens de
+  privacyverklaring in bij CIO Rijk (privacy-ciorijk@minbzk.nl). Kom je er
+  samen niet uit, dan kun je terecht bij de Functionaris gegevensbescherming
+  van BZK. Bij de Autoriteit Persoonsgegevens kun je altijd direct een klacht
+  indienen.
+* Een nieuwe DPIA in het formulier zonder account neemt geen antwoorden meer
+  over uit een pre-scan die je eerder in dezelfde sessie had ingevuld, en
+  "Start nieuwe DPIA" begint echt leeg. Wil je de pre-scan meenemen, laad dan
+  het geëxporteerde bestand in bij de start van de DPIA. Hetzelfde gold tussen
+  DPIA en IAMA.
+* Begrippen die eindigen op een haakje, zoals "Lijst EDPB: Mensen beoordelen
+  met persoonskenmerken (evaluatie of scoring)", "Privacy Impact Assessment
+  (PIA)" en "Besluit (Awb)", tonen weer hun eigen definitie en toelichting.
+  Eerder verscheen de definitie van een korter begrip, zoals "Lijst EDPB".
+* De tussenresultaten van de pre-scan noemen bij "DPIA verplicht" nu ook een
+  enkele keuze uit de EDPB-lijst. Die viel weg zodra de DPIA om een andere
+  reden verplicht was, bijvoorbeeld door de AP-lijst.
+* In de pre-scan telt internationale doorgifte weer zwaarder mee in de
+  risicoscore als er een cloudoplossing wordt gebruikt en de opslag of de
+  support buiten de EER plaatsvindt. Die situatie telde voor 1 punt in plaats
+  van 2, omdat de berekening nog naar het oude nummer van de cloudvraag
+  verwees. Een pre-scan kan daardoor nu op "DPIA verplicht" uitkomen waar
+  eerder geen verplichting volgde
+  ([#281](https://github.com/MinBZK/par-dpia-form/issues/281)).
+
 ### Gewijzigd
 
 * De formulieren "Nieuw project" en "Lid toevoegen" gebruiken de meldingen
@@ -51,6 +120,10 @@ build) staan kort onder "Onder de motorkap".
 * Voeg je een rij toe terwijl een collega iets opslaat, dan slaat je tabblad één
   keer op. Eerder konden twee tabbladen elkaar aan de gang houden en meerdere
   keren per seconde blijven opslaan.
+* Kies je bij het starten van een pre-scan, DPIA of IAMA een bestand en daarna
+  toch een andere optie, dan wordt dat bestand vergeten. Ging je terug naar
+  importeren, dan leek het veld leeg terwijl het oude bestand toch werd gebruikt.
+  Ook een foutmelding van de vorige optie verdwijnt nu als je wisselt.
 * Verwijderen jij en een collega tegelijk elk een andere rij en blijft er geen
   over, dan zie je meteen weer een lege rij om in te vullen.
 * Een tweede rij binnen een gegevensverwerking in de DPIA, zoals een extra
@@ -170,6 +243,8 @@ build) staan kort onder "Onder de motorkap".
   en nog eens los ernaast, dan bewaart de server alleen het antwoord uit de
   rij. De versiegeschiedenis en het scherm lezen zo'n antwoord op dezelfde
   manier.
+* Bij het opslaan blijven van een antwoord alleen de velden over die het
+  uitvoerformaat kent.
 * De tests en builds in CI draaien nu op dezelfde Node-versie (26) als
   productie. Een controle voorkomt dat die twee weer uit elkaar lopen.
 * pnpm wordt nu geïnstalleerd vanuit een lockfile met een gecontroleerde

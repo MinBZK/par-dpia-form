@@ -214,11 +214,13 @@ describe('ProjectDetail', () => {
       expect(menuItem(wrapper, 'Project verwijderen')).toBeDefined()
     })
 
-    it('gives an editor the edit actions but not the owner actions', async () => {
+    it('gives an editor the edit actions and the member list, not the owner actions', async () => {
       const wrapper = await mountDetail({ project: makeProject({ role: 'editor' }) })
       expect(menuItem(wrapper, 'Naam bewerken')).toBeDefined()
       expect(menuItem(wrapper, 'Leden beheren')).toBeUndefined()
       expect(menuItem(wrapper, 'Project verwijderen')).toBeUndefined()
+      await menuItem(wrapper, 'Leden')!.trigger('select')
+      expect(routerPush).toHaveBeenCalledWith('/project/p1/leden')
     })
 
     it('navigates to the members page when "Leden beheren" is chosen', async () => {
@@ -246,9 +248,10 @@ describe('ProjectDetail', () => {
   })
 
   describe('editable name (startEditName / saveName / cancelName)', () => {
-    it('offers no actions menu when the role is not editable', async () => {
+    it('gives a viewer only the member list in the actions menu', async () => {
       const wrapper = await mountDetail({ project: makeProject({ role: 'viewer' }) })
-      expect(actionsMenu(wrapper).exists()).toBe(false)
+      expect(actionsMenu(wrapper).exists()).toBe(true)
+      expect(wrapper.findAll('nldd-menu-item').map((i) => i.attributes('text'))).toEqual(['Leden'])
     })
 
     it('keeps the heading a plain heading, with the actions menu at the end of the title', async () => {
@@ -284,7 +287,7 @@ describe('ProjectDetail', () => {
     })
 
     it('leaves focus alone on close when there is no actions menu to return to', async () => {
-      const wrapper = await mountDetail({ project: makeProject({ role: 'viewer' }) })
+      const wrapper = await mountDetail({ project: null })
       const focus = focusSpy()
       ;(wrapper.vm as unknown as { closeName: () => void }).closeName()
       await flushPromises()
@@ -437,7 +440,7 @@ describe('ProjectDetail', () => {
       expect(p.text()).toBe('Tekst')
       expect(p.attributes('role')).toBeUndefined()
       expect(p.attributes('tabindex')).toBeUndefined()
-      expect(actionsMenu(wrapper).exists()).toBe(false)
+      expect(menuItem(wrapper, 'Beschrijving bewerken')).toBeUndefined()
     })
 
     it('says so and keeps the field open when saving the description fails', async () => {
@@ -823,6 +826,48 @@ describe('ProjectDetail', () => {
       await flushPromises()
       expect(dialog.find('nldd-banner[variant="critical"]').attributes('text')).toBe('Selecteer een JSON- of PDF-bestand')
       expect(assessmentsCreate).not.toHaveBeenCalled()
+    })
+
+    it('forgets the chosen file when the user picks another option and comes back', async () => {
+      detectImportType.mockReturnValue('dpia')
+      parseAndValidateImport.mockReturnValue({ answers: {}, metadata: {} })
+      const wrapper = await mountDetail({ project: makeProject({ role: 'owner' }) })
+      await findButton(wrapper, 'Start DPIA')!.trigger('click')
+      await flushPromises()
+      const dialog = wrapper.find('nldd-modal-dialog[data-test="start-dialog"]')
+      await pickRadio(dialog, 'import')
+      await flushPromises()
+      const file = new File(['{}'], 'dpia.json', { type: 'application/json' })
+      await dialog.find('nldd-file-field').trigger('change', { detail: { files: [file] } })
+      await pickRadio(dialog, 'empty')
+      await flushPromises()
+      await pickRadio(dialog, 'import')
+      await flushPromises()
+
+      await findButton(dialog, 'Start DPIA')!.trigger('click')
+      await flushPromises()
+      expect(assessmentsCreate).not.toHaveBeenCalled()
+    })
+
+    it('clears a failed start when the user picks another option', async () => {
+      detectImportType.mockReturnValue('dpia')
+      parseAndValidateImport.mockReturnValue({ answers: {}, metadata: {} })
+      assessmentsCreate.mockRejectedValueOnce(new Error('Interne serverfout'))
+      const wrapper = await mountDetail({ project: makeProject({ role: 'owner' }) })
+      await findButton(wrapper, 'Start DPIA')!.trigger('click')
+      await flushPromises()
+      const dialog = wrapper.find('nldd-modal-dialog[data-test="start-dialog"]')
+      await pickRadio(dialog, 'import')
+      await flushPromises()
+      const file = new File(['{}'], 'dpia.json', { type: 'application/json' })
+      await dialog.find('nldd-file-field').trigger('change', { detail: { files: [file] } })
+      await findButton(dialog, 'Start DPIA')!.trigger('click')
+      await flushPromises()
+      expect(dialog.find('nldd-banner[variant="critical"]').attributes('text')).toBe('Interne serverfout')
+
+      await pickRadio(dialog, 'empty')
+      await flushPromises()
+      expect(dialog.find('nldd-banner[variant="critical"]').exists()).toBe(false)
     })
 
     it('imports a DPIA file (detectImportType=dpia) and uses the parsed state directly', async () => {
