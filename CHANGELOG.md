@@ -91,93 +91,9 @@ build) staan kort onder "Onder de motorkap".
   is het antwoord na je bevestiging echt weg, en dat staat ook in het venster.
 * Wat al verborgen was, blijft bewaard tot iemand de vraag erboven opnieuw
   beantwoordt.
-* De formulieren "Nieuw project" en "Lid toevoegen" gebruiken de meldingen
-  van het design system: een leeg veld meldt "Dit veld is verplicht.". Een
-  projectnaam langer dan 200 tekens wordt nu al bij het veld tegengehouden,
-  in plaats van met een foutmelding na het versturen.
 
 ### Opgelost
 
-* De versiegeschiedenis laat bij een toegevoegd of verwijderd actiepunt nu de
-  tekst zien, zoals "Actiepunt: Plan een gesprek met de FG". Eerder stonden er
-  technische namen als "lastEditedAt", of ontbrak de tekst.
-* Zet je een verwijderd actiepunt terug met "Herstel dit antwoord", dan komt het
-  met zijn tekst terug in de vragenlijst en blijven je andere actiepunten staan.
-  Draai je juist het toevoegen terug, dan gaat ook de tekst weg.
-* Het venster dat om bevestiging vraagt bij het verwijderen van een rij, noemt nu
-  de rij zelf, zoals "Actiepunt 2". Eerder stond er de naam van het hele
-  onderdeel, zoals "Actiepunten Deel 1". Bij het IAMA staat eronder ook de juiste
-  naam van het deel.
-* Een rij, actiepunt of afbeelding die een collega toevoegt, verschijnt nu ook
-  bij jou en verdwijnt niet meer als jij daarna iets opslaat. Heeft een collega
-  iets verwijderd, dan komt het niet meer leeg terug.
-* Een nieuwe rij van een collega verschijnt direct, ook in het onderdeel dat je
-  open hebt. Voeg je daarna zelf een rij toe, dan komt die eronder in plaats van
-  in de rij van je collega.
-* Voeg je een rij toe terwijl een collega iets opslaat, dan slaat je tabblad één
-  keer op. Eerder konden twee tabbladen elkaar aan de gang houden en meerdere
-  keren per seconde blijven opslaan.
-* Verwijderen jij en een collega tegelijk elk een andere rij en blijft er geen
-  over, dan zie je meteen weer een lege rij om in te vullen.
-* Een tweede rij binnen een gegevensverwerking in de DPIA, zoals een extra
-  betrokken partij bij vraag 6, blijft zichtbaar als je de vragenlijst opnieuw
-  opent. De antwoorden stonden nog in de gegevens en komen nu terug. In een
-  eerder opgeslagen vragenlijst staat niet bij welke gegevensverwerking zo'n
-  rij hoort, dus die kan bij de verkeerde staan. Loop vraag 5 tot en met 13
-  daarom even na.
-* Voeg je in de DPIA een gegevensverwerking toe, dan blijven de rijen van je
-  andere gegevensverwerkingen staan waar ze horen. Eerder kon bijvoorbeeld een
-  tweede betrokken partij naar de nieuwe gegevensverwerking verhuizen.
-* Het verwerkingsdoeleinde bij een extra bewaartermijn (vraag 10 van de DPIA)
-  verdwijnt niet meer.
-* Verwijder je een gegevensverwerking, dan verdwijnen ook de antwoorden die er
-  bij andere vragen onder vielen, zoals de melding al zei.
-* Zet je via de versiegeschiedenis een rij binnen een gegevensverwerking terug,
-  dan komt die weer bij de goede gegevensverwerking. Is die verwijderd, dan
-  krijg je daar een melding over.
-* Koos je in het standalone formulier (zonder account) voor "Start nieuwe ..."
-  of "Wis alle opgeslagen gegevens", dan kwamen je oude antwoorden terug in het
-  formulier zolang je de pagina niet opnieuw laadde. Nu zijn ze meteen weg, ook
-  voor wie na jou op een gedeelde computer verdergaat.
-* Vet, cursief en doorgehaalde tekst in open tekstvelden komen nu in de
-  PDF-export. Die tekst verscheen eerder als gewone tekst.
-* De PDF toont nu wat je in het tekstveld zag: een tabel verdwijnt niet meer,
-  een ingesprongen regel wordt geen codeblok en een afvinklijstje houdt zijn
-  vinkje.
-* Een lijst in een lijst staat nu ook in de PDF. Eerder viel die tekst weg, net
-  als een tabel in een lijst.
-* Dialogen tonen hun knoppen weer. Bij "Project verwijderen", "Assessment
-  verwijderen" en "Versie herstellen" ontbraken ze helemaal, in andere dialogen
-  soms de tweede knop, zoals "Annuleer" als je bij het starten van een DPIA voor
-  importeren kiest.
-* Het eerste antwoord in de eerste rij van een herhaalbare groep, zoals de
-  eerste categorie persoonsgegevens, komt nu in de versiegeschiedenis. Eerder
-  werd het opgeslagen zonder dat de geschiedenis het vastlegde. Een collega die
-  het antwoord nog niet had binnengekregen, kon het daardoor ongemerkt
-  overschrijven. En wie een versie herstelde waar dat antwoord in hoorde, kreeg
-  het niet terug.
-* In een bestaande vragenlijst kan zo'n eerste antwoord nog ontbreken in de
-  versies, als het vóór deze release is ingevuld en daarna niet is gewijzigd.
-  Herstel je zo'n versie, dan verdwijnt het antwoord uit de vragenlijst. De
-  versiegeschiedenis laat daarna zien wat er stond.
-* Een tabblad dat achterliep, kon bij een opslag zonder wijzigingen de
-  antwoorden van een collega ongemerkt terugzetten naar een oudere stand. Zo'n
-  opslag wordt nu geweigerd, waarna het tabblad eerst de wijzigingen van je
-  collega ophaalt.
-* Werd een vraag een herhaalbare groep nadat hij al was beantwoord, of
-  andersom, dan kon het oude antwoord verdwijnen zonder dat de
-  versiegeschiedenis dat vastlegde. Dat antwoord krijgt nu een eigen regel in
-  de geschiedenis.
-* De versiegeschiedenis legt een afbeelding alleen nog vast als je haar
-  verandert.
-* Maak je in de DPIA een antwoord leeg dat uit de pre-scan was overgenomen, dan
-  blijft het leeg. Eerst leek het veld leeg, maar stond het antwoord uit de
-  pre-scan nog in de opgeslagen gegevens en in de export.
-* Upload je een pre-scan op de startpagina van de DPIA, dan neemt de DPIA de
-  antwoorden weer over, ook als je later in dezelfde browser verdergaat. Eerst
-  kwamen ze ongezien in de DPIA terecht en stonden stappen op afgerond die je
-  nog moest invullen. De startpagina van de pre-scan weigert nu een DPIA, en de
-  samenwerkomgeving leest ook oudere pre-scan- en IAMA-bestanden in.
 * Versienummers in de versiegeschiedenis lopen voortaan gewoon door: een nieuwe
   versie krijgt het eerstvolgende nummer en houdt dat, ook als je nog even
   doortypt. Eerder sprong het nummer bij elke opslag omhoog, waardoor een
@@ -197,72 +113,18 @@ build) staan kort onder "Onder de motorkap".
 * Typ je terwijl de wijzigingen van een collega door een trage verbinding nog
   binnenkomen, dan draait een verouderde stand jouw tekst of die van je collega
   niet meer terug.
-* De PDF- en Markdown-export van de DPIA bevatten nu ook de tekst bij vraag 0,
-  "Inleiding". De Markdown-export bevat ook "Vaststelling en ondertekening".
-  Die antwoorden ontbraken in het bestand. Ze waren wel opgeslagen en stonden
-  in de JSON-export.
-* Antwoorden op vragen die niet getoond worden, staan ook niet meer in de
-  JSON-export en in de gegevens die met de PDF meegaan. Koos je bij vraag 12
-  van de DPIA alsnog "Nee", dan ging wat je daar eerder had ingevuld nog mee.
-  Na het importeren van een export is het er niet meer.
-* Een antwoord op een vraag die niet getoond wordt, laat geen andere vraag
-  meer verschijnen. Zo bleef in de IAMA de vraag naar de wettelijke grondslag
-  (1.3.4) staan als je bij 1.3.1 alsnog "Ja" koos.
-* Kies je bij vraag 12 van de DPIA "Nee", dan verdwijnen alle rijen die je
-  daar had toegevoegd uit beeld. Eerst was dat alleen de eerste rij.
-* De uitkomst van de pre-scan kijkt alleen naar antwoorden op vragen die
-  getoond worden. Kies je bij vraag 6 dat je toch geen algoritme gebruikt, dan
-  vervalt ook het advies voor een IAMA.
-* Een DPIA die je begon met een oudere pre-scan, toont de gekozen opties uit
-  die pre-scan nu als gewone tekst. Eerst stond er HTML-code omheen.
 * De versiegeschiedenis toont nu ook tekst die binnen dezelfde versie is getypt
   en weer verdwenen, en rijen die daarin zijn toegevoegd en weer verwijderd.
   Een eigenaar kan ze daar herstellen.
-* De DPIA neemt uit de pre-scan alleen nog antwoorden over op vragen die daar
-  getoond worden, en wat al in je DPIA staat, blijft staan.
 * Lukt het maken van een PDF niet, bijvoorbeeld door een beschadigde
   afbeelding, dan krijg je daar nu een melding van. Eerder kwam er via
   "Download als PDF" geen bestand en ook geen melding.
-* Sluit je een tabblad, dan krijg je de waarschuwing voor niet-opgeslagen
-  wijzigingen nu alleen als er echt nog iets niet is opgeslagen. Eerder kwam ze
-  soms onterecht, en een enkele keer juist niet.
-* Wat je typt terwijl de wijzigingen van een collega binnenkomen, wordt nu
-  direct daarna opgeslagen. Eerder kon het blijven wachten tot je weer iets
-  typte, of verloren gaan.
-* Kies je bij een bewerkingsconflict voor "Jouw waarde", dan blijft jouw waarde
-  staan, ook op een trage verbinding. Eerder kon de waarde van je collega toch
-  terugkomen, zonder melding.
-* Lukt het ophalen van de wijzigingen van een collega niet, dan probeert het
-  formulier het opnieuw. Blijft het mislukken, dan krijg je een melding. Eerder
-  kon opslaan stilvallen zonder dat je het zag.
-* Werd je uitgelogd terwijl er nog iets niet was opgeslagen, dan wordt dat nu
-  direct na het opnieuw inloggen opgeslagen. Heeft een collega intussen
-  hetzelfde antwoord gewijzigd, dan kies je zelf welke waarde blijft. Eerder
-  overschreef jouw wijziging die van je collega ongemerkt.
-
-### Beveiliging
-
-* Het logboek van de server legt bij een mislukte databaseopdracht alleen de
-  oorzaak vast, zonder ingevulde gegevens.
-* De versiegeschiedenis toont een tekst die op een datum lijkt altijd als
-  gewone tekst, ook als er HTML-code in staat.
-* De server controleert of je bent ingelogd voordat hij de inhoud van een
-  verzoek leest.
-* Wat wordt bewaard als je wordt uitgelogd, hoort nu bij jou. Logt daarna
-  iemand anders in hetzelfde tabblad in, dan wordt het niet meer onder diens
-  naam opgeslagen.
 
 ### Onder de motorkap
 
 * De API geeft het nummer van de nieuwste versie nu als eigen veld
   (`latestVersion`), naast `currentVersion`. Dat laatste is de teller waarmee
   gelijktijdig opslaan wordt bewaakt, en geen versienummer.
-* CI opent de invulhulp zonder account nu na elke build in een browser en
-  controleert of het formulier start.
-* Staat een antwoord uit een rij twee keer in wat wordt opgeslagen, in de rij
-  en nog eens los ernaast, dan bewaart de server alleen het antwoord uit de
-  rij. De versiegeschiedenis en het scherm lezen zo'n antwoord op dezelfde
-  manier.
 * De API geeft bij een versie `closedAt` en `contentHash`: wanneer de versie is
   afgesloten en de hash van haar inhoud. De server bewaart ook onder welke urn
   van de vragenlijst de hash is berekend (`contentUrn`), zodat een oude versie
@@ -310,29 +172,262 @@ build) staan kort onder "Onder de motorkap".
   tijd zelf, zodat een afwijkende klok op de server geen invloed heeft.
 * Typ je door in één veld, dan legt de server dat vast als één wijziging in
   plaats van één per automatische opslag.
-* De tests en builds in CI draaien nu op dezelfde Node-versie (26) als
-  productie. Een controle voorkomt dat die twee weer uit elkaar lopen.
-* pnpm wordt nu geïnstalleerd vanuit een lockfile met een gecontroleerde
-  hash, in CI en in de containers. Dependabot houdt de versie bij.
-* De browsertests (`tests/e2e`) draaien bij elke pull request in CI tegen
-  een volledige stack, met een nieuwe test voor de twee formulieren.
-* De Keycloak-realm voor ontwikkeling zet `email_verified` weer in het token,
-  zodat inloggen op een vers opgezette stack werkt.
-* Diverse dependency-updates (o.a. Vite 8.4.4, vue-router 5.7, Fastify 5.12.10,
-  Playwright 1.66, marked 18.4.2, pyyaml 6.0.5, zad-actions 4.5.1).
-* De markdown-renderer van de verdwenen leesweergave is opgeruimd. De
-  PDF-export verandert niet.
-* TypeScript 6.0. Dependabot stelt TypeScript-updates weer voor, tot 7.0.
-* pnpm is bijgewerkt naar versie 12. De licentielijst van gebruikte
-  bibliotheken telt ontwikkelgereedschap (zoals Vite en TypeScript) niet meer
-  mee.
-* NLDD Design System bijgewerkt naar 0.35.1.
 * Het besluit om live samenwerken te bouwen, met websockets en Yjs, staat in
   een nieuw Product Decision Record (PDR 0015). PDR 0008 verwijst ernaar.
 * Voor het live samenwerken staat er een eerste proef klaar: een
   websocket-verbinding met alleen inloggen en een hartslag, en een meting
   daarvan op de statuspagina. Beide staan standaard uit, dus je merkt er nog
   niets van.
+
+## [2026.12.30]
+
+### Let op
+
+* **Heb je een DPIA van vóór deze release? Loop dan vraag 5 tot en met 13 na.**
+  Extra rijen binnen een gegevensverwerking die uit beeld waren verdwenen, zijn
+  terug, maar kunnen bij de verkeerde gegevensverwerking staan. In een eerder
+  opgeslagen vragenlijst staat namelijk niet bij welke gegevensverwerking zo'n
+  rij hoort.
+* **Heb je een pre-scan met internationale doorgifte en cloudgebruik? Bekijk de
+  uitkomst dan opnieuw.** Opslag of support buiten de EER telt nu zwaarder mee.
+  Een pre-scan die eerder op "Niet verplicht" uitkwam, kan nu op "DPIA
+  verplicht" uitkomen.
+* **Herstel je een versie van vóór deze release? Controleer dan de eerste rij
+  van elke herhaalbare groep.** Het eerste antwoord in die rij kan in oude
+  versies ontbreken en verdwijnt dan bij het herstellen uit de vragenlijst. De
+  versiegeschiedenis laat daarna zien wat er stond.
+
+### Toegevoegd
+
+* Ook als je geen eigenaar van een project bent, zie je via "Leden" bij de
+  projectacties wie er lid is en met welke rol. Alleen eigenaren kunnen leden
+  toevoegen, verwijderen en hun rol wijzigen.
+* Geef je in de pre-scan aan dat er een cloudoplossing wordt gebruikt, dan wijst
+  de invulhulp op het cloudbeleid, het contact met CIO en CTO en het
+  cloudregister.
+* "Over Invulhulpen" noemt een e-mailadres voor vragen en tips.
+
+### Gewijzigd
+
+#### Teksten in de pre-scan en DPIA
+
+De achtergrond van deze teksten en van de nieuwe cloudmelding staat in
+[PDR 0011](https://github.com/MinBZK/par-dpia-form/blob/main/docs/PDR/0011-DPIA-PreScan-aanpassingen-backlog-informatiemodel-en-invulhulpen.md).
+
+* De pre-scan heeft versienummer 2.1, omdat vraagteksten en de berekening van de
+  uitkomst zijn veranderd. Een pre-scan van versie 2.0 open en importeer je nog
+  gewoon.
+* De AP-lijst in de pre-scan vraagt nu welke van de genoemde gegevensverwerkingen
+  gaan plaatsvinden, en de EDPB-lijst welke criteria van toepassing zijn. Eerder
+  vroegen beide naar betrokkenen. Bij de EDPB-lijst staat ook hoe het aantal
+  criteria de uitkomst bepaalt.
+* De inleiding van de pre-scan noemt ook afspraken binnen je eigen organisatie
+  over het uitvoeren van een DPIA. Er staat nu ook dat je de ingevulde gegevens
+  kunt hergebruiken, bijvoorbeeld voor het verwerkingsregister, ook als er geen
+  DPIA nodig is.
+* Bij de grondslagvraag in de pre-scan staat dat een grondslag altijd nodig is en
+  dat je bij twijfel contact opneemt met de privacyprofessional van je
+  organisatie.
+* Bij de vraag of het algoritme een hoog-risico AI-systeem is (pre-scan 6.1.2)
+  verwijst de toelichting naar artikel 6, bijlage I en bijlage III van de
+  AI-verordening, met links naar de officiële tekst.
+* De resultaatpagina van de pre-scan adviseert om de resultaten te bespreken met
+  de privacyprofessional van je organisatie, en zegt dat het advies nog kan
+  veranderen als je overgeslagen vragen alsnog invult.
+* In de DPIA heet het veld bij persoonsgegevens (vraag 2) nu "Bron
+  persoonsgegevens" in plaats van "Bron betrokkenen", met de vraag of de
+  persoonsgegevens via een derde partij zijn gekomen.
+
+#### Overig
+
+* Een klacht over de verwerking van je persoonsgegevens dien je volgens de
+  privacyverklaring in bij CIO Rijk (privacy-ciorijk@minbzk.nl). Kom je er samen
+  niet uit, dan kun je terecht bij de Functionaris gegevensbescherming van BZK.
+  Bij de Autoriteit Persoonsgegevens kun je altijd direct een klacht indienen.
+* Op de startpagina staat dat alleen het SSO-systeem van de Rijksoverheid is
+  aangesloten.
+* Laad je in het formulier zonder account een eerdere pre-scan, DPIA of IAMA in,
+  dan staat daar nu dat je het PDF- of JSON-bestand gebruikt dat je in deze
+  invulhulp hebt geëxporteerd.
+* De formulieren "Nieuw project" en "Lid toevoegen" melden bij het veld zelf wat
+  er mist: "Dit veld is verplicht.". Ook een projectnaam langer dan 200 tekens
+  wordt daar meteen tegengehouden, in plaats van pas na het versturen.
+
+### Opgelost
+
+#### Rijen in de DPIA
+
+* Extra rijen binnen een gegevensverwerking, zoals een tweede betrokken partij
+  bij vraag 6, blijven staan als je de vragenlijst opnieuw opent. Ze verhuizen
+  ook niet meer als je een gegevensverwerking toevoegt. Zie ook "Let op".
+* Het verwerkingsdoeleinde bij een extra bewaartermijn (vraag 10) verdwijnt niet
+  meer.
+* Verwijder je een gegevensverwerking, dan verdwijnen ook de antwoorden die er
+  bij andere vragen onder vielen, zoals de melding al zei.
+
+#### Samenwerken en opslaan
+
+* Voegt een collega een rij, actiepunt of afbeelding toe, dan verschijnt die ook
+  bij jou, zelfs in het onderdeel dat je open hebt. Sla je daarna zelf iets op,
+  dan verdwijnt die niet meer. Wat een collega verwijdert, komt niet meer leeg
+  terug. Verwijderen jullie samen de laatste rijen, dan houd je een lege rij om
+  in te vullen.
+* Wat je typt terwijl de wijzigingen van een collega binnenkomen, gaat niet meer
+  verloren. Kies je bij een bewerkingsconflict voor "Jouw waarde", dan blijft
+  die staan, ook op een trage verbinding.
+* Een tabblad dat achterloopt, zet de antwoorden van een collega niet meer
+  ongemerkt terug naar een oudere stand.
+* Lukt het ophalen van de wijzigingen van een collega niet, dan probeert het
+  formulier het opnieuw. Blijft het mislukken, dan krijg je een melding. Eerder
+  kon opslaan stilvallen zonder dat je het zag.
+* Twee tabbladen kunnen elkaar niet meer aan de gang houden, waarbij ze meerdere
+  keren per seconde bleven opslaan.
+* Werd je uitgelogd met niet-opgeslagen wijzigingen, dan worden die direct na
+  het inloggen opgeslagen. Heeft een collega intussen hetzelfde antwoord
+  gewijzigd, dan kies je zelf welke waarde blijft.
+* Bij het sluiten van een tabblad krijg je de waarschuwing voor niet-opgeslagen
+  wijzigingen alleen nog als er echt iets niet is opgeslagen.
+
+#### Starten en importeren
+
+* Lukt importeren of opslaan niet doordat de verbinding wegvalt of de server
+  niet reageert, dan zie je een Nederlandse uitleg in plaats van een technische
+  melding zoals "Failed to fetch".
+* Importeer je een bestand zonder antwoorden, dan krijg je daar een melding van.
+  Eerder begon je ongemerkt met een leeg formulier.
+* Importeer je een bestand met een afbeelding die niet wordt ondersteund, zoals
+  een SVG, dan noemt de melding de vraag waar die afbeelding staat. Het formulier
+  zonder account nam zo'n bestand eerder zonder melding over.
+* Kies je bij het starten van een pre-scan, DPIA of IAMA een bestand en daarna
+  toch een andere optie, dan wordt dat bestand vergeten. Eerder leek het veld
+  leeg als je terugging naar importeren, maar werd het oude bestand toch
+  gebruikt. Ook een foutmelding van de vorige optie verdwijnt als je wisselt.
+* Het startvenster blijft open tot de nieuwe pre-scan, DPIA of IAMA is
+  aangemaakt, ook als je op Escape drukt. Eerder sloot het, terwijl het formulier
+  daarna toch openging.
+
+#### Versiegeschiedenis
+
+* Bij een toegevoegd of verwijderd actiepunt zie je de tekst, zoals "Actiepunt:
+  Plan een gesprek met de FG", in plaats van technische namen als
+  "lastEditedAt". Zet je een verwijderd actiepunt terug met "Herstel dit
+  antwoord", dan komt het met zijn tekst terug en blijven je andere actiepunten
+  staan. Draai je het toevoegen terug, dan gaat ook de tekst weg.
+* Zet je een rij binnen een gegevensverwerking terug, dan komt die weer bij de
+  goede gegevensverwerking. Is die verwijderd, dan krijg je daar een melding
+  over.
+* Het eerste antwoord in de eerste rij van een herhaalbare groep, zoals de
+  eerste categorie persoonsgegevens, staat nu ook in de geschiedenis. Eerder
+  ontbrak het, waardoor een collega het ongemerkt kon overschrijven en het bij
+  het herstellen van een versie niet terugkwam. Zie ook "Let op".
+* Een afbeelding komt alleen nog in de geschiedenis als je haar verandert.
+
+#### Pre-scan en DPIA
+
+* In de pre-scan telt internationale doorgifte weer zwaarder mee in de
+  risicoscore als je een cloudoplossing gebruikt en de opslag of support buiten
+  de EER plaatsvindt
+  ([#281](https://github.com/MinBZK/par-dpia-form/issues/281)). Zie ook "Let op".
+* De tussenresultaten van de pre-scan noemen bij "DPIA verplicht" nu ook een
+  enkele keuze uit de EDPB-lijst. Die viel weg als de DPIA ook om een andere
+  reden verplicht was, bijvoorbeeld door de AP-lijst.
+* Begrippen die eindigen op een haakje, zoals "Privacy Impact Assessment (PIA)"
+  en "Besluit (Awb)", tonen weer hun eigen definitie en toelichting. Eerder
+  verscheen soms de definitie van een korter begrip.
+* In het formulier zonder account neemt een nieuwe DPIA geen antwoorden meer over
+  uit een pre-scan die je eerder in dezelfde sessie invulde. Wil je die
+  meenemen, laad dan het geëxporteerde bestand in bij de start van de DPIA. Ook
+  tussen DPIA en IAMA gaan geen antwoorden meer over.
+* Upload je een pre-scan op de startpagina van de DPIA, dan neemt de DPIA de
+  antwoorden weer zichtbaar over. Eerst kwamen ze ongezien in de DPIA terecht en
+  stonden stappen op afgerond die je nog moest invullen. De startpagina van de
+  pre-scan weigert nu een DPIA, en de samenwerkomgeving leest ook oudere
+  pre-scan- en IAMA-bestanden in.
+* De DPIA neemt alleen antwoorden over op vragen die in de pre-scan getoond
+  worden, en wat al in je DPIA staat, blijft staan. Maak je een overgenomen
+  antwoord leeg, dan blijft het leeg, ook in de export.
+* Een DPIA die je begon met een oudere pre-scan, toont de gekozen opties als
+  gewone tekst, zonder HTML-code eromheen.
+
+#### Vragen die niet getoond worden
+
+* Antwoorden op vragen die niet getoond worden, tellen niet meer mee. Ze laten
+  geen andere vragen meer verschijnen (zoals 1.3.4 in het IAMA) en bepalen de
+  uitkomst van de pre-scan niet meer. Kies je daar bij vraag 6 dat je toch geen
+  algoritme gebruikt, dan vervalt ook het advies voor een IAMA.
+* Ze staan ook niet meer in de JSON-export en in de gegevens die met de PDF
+  meegaan. In je vragenlijst blijven ze bewaard: ze komen terug zodra de vraag
+  weer getoond wordt. Na het importeren van een export zijn ze er niet meer.
+* Kies je bij vraag 12 van de DPIA "Nee", dan verdwijnen alle rijen die je daar
+  had toegevoegd uit beeld, niet alleen de eerste.
+
+#### Exporteren
+
+* De PDF toont de tekst zoals je die in het tekstveld zag. Vet, cursief en
+  doorgehaalde tekst komen mee, een tabel of een lijst in een lijst valt niet
+  meer weg, een ingesprongen regel wordt geen codeblok en een afvinklijstje
+  houdt zijn vinkje.
+* In de PDF en de Markdown van de DPIA staat nu ook je tekst bij "Inleiding"
+  (vraag 0). In de Markdown staat ook "Vaststelling en ondertekening". Die
+  antwoorden waren wel opgeslagen.
+
+#### Overig
+
+* Klik je op de tekst van een antwoord en beweegt je muis daarbij een klein
+  stukje, dan wordt het antwoord nu vaker toch gekozen. Bij de keuze hoe je een
+  nieuw assessment start, gaat er geen klik meer verloren. Bij antwoorden met een
+  begrip in de tekst werkt het in Chrome en Edge, nog niet in Firefox.
+* Dialogen tonen hun knoppen weer. Bij "Project verwijderen", "Assessment
+  verwijderen" en "Versie herstellen" ontbraken ze helemaal, in andere dialogen
+  soms de tweede knop, zoals "Annuleer". Dat kwam door het NLDD Design System en
+  is opgelost met de update naar 0.35.1.
+* Verwijder je een rij, dan noemt het venster dat om bevestiging vraagt de rij
+  zelf, zoals "Actiepunt 2", in plaats van het hele onderdeel. Bij het IAMA staat
+  eronder ook de juiste naam van het deel.
+* Kies je in het formulier zonder account voor "Start nieuwe ..."
+  of "Wis alle opgeslagen gegevens", dan zijn je oude antwoorden meteen weg.
+  Eerder kwamen ze terug zolang je de pagina niet opnieuw laadde, ook voor wie
+  na jou op een gedeelde computer verderging.
+
+### Beveiliging
+
+* Wat wordt bewaard als je wordt uitgelogd, hoort nu bij jou. Logt daarna
+  iemand anders in hetzelfde tabblad in, dan wordt het niet meer onder diens
+  naam opgeslagen.
+* De versiegeschiedenis toont een tekst die op een datum lijkt altijd als
+  gewone tekst, ook als er HTML-code in staat.
+* De server controleert of je bent ingelogd voordat hij de inhoud van een
+  verzoek leest.
+* Het logboek van de server legt bij een mislukte databaseopdracht alleen de
+  oorzaak vast, zonder ingevulde gegevens.
+
+### Onder de motorkap
+
+* Staat een antwoord uit een rij twee keer in wat wordt opgeslagen, in de rij
+  en nog eens los ernaast, dan bewaart de server alleen het antwoord uit de
+  rij. De versiegeschiedenis en het scherm lezen zo'n antwoord op dezelfde
+  manier.
+* Bij het opslaan blijven van een antwoord alleen de velden over die het
+  uitvoerformaat kent.
+* Werd een vraag een herhaalbare groep nadat hij al was beantwoord, of
+  andersom, dan legt de versiegeschiedenis het oude antwoord nu vast.
+* CI test meer: de browsertests (`tests/e2e`) draaien bij elke pull request
+  tegen een volledige stack, en na elke build opent CI het standalone formulier
+  in een browser.
+* De tests en builds in CI draaien op dezelfde Node-versie (26) als productie.
+  Een controle voorkomt dat die twee weer uit elkaar lopen.
+* pnpm is bijgewerkt naar versie 12 en wordt in CI en in de containers
+  geïnstalleerd vanuit een lockfile met een gecontroleerde hash. Dependabot
+  houdt de versie bij. De licentielijst van gebruikte bibliotheken telt
+  ontwikkelgereedschap (zoals Vite en TypeScript) niet meer mee.
+* NLDD Design System 0.35.1 en TypeScript 6.0. Dependabot stelt
+  TypeScript-updates weer voor, tot 7.0.
+* Diverse dependency-updates (o.a. Vite 8.4.6, vue-router 5.7, Fastify 5.12.10,
+  Playwright 1.66, marked 18.4.4, pyyaml 6.0.5, zad-actions 4.5.2).
+* De Keycloak-realm voor ontwikkeling zet `email_verified` weer in het token,
+  zodat inloggen op een vers opgezette stack werkt.
+* De markdown-renderer van de verdwenen leesweergave is opgeruimd. De
+  PDF-export verandert daar niet door.
 
 ## [2026.12.18]
 
@@ -1135,7 +1230,8 @@ build) staan kort onder "Onder de motorkap".
 
 * Projectopzet en eerste dependency-configuratie.
 
-[Unreleased]: https://github.com/MinBZK/par-dpia-form/compare/v2026.12.18...HEAD
+[Unreleased]: https://github.com/MinBZK/par-dpia-form/compare/v2026.12.30...HEAD
+[2026.12.30]: https://github.com/MinBZK/par-dpia-form/releases/tag/v2026.12.30
 [2026.12.18]: https://github.com/MinBZK/par-dpia-form/releases/tag/v2026.12.18
 [2026.11.25]: https://github.com/MinBZK/par-dpia-form/releases/tag/v2026.11.25
 [2026.8.25]: https://github.com/MinBZK/par-dpia-form/releases/tag/v2026.8.25

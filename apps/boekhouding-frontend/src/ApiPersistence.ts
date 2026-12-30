@@ -1545,8 +1545,8 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
       try {
         closed = await assessments.closeVersion(assessmentId, synced === 'save' ? undefined : buildApiState())
       } catch (error) {
-        // fetch() rejects with a TypeError when no answer came at all.
-        return { reason: error instanceof TypeError ? 'unanswered' : 'failed' }
+        // Status 0 stands for a request that got no answer at all.
+        return { reason: error instanceof ApiError && error.status === 0 ? 'unanswered' : 'failed' }
       }
       if (stopped()) break
       if (isUnsettled()) {

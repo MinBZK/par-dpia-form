@@ -15,6 +15,7 @@ import { stateUrn, versionHash } from '../../../boekhouding-backend/src/utils/ve
 export type State = Record<string, any>
 type Hook = (() => void | Promise<void>) | null
 
+// Status 0 stands for a request that got no answer, as in `src/api`.
 export class ApiError extends Error {
   constructor(public status: number) { super(String(status)) }
 }
@@ -132,7 +133,7 @@ export const assessments = {
     server.loseAnswer = false
     await takeHook('afterPut')?.()
     await server.delay?.()
-    if (lost) throw new TypeError('Failed to fetch')
+    if (lost) throw new ApiError(0)
     return answer
   },
   closeVersion: async (_id: string, state?: State) => {

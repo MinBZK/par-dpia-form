@@ -26,7 +26,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/project/:projectId/leden',
     name: 'members',
-    meta: { title: 'Leden beheren', backLabel: 'Projectleden' },
+    meta: { title: 'Leden', backLabel: 'Projectleden' },
     component: () => import('./views/ProjectMembers.vue'),
     props: true,
   },

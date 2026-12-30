@@ -268,7 +268,13 @@ describe('legacy state keys are stripped, not rejected', () => {
         createdAt: '2026-01-01T00:00:00.000Z',
         activeNamespace: 'dpia',
       },
-      answers: { '0.1': { value: 'Projectnaam', lastEditedAt: '2026-01-01T00:00:00.000Z' } },
+      answers: {
+        '0.1': {
+          value: 'Projectnaam',
+          lastEditedAt: '2026-01-01T00:00:00.000Z',
+          timestamp: '2026-01-01T00:00:00.000Z',
+        },
+      },
       taskState: { dpia: { completedRootTaskIds: ['0'] } },
       verzonnenSleutel: 'x'.repeat(1000),
     }
