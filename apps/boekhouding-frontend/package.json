@@ -13,7 +13,7 @@
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
-    "@nldd/design-system": "0.35.1",
+    "@nldd/design-system": "0.36.1",
     "@overheid-assessment/core": "workspace:*",
     "keycloak-js": "^26.2.5",
     "pdfmake": "^0.3.16",

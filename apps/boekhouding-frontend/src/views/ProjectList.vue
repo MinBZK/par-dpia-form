@@ -23,7 +23,7 @@ import '@nldd/design-system/validation-list'
 const router = useRouter()
 const onCardNav = useAnchorNav()
 const {
-  items: projectList, total, loadingMore, loadError, loadStatus, statusRef,
+  items: projectList, loadingMore, loadError, loadStatus, statusRef,
   hasMore, nextBatchSize, loadFirst, loadMore,
 } = usePaginatedList<Project>((page, pageSize) => projectsApi.list(page, pageSize), (p) => p.id)
 const loading = ref(true)
@@ -90,10 +90,7 @@ const handleCreate = async () => {
         text="Nog geen projecten"
         supporting-text="Een project bundelt de assessments die bij elkaar horen. Maak er een aan om te beginnen."></nldd-inline-dialog>
 
-      <!-- max-items: the collection hides items past its own cap (24) even
-           without a load-more button. The server pages the list, so the cap is
-           the server total and nothing loaded is ever hidden. -->
-      <nldd-collection layout="grid" item-min-width="380px" gap="16" :max-items="total" class="project-grid"
+      <nldd-collection layout="grid" item-min-width="380px" gap="16" class="project-grid"
         @click="onCardNav">
         <nldd-card
           v-for="project in projectList"
