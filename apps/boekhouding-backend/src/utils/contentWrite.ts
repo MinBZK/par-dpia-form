@@ -9,6 +9,7 @@ import { assessmentColumns } from './assessmentColumns.js'
 import { canonicalJson } from './canonicalJson.js'
 import { diffStates, type EditRecord } from './diffStates.js'
 import { replaySave } from './rebuildState.js'
+import { isSameQuestionnaire } from './questionnaireVersion.js'
 import { recordClosing, type Transaction } from './versionClosing.js'
 import { stateUrn, versionContent, versionHash } from './versionHash.js'
 import { joinsRunningVersion, sessionColumns } from './versionSession.js'
@@ -54,6 +55,16 @@ export interface ContentChange {
   sameContent: boolean
 }
 
+export const RENEWED = 'questionnaire_renewed'
+
+// The step to another version of the questionnaire. Nobody makes it: it comes
+// along with the first change after a release that has that version.
+function renewalOf(previousState: unknown, state: unknown): EditRecord[] {
+  const [from, to] = [stateUrn(previousState), stateUrn(state)]
+  if (from === null || to === null || from === to || !isSameQuestionnaire(from, to)) return []
+  return [{ fieldId: to, editType: RENEWED, editedBy: null, oldValue: from, newValue: to }]
+}
+
 /**
  * What a new state changes in the one it replaces. Throws
  * UnrecordedChangeError for a change that would be stored without a trace.
@@ -64,9 +75,11 @@ export function compareContent(
   // bytes: the size of the request that brought the state, NaN when it is not known.
   { assessmentId, userId, bytes, log }: { assessmentId: string; userId: string; bytes: number; log: FastifyBaseLogger },
 ): ContentChange {
-  const edits = previousState
+  const changes = previousState
     ? diffStates(previousState, state, userId)
     : []
+  const renewal = renewalOf(previousState, state)
+  const edits = [...renewal, ...changes]
 
   // Without an edit the content is the same only when the hash says so too.
   // The list of edits does not compare the URN, and the hash is what goes
@@ -74,9 +87,9 @@ export function compareContent(
   // takes the path of a save with edits and leaves a line in the log.
   // A stored state that names no URN gets its first one here: that is no
   // change of content, and no version comes of it.
-  const sameContent = Boolean(previousState) && edits.length === 0
+  const sameContent = Boolean(previousState) && changes.length === 0
     && versionHash(previousState, stateUrn(previousState) ?? stateUrn(state)) === versionHash(state)
-  if (previousState && edits.length === 0 && !sameContent) {
+  if (previousState && changes.length === 0 && !sameContent) {
     // The URN and which rows count as empty can change without an edit. An
     // answer or a completed section cannot: the edits are how a change gets
     // into the history, so one they do not hold would be stored without a
@@ -89,10 +102,12 @@ export function compareContent(
       log.error({ assessmentId }, 'Save changes an answer without an edit to record: nothing is stored')
       throw new UnrecordedChangeError()
     }
-    log.warn(
-      { assessmentId, urnChanged: stateUrn(previousState) !== stateUrn(state) },
-      'Save changes the content without an edit to record',
-    )
+    if (renewal.length === 0) {
+      log.warn(
+        { assessmentId, urnChanged: stateUrn(previousState) !== stateUrn(state) },
+        'Save changes the content without an edit to record',
+      )
+    }
   }
 
   // A version is rebuilt from its edits. A save whose edits do not lead from

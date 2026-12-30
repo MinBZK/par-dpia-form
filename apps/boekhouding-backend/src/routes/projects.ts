@@ -13,6 +13,7 @@ import { stripUnknownStateKeys } from '../utils/sanitizeState.js'
 import { dropRepeatedAnswers, REPEATED_PLACES_LOGGED } from '../utils/answersById.js'
 import { parsePagination, pageQuerySchema, type PageQuery } from '../utils/pagination.js'
 import { projectParams, dutchSchemaErrorFormatter, STATE_BODY_LIMIT, VERSION_COUNTERS_DOC } from '../utils/routeSchemas.js'
+import { urnToStore, withUrn } from '../utils/questionnaireVersion.js'
 import { latestVersionNumber } from '../utils/latestVersion.js'
 import { assessmentColumns } from '../utils/assessmentColumns.js'
 import { stateUrn, versionHash } from '../utils/versionHash.js'
@@ -289,7 +290,8 @@ export async function projectRoutes(app: FastifyInstance, { documentLeads }: { d
           'Initial assessment state held an answer more than once',
         )
       }
-      initialState = single.state as Record<string, unknown>
+      const urn = stateUrn(single.state)!
+      initialState = withUrn(single.state as Record<string, unknown>, urnToStore(urn, null))
     }
 
     let finalName = name

@@ -60,7 +60,7 @@ export const SHAPES: Record<string, Shape> = {
   },
 }
 
-export const URNS = ['urn:nl:dpia:3.0', 'urn:nl:dpia:3.1']
+export const URNS = ['urn:nl:dpia:2.9', 'urn:nl:dpia:3.0']
 
 export type Save = {
   by: number

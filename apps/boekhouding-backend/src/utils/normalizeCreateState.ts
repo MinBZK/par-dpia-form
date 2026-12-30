@@ -1,11 +1,10 @@
 import { OUTPUT_SCHEMA_URL } from './validateState.js'
 
 // Canonical URN (including version) per assessment type, mirroring the urn + version
-// fields in sources/<type>.yaml. Only used to normalise lean create payloads — the
+// fields in sources/<type>.yaml. Used to normalise lean create payloads — the
 // pre-scan-to-DPIA conversion and legacy imports omit metadata.urn — so they satisfy
-// the output schema's required metadata.urn. The authoritative urn is re-emitted by
-// the client on the first save; a version drift here is cosmetic, since the namespace
-// is derived from the urn prefix and the value self-corrects on the next save.
+// the output schema's required metadata.urn. It is also the version that an assessment
+// goes to at its next stored change, so it has to follow the version in sources/.
 export const ASSESSMENT_TYPE_URNS = {
   prescan: 'urn:nl:prescan:2.0',
   dpia: 'urn:nl:dpia:3.0',

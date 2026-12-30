@@ -17,6 +17,7 @@ import { transactionUntil } from '../db/transactionUntil.js'
 import { findEditors } from '../middleware/assessmentAccess.js'
 import { compareContent, replaceState, storeContent } from '../utils/contentWrite.js'
 import type { EditRecord } from '../utils/diffStates.js'
+import { renewedUrn, withUrn } from '../utils/questionnaireVersion.js'
 import type { Transaction } from '../utils/versionClosing.js'
 import { stateUrn } from '../utils/versionHash.js'
 import { MAX_CLIENT_ID, type InspectedUpdate } from './browserUpdate.js'
@@ -48,8 +49,12 @@ interface Write {
   tx: Transaction
   document: WorkingDocument
   questions: Questionnaire
-  /** Stores what changed in the document since the last call as the work of this user. */
-  record: (userId: string) => Promise<void>
+  /**
+   * Stores what changed in the document since the last call as the work of this
+   * user. Gives back whether the document went to another version of its
+   * questionnaire along with it.
+   */
+  record: (userId: string) => Promise<boolean>
 }
 
 /**
@@ -84,11 +89,19 @@ async function writeInDocument<Result>(
     let recorded = 0
 
     const record = async (userId: string) => {
-      if (document.steps.length === recorded) return
+      if (document.steps.length === recorded) return false
+      const before = state
+      const urn = stateUrn(before)!
+      const isRenewed = renewedUrn(urn) !== urn
+      if (isRenewed) {
+        // First, for the document is read against this state when it is measured.
+        state = withUrn(before, renewedUrn(urn))
+        document.renew(renewedUrn(urn))
+      }
       recorded = document.steps.length
       const next = readState(document.doc)
       const write = { assessmentId, userId, revision }
-      const change = compareContent(state, next, { assessmentId, userId, bytes: outcome.state.length, log })
+      const change = compareContent(before, next, { assessmentId, userId, bytes: outcome.state.length, log })
       if (change.sameContent) {
         await replaceState(tx, write, next)
       } else {
@@ -97,6 +110,7 @@ async function writeInDocument<Result>(
         revision++
       }
       state = next
+      return isRenewed
     }
 
     const result = await work({ tx, document, questions, record })
@@ -224,7 +238,10 @@ export async function storeUpdates(
     const results: UpdateResult[] = []
     for (const [n, sent] of updates.entries()) {
       results.push(setAside.has(sent.userId) ? { stored: false, reason: 'ahead' } : await tryToTake(sent))
-      if (updates[n + 1]?.userId !== sent.userId) await record(sent.userId)
+      if (updates[n + 1]?.userId === sent.userId) continue
+      const isRenewed = await record(sent.userId)
+      const last = results.findLast(result => result.stored)
+      if (isRenewed && last !== undefined) last.hasMore = true
     }
     return results
   }, until)

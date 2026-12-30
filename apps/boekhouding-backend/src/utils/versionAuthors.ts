@@ -31,12 +31,13 @@ export const versionAuthorNames = sql<string[]>`(
 export type EditAuthor = { userId: string; displayName: string }
 
 // Everyone who wrote the assessment_edits row of the enclosing query, in the
-// order they came to it: who began it, and who went on in it.
+// order they came to it: who began it, and who went on in it. Nobody for what
+// the server did of its own accord.
 export const editAuthors = sql<EditAuthor[]>`(
-  select json_agg(
+  select coalesce(json_agg(
     json_build_object('userId', author.id, 'displayName', author.display_name)
     order by part.joined_at nulls first, author.display_name
-  )
+  ), '[]'::json)
   from (
     select "assessment_edits"."edited_by" as user_id, null::timestamptz as joined_at
     union all

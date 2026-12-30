@@ -4,7 +4,8 @@ import { buildFieldUrn } from './fieldId.js'
 export type EditRecord = {
   fieldId: string
   editType: string
-  editedBy: string
+  /** Null for what the server did of its own accord. */
+  editedBy: string | null
   oldValue: unknown
   newValue: unknown
 }

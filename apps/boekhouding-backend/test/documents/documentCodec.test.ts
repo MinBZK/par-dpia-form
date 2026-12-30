@@ -161,6 +161,75 @@ describe('what a version is made of survives the document', () => {
   })
 })
 
+describe('another version of the questionnaire', () => {
+  const RENEWED = 'urn:nl:dpia:4.0'
+  const [SAM, NOOR] = [100_001, 100_002]
+
+  /** Every piece of an open text with the client id it was typed under. */
+  function piecesOf(bytes: Uint8Array, address: string): [number, string][] {
+    const text = open(bytes).getText(`t:${address}`)
+    const pieces: [number, string][] = []
+    for (let item = text._start; item !== null; item = item.right) {
+      if (!item.deleted) pieces.push([item.id.client, (item.content as Y.ContentString).str])
+    }
+    return pieces
+  }
+
+  /** The document after two people typed in it, each on a page of their own. */
+  function typed(): StoredDocument {
+    const stored = create(start)
+    let { state } = stored
+    const type = (client: number, change: (doc: Y.Doc) => void) => {
+      const doc = open(state)
+      doc.clientID = client
+      change(doc)
+      state = Y.encodeStateAsUpdate(doc)
+    }
+    type(SAM, doc => doc.getText('t:1.1').insert(0, 'Sam: '))
+    type(NOOR, doc => {
+      doc.getText('t:1.1').insert(18, ' Noor.')
+      doc.getText('t:2.1[0]/2.3').insert(0, 'Noor: ')
+    })
+    return { ...stored, state }
+  }
+
+  const answers = {
+    '1.1': answer('Sam: Een voorstel. Noor.'),
+    '2.1': [{ _index: 0, '2.1.1': answer('E-mailadres'), '2.3': answer('Noor: Toelichting') }],
+  }
+  const byWhom: [number, string][] = [[SAM, 'Sam: '], [1, 'Een voorstel.'], [NOOR, ' Noor.']]
+
+  it('goes into the stored document, and every character keeps its writer', () => {
+    const stored = typed()
+    const renewed = stateOf(answers, {}, RENEWED)
+
+    const outcome = held(syncState(stored, renewed))
+
+    expect(outcome).toMatchObject({ kind: 'updated', generation: stored.generation })
+    expect(stateFromDoc(open(outcome.state), { previous: renewed })).toEqual(renewed)
+    expect(piecesOf(outcome.state, '1.1')).toEqual(byWhom)
+    expect(piecesOf(outcome.state, '2.1[0]/2.3')).toEqual([[NOOR, 'Noor: '], [1, 'Toelichting']])
+  })
+
+  it('keeps the writers of the questions that stay when another one goes and one comes', () => {
+    const renewed = stateOf({ '1.1': answers['1.1'], '2.9': answer('Nieuwe vraag') }, {}, RENEWED)
+
+    const outcome = held(syncState(typed(), renewed))
+
+    expect(outcome.kind).toBe('updated')
+    expect(piecesOf(outcome.state, '1.1')).toEqual(byWhom)
+    expect(piecesOf(outcome.state, '2.1[0]/2.3')).toEqual([])
+  })
+
+  it('keeps an answer, and its writers, that no question of it asks for', () => {
+    const lapsed = create(stateOf({ '99.1': answer('Vervallen'), '1.1': answer('Blijft') }))
+    const renewed = stateOf({ '99.1': answer('Vervallen'), '1.1': answer('Blijft') }, {}, RENEWED)
+    const outcome = held(syncState(lapsed, renewed))
+    expect(outcome.kind).toBe('updated')
+    expect(stateFromDoc(open(outcome.state), { previous: renewed })).toEqual(renewed)
+  })
+})
+
 describe('a stored document that cannot take the state is built anew', () => {
   const next = stateOf({ '1.1': answer('Nieuw') })
 
@@ -206,8 +275,8 @@ describe('a stored document that cannot take the state is built anew', () => {
     expectRebuilt({ ...create(start), layout: LAYOUT_VERSION + 1 }, 'layout')
   })
 
-  it('another questionnaire, or another version of it', () => {
-    expectRebuilt(create(start), 'urn', stateOf({ '1.1': answer('Nieuw') }, {}, 'urn:nl:dpia:4.0'))
+  it('another questionnaire', () => {
+    expectRebuilt(create(start), 'urn', stateOf({ '1.1.1': answer('Nieuw') }, {}, 'urn:nl:iama:2.0'))
   })
 
   it('a layout version inside the document that the column does not have', () => {
@@ -447,11 +516,11 @@ describe('a document in the lead', () => {
   it.each([
     ['the stored state', (urn: string) => [stateOf(kept, {}, urn), stateOf(start.answers, {}, urn)]],
     ['the next state', (urn: string) => [start, stateOf(start.answers, {}, urn)]],
-  ])('is built anew when %s is for another version of the questionnaire', (_name, states) => {
+  ])('goes into the same document when %s is for another version of the questionnaire', (_name, states) => {
     const [current, following] = states('urn:nl:dpia:4.0')
     const led = leadState(create(start), current, following)
-    expect(led).toMatchObject({ outcome: { kind: 'rebuilt', reason: 'urn', generation: 2 }, before: current, after: following })
-    expect(clientsOf(held(led.outcome).state)).toEqual([2])
+    expect(led).toMatchObject({ outcome: { kind: 'updated', generation: 1 }, before: current, after: following })
+    expect(clientsOf(held(led.outcome).state)).toEqual([1])
   })
 
   it('is built anew when its bytes cannot be read', () => {

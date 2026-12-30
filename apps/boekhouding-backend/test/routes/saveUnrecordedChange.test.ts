@@ -8,6 +8,7 @@ import { buildApp } from '../../src/app.js'
 import { db } from '../../src/db/connection.js'
 import { assessmentEdits, assessmentInstances, assessmentVersions } from '../../src/db/schema.js'
 import { diffStates } from '../../src/utils/diffStates.js'
+import { serverHas } from '../helpers/questionnaires.js'
 import { getJwks } from '../helpers/testContext.js'
 import { truncateAll } from '../helpers/testDb.js'
 import { createUser, createProject, addMember, type SeededUser } from '../helpers/fixtures.js'
@@ -175,12 +176,13 @@ describe('a save without edits that leaves every answer as it was', () => {
   it('raises the revision when only the URN differs, as a save the form sends after it was renewed', async () => {
     const { sam, assessmentId } = await newAssessment(makeState({ '0.1': answer('een') }))
     const error = vi.spyOn(app.log, 'error')
+    serverHas('urn:nl:dpia:3.1')
     const renewed = makeState({ '0.1': answer('een') }, { urn: 'urn:nl:dpia:3.1' })
 
     const res = await put(sam, assessmentId, renewed)
 
     expect(res.statusCode).toBe(200)
-    expect(await stored(assessmentId)).toMatchObject({ currentVersion: 2, cachedState: renewed, edits: 0 })
+    expect(await stored(assessmentId)).toMatchObject({ currentVersion: 2, cachedState: renewed, edits: 1 })
     expect(error).not.toHaveBeenCalled()
   })
 })

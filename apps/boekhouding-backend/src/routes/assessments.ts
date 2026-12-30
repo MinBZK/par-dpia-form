@@ -6,6 +6,7 @@ import { requireAuth } from '../middleware/auth.js'
 import { requireAssessmentAccess } from '../middleware/assessmentAccess.js'
 import type { ProjectRole } from '../middleware/projectAccess.js'
 import { saveThroughDocument, writeDocument } from '../documents/documentService.js'
+import { urnToStore, withUrn } from '../utils/questionnaireVersion.js'
 import { rebuildState, ReplayTooLong } from '../utils/rebuildState.js'
 import { RebuildAbandoned, RebuildQueueFull, RebuildsBusy } from '../utils/rebuildTurns.js'
 import { stateUrn, versionHash } from '../utils/versionHash.js'
@@ -169,7 +170,8 @@ export async function assessmentRoutes(
     // names one already keeps it until a save names its own: a restore sends
     // the stored URN back.
     const urn = stateUrn(strippedState)
-    if (urn !== stateUrn(assessment.cachedState) && !urn?.startsWith(`urn:nl:${assessment.assessmentType}:`)) {
+    const storedUrn = stateUrn(assessment.cachedState)
+    if (urn !== storedUrn && !urn?.startsWith(`urn:nl:${assessment.assessmentType}:`)) {
       request.log.warn({ assessmentId, urn, assessmentType: assessment.assessmentType }, 'Assessment state rejected: URN of another type of assessment')
       return reply.status(400).type('application/problem+json').send({
         type: 'https://httpproblems.com/http-status/400',
@@ -180,7 +182,10 @@ export async function assessmentRoutes(
       })
     }
 
-    const { state: cleanState, dropped: repeated } = dropRepeatedAnswers(strippedState)
+    const nextUrn = urn && urnToStore(urn, storedUrn)
+    const { state: cleanState, dropped: repeated } = dropRepeatedAnswers(
+      nextUrn && nextUrn !== urn ? withUrn(strippedState, nextUrn) : strippedState,
+    )
     if (repeated.length > 0) {
       request.log.warn(
         { assessmentId, repeated: repeated.length, places: repeated.slice(0, REPEATED_PLACES_LOGGED) },
@@ -481,7 +486,7 @@ export async function assessmentRoutes(
   }>('/:assessmentId/versions/:version/edits', {
     schema: {
       tags: ['assessments'],
-      description: 'Veldwijzigingen van één versie (gepagineerd). Het totale aantal staat in de X-Total-Count response-header. Elke wijziging noemt in `authors` iedereen die eraan schreef, te beginnen met wie haar begon (`editedByName`). Wat iemand achter elkaar in één veld typt, is één wijziging, en wat meerdere leden met hooguit een minuut ertussen in hetzelfde open antwoord typen ook: `oldValue` is de waarde van ervoor, `newValue` de laatste en `editedAt` het begin. Een antwoord leegmaken is altijd een eigen wijziging, met in `oldValue` wat er stond. Typen meerdere leden samen, dan begint er ook een nieuwe als er anders ongemerkt meer dan 50 tekens, of meer dan de helft van de tekst, weg of verplaatst zouden zijn. Zolang de versie loopt, kunnen `newValue` en `authors` daardoor nog veranderen.',
+      description: 'Veldwijzigingen van één versie (gepagineerd). Het totale aantal staat in de X-Total-Count response-header. Elke wijziging noemt in `authors` iedereen die eraan schreef, te beginnen met wie haar begon (`editedByName`). Wat iemand achter elkaar in één veld typt, is één wijziging, en wat meerdere leden met hooguit een minuut ertussen in hetzelfde open antwoord typen ook: `oldValue` is de waarde van ervoor, `newValue` de laatste en `editedAt` het begin. Een antwoord leegmaken is altijd een eigen wijziging, met in `oldValue` wat er stond. Typen meerdere leden samen, dan begint er ook een nieuwe als er anders ongemerkt meer dan 50 tekens, of meer dan de helft van de tekst, weg of verplaatst zouden zijn. Zolang de versie loopt, kunnen `newValue` en `authors` daardoor nog veranderen. Een wijziging met `editType` `questionnaire_renewed` is de overgang naar een andere versie van de vragenlijst. Die is van niemand: `editedBy` is null en `authors` is leeg.',
       params: assessmentVersionParams,
       querystring: pageQuerySchema(EDITS_PAGE),
     },
@@ -532,7 +537,7 @@ export async function assessmentRoutes(
         editedAt: assessmentEdits.editedAt,
       })
       .from(assessmentEdits)
-      .innerJoin(users, eq(assessmentEdits.editedBy, users.id))
+      .leftJoin(users, eq(assessmentEdits.editedBy, users.id))
       .where(eq(assessmentEdits.assessmentVersionId, versionRow.id))
       .orderBy(asc(assessmentEdits.editedAt), asc(assessmentEdits.id))
       .limit(limit)
@@ -769,7 +774,7 @@ export async function assessmentRoutes(
   }>('/:assessmentId/edits', {
     schema: {
       tags: ['assessments'],
-      description: 'Volledig wijzigingslogboek van een assessment (gepagineerd). Het totale aantal staat in de X-Total-Count response-header. Elke wijziging noemt in `authors` iedereen die eraan schreef, te beginnen met wie haar begon (`editedBy`). Wat iemand achter elkaar in één veld typt, is één wijziging, en wat meerdere leden met hooguit een minuut ertussen in hetzelfde open antwoord typen ook: `oldValue` is de waarde van ervoor, `newValue` de laatste en `editedAt` het begin. Een antwoord leegmaken is altijd een eigen wijziging, met in `oldValue` wat er stond. Typen meerdere leden samen, dan begint er ook een nieuwe als er anders ongemerkt meer dan 50 tekens, of meer dan de helft van de tekst, weg of verplaatst zouden zijn. Zolang de versie loopt, kunnen `newValue` en `authors` daardoor nog veranderen. `continuedAt` is de laatste wijziging in een open antwoord, en null als niemand anders in die regel verder kan. `removedSinceJoined` telt de tekens die uit de tekst verdwenen of van plaats veranderden sinds er een tweede lid bijkwam, en is null zolang één lid hem schrijft.',
+      description: 'Volledig wijzigingslogboek van een assessment (gepagineerd). Het totale aantal staat in de X-Total-Count response-header. Elke wijziging noemt in `authors` iedereen die eraan schreef, te beginnen met wie haar begon (`editedBy`). Wat iemand achter elkaar in één veld typt, is één wijziging, en wat meerdere leden met hooguit een minuut ertussen in hetzelfde open antwoord typen ook: `oldValue` is de waarde van ervoor, `newValue` de laatste en `editedAt` het begin. Een antwoord leegmaken is altijd een eigen wijziging, met in `oldValue` wat er stond. Typen meerdere leden samen, dan begint er ook een nieuwe als er anders ongemerkt meer dan 50 tekens, of meer dan de helft van de tekst, weg of verplaatst zouden zijn. Zolang de versie loopt, kunnen `newValue` en `authors` daardoor nog veranderen. Een wijziging met `editType` `questionnaire_renewed` is de overgang naar een andere versie van de vragenlijst. Die is van niemand: `editedBy` is null en `authors` is leeg. `continuedAt` is de laatste wijziging in een open antwoord, en null als niemand anders in die regel verder kan. `removedSinceJoined` telt de tekens die uit de tekst verdwenen of van plaats veranderden sinds er een tweede lid bijkwam, en is null zolang één lid hem schrijft.',
       params: assessmentParams,
       querystring: pageQuerySchema(EDITS_PAGE),
     },

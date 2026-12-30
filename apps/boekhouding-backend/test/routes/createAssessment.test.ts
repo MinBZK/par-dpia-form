@@ -174,4 +174,21 @@ describe('POST /projects/:projectId/assessments', () => {
     expect(res.statusCode).toBe(201)
     expect(res.json().cachedState.metadata.urn).toBe('urn:nl:dpia:2.0')
   })
+
+  it('starts at its own version for a file from a later one, which it does not have', async () => {
+    const owner = await createUser()
+    const project = await projectOwnedBy(owner)
+
+    const res = await app.inject({
+      method: 'POST',
+      url: `/api/v1/projects/${project.id}/assessments`,
+      headers: authHeader(await tokenFor(owner)),
+      payload: {
+        assessmentType: 'dpia',
+        state: { $schema: SCHEMA_URL, metadata: { urn: 'urn:nl:dpia:99.0', createdAt: '2026-01-01T00:00:00Z' }, answers: {} },
+      },
+    })
+    expect(res.statusCode).toBe(201)
+    expect(res.json().cachedState.metadata.urn).toBe('urn:nl:dpia:3.0')
+  })
 })

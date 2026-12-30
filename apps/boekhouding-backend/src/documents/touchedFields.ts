@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util'
 import { editFieldKey, instanceAddress, parseAnswerAddress, type DocChanges } from '@overheid-assessment/sync'
+import { RENEWED } from '../utils/contentWrite.js'
 import type { EditRecord } from '../utils/diffStates.js'
 import { buildFieldUrn } from '../utils/fieldId.js'
 import { isEmpty } from '../utils/versionHash.js'
@@ -28,6 +29,7 @@ const valueOf = (held: unknown): unknown =>
 // in an empty answer and in a first row that holds nothing (versionContent):
 // a server without documents may have stored the other one since.
 function isInDocument({ editType, fieldId, oldValue, newValue }: EditRecord): boolean {
+  if (editType === RENEWED) return false
   if (editType === 'answer_change') {
     const [before, after] = [valueOf(oldValue), valueOf(newValue)]
     return !(isEmpty(before) && isEmpty(after)) && !isDeepStrictEqual(before, after)
