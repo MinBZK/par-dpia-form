@@ -54,7 +54,7 @@ describe('FileUploadPage.vue', () => {
       )
       expect(wrapper.find('nldd-title h2').text()).toBe('Verdergaan met een eerder bestand')
       expect(wrapper.find('nldd-text').text()).toContain(
-        'Heb je al eerder een pre-scan of DPIA ingevuld voor deze gegevensverwerking?',
+        'Heb je al eerder een pre-scan of DPIA in deze tool ingevuld voor deze gegevensverwerking? Upload dan hier het PDF- of JSON-bestand dat je hebt geëxporteerd om verder te werken.',
       )
       expect(wrapper.find('nldd-button').attributes('text')).toBe('Beginnen met de DPIA')
     })
@@ -78,7 +78,9 @@ describe('FileUploadPage.vue', () => {
         'https://www.rijksoverheid.nl/documenten/2026/02/16/toelichtingsdocument-impact-assessment-mensenrechten-en-algoritmes',
       )
       expect(wrapper.find('nldd-title h2').text()).toBe('Verdergaan met een eerder bestand')
-      expect(wrapper.find('nldd-text').text()).toContain('Heb je al eerder een IAMA ingevuld?')
+      expect(wrapper.find('nldd-text').text()).toContain(
+        'Heb je al eerder een IAMA in deze tool ingevuld? Upload dan hier het PDF- of JSON-bestand dat je hebt geëxporteerd om verder te werken.',
+      )
       expect(wrapper.find('nldd-button').attributes('text')).toBe('Beginnen met het IAMA')
     })
   })
@@ -99,8 +101,8 @@ describe('FileUploadPage.vue', () => {
       // subtitle, because it is an instruction and not a caption.
       expect(wrapper.find('nldd-title h2').text()).toBe('Verdergaan met een eerder bestand')
       expect(wrapper.find('nldd-text').text()).toBe(
-        'Heb je al eerder een pre-scan ingevuld voor deze gegevensverwerking? ' +
-          'Upload het PDF- of JSON-bestand om verder te werken.',
+        'Heb je al eerder een pre-scan in deze tool ingevuld voor deze gegevensverwerking? ' +
+          'Upload dan hier het PDF- of JSON-bestand dat je hebt geëxporteerd om verder te werken.',
       )
       expect(wrapper.find('nldd-button').attributes('text')).toBe('Beginnen met de pre-scan')
     })

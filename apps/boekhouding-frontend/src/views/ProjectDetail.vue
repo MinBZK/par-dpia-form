@@ -392,11 +392,13 @@ const formatDate = (dateStr: string) =>
            nldd-title takes one action there. -->
       <nldd-title v-if="!editingName" size="display-3">
         <h1>{{ project.name }}</h1>
-        <KebabMenu v-if="isEditable()" ref="actionsMenu" slot="end" label="Projectacties">
-          <nldd-menu-item text="Naam bewerken" icon="pencil" @select="startEditName"></nldd-menu-item>
-          <nldd-menu-item :text="project.description ? 'Beschrijving bewerken' : 'Beschrijving toevoegen'"
+        <!-- Every member may see the member list, so every member gets the menu;
+             the items that change the project stay with editors and owners. -->
+        <KebabMenu ref="actionsMenu" slot="end" label="Projectacties">
+          <nldd-menu-item v-if="isEditable()" text="Naam bewerken" icon="pencil" @select="startEditName"></nldd-menu-item>
+          <nldd-menu-item v-if="isEditable()" :text="project.description ? 'Beschrijving bewerken' : 'Beschrijving toevoegen'"
             :icon="project.description ? 'pencil' : 'plus'" @select="startEditDescription"></nldd-menu-item>
-          <nldd-menu-item v-if="isOwner" text="Leden beheren" icon="users"
+          <nldd-menu-item :text="isOwner ? 'Leden beheren' : 'Leden'" icon="users"
             @select="router.push(`/project/${projectId}/leden`)"></nldd-menu-item>
           <nldd-menu-item v-if="isOwner" text="Project verwijderen" icon="trash" destructive
             @select="deleteProjectModalOpen = true"></nldd-menu-item>
