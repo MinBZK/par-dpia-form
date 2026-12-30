@@ -231,6 +231,8 @@ build) staan kort onder "Onder de motorkap".
   en nog eens los ernaast, dan bewaart de server alleen het antwoord uit de
   rij. De versiegeschiedenis en het scherm lezen zo'n antwoord op dezelfde
   manier.
+* Bij het opslaan blijven van een antwoord alleen de velden over die het
+  uitvoerformaat kent.
 * De tests en builds in CI draaien nu op dezelfde Node-versie (26) als
   productie. Een controle voorkomt dat die twee weer uit elkaar lopen.
 * pnpm wordt nu geïnstalleerd vanuit een lockfile met een gecontroleerde
