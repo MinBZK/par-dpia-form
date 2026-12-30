@@ -1298,8 +1298,8 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
       }
       if (hasAnswerWithoutRow()) return { reason: 'reload' }
 
-      // At the revision of a save of its own the server holds what this tab
-      // sent. In every other case the server compares.
+      // At the revision of a save of its own the server holds the answers that
+      // this tab sent. In every other case the server compares.
       const baseline = lastSavedState
       const revision = knownVersion.value
       const synced = inStep && inStep.revision === revision ? inStep.by : null
@@ -1318,6 +1318,10 @@ export function createApiPersistence(assessmentId: string, namespace?: FormType)
       } else if (closed.currentVersion !== revision || lastSavedState !== baseline) {
         // A save or a poll came through while the call was out.
         why = 'failed'
+      } else if (closed.version !== null && closed.urn !== null && closed.urn !== buildState().metadata.urn) {
+        // The server went on to a later version of the questionnaire than this
+        // page has, and the hash covers which one it is.
+        return { reason: 'reload' }
       } else if (closed.version !== null) {
         return { stamp: { version: closed.version, versionHash: closed.contentHash } }
       } else {

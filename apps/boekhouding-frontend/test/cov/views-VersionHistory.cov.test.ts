@@ -1346,6 +1346,19 @@ describe('VersionHistory — mapEditsToDiffFields branches', () => {
     ])
   })
 
+  it('shows a new version of the questionnaire as the work of nobody, without a way back', async () => {
+    const wrapper = await expandWithEdits([
+      { id: 'e1', fieldId: 'urn:nl:dpia:3.1', editType: 'questionnaire_renewed', oldValue: 'urn:nl:dpia:3.0', newValue: 'urn:nl:dpia:3.1', editedBy: null, editedByName: null, authors: [], editedAt: 't1', version: 2 },
+    ])
+    const text = wrapper.find('.diff-row').html()
+    expect(text).toContain('Versie van de vragenlijst')
+    expect(text).toContain('<span>3.0</span>')
+    expect(text).toContain('<span>3.1</span>')
+    expect(text).toContain('Automatisch bijgewerkt')
+    expect(text).not.toContain('Gewijzigd door')
+    expect(text).not.toContain('Herstel dit antwoord')
+  })
+
   it('names nobody when the server sends no names with the changes', async () => {
     const wrapper = await expandWithEdits([
       { id: 'e1', fieldId: 'dpia.1.1', editType: 'answer_change', oldValue: { value: 'A' }, newValue: { value: 'B' }, editedBy: 'u-sam', editedAt: 't1', version: 2 },

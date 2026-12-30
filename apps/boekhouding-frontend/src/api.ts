@@ -196,9 +196,10 @@ export interface VersionEdit {
   editType: string
   oldValue: unknown
   newValue: unknown
-  editedBy: string
+  // Null for what the server did of its own accord, like the name.
+  editedBy: string | null
   // Absent from a server of the previous release, like authors.
-  editedByName?: string
+  editedByName?: string | null
   // Everyone who wrote this edit, the one who began it (editedBy) first.
   authors?: { userId: string; displayName: string }[]
   editedAt: string
