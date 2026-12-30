@@ -546,6 +546,9 @@ describe('grouped / repeatable / image content', () => {
     const imgNode = findNode(lastDocDefinition().content, (n) => typeof n.image === 'string')
     expect(imgNode).toBeDefined()
     expect(imgNode.image).toBe('data:image/png;base64,SOLO')
+    // The page is 702pt high, the rest is for the title and the caption.
+    expect(imgNode.fit).toEqual([455, 500])
+    expect(findNode(lastDocDefinition().content, (n) => n.stack?.includes(imgNode)).unbreakable).toBe(true)
   })
 
   it('converts a WebP image answer to PNG via the pre-conversion cache', async () => {

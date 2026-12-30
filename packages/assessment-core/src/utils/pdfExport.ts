@@ -414,6 +414,8 @@ const TOOL_NAME = 'Invulhulpen voor pre-scan, DPIA en IAMA'
 
 // A4 (595pt) minus page margins (70+70) = 455pt usable content width
 const CONTENT_WIDTH = 455
+// Leaves room on a page for the title and the caption of an image
+const MAX_IMAGE_HEIGHT = 500
 
 // Cache for WebP→PNG converted images (populated before content building)
 const pdfImageCache = new Map<string, string>()
@@ -443,14 +445,14 @@ function buildImageContent(img: ImageValue): Content {
   if (img.title) {
     elements.push({ text: img.title, bold: true, margin: [0, 5, 0, 3] })
   }
-  elements.push({ image: getPdfImageData(img.data), fit: [CONTENT_WIDTH, 700], margin: [0, 3, 0, 3] })
+  elements.push({ image: getPdfImageData(img.data), fit: [CONTENT_WIDTH, MAX_IMAGE_HEIGHT], margin: [0, 3, 0, 3] })
   if (img.description) {
     elements.push({ text: img.description, italics: true, margin: [0, 3, 0, 3] })
   }
   if (img.source) {
     elements.push({ text: `Bron: ${img.source}`, italics: true, fontSize: 8, margin: [0, 0, 0, 5] })
   }
-  return { stack: elements }
+  return { stack: elements, unbreakable: true }
 }
 
 function buildAnswer(

@@ -15,6 +15,11 @@ build) staan kort onder "Onder de motorkap".
 
 ## [Unreleased]
 
+### Opgelost
+
+* Een hoge afbeelding staat in de PDF nu op dezelfde pagina als haar titel en
+  bijschrift. Eerder kwam ze alleen op een eigen pagina.
+
 ## [2026.12.30]
 
 ### Let op
