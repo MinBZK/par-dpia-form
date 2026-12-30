@@ -1055,6 +1055,87 @@ describe('saveAppState — failure state and retry', () => {
     expect(mockUpdate).toHaveBeenCalledTimes(2)
   })
 
+  it.each([
+    [400, 'De server accepteert een van je antwoorden niet'],
+    [403, 'Je mag dit assessment niet meer bewerken'],
+    [404, 'Dit assessment bestaat niet meer'],
+    [413, 'Het assessment is te groot'],
+  ])('reports a refusal (%i) at once and does not retry it', async (status, reason) => {
+    vi.useFakeTimers()
+    mockUpdate.mockRejectedValue(new MockApiError('Verzoek mislukt', status))
+    const p = await persistenceWithPendingChange()
+
+    await p.saveAppState()
+    expect(p.sync.saveFailing.value).toBe(true)
+    expect(p.sync.saveRefusal.value).toContain(reason)
+    expect(p.sync.hasUnsavedChanges.value).toBe(true)
+
+    await vi.advanceTimersByTimeAsync(120000)
+    expect(mockUpdate).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['no connection', new TypeError('Failed to fetch')],
+    ['an unreachable server', new MockApiError('Geen verbinding', 0)],
+    ['a time-out', new MockApiError('Time-out', 408)],
+    ['too many requests', new MockApiError('Te veel verzoeken', 429)],
+    ['a server error', new MockApiError('Serverfout', 503)],
+  ])('keeps retrying after %s', async (_, error) => {
+    vi.useFakeTimers()
+    mockUpdate.mockRejectedValue(error)
+    const p = await persistenceWithPendingChange()
+
+    await p.saveAppState()
+    await vi.advanceTimersByTimeAsync(5000)
+
+    expect(mockUpdate).toHaveBeenCalledTimes(2)
+    expect(p.sync.saveFailing.value).toBe(true)
+    expect(p.sync.saveRefusal.value).toBeNull()
+  })
+
+  it('cancels a retry that was scheduled before the refusal', async () => {
+    vi.useFakeTimers()
+    mockUpdate
+      .mockRejectedValueOnce(new MockApiError('Serverfout', 500))
+      .mockRejectedValue(new MockApiError('Ongeldig', 400))
+    const p = await persistenceWithPendingChange()
+
+    await p.saveAppState()
+    await p.saveAppState()
+    await vi.advanceTimersByTimeAsync(120000)
+
+    expect(mockUpdate).toHaveBeenCalledTimes(2)
+  })
+
+  it('sends the answers again after the next edit, and clears the refusal when they are taken', async () => {
+    vi.useFakeTimers()
+    mockUpdate
+      .mockRejectedValueOnce(new MockApiError('Ongeldig', 400))
+      .mockResolvedValueOnce({ currentVersion: 2 })
+    const p = await persistenceWithPendingChange()
+    await p.saveAppState()
+
+    useAnswerStore().answers[FormType.DPIA]['1.1'] = { value: 'y', lastEditedAt: 't2' }
+    await p.saveAppState()
+
+    expect(mockUpdate).toHaveBeenCalledTimes(2)
+    expect(p.sync.saveFailing.value).toBe(false)
+    expect(p.sync.saveRefusal.value).toBeNull()
+    expect(p.sync.hasUnsavedChanges.value).toBe(false)
+  })
+
+  it('clears the refusal when the refused edit is undone', async () => {
+    mockUpdate.mockRejectedValue(new MockApiError('Ongeldig', 400))
+    const p = await persistenceWithPendingChange()
+    await p.saveAppState()
+
+    delete useAnswerStore().answers[FormType.DPIA]['1.1']
+    await p.saveAppState()
+
+    expect(p.sync.saveRefusal.value).toBeNull()
+    expect(p.sync.hasUnsavedChanges.value).toBe(false)
+  })
+
   it('retrySaveNow() saves immediately and cancels the scheduled retry', async () => {
     vi.useFakeTimers()
     mockUpdate
