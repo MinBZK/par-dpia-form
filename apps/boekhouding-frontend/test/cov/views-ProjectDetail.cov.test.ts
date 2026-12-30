@@ -1063,6 +1063,27 @@ describe('ProjectDetail', () => {
       await flushPromises()
       expect(findButton(dialog, 'Start DPIA')!.attributes('disabled')).toBeUndefined()
     })
+
+    it('stays open on Escape while submitting, so that a failure is seen', async () => {
+      let rejectCreate: (e: Error) => void = () => {}
+      assessmentsCreate.mockReturnValue(new Promise((_, reject) => { rejectCreate = reject }))
+      const wrapper = await mountDetail({ project: makeProject({ role: 'owner' }) })
+      const modal = stubModal(wrapper, 'nldd-modal-dialog[data-test="start-dialog"]')
+      await findButton(wrapper, 'Start DPIA')!.trigger('click')
+      await flushPromises()
+      const dialog = wrapper.find('nldd-modal-dialog[data-test="start-dialog"]')
+      await findButton(dialog, 'Start DPIA')!.trigger('click')
+      await dialog.trigger('close')
+      expect(modal.show).toHaveBeenCalledTimes(2)
+      expect(modal.hide).not.toHaveBeenCalled()
+
+      rejectCreate(new Error('Mislukt'))
+      await flushPromises()
+      expect(dialog.find('nldd-banner[variant="critical"]').attributes('text')).toBe('Mislukt')
+      await dialog.trigger('close')
+      expect(modal.show).toHaveBeenCalledTimes(2)
+      expect(modal.hide).toHaveBeenCalledTimes(1)
+    })
   })
 
   describe('delete project flow', () => {
