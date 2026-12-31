@@ -256,7 +256,7 @@ const handleRadioGroupChange = (event: Event) => {
          <label> (invalid HTML + pollutes the field's accessible name). Kept as a
          sibling within the same form-field__label wrapper for visual adjacency. -->
     <a v-if="task.in_fria" class="form-field__fria-tag"
-      href="https://eur-lex.europa.eu/legal-content/NL/TXT/HTML/?uri=OJ:L_202401689#art_27"
+      href="https://eur-lex.europa.eu/legal-content/NL/TXT/HTML/?uri=CELEX:02024R1689-20260727#art_27"
       target="_blank" rel="noopener noreferrer"
       title="Dit correspondeert met een vereiste uit art. 27 van de AI Verordening">
       art. 27 AI-verordening
