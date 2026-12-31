@@ -10,7 +10,7 @@
     "./*": "./src/*"
   },
   "dependencies": {
-    "@nldd/design-system": "0.35.1",
+    "@nldd/design-system": "0.35.2",
     "@pdfme/pdf-lib": "^6.2.8",
     "dompurify": "^3.5.2",
     "fp-ts": "^2.16.11",
@@ -33,7 +33,7 @@
     "@vitest/coverage-istanbul": "^5.1.2",
     "@vue/test-utils": "^2.6.0",
     "@vue/tsconfig": "^0.9.1",
-    "ajv": "^8.20.0",
+    "ajv": "^8.21.0",
     "ajv-formats": "^3.0.1",
     "jsdom": "^31.3.0",
     "typescript": "~6.0.3",
