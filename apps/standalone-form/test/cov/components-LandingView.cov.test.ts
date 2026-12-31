@@ -15,11 +15,19 @@ function makeNavigation(): NavigationFunctions {
 
 function mountLanding(
   overrides: { navigation?: NavigationFunctions; cachedTypes?: FormType[] } = {},
+  stubs = { teleport: true },
 ) {
   const navigation = overrides.navigation ?? makeNavigation()
   return mount(LandingView, {
     props: { navigation, cachedTypes: overrides.cachedTypes ?? [] },
+    global: { stubs },
   })
+}
+
+function openInfo(wrapper: VueWrapper, title: string) {
+  const row = wrapper.findAll('nldd-list-item').find((r) => r.find('nldd-text-cell').attributes('text') === title)
+  if (!row) throw new Error(`Row not found: ${title}`)
+  return row.trigger('click')
 }
 
 function clickButtonByText(wrapper: VueWrapper, text: string) {
@@ -65,13 +73,16 @@ describe('LandingView rendering', () => {
     expect(wrapper.find('h1').attributes('id')).toBe('main-content')
   })
 
-  it('says of every link that opens a new tab that it does', () => {
+  it('says of every link that opens a new tab that it does', async () => {
     const wrapper = mountLanding()
 
-    const links = wrapper.findAll('a[target="_blank"]')
-    expect(links.length).toBeGreaterThan(0)
-    for (const link of links) {
-      expect(link.find('.sr-only').text()).toBe('(opent in nieuw tabblad)')
+    for (const title of [null, 'Over de pre-scan', 'Over de DPIA', 'Over het IAMA']) {
+      if (title) await openInfo(wrapper, title)
+      const links = wrapper.findAll(`${title ? 'nldd-sheet ' : ''}a[target="_blank"]`)
+      expect(links.length).toBeGreaterThan(0)
+      for (const link of links) {
+        expect(link.find('.sr-only').text()).toBe('(opent in nieuw tabblad)')
+      }
     }
   })
 
@@ -126,6 +137,58 @@ describe('LandingView rendering', () => {
     document.querySelector('meta[name="app-version"]')?.remove()
     const wrapper = mountLanding()
     expect(wrapper.find('.version-info').text()).toBe('Versie van de invulhulp:')
+  })
+})
+
+describe('LandingView explanation of an assessment', () => {
+  // Looked up each time: the stubbed teleport renders the sheet anew.
+  const isOpen = (wrapper: VueWrapper) => wrapper.find('nldd-sheet').attributes('open') === 'true'
+
+  it('keeps the long explanations off the page', () => {
+    const wrapper = mountLanding()
+
+    expect(wrapper.find('nldd-sheet').text()).toBe('')
+    expect(wrapper.text()).not.toContain('Wettelijke verplichting')
+  })
+
+  it.each([
+    ['Over de pre-scan', 'De pre-scan is een hulpmiddel'],
+    ['Over de DPIA', 'Wettelijke verplichting'],
+    ['Over het IAMA', 'IAMA versie 2.0'],
+  ])('opens a sheet with the text for "%s"', async (title, text) => {
+    const wrapper = mountLanding()
+    expect(isOpen(wrapper)).toBe(false)
+
+    await openInfo(wrapper, title)
+
+    const sheet = wrapper.find('nldd-sheet')
+    expect(isOpen(wrapper)).toBe(true)
+    expect(sheet.find('nldd-top-title-bar').attributes('text')).toBe(title)
+    expect(sheet.find('h1').text()).toBe(title)
+    expect(sheet.text()).toContain(text)
+  })
+
+  it('gives another topic a page of its own, so it does not open scrolled down', async () => {
+    // The real teleport: the stub renders everything in it anew on each change.
+    const wrapper = mountLanding({}, { teleport: false })
+    const page = () => document.body.querySelector('nldd-sheet nldd-page')
+    await openInfo(wrapper, 'Over de DPIA')
+    const first = page()
+    expect(first).not.toBeNull()
+
+    await openInfo(wrapper, 'Over het IAMA')
+
+    expect(page()).not.toBe(first)
+    wrapper.unmount()
+  })
+
+  it('keeps the text in place while the closed sheet slides away', async () => {
+    const wrapper = mountLanding()
+    await openInfo(wrapper, 'Over de DPIA')
+    await wrapper.find('nldd-sheet').trigger('close')
+
+    expect(isOpen(wrapper)).toBe(false)
+    expect(wrapper.find('nldd-sheet h1').text()).toBe('Over de DPIA')
   })
 })
 
