@@ -18,6 +18,7 @@ import {
   getPlainTextWithoutDefinitions,
   focusWhenReady,
   useNotification,
+  useUnreadableAnswersNotice,
   parseInstanceId,
   shouldShowTask,
 } from '@overheid-assessment/core'
@@ -168,6 +169,7 @@ interface SyncToast {
 }
 let unmounted = false
 const syncToast = ref<SyncToast | null>(null)
+const unreadablePrescanNotice = useUnreadableAnswersNotice()
 const syncNotification = useNotification(() => { syncToast.value = null })
 
 function showSyncToast(message: string, action?: () => void, options: Omit<SyncToast, 'message' | 'action'> = {}) {
@@ -355,6 +357,7 @@ onMounted(async () => {
       ])
       schemaStore.init({ preScan: preScanModule.default, dpia: dpiaModule.default, iama: iamaModule.default })
     }
+    if (unmounted) return
 
     const namespace = assessmentTypeMap[assessment.value.assessmentType] || FormType.DPIA
     taskStore.setActiveNamespace(namespace)
@@ -376,10 +379,12 @@ onMounted(async () => {
           taskStore.init(preScanSchema.tasks)
           // These bypass applyStateToStores, so they need the same key and
           // image check and option values every other loaded answer gets.
+          const { answers: safe, dropped } = sanitizeAnswers(prescanAnswers)
           answerStore.answers[FormType.PRE_SCAN] = migrateOptionValueAnswers(
-            sanitizeAnswers(prescanAnswers).answers as any,
+            safe as any,
             taskStore.flatTasks[FormType.PRE_SCAN],
           )
+          unreadablePrescanNotice.report(dropped, loadedState, FormType.DPIA, isReadonly.value)
           taskStore.setActiveNamespace(prevNamespace)
           answerStore.setActiveNamespace(prevNamespace)
         }

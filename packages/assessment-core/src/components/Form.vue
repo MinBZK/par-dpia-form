@@ -11,6 +11,7 @@ import { STEP_HEADING_ID, focusStepHeading, useTaskNavigation } from '../composa
 import { useConditionalHideReconcile } from '../composables/useConditionalHideReconcile'
 import { useDefinitionTerms } from '../composables/useDefinitionTerms'
 import { useNotification } from '../composables/useNotification'
+import { useUnreadableAnswersNotice } from '../composables/useUnreadableAnswersNotice'
 import { DPIA, FormType } from '../models/dpia'
 import type { AssessmentState } from '../models/assessmentState'
 import type { NavigationFunctions } from '../models/navigation'
@@ -21,6 +22,7 @@ import { exportToJson } from '../utils/jsonExport'
 import { exportToMarkdown } from '../utils/markdownExport'
 import { exportToPdf } from '../utils/pdfExport'
 import { rebuildRepeatableInstances } from '../utils/applyState'
+import { readStoredAnswers } from '../utils/storedAnswers'
 import { namespaceFromUrn } from '../utils/importDetect'
 import { PERSISTENCE_KEY } from '../persistence'
 import { CONTENT_READONLY_KEY, HEADING_LEVEL_KEY } from '../injectionKeys'
@@ -99,6 +101,8 @@ const persistenceScope = effectScope()
 let teardownPersistence: (() => void) | void
 let unmounted = false
 
+const unreadableAnswersNotice = useUnreadableAnswersNotice()
+
 // Initialize tasks on component mount
 onMounted(async () => {
   try {
@@ -124,6 +128,8 @@ onMounted(async () => {
       persistence.applyAppState(savedState)
       // Rebuild repeatable task instances from answer keys and grouped arrays
       rebuildRepeatableInstances(taskStore, answerStore, savedState.answers)
+      unreadableAnswersNotice.report(
+        readStoredAnswers(savedState.answers).unreadable, savedState, props.namespace, props.contentInert)
     }
 
     // Step 4b: Restore UI state (e.g. last viewed section) after task init,
@@ -223,6 +229,7 @@ const handleExport = async (format: 'pdf' | 'json' | 'markdown') => {
 
 const handleStart = (fileData?: AssessmentState) => {
   if (fileData) {
+    unreadableAnswersNotice.dismiss()
     // A pre-scan does not answer the DPIA: the questions of the DPIA refer to it.
     const state: AssessmentState =
       props.namespace === FormType.DPIA && namespaceFromUrn(fileData.metadata.urn) === FormType.PRE_SCAN
@@ -254,6 +261,7 @@ const filledAnswerCount = computed(() =>
 
 const handleReset = () => {
   resetOpen.value = false
+  unreadableAnswersNotice.dismiss()
   // 1. Clear persistence
   persistence.clearSavedState(taskStore.activeNamespace)
 

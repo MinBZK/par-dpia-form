@@ -24,6 +24,7 @@ export { usePreScanReferences } from './composables/usePreScanReferences'
 export type { PreScanReference } from './composables/usePreScanReferences'
 export { useReferences } from './composables/useReferences'
 export { useNotification } from './composables/useNotification'
+export { useUnreadableAnswersNotice } from './composables/useUnreadableAnswersNotice'
 export type { ReferenceSuggestion, ReferenceMatch, ReferenceScope } from './composables/useReferences'
 
 // Persistence

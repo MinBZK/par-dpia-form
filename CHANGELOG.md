@@ -15,6 +15,12 @@ build) staan kort onder "Onder de motorkap".
 
 ## [Unreleased]
 
+### Opgelost
+
+* Kan de invulhulp bij het openen niet alle opgeslagen antwoorden laden, dan
+  meldt hij welke velden ontbreken. Je kunt dan een reservekopie downloaden
+  voordat je verdergaat.
+
 ## [2026.12.30]
 
 ### Let op
