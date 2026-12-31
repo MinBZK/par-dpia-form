@@ -4,10 +4,18 @@ import '@nldd/design-system/button'
 import '@nldd/design-system/card'
 import '@nldd/design-system/collection'
 import '@nldd/design-system/container'
+import '@nldd/design-system/icon-cell'
+import '@nldd/design-system/list'
+import '@nldd/design-system/list-item'
 import '@nldd/design-system/modal-dialog'
+import '@nldd/design-system/page'
 import '@nldd/design-system/rich-text'
+import '@nldd/design-system/sheet'
 import '@nldd/design-system/simple-section'
+import '@nldd/design-system/spacer-cell'
+import '@nldd/design-system/text-cell'
 import '@nldd/design-system/title'
+import '@nldd/design-system/top-title-bar'
 import { AppBanner, ExportPdfInfo, FormType, type NavigationFunctions } from '@overheid-assessment/core'
 
 const props = defineProps<{
@@ -21,6 +29,15 @@ const emit = defineEmits<{
 }>()
 
 const clearAllOpen = ref(false)
+
+// The topic outlives `infoOpen`, so the text stays while the sheet slides away.
+const infoOpen = ref(false)
+const infoCard = ref<AssessmentCard | null>(null)
+
+function showInfo(card: AssessmentCard) {
+  infoCard.value = card
+  infoOpen.value = true
+}
 
 // Names the assessments that actually have something saved, so the warning says
 // what is at stake instead of "alle gegevens".
@@ -49,6 +66,7 @@ interface AssessmentCard {
   description: string
   startLabel: string
   freshLabel: string
+  infoTitle: string
   start: () => void
 }
 
@@ -59,6 +77,7 @@ const cards: AssessmentCard[] = [
     description: 'Toets of een DPIA, DTIA, IAMA of KIA nodig is.',
     startLabel: 'Start pre-scan',
     freshLabel: 'Start nieuwe pre-scan',
+    infoTitle: 'Over de pre-scan',
     start: () => props.navigation.goToPreScanDPIA(),
   },
   {
@@ -67,6 +86,7 @@ const cards: AssessmentCard[] = [
     description: 'Vul stap voor stap het rijksmodel DPIA in.',
     startLabel: 'Start DPIA',
     freshLabel: 'Start nieuwe DPIA',
+    infoTitle: 'Over de DPIA',
     start: () => props.navigation.goToDPIA(),
   },
   {
@@ -75,6 +95,7 @@ const cards: AssessmentCard[] = [
     description: 'Vul stap voor stap het Impact Assessment Mensenrechten en Algoritmes in.',
     startLabel: 'Start IAMA',
     freshLabel: 'Start nieuwe IAMA',
+    infoTitle: 'Over het IAMA',
     start: () => props.navigation.goToIAMA?.(),
   },
 ]
@@ -206,79 +227,16 @@ async function downloadOfflineApp() {
     <!-- The section spaces its slots, not the blocks inside one slot; the
          container is the design system's primitive for that rhythm. -->
     <nldd-container gap="32">
-    <nldd-rich-text>
-      <h2>Pre-scan</h2>
+    <!-- Only when there is something to wipe: on an empty browser the button
+         would just raise a question it cannot answer. -->
+    <nldd-rich-text v-if="cachedTitles.length > 0">
+      <h2>Opgeslagen gegevens wissen</h2>
       <p>
-        De pre-scan is een hulpmiddel om te bepalen of een DPIA, IAMA, DTIA of KIA nodig is. Door een aantal gerichte vragen te beantwoorden krijg je inzicht in welke assessments van toepassing zijn op jouw project.
+        In deze browser staan antwoorden van je {{ cachedSummary }} opgeslagen. Werk je op een
+        gedeelde of openbare computer, wis ze dan voordat je weggaat.
       </p>
-      <h3>Bronnen</h3>
-      <ul>
-        <li><a href="https://modellen.jenvgegevens.nl/dpia/#IntroPre-scanDPIA" target="_blank" rel="noopener noreferrer">Informatiemodellen voor de DPIA en pre-scan DPIA<span class="sr-only"> (opent in nieuw tabblad)</span></a></li>
-      </ul>
-    </nldd-rich-text>
-
-    <nldd-rich-text>
-      <h2>DPIA</h2>
-      <p>
-        Bij verwerkingen van persoonsgegevens is het belangrijk om vroegtijdig inzicht te krijgen in mogelijke privacyrisico's.
-        Een DPIA is het instrument om van projecten waarbij persoonsgegevens worden verwerkt of beleid en regelgeving die kunnen leiden tot verwerking van persoonsgegevens de risico's voor de rechten en vrijheden van betrokkenen in kaart te brengen en te beoordelen in hoeverre de huidige maatregelen voldoen en welke aanvullende maatregelen genomen moeten worden om de risico's zoveel mogelijk te verminderen.
-        Hiervoor is een rijksbreed model ontwikkeld.
-      </p>
-      <h3>Wanneer voer je een DPIA uit?</h3>
-      <p>
-        Een DPIA moet in een vroegtijdig stadium van de beleids- of projectontwikkeling worden uitgevoerd. Op dat moment is het namelijk nog mogelijk om met open vizier na te denken over de effecten en bestaat er nog voldoende gelegenheid om de uitgangspunten van het voorstel zonder grote nadelige consequenties te herzien. Dit voorkomt ook latere, kostbare aanpassingen in processen, herontwerp van systemen of zelfs stopzetten van een project.
-      </p>
-      <h3>Wettelijke verplichting</h3>
-      <p>In de volgende gevallen is het verplicht om een DPIA uit te voeren:</p>
-      <ol>
-        <li>Bij de ontwikkeling van beleid en regelgeving waaruit verwerkingen van persoonsgegevens voortvloeien; of</li>
-        <li>wanneer sprake is van een verplichting op basis van departementaal beleid; of</li>
-        <li>bij gegevensverwerkingen van persoonsgegevens die waarschijnlijk een hoog risico inhouden voor de rechten en vrijheden van betrokkenen.</li>
-      </ol>
-      <h3>DPIA versie 3.0</h3>
-      <p>
-        Deze invulhulp is gebaseerd op het Rapportagemodel DPIA Rijksdienst, versie 3.0. Dit is het actuele rijksbrede rapportagemodel voor de DPIA.
-      </p>
-      <h3>Bronnen</h3>
-      <ul>
-        <li><a href="https://www.kcbr.nl/sites/default/files/2023-08/Rapportagemodel%20DPIA%20Rijksdienst%20v3.0.docx" target="_blank" rel="noopener noreferrer">Rapportagemodel DPIA Rijksdienst<span class="sr-only"> (opent in nieuw tabblad)</span></a></li>
-        <li><a href="https://www.kcbr.nl/ontwikkelen-beleid-en-regelgeving/beleidskompas/verplichte-kwaliteitseisen/data-protection-impact-assessment" target="_blank" rel="noopener noreferrer">Data Protection Impact Assessment - Kenniscentrum voor beleid en regelgeving<span class="sr-only"> (opent in nieuw tabblad)</span></a></li>
-      </ul>
-    </nldd-rich-text>
-
-    <nldd-rich-text>
-      <h2>IAMA</h2>
-      <p>
-        Het Impact Assessment Mensenrechten en Algoritmes (IAMA) helpt overheidsorganisaties bij het beoordelen van de impact van algoritmes op mensenrechten en publieke waarden, voorafgaand aan de ontwikkeling of inzet van een algoritme. Het IAMA faciliteert een interdisciplinaire dialoog door degenen die betrokken zijn bij de ontwikkeling en/of inzet van een algoritmisch systeem.
-      </p>
-      <h3>Wanneer voer je een IAMA uit?</h3>
-      <p>
-        Het IAMA is een grondrechtenbeoordeling voor impactvolle algoritmes en hoog-risico AI-systemen. De Europese AI-verordening bepaalt welke AI-systemen als hoog-risico moeten worden geclassificeerd. Hiervoor gelden specifieke vereisten, waaronder een beoordeling van de gevolgen voor grondrechten (artikel 27 AI-verordening). Het IAMA is een instrument om invulling te geven aan een dergelijke grondrechtenbeoordeling.
-      </p>
-      <p>
-        Het IAMA is ook geschikt voor impactvolle algoritmes die niet vallen in de categorie hoog-risico AI-systemen of die buiten het bereik van de AI-verordening vallen.
-      </p>
-      <h3>IAMA versie 2.0</h3>
-      <p>
-        Deze invulhulp bevat het IAMA v2.0. Dit is een actualisatie van de oorspronkelijke versie. Het is gestroomlijnd op basis van gebruikersfeedback en in lijn gebracht met de vereisten vanuit artikel 27 van de Europese AI-verordening. Eerder ingevulde IAMA's (v1) hoeven niet herzien te worden.
-      </p>
-      <h3>Bronnen</h3>
-      <ul>
-        <li><a href="https://open.overheid.nl/documenten/d0947c02-81df-4c00-83df-d88b703025f4/file" target="_blank" rel="noopener noreferrer">IAMA v2.0 - Open Overheid<span class="sr-only"> (opent in nieuw tabblad)</span></a></li>
-        <li><a href="https://www.rijksoverheid.nl/documenten/2026/02/16/toelichtingsdocument-impact-assessment-mensenrechten-en-algoritmes" target="_blank" rel="noopener noreferrer">IAMA-toelichtingsdocument - Rijksoverheid<span class="sr-only"> (opent in nieuw tabblad)</span></a></li>
-        <li><a href="https://minbzk.github.io/Algoritmekader/voldoen-aan-wetten-en-regels/hulpmiddelen/IAMA/" target="_blank" rel="noopener noreferrer">Algoritmekader - IAMA<span class="sr-only"> (opent in nieuw tabblad)</span></a></li>
-      </ul>
-    </nldd-rich-text>
-
-    <nldd-rich-text>
-      <h2>Over deze tools</h2>
-      <p>
-        De tools op deze pagina helpen je bij het initieel invullen van de pre-scan, DPIA en het IAMA. Ze sluiten aan op rijksbrede kaders. Het product van deze tools kan je exporteren en omvat alle relevante blokken die in het rapportagemodel moeten staan.
-      </p>
-      <p>
-        Zie ook: <a href="https://rijksportaal.overheid-i.nl/organisaties/bzk/artikelen/dg-digitalisering-en-overheidsorganisatie-dgdoo/cio-rijk/informatiebeveiliging-en-privacy/privacy-adviseurs-rijk-par.html" target="_blank" rel="noopener noreferrer">Privacy Adviseurs Rijk (PAR) - Rijksportaal<span class="sr-only"> (opent in nieuw tabblad)</span></a>
-      </p>
-      <p class="version-info">Versie van de invulhulp: {{ appVersion }}</p>
+      <nldd-button appearance="secondary" text="Wis alle opgeslagen gegevens" start-icon="trash" width="100%" max-width="22rem"
+        @click="clearAllOpen = true"></nldd-button>
     </nldd-rich-text>
 
     <!-- The card follows the reading measure of the prose above it instead of
@@ -301,19 +259,104 @@ async function downloadOfflineApp() {
       </p>
     </nldd-rich-text>
 
-    <!-- Only when there is something to wipe: on an empty browser the button
-         would just raise a question it cannot answer. -->
-    <nldd-rich-text v-if="cachedTitles.length > 0">
-      <h2>Opgeslagen gegevens wissen</h2>
+    <nldd-container gap="16" max-width="45rem">
+      <nldd-rich-text><h2>Meer over de pre-scan, DPIA en IAMA</h2></nldd-rich-text>
+      <nldd-list appearance="box-tinted" accessible-label="Meer over de pre-scan, DPIA en IAMA">
+        <nldd-list-item v-for="card in cards" :key="card.type" button @click="showInfo(card)">
+          <nldd-text-cell :text="card.infoTitle"></nldd-text-cell>
+          <nldd-spacer-cell size="12"></nldd-spacer-cell>
+          <nldd-icon-cell size="20" color="secondary" icon="chevron-right"></nldd-icon-cell>
+        </nldd-list-item>
+      </nldd-list>
+    </nldd-container>
+
+    <nldd-rich-text>
+      <h2>Over deze tools</h2>
       <p>
-        In deze browser staan antwoorden van je {{ cachedSummary }} opgeslagen. Werk je op een
-        gedeelde of openbare computer, wis ze dan voordat je weggaat.
+        De tools op deze pagina helpen je bij het initieel invullen van de pre-scan, DPIA en het IAMA. Ze sluiten aan op rijksbrede kaders. Het product van deze tools kan je exporteren en omvat alle relevante blokken die in het rapportagemodel moeten staan.
       </p>
-      <nldd-button appearance="secondary" text="Wis alle opgeslagen gegevens" start-icon="trash" width="100%" max-width="22rem"
-        @click="clearAllOpen = true"></nldd-button>
+      <p>
+        Zie ook: <a href="https://rijksportaal.overheid-i.nl/organisaties/bzk/artikelen/dg-digitalisering-en-overheidsorganisatie-dgdoo/cio-rijk/informatiebeveiliging-en-privacy/privacy-adviseurs-rijk-par.html" target="_blank" rel="noopener noreferrer">Privacy Adviseurs Rijk (PAR) - Rijksportaal<span class="sr-only"> (opent in nieuw tabblad)</span></a>
+      </p>
+      <p class="version-info">Versie van de invulhulp: {{ appVersion }}</p>
     </nldd-rich-text>
     </nldd-container>
   </nldd-simple-section>
+
+  <!-- The explanation of one assessment. At the document root: inside the page
+       the sheet would take part in its layout. -->
+  <Teleport to="body">
+    <nldd-sheet placement="right" width="40rem" :open="infoOpen || undefined" @close="infoOpen = false">
+      <!-- Keyed, so another topic starts at the top and not where the last one was scrolled to. -->
+      <nldd-page v-if="infoCard" :key="infoCard.type" sticky-header>
+        <nldd-top-title-bar slot="header" :text="infoCard.infoTitle" dismiss-text="Sluit"
+          collapse-anchor="info-title"></nldd-top-title-bar>
+        <nldd-simple-section>
+          <nldd-title id="info-title" slot="header" size="display-2"><h1>{{ infoCard.infoTitle }}</h1></nldd-title>
+          <nldd-rich-text v-if="infoCard.type === FormType.PRE_SCAN">
+            <p>
+              De pre-scan is een hulpmiddel om te bepalen of een DPIA, IAMA, DTIA of KIA nodig is. Door een aantal gerichte vragen te beantwoorden krijg je inzicht in welke assessments van toepassing zijn op jouw project.
+            </p>
+            <h2>Bronnen</h2>
+            <ul>
+              <li><a href="https://modellen.jenvgegevens.nl/dpia/#IntroPre-scanDPIA" target="_blank" rel="noopener noreferrer">Informatiemodellen voor de DPIA en pre-scan DPIA<span class="sr-only"> (opent in nieuw tabblad)</span></a></li>
+            </ul>
+          </nldd-rich-text>
+
+          <nldd-rich-text v-else-if="infoCard.type === FormType.DPIA">
+            <p>
+              Bij verwerkingen van persoonsgegevens is het belangrijk om vroegtijdig inzicht te krijgen in mogelijke privacyrisico's.
+              Een DPIA is het instrument om van projecten waarbij persoonsgegevens worden verwerkt of beleid en regelgeving die kunnen leiden tot verwerking van persoonsgegevens de risico's voor de rechten en vrijheden van betrokkenen in kaart te brengen en te beoordelen in hoeverre de huidige maatregelen voldoen en welke aanvullende maatregelen genomen moeten worden om de risico's zoveel mogelijk te verminderen.
+              Hiervoor is een rijksbreed model ontwikkeld.
+            </p>
+            <h2>Wanneer voer je een DPIA uit?</h2>
+            <p>
+              Een DPIA moet in een vroegtijdig stadium van de beleids- of projectontwikkeling worden uitgevoerd. Op dat moment is het namelijk nog mogelijk om met open vizier na te denken over de effecten en bestaat er nog voldoende gelegenheid om de uitgangspunten van het voorstel zonder grote nadelige consequenties te herzien. Dit voorkomt ook latere, kostbare aanpassingen in processen, herontwerp van systemen of zelfs stopzetten van een project.
+            </p>
+            <h2>Wettelijke verplichting</h2>
+            <p>In de volgende gevallen is het verplicht om een DPIA uit te voeren:</p>
+            <ol>
+              <li>Bij de ontwikkeling van beleid en regelgeving waaruit verwerkingen van persoonsgegevens voortvloeien; of</li>
+              <li>wanneer sprake is van een verplichting op basis van departementaal beleid; of</li>
+              <li>bij gegevensverwerkingen van persoonsgegevens die waarschijnlijk een hoog risico inhouden voor de rechten en vrijheden van betrokkenen.</li>
+            </ol>
+            <h2>DPIA versie 3.0</h2>
+            <p>
+              Deze invulhulp is gebaseerd op het Rapportagemodel DPIA Rijksdienst, versie 3.0. Dit is het actuele rijksbrede rapportagemodel voor de DPIA.
+            </p>
+            <h2>Bronnen</h2>
+            <ul>
+              <li><a href="https://www.kcbr.nl/sites/default/files/2023-08/Rapportagemodel%20DPIA%20Rijksdienst%20v3.0.docx" target="_blank" rel="noopener noreferrer">Rapportagemodel DPIA Rijksdienst<span class="sr-only"> (opent in nieuw tabblad)</span></a></li>
+              <li><a href="https://www.kcbr.nl/ontwikkelen-beleid-en-regelgeving/beleidskompas/verplichte-kwaliteitseisen/data-protection-impact-assessment" target="_blank" rel="noopener noreferrer">Data Protection Impact Assessment - Kenniscentrum voor beleid en regelgeving<span class="sr-only"> (opent in nieuw tabblad)</span></a></li>
+            </ul>
+          </nldd-rich-text>
+
+          <nldd-rich-text v-else>
+            <p>
+              Het Impact Assessment Mensenrechten en Algoritmes (IAMA) helpt overheidsorganisaties bij het beoordelen van de impact van algoritmes op mensenrechten en publieke waarden, voorafgaand aan de ontwikkeling of inzet van een algoritme. Het IAMA faciliteert een interdisciplinaire dialoog door degenen die betrokken zijn bij de ontwikkeling en/of inzet van een algoritmisch systeem.
+            </p>
+            <h2>Wanneer voer je een IAMA uit?</h2>
+            <p>
+              Het IAMA is een grondrechtenbeoordeling voor impactvolle algoritmes en hoog-risico AI-systemen. De Europese AI-verordening bepaalt welke AI-systemen als hoog-risico moeten worden geclassificeerd. Hiervoor gelden specifieke vereisten, waaronder een beoordeling van de gevolgen voor grondrechten (artikel 27 AI-verordening). Het IAMA is een instrument om invulling te geven aan een dergelijke grondrechtenbeoordeling.
+            </p>
+            <p>
+              Het IAMA is ook geschikt voor impactvolle algoritmes die niet vallen in de categorie hoog-risico AI-systemen of die buiten het bereik van de AI-verordening vallen.
+            </p>
+            <h2>IAMA versie 2.0</h2>
+            <p>
+              Deze invulhulp bevat het IAMA v2.0. Dit is een actualisatie van de oorspronkelijke versie. Het is gestroomlijnd op basis van gebruikersfeedback en in lijn gebracht met de vereisten vanuit artikel 27 van de Europese AI-verordening. Eerder ingevulde IAMA's (v1) hoeven niet herzien te worden.
+            </p>
+            <h2>Bronnen</h2>
+            <ul>
+              <li><a href="https://open.overheid.nl/documenten/d0947c02-81df-4c00-83df-d88b703025f4/file" target="_blank" rel="noopener noreferrer">IAMA v2.0 - Open Overheid<span class="sr-only"> (opent in nieuw tabblad)</span></a></li>
+              <li><a href="https://www.rijksoverheid.nl/documenten/2026/02/16/toelichtingsdocument-impact-assessment-mensenrechten-en-algoritmes" target="_blank" rel="noopener noreferrer">IAMA-toelichtingsdocument - Rijksoverheid<span class="sr-only"> (opent in nieuw tabblad)</span></a></li>
+              <li><a href="https://minbzk.github.io/Algoritmekader/voldoen-aan-wetten-en-regels/hulpmiddelen/IAMA/" target="_blank" rel="noopener noreferrer">Algoritmekader - IAMA<span class="sr-only"> (opent in nieuw tabblad)</span></a></li>
+            </ul>
+          </nldd-rich-text>
+        </nldd-simple-section>
+      </nldd-page>
+    </nldd-sheet>
+  </Teleport>
 
   <!-- "Start nieuwe X" confirmation -->
   <nldd-modal-dialog

@@ -15,6 +15,12 @@ build) staan kort onder "Onder de motorkap".
 
 ## [Unreleased]
 
+### Gewijzigd
+
+* De startpagina zonder account is een stuk korter. De uitleg over de pre-scan,
+  de DPIA en het IAMA opent nu in een paneel. Je opgeslagen gegevens wissen en
+  de invulhulp downloaden staan hoger op de pagina.
+
 ## [2026.12.30]
 
 ### Let op
