@@ -33,7 +33,7 @@ De oude verwijzing komt waarschijnlijk uit het voorstel van de Europese Commissi
 In `sources/iama.yaml` is bij vraag 4.2.1 het volgende aangepast:
 
 - In de vraag en in de toelichting staat "hoofdstuk III, afdeling 2 van de AI-verordening" in plaats van "hoofdstuk 2 van de AI-verordening".
-- Die verwijzing linkt in de vraag en in de toelichting naar de afdeling op EUR-Lex: `https://eur-lex.europa.eu/legal-content/NL/TXT/HTML/?uri=OJ:L_202401689#cpt_III.sct_2`.
+- Die verwijzing linkt in de vraag en in de toelichting naar de afdeling op EUR-Lex: `https://eur-lex.europa.eu/legal-content/NL/TXT/HTML/?uri=CELEX:02024R1689-20260727#cpt_III.sct_2`. Dat is de geconsolideerde tekst van 27 juli 2026, waarin Verordening (EU) 2026/1744 is verwerkt ([issue #798](https://github.com/MinBZK/par-dpia-form/issues/798)). Eerder ging de link naar de tekst uit 2024.
 - In de toelichting is "AI- verordening" (met spatie) gecorrigeerd naar "AI-verordening".
 
 De wijziging is doorgevoerd in [PR #636](https://github.com/MinBZK/par-dpia-form/pull/636). De vernieuwde link naar de Beslishulp AI-verordening in dezelfde toelichting valt buiten dit besluit.

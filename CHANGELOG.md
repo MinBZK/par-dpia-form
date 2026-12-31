@@ -15,6 +15,11 @@ build) staan kort onder "Onder de motorkap".
 
 ## [Unreleased]
 
+### Gewijzigd
+
+* Links naar de AI-verordening openen nu de tekst waarin de wijziging van juli
+  2026 is verwerkt.
+
 ## [2026.12.30]
 
 ### Let op
