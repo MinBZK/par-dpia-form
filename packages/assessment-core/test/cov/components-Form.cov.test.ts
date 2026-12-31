@@ -5,7 +5,9 @@ import { inject, watch } from 'vue'
 
 const exportToJsonMock = vi.fn()
 const exportToPdfMock = vi.fn<() => Promise<void>>()
+const downloadJsonFileMock = vi.fn()
 vi.mock('../../src/utils/jsonExport', () => ({
+  downloadJsonFile: (...args: unknown[]) => downloadJsonFileMock(...args),
   exportToJson: (...args: unknown[]) => exportToJsonMock(...args),
 }))
 vi.mock('../../src/utils/pdfExport', () => ({
@@ -422,6 +424,62 @@ describe('Form.vue onMounted initialization', () => {
     expect(persistence.restoreUiState).toHaveBeenCalledTimes(1)
     expect(persistence.snapshotBaseline).toHaveBeenCalledTimes(1)
     expect(persistence.setupWatchers).toHaveBeenCalledTimes(1)
+  })
+
+  const withUnreadable: AssessmentState = {
+    metadata: { createdAt: '2026-03-20T12:00:00Z' },
+    answers: { '0.1': { value: 'Inleiding' }, 'x_1': { value: 'kwijt' } },
+  }
+
+  it('says which saved answers could not be loaded and offers a copy of what is stored', async () => {
+    await mountForm({ persistence: makePersistence({ savedState: withUnreadable }) })
+
+    const notification = inBody('nldd-notification')
+    expect(notification.attributes('supporting-text')).toContain('kan deze velden niet laden: x_1. Download')
+    await notification.find('nldd-button').trigger('click')
+    expect(downloadJsonFileMock).toHaveBeenCalledWith(withUnreadable, expect.stringMatching(/^reservekopie_dpia_/))
+  })
+
+  it('passes on the type of assessment and whether it is read-only', async () => {
+    const savedState = withUnreadable
+    const { wrapper } = await mountForm({ namespace: FormType.IAMA, persistence: makePersistence({ savedState }) })
+    await inBody('nldd-notification nldd-button').trigger('click')
+    expect(downloadJsonFileMock).toHaveBeenLastCalledWith(savedState, expect.stringMatching(/^reservekopie_iama_/))
+    wrapper.unmount()
+
+    await mountForm({ contentInert: true, persistence: makePersistence({ savedState }) })
+    expect(inBody('nldd-notification').exists()).toBe(true)
+    expect(inBody('nldd-notification nldd-button').exists()).toBe(false)
+  })
+
+  it('takes that notice away when another file is imported', async () => {
+    const { wrapper } = await mountForm({ persistence: makePersistence({ savedState: withUnreadable }) })
+    wrapper.findComponent({ name: 'FileUploadPage' }).vm.$emit('start', {
+      metadata: { createdAt: '2026-03-20T12:00:00Z' },
+      answers: {},
+    })
+    await wrapper.vm.$nextTick()
+
+    expect(inBody('nldd-notification').exists()).toBe(false)
+  })
+
+  it('takes that notice away when the form starts over', async () => {
+    const { wrapper } = await mountForm({ persistence: makePersistence({ savedState: withUnreadable }) })
+    expect(inBody('nldd-notification').exists()).toBe(true)
+
+    ;(wrapper.vm as unknown as { handleReset: () => void }).handleReset()
+
+    expect(inBody('nldd-notification').exists()).toBe(false)
+  })
+
+  it('stays quiet when every saved answer is loaded', async () => {
+    await mountForm({
+      persistence: makePersistence({
+        savedState: { metadata: { createdAt: '2026-03-20T12:00:00Z' }, answers: { '0.1': { value: 'Inleiding' } } },
+      }),
+    })
+
+    expect(inBody('nldd-notification').exists()).toBe(false)
   })
 
   it('skips saved-state handling when no saved state is returned', async () => {

@@ -185,11 +185,13 @@ const { sanitizeAnswers } = vi.hoisted(() => ({
 // Drives the header slot props the real Form passes down.
 const formStubState = { tocCollapsed: false, tocOpen: false, toggleToc: vi.fn() }
 
+const reportUnreadable = vi.hoisted(() => vi.fn())
 vi.mock('@overheid-assessment/core', async () => ({
   // The real one: it raises notifications through the NLDD stub, into the body.
   useNotification: (await vi.importActual<typeof import('../../../../packages/assessment-core/src/composables/useNotification')>(
     '../../../../packages/assessment-core/src/composables/useNotification',
   )).useNotification,
+  useUnreadableAnswersNotice: () => ({ report: reportUnreadable, dismiss: vi.fn() }),
   focusWhenReady: async (el?: HTMLElement | null) => { el?.focus() },
   Form: {
     name: 'Form',
@@ -460,6 +462,23 @@ describe('AssessmentEditor — onMounted initialization', () => {
     expect(collaborationStore.startPolling).not.toHaveBeenCalled()
   })
 
+  it('reports no missing pre-scan answers when the editor is left while the questionnaires load', async () => {
+    schemaStore.isInitialized = false
+    schemaStore.getSchema.mockReturnValue({ tasks: [{ id: 'p' }] })
+    taskStore.isInitialized = { dpia: false, prescan: false }
+    reportUnreadable.mockClear()
+    assessmentsApi.get.mockResolvedValueOnce(makeAssessment({ state: { _prescanAnswers: { y_1: { value: 'x' } } } }))
+    const wrapper = mount(AssessmentEditor, { props: { assessmentId: 'a1' }, global: { stubs } })
+    while (!backLinkSet.mock.calls.length) await Promise.resolve()
+
+    wrapper.unmount()
+    await vi.waitFor(() => expect(schemaStore.init).toHaveBeenCalled())
+    await flushPromises()
+
+    expect(reportUnreadable).not.toHaveBeenCalled()
+    expect(collaborationStore.load).not.toHaveBeenCalled()
+  })
+
   it('starts no polling when the editor is left while the comments load', async () => {
     schemaStore.isInitialized = true
     let resolveLoad!: () => void
@@ -493,6 +512,19 @@ describe('AssessmentEditor — onMounted initialization', () => {
     expect(schemaStore.getSchema).toHaveBeenCalledWith(FormTypeMock.PRE_SCAN)
     expect(taskStore.init).toHaveBeenCalledWith([{ id: 'p' }])
     expect(answerStore.answers[FormTypeMock.PRE_SCAN]).toEqual({ '1.1': { value: 'x' } })
+    wrapper.unmount()
+  })
+
+  it.each([['owner', false], ['viewer', true]])('says to a(n) %s which pre-scan answers were left out', async (role, isReadonly) => {
+    schemaStore.isInitialized = true
+    schemaStore.getSchema.mockReturnValue({ tasks: [{ id: 'p' }] })
+    taskStore.isInitialized = { dpia: false, prescan: false }
+    sanitizeAnswers.mockReturnValueOnce({ answers: {}, dropped: ['y_1'], invalidImages: [] })
+    const state = { _prescanAnswers: { y_1: { value: 'x' } } }
+    assessmentsApi.get.mockResolvedValueOnce(makeAssessment({ assessmentType: 'dpia', role, state }))
+    const wrapper = await mountEditor()
+
+    expect(reportUnreadable).toHaveBeenLastCalledWith(['y_1'], state, 'dpia', isReadonly)
     wrapper.unmount()
   })
 

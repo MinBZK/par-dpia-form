@@ -5,10 +5,9 @@ import type { FlatTask, TaskStoreType } from '../stores/tasks'
 import type { Answer, AnswerStoreType } from '../stores/answers'
 import { buildInstanceId, parseInstanceId } from '../stores/tasks'
 import { getMappedGroupId, getParentGroupId } from './dependency'
-import { flattenGroupedAnswers } from './groupedAnswers'
 import { hasValue } from './impactedAnswers'
-import { sanitizeAnswers } from './sanitizeState'
 import { migrateOptionValueAnswers } from './stateMigration'
+import { readStoredAnswers } from './storedAnswers'
 import { syncMappedInstances } from './syncMappedInstances'
 
 /**
@@ -30,19 +29,10 @@ export function applyStateToStores(
     taskStore.completedRootTaskIds[ns] = new Set(state.metadata.completedTasks)
   }
 
-  // Flatten grouped answers if present, then apply
   const answers = state.answers || {}
   if (Object.keys(answers).length > 0) {
-    const flat = Object.values(answers).some(v => Array.isArray(v))
-      ? flattenGroupedAnswers(answers as Record<string, GroupedAnswerValue>)
-      : answers
-
-    // Sanitize here as well as on import: this is the single point every state
-    // passes through (import, server load, browser storage).
-    const { answers: safe } = sanitizeAnswers(flat as Record<string, unknown>)
-
     answerStore.answers[ns] = migrateOptionValueAnswers(
-      safe as Record<string, Answer>,
+      readStoredAnswers(answers).answers as Record<string, Answer>,
       taskStore.flatTasks[ns],
     )
   }
