@@ -26,6 +26,8 @@ logger = logging.getLogger(__name__)
 
 TERM_OPEN_TAG = '<span class="aiv-definition" tabindex="0" role="button">'
 PROTECTED_PATTERN = r"<a\b[^>]*>.*?</a>|<[^>]+>"
+# The begrippenkader puts brackets around a reference to another term.
+REFERENCE_PATTERN = r"\[([^\[\]]+)\]"
 
 
 def load_yaml(file_path):
@@ -366,7 +368,13 @@ def inject_terms(text, term_map, already_matched_terms=None):
                     break  # stop after first match for this term on this page
 
     # Return the final text with all replacements
-    return "".join(chars)
+    # Only now, because the length of a tooltip affects which later terms match.
+    return re.sub(
+        span_pattern,
+        lambda match: re.sub(REFERENCE_PATTERN, r"\1", match.group()),
+        "".join(chars),
+        flags=re.DOTALL,
+    )
 
 
 def process_dpia(dpia_data, term_map, once_per_page=False):

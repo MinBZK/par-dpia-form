@@ -7,6 +7,7 @@ Covers the core enrichment behavior:
 - terms inside existing HTML tags / URLs are not enriched,
 - definition/toelichting/voorbeelden fields are HTML-escaped before they are
   interpolated into tooltip markup (stored-XSS guard for synced content),
+- the brackets around a reference to another term are left out of the tooltip,
 - once_per_page injects a repeated term only once per top-level deel, while
   the default mode enriches every occurrence.
 """
@@ -381,3 +382,16 @@ def test_dependency_condition_value_is_left_alone():
     condition = process_tasks(tasks, term_map)[0]["tasks"][0]["dependencies"][0]["condition"]
 
     assert condition["value"] == "De verwerker doet dit"
+
+
+def test_brackets_around_references_are_left_out_of_the_tooltip_only():
+    begrippenkader = make_begrippenkader(
+        ("pre-scan", "Bepaalt of een [gegevensverwerking\npersoonsgegevens] een [DPIA] vraagt.")
+    )
+    begrippenkader["definitions"][0]["metadata"] = {"toelichting": "Zie [DPIA status: Akkoord]."}
+
+    result = inject_terms("Vul de pre-scan in [optioneel].", create_term_map(begrippenkader))
+
+    assert "Bepaalt of een gegevensverwerking\npersoonsgegevens een DPIA vraagt." in result
+    assert "<strong>Toelichting</strong>: Zie DPIA status: Akkoord." in result
+    assert result.endswith("</span></span> in [optioneel].")
