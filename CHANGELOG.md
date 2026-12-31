@@ -15,6 +15,11 @@ build) staan kort onder "Onder de motorkap".
 
 ## [Unreleased]
 
+### Opgelost
+
+* In de uitleg van begrippen in de pre-scan en de DPIA staan geen woorden meer
+  tussen blokhaken.
+
 ## [2026.12.30]
 
 ### Let op
