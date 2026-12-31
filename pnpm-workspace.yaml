@@ -10,7 +10,7 @@ allowBuilds:
   esbuild: true
 
 minimumReleaseAgeExclude:
-  - '@nldd/design-system@0.36.1'
+  - '@nldd/design-system@0.37.0'
 
 # Force patched versions of vulnerable transitives. pnpm 11 no longer reads the
 # package.json "pnpm" field, so overrides live here.
