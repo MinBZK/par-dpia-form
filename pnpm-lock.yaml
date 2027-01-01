@@ -87,8 +87,8 @@ importers:
   apps/boekhouding-frontend:
     dependencies:
       '@nldd/design-system':
-        specifier: 0.37.0
-        version: 0.37.0
+        specifier: 0.38.0
+        version: 0.38.0
       '@overheid-assessment/core':
         specifier: workspace:*
         version: link:../../packages/assessment-core
@@ -142,8 +142,8 @@ importers:
   apps/standalone-form:
     dependencies:
       '@nldd/design-system':
-        specifier: 0.37.0
-        version: 0.37.0
+        specifier: 0.38.0
+        version: 0.38.0
       '@overheid-assessment/core':
         specifier: workspace:*
         version: link:../../packages/assessment-core
@@ -224,8 +224,8 @@ importers:
   packages/assessment-core:
     dependencies:
       '@nldd/design-system':
-        specifier: 0.37.0
-        version: 0.37.0
+        specifier: 0.38.0
+        version: 0.38.0
       '@pdfme/pdf-lib':
         specifier: ^6.2.8
         version: 6.2.8
@@ -1049,8 +1049,8 @@ packages:
       '@emnapi/core': ^1.7.1 || 2.0.0-beta.2
       '@emnapi/runtime': ^1.7.1 || 2.0.0-beta.2
 
-  '@nldd/design-system@0.37.0':
-    resolution: {integrity: sha512-bPkA8hoSS9Q3MQ1uj01/IInATHYFC+L5BfoqMUsLPJRhCfRNhkQ21SxMpGFYinc4kmXHCNjVPWobOe+wptESIw==}
+  '@nldd/design-system@0.38.0':
+    resolution: {integrity: sha512-nrNVEJm957Dj3fVWyKJFuHY2zu9MuD6ftIDeeXtzZkpYWUfEIJmfX5/ehPynqx0yIZe9AZkYWy043oOtfvsVqw==}
     engines: {node: '>=20.19.0'}
     hasBin: true
 
@@ -4355,7 +4355,7 @@ snapshots:
       '@tybys/wasm-util': 0.10.5
     optional: true
 
-  '@nldd/design-system@0.37.0':
+  '@nldd/design-system@0.38.0':
     dependencies:
       '@codemirror/autocomplete': 6.20.4
       '@codemirror/commands': 6.11.2
