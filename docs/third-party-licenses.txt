@@ -269,7 +269,7 @@ Licenties van gebruikte bibliotheken
 ├── package.json:  MIT
 └── license files: MIT
 
-@nldd/design-system@0.37.0 [license(s): EUPL-1.2]
+@nldd/design-system@0.38.0 [license(s): EUPL-1.2]
 ├── package.json:  EUPL-1.2
 └── license files: EUPL-1.2
 
