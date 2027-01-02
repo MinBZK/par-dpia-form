@@ -213,7 +213,7 @@ Wat we wel doen:
 - De volwassenheid staat prominent: `developmentStatus: beta` in `publiccode.yml` en een statusbadge in `README.md`, consistent met elkaar.
 - Versies zijn getagd en de versioneringsmethode is gedocumenteerd (`CHANGELOG.md` legt de overstap van SemVer naar CalVer uit).
 - `CHANGELOG.md` houdt de wijzigingen per release bij, gericht op wat gebruikers merken.
-- Aandachtspunt: de `package.json`-versies van de workspaces staan nog op `0.0.1` en bewegen niet mee met de tags. Verder verdient "beta" een toelichting nu de software in productie draait, bijvoorbeeld door per onderdeel te benoemen wat stabiel is.
+- Aandachtspunt: "beta" verdient een toelichting nu de software in productie draait, bijvoorbeeld door per onderdeel te benoemen wat stabiel is.
 
 ## Vervolg
 

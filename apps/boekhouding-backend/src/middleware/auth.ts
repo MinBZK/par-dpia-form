@@ -74,16 +74,15 @@ export type BearerResult =
 // Without this the signature check would run twice per request.
 const verifiedTokens = new WeakMap<FastifyRequest, BearerResult>()
 
-/**
- * Verify an access token (signature, issuer, typ, azp, exp) without touching
- * the database. Shared by the REST bearer check and the live websocket login.
- */
-export async function verifyAccessToken(token: string): Promise<BearerResult> {
+async function verifyToken(request: FastifyRequest): Promise<BearerResult> {
+  const authHeader = request.headers.authorization
+  if (!authHeader?.startsWith('Bearer ')) return { ok: false, detail: 'Niet ingelogd' }
+
   let payload: TokenPayload
   try {
     // exp is required explicitly: jose only enforces expiry when the claim is
     // present, so a realm that omits it would hand out non-expiring tokens.
-    const result = await jwtVerify(token, jwks, {
+    const result = await jwtVerify(authHeader.slice(7), jwks, {
       issuer: config.keycloak.issuer,
       algorithms: ['RS256'],
       requiredClaims: ['exp'],
@@ -121,10 +120,7 @@ export async function verifyBearer(request: FastifyRequest): Promise<BearerResul
   const cached = verifiedTokens.get(request)
   if (cached) return cached
 
-  const authHeader = request.headers.authorization
-  const result: BearerResult = authHeader?.startsWith('Bearer ')
-    ? await verifyAccessToken(authHeader.slice(7))
-    : { ok: false, detail: 'Niet ingelogd' }
+  const result = await verifyToken(request)
   verifiedTokens.set(request, result)
   return result
 }

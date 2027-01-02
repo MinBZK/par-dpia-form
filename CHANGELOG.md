@@ -28,15 +28,16 @@ build) staan kort onder "Onder de motorkap".
   Het formulier zonder account kent geen versies en exporteert zoals altijd.
 * De versiegeschiedenis toont in de details van een versie het nummer met een
   korte hash. Klik je op die hash, dan zie je de volledige hash en kun je hem
-  kopiëren. De hash is een kenmerk dat uit de inhoud is berekend: twee versies
-  met precies dezelfde antwoorden hebben dezelfde hash. De versie die nog
-  loopt, heeft het label "Lopend" en nog geen hash. Die volgt zodra de versie
-  is afgesloten. Herstel je een oude versie, dan krijgt de nieuwe versie een
-  nieuw nummer. De hash is die van de oude versie, zolang de vragenlijst
-  intussen niet is vernieuwd en de geschiedenis van die versie compleet is.
-  Versies die vóór deze release al een opvolger hadden, hebben geen hash. In
-  hun details staat waarom. Je kunt voortaan elke versie uitklappen, ook de
-  eerste.
+  kopiëren. De hash is een kenmerk dat uit de inhoud is berekend: de
+  antwoorden, de afgeronde onderdelen, lege rijen en de versie van de
+  vragenlijst. Alleen als dat allemaal gelijk is, hebben twee versies dezelfde
+  hash. De versie die nog loopt, heeft het label "Lopend" en nog geen hash. Die
+  volgt zodra de versie is afgesloten. Herstel je een oude versie, dan krijgt
+  de nieuwe versie een nieuw nummer. De hash is die van de oude versie, zolang
+  de vragenlijst intussen niet is vernieuwd en de geschiedenis van die versie
+  compleet is. Versies die vóór deze release al een opvolger hadden, hebben
+  geen hash. In hun details staat waarom. Je kunt voortaan elke versie
+  uitklappen, ook de eerste.
 * Bij een assessment met oudere geschiedenis kan in de details van een versie
   staan dat de geschiedenis van die versie niet helemaal compleet is. Je
   antwoorden zijn dan niet veranderd. Het zegt alleen dat je na het herstellen
@@ -174,10 +175,6 @@ build) staan kort onder "Onder de motorkap".
   plaats van één per automatische opslag.
 * Het besluit om live samenwerken te bouwen, met websockets en Yjs, staat in
   een nieuw Product Decision Record (PDR 0015). PDR 0008 verwijst ernaar.
-* Voor het live samenwerken staat er een eerste proef klaar: een
-  websocket-verbinding met alleen inloggen en een hartslag, en een meting
-  daarvan op de statuspagina. Beide staan standaard uit, dus je merkt er nog
-  niets van.
 
 ## [2026.12.30]
 

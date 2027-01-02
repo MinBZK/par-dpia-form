@@ -3,6 +3,5 @@
   "keycloakUrl": "${OIDC_URL}",
   "keycloakRealm": "${OIDC_REALM}",
   "keycloakClientId": "${OIDC_PUBLIC_CLIENT_ID}",
-  "standaloneUrl": "${STANDALONE_URL}",
-  "liveEnabled": "${LIVE_ENABLED}"
+  "standaloneUrl": "${STANDALONE_URL}"
 }

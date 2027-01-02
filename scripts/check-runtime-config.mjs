@@ -25,9 +25,7 @@ const TEMPLATE_REL = 'containers/frontend/nginx/config.json.template'
 // maps 1:1 onto a field of AppConfig.
 export const DOC_KEY = '_public'
 export const REQUIRED_KEYS = ['keycloakUrl', 'keycloakRealm', 'keycloakClientId', 'standaloneUrl']
-// Feature flags: a missing or empty value means off.
-export const OPTIONAL_KEYS = ['liveEnabled']
-export const ALLOWED_KEYS = [DOC_KEY, ...REQUIRED_KEYS, ...OPTIONAL_KEYS]
+export const ALLOWED_KEYS = [DOC_KEY, ...REQUIRED_KEYS]
 
 // Names that have no business in a publicly served file. Matched against both
 // the JSON key and the substituted env var, so `"clientSecret": "${OIDC_URL}"`
