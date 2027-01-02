@@ -178,6 +178,8 @@ build) staan kort onder "Onder de motorkap".
   websocket-verbinding met alleen inloggen en een hartslag, en een meting
   daarvan op de statuspagina. Beide staan standaard uit, dus je merkt er nog
   niets van.
+* Het interne pakket `packages/assessment-sync` vertaalt een vragenlijst naar een
+  document waarin wijzigingen van meerdere mensen samenkomen, en weer terug.
 
 ## [2026.12.30]
 
