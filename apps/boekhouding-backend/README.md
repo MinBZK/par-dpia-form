@@ -130,6 +130,37 @@ Wijzigen twee leden na elkaar hetzelfde antwoord binnen één versie, dan toont 
 alleen het antwoord van vóór die versie en het laatste antwoord. De tussenstap staat nog
 in `assessment_edits`, maar is niet te zien en niet terug te zetten.
 
+### Doortypen is één wijziging
+
+Wie een alinea typt, slaat onderweg vaak op. Een regel in `assessment_edits` per opslag zou
+de geschiedenis vullen met halve zinnen. Daarom is doortypen in één veld samen één regel:
+
+- `old_value` is wat er stond voordat het typen begon.
+- `new_value` is de laatste waarde. Alleen deze verandert bij de volgende opslag.
+- `edited_at` is het moment waarop het typen begon.
+
+De waarden daartussen worden niet bewaard. Wat er stond voordat het typen begon, blijft
+altijd bewaard.
+
+Alleen een antwoord leegmaken krijgt altijd een eigen regel, met in `old_value` wat er bij de
+vorige opslag stond. Dat is het duidelijkste moment waarop iemand net getypte tekst
+kwijtraakt. Haalt iemand die tekst in stappen weg, met opslagen ertussen, dan bewaart de
+geschiedenis alleen het laatste stukje van vlak voor het leegmaken.
+
+Een volgende wijziging krijgt een eigen regel zodra een van deze dingen is gebeurd:
+
+- Iemand anders heeft hetzelfde veld gewijzigd.
+- Iemand heeft een rij toegevoegd, verwijderd of verplaatst, in welke groep dan ook.
+- Er is opgeslagen met een andere versie van de vragenlijst.
+- Er is een nieuwe versie begonnen, zoals bij elk herstel.
+
+Dat is nodig omdat de server een versie opbouwt door de wijzigingen op volgorde na te spelen.
+De laatste waarde komt dan op het moment waarop het typen begon. Er mag dus niets tussen
+liggen dat bepaalt waar het antwoord hoort, of dat het blijft staan.
+
+De code staat in `writeEdits` in `src/utils/writeEdits.ts`. Regels van vóór deze release
+blijven zoals ze zijn. Een geschiedenis met beide soorten geeft dezelfde inhoud.
+
 ### Wie het laatst wijzigde
 
 Een open tabblad vraagt regelmatig of er iets is opgeslagen (`/sync`). Het antwoord zegt

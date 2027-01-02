@@ -12,7 +12,7 @@ export type { NavigationFunctions } from './models/navigation'
 export { useTaskStore, taskIsOfTaskType, buildInstanceId, parseInstanceId } from './stores/tasks'
 export type { FlatTask, TaskInstance, TaskStoreType } from './stores/tasks'
 export { useAnswerStore, isImageValue } from './stores/answers'
-export type { AnswerStoreType, ImageValue, AnswerValue } from './stores/answers'
+export type { Answer, AnswerStoreType, ImageValue, AnswerValue } from './stores/answers'
 export { useSchemaStore } from './stores/schemas'
 export { useCalculationStore } from './stores/calculations'
 export type { CalculationStoreType } from './stores/calculations'
@@ -28,7 +28,7 @@ export type { ReferenceSuggestion, ReferenceMatch, ReferenceScope } from './comp
 
 // Persistence
 export { PERSISTENCE_KEY } from './persistence'
-export type { ExportFormat, PersistenceProvider, PreparedExport } from './persistence'
+export type { ExportFormat, PersistenceProvider, PreparedExport, SaveState, SaveStatus } from './persistence'
 
 // Utils
 export { migrateOptionValueAnswers, migrateStateV1toV2 } from './utils/stateMigration'
@@ -42,7 +42,7 @@ export { exportToPdf } from './utils/pdfExport'
 export { generateFilename } from './utils/fileName'
 export { createConclusionTask, renderInstanceLabel } from './utils/taskUtils'
 export { getPlainTextWithoutDefinitions } from './utils/stripHtml'
-export { getMappedGroupId, getParentGroupId, hasInstanceMapping, shouldShowTask } from './utils/dependency'
+export { getMappedGroupId, getParentGroupId, hasInstanceMapping, shouldShowTask, shownWith } from './utils/dependency'
 export { hasValue } from './utils/impactedAnswers'
 export { groupAnswers, flattenGroupedAnswers } from './utils/groupedAnswers'
 export { buildFieldUrn, parseFieldUrn } from './utils/fieldUrn'
@@ -50,6 +50,7 @@ export { sanitizeAnswers } from './utils/sanitizeState'
 
 // Components
 export { default as Form } from './components/Form.vue'
+export { default as SaveStatusIndicator } from './components/SaveStatusIndicator.vue'
 export { default as AppBanner } from './components/AppBanner.vue'
 export { default as ThemeMenuItems } from './components/ThemeMenuItems.vue'
 export { useTheme } from './composables/useTheme'

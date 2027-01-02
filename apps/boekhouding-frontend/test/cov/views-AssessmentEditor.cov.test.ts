@@ -180,7 +180,8 @@ const { sanitizeAnswers } = vi.hoisted(() => ({
 }))
 
 // Drives the header slot props the real Form passes down.
-const formStubState = { tocCollapsed: false, tocOpen: false, toggleToc: vi.fn() }
+const formStubState: { tocCollapsed: boolean; tocOpen: boolean; toggleToc: () => void; saveStatus?: { state: string } } =
+  { tocCollapsed: false, tocOpen: false, toggleToc: vi.fn() }
 
 const { PERSISTENCE_KEY } = vi.hoisted(() => ({ PERSISTENCE_KEY: Symbol('persistence') }))
 
@@ -213,9 +214,10 @@ vi.mock('@overheid-assessment/core', async () => ({
       },
     },
     template: '<div class="form-stub" :data-namespace="namespace">'
-      + '<slot name="header" :tocCollapsed="formStubState.tocCollapsed" :tocOpen="formStubState.tocOpen" :toggleToc="formStubState.toggleToc" :exportAs="exportAs" />'
+      + '<slot name="header" :tocCollapsed="formStubState.tocCollapsed" :tocOpen="formStubState.tocOpen" :toggleToc="formStubState.toggleToc" :exportAs="exportAs" :saveStatus="formStubState.saveStatus" />'
       + '</div>',
   },
+  SaveStatusIndicator: { props: ['status', 'align'], template: '<i class="save-status" :data-state="status.state" :data-align="align" />' },
   FormType: FormTypeMock,
   useSchemaStore: () => schemaStore,
   useTaskStore: () => taskStore,
@@ -682,7 +684,7 @@ describe('AssessmentEditor — role-based access', () => {
     // Only programmatic focus, for when the name field closes.
     expect(h1.attributes('tabindex')).toBe('-1')
     expect(h1.attributes('aria-label')).toBeUndefined()
-    const edit = wrapper.get('nldd-title > nldd-toolbar nldd-menu-item[text="Naam bewerken"]')
+    const edit = wrapper.get('nldd-toolbar nldd-menu-item[text="Naam bewerken"]')
     expect(edit.attributes('slot')).toBe('overflow')
     expect(edit.attributes('icon')).toBe('pencil')
     expect(wrapper.find('.assessment-editor__form').attributes('inert')).toBeUndefined()
@@ -777,6 +779,28 @@ describe('AssessmentEditor — table of contents', () => {
     wrapper.unmount()
   })
 
+})
+
+describe('AssessmentEditor - save status in the title line', () => {
+  afterEach(() => {
+    formStubState.saveStatus = undefined
+    formStubState.tocCollapsed = false
+  })
+
+  it.each([[false, 'right'], [true, undefined]])('shows it beside the actions, or under the title (narrow: %s)', async (narrow, align) => {
+    formStubState.saveStatus = { state: 'unsaved' }
+    formStubState.tocCollapsed = narrow
+    schemaStore.isInitialized = true
+    const wrapper = await mountEditor()
+
+    expect(wrapper.findAll('.save-status')).toHaveLength(1)
+    const status = wrapper.get('.save-status')
+    expect(status.attributes('data-state')).toBe('unsaved')
+    expect(status.attributes('data-align')).toBe(align)
+    const titleRow = wrapper.get('nldd-container[layout="row"]:has(h1)')
+    expect(titleRow.element.contains(status.element)).toBe(!narrow)
+    wrapper.unmount()
+  })
 })
 
 // The comments of one question open as a card at that question.

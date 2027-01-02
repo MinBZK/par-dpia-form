@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount, flushPromises, DOMWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { inject, watch } from 'vue'
+import { inject, ref, watch } from 'vue'
 
 const exportToJsonMock = vi.fn()
 const exportToPdfMock = vi.fn<() => Promise<void>>()
@@ -23,7 +23,8 @@ vi.mock('../../src/utils/applyState', () => ({
 }))
 
 import Form from '../../src/components/Form.vue'
-import { PERSISTENCE_KEY, type ExportFormat, type PersistenceProvider } from '../../src/persistence'
+import SaveStatusIndicator from '../../src/components/SaveStatusIndicator.vue'
+import { PERSISTENCE_KEY, type ExportFormat, type PersistenceProvider, type SaveStatus } from '../../src/persistence'
 import { HEADING_LEVEL_KEY } from '../../src/injectionKeys'
 import { FormType, type DPIA } from '../../src/models/dpia'
 import type { AssessmentState } from '../../src/models/assessmentState'
@@ -1311,6 +1312,110 @@ describe('Form.vue read-only role', () => {
   it('leaves the completion checkbox interactive for an editor', async () => {
     const { wrapper } = await mountForm({ autoStart: true })
     expect(wrapper.find('nldd-checkbox-field.step-complete').attributes('inert')).toBeUndefined()
+  })
+})
+
+describe('Form.vue save status', () => {
+  function withStatus(status: SaveStatus) {
+    const saveStatus = ref<SaveStatus | undefined>(status)
+    return { saveStatus, persistence: Object.assign(makePersistence(), { saveStatus }) }
+  }
+
+  const statusLine = (wrapper: ReturnType<typeof mount>) => wrapper.findComponent(SaveStatusIndicator)
+  const statusText = (wrapper: ReturnType<typeof mount>) => statusLine(wrapper).find('nldd-text p')
+
+  it('shows what the provider reports in the top bar, before the actions, and follows it', async () => {
+    const { saveStatus, persistence } = withStatus({ state: 'saved' })
+    const { wrapper } = await mountForm({ autoStart: true, persistence })
+
+    const [status, toolbar] = Array.from(wrapper.find('.stub-banner').element.children)
+    expect(status.getAttribute('slot')).toBe('utility')
+    expect(status.textContent).toBe('Opgeslagen')
+    expect(toolbar.tagName).toBe('NLDD-TOOLBAR')
+    expect(wrapper.findAllComponents(SaveStatusIndicator)).toHaveLength(1)
+
+    saveStatus.value = { state: 'unsaved' }
+    await wrapper.vm.$nextTick()
+    expect(statusText(wrapper).text()).toBe('Nog niet opgeslagen')
+
+    saveStatus.value = undefined
+    await wrapper.vm.$nextTick()
+    expect(statusLine(wrapper).exists()).toBe(false)
+  })
+
+  it.each([
+    ['the banner', { showBanner: false }],
+    ['the navigation header', { showNavHeader: false }],
+    ['the file actions', { showFileActions: false }],
+  ])('shows it above the step without %s', async (_, props) => {
+    const { persistence } = withStatus({ state: 'saved' })
+    const { wrapper } = await mountForm({ autoStart: true, persistence, ...props })
+
+    expect(wrapper.findAllComponents(SaveStatusIndicator)).toHaveLength(1)
+    expect(wrapper.find('div[role="form"]').text()).toContain('Opgeslagen')
+  })
+
+  it('moves it above the step where the contents are folded away', async () => {
+    const { persistence } = withStatus({ state: 'saved' })
+    const { wrapper } = await mountForm({ autoStart: true, persistence })
+    wrapper.find('nldd-sidebar-section').element
+      .dispatchEvent(new CustomEvent('collapse-change', { detail: { collapsed: true } }))
+    await wrapper.vm.$nextTick()
+
+    expect(wrapper.find('.stub-banner').text()).not.toContain('Opgeslagen')
+
+    expect(statusText(wrapper).text()).toBe('Opgeslagen')
+    // The line opens the question column and scrolls with it. A spacer of the
+    // design system sets it apart from the step, there is no styling of its own.
+    const [line, announcement, spacer, step] = Array.from(wrapper.find('div[role="form"]').element.children)
+    expect(line.tagName).toBe('NLDD-CONTAINER')
+    expect(line.textContent).toBe('Opgeslagen')
+    expect(line.getAttribute('class')).toBeNull()
+    expect(announcement.getAttribute('role')).toBe('status')
+    expect(spacer.tagName).toBe('NLDD-SPACER')
+    expect(spacer.getAttribute('size')).toBe('16')
+    expect(step.tagName).not.toBe('NLDD-SPACER')
+  })
+
+  it('hands the status to a host that shows it in its own header, once the form has started', async () => {
+    const { persistence } = withStatus({ state: 'saved' })
+    const inHeader: unknown[] = []
+    const wrapper = mount(Form, {
+      props: { navigation: makeNavigation(), namespace: FormType.DPIA, validData: makeValidData(), showSaveStatus: false },
+      slots: { header: ({ saveStatus }: { saveStatus?: SaveStatus }) => { inHeader.push(saveStatus); return [] } },
+      global: { provide: { [PERSISTENCE_KEY as symbol]: persistence }, stubs },
+    })
+    await flushPromises()
+    expect(inHeader.at(-1)).toBeUndefined()
+
+    await wrapper.find('.fu-start').trigger('click')
+    expect(inHeader.at(-1)).toEqual({ state: 'saved' })
+    expect(statusLine(wrapper).exists()).toBe(false)
+  })
+
+  it('waits for the form to start: the start page has nothing to save yet', async () => {
+    const { persistence } = withStatus({ state: 'saved' })
+    const { wrapper } = await mountForm({ persistence })
+
+    expect(wrapper.find('.stub-fileupload').exists()).toBe(true)
+    expect(statusLine(wrapper).exists()).toBe(false)
+
+    await wrapper.find('.fu-start').trigger('click')
+    expect(statusText(wrapper).text()).toBe('Opgeslagen')
+  })
+
+  it('shows nothing for a provider that reports no status', async () => {
+    const { wrapper } = await mountForm({ autoStart: true })
+
+    expect(statusLine(wrapper).exists()).toBe(false)
+    expect(wrapper.find('div[role="form"]').element.firstElementChild?.tagName).not.toBe('NLDD-SPACER')
+  })
+
+  it('shows nothing to a role that cannot change the answers, whatever the provider reports', async () => {
+    const { persistence } = withStatus({ state: 'saving' })
+    const { wrapper } = await mountForm({ autoStart: true, contentInert: true, persistence })
+
+    expect(statusLine(wrapper).exists()).toBe(false)
   })
 })
 

@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import Banner from './AppBanner.vue'
+import ConfirmDeleteDialog from './ConfirmDeleteDialog.vue'
 import ProgressTracker from './ProgressTracker.vue'
 import ExportPdfInfo from './ExportPdfInfo.vue'
 import ExportMenu from './ExportMenu.vue'
 import TaskSection from './task/TaskSection.vue'
 import FileUploadPage from './FileUploadPage.vue'
 import LiveResults from './LiveResults.vue'
+import SaveStatusIndicator from './SaveStatusIndicator.vue'
 import { useTaskDependencies } from '../composables/useTaskDependencies'
 import { STEP_HEADING_ID, focusStepHeading, useTaskNavigation } from '../composables/useTaskNavigation'
 import { useConditionalHideReconcile } from '../composables/useConditionalHideReconcile'
@@ -22,12 +24,13 @@ import { exportToMarkdown } from '../utils/markdownExport'
 import { exportToPdf } from '../utils/pdfExport'
 import { rebuildRepeatableInstances } from '../utils/applyState'
 import { namespaceFromUrn } from '../utils/importDetect'
-import { PERSISTENCE_KEY, type ExportFormat, type PreparedExport } from '../persistence'
-import { CONTENT_READONLY_KEY, HEADING_LEVEL_KEY } from '../injectionKeys'
+import { PERSISTENCE_KEY, type ExportFormat, type PreparedExport, type SaveStatus } from '../persistence'
+import { ANSWER_QUESTION_KEY, CONTENT_READONLY_KEY, HEADING_LEVEL_KEY } from '../injectionKeys'
 import * as t from 'io-ts'
 import { computed, effectScope, inject, onMounted, onBeforeUnmount, provide, ref, toRef, watch } from 'vue'
 import '@nldd/design-system/button'
 import '@nldd/design-system/checkbox-field'
+import '@nldd/design-system/container'
 import '@nldd/design-system/divider'
 import '@nldd/design-system/toolbar'
 import '@nldd/design-system/modal-dialog'
@@ -43,6 +46,8 @@ const props = withDefaults(defineProps<{
   showBanner?: boolean
   showNavHeader?: boolean
   showFileActions?: boolean
+  // Off in a host that shows the status in its own header, from the slot.
+  showSaveStatus?: boolean
   autoStart?: boolean
   bannerTitle?: string
   commentedRootTaskIds?: string[]
@@ -56,6 +61,7 @@ const props = withDefaults(defineProps<{
   showBanner: true,
   showNavHeader: true,
   showFileActions: true,
+  showSaveStatus: true,
   autoStart: false,
   bannerTitle: '',
   commentedRootTaskIds: () => [],
@@ -85,12 +91,15 @@ const calculationStore = useCalculationStore()
 
 const { syncInstances } = useTaskDependencies()
 
-// Keep persisted state clean when conditional fields hide their dependents,
-// with a short in-memory cache so flipping the parent back restores the data.
-const hideReconcile = useConditionalHideReconcile()
-
 // Inject persistence provider
 const persistence = inject(PERSISTENCE_KEY)!
+
+const { answerQuestion, pendingChoice, impact, confirmChoice, cancelChoice } = useConditionalHideReconcile()
+provide(ANSWER_QUESTION_KEY, answerQuestion)
+
+// A read-only role has nothing to save, whatever the provider reports.
+const saveStatus = computed<SaveStatus | undefined>(() =>
+  props.contentInert ? undefined : persistence.saveStatus?.value)
 
 // Code after the await in onMounted runs without an active component instance:
 // a lifecycle hook registered there is dropped and a watcher created there is
@@ -140,10 +149,6 @@ onMounted(async () => {
 
     // Step 5: Sync task instances based on their dependencies.
     syncInstances.value()
-
-    // Seed the observed-values map for conditional hide tracking AFTER init
-    // so that initial load is not treated as a change.
-    hideReconcile.seedFromStore()
 
     // Step 6: Snapshot baseline AFTER full initialization so that
     // initialization-related changes (syncInstances, etc.) are not
@@ -306,6 +311,10 @@ type SidebarSectionElement = HTMLElement & { toggle?: () => void; hide?: () => v
 const tocSection = ref<SidebarSectionElement | null>(null)
 const tocCollapsed = ref(false)
 
+// Beside the actions while there is room, and above the questions otherwise.
+const statusInBanner = computed(() =>
+  props.showSaveStatus && props.showBanner && props.showNavHeader && props.showFileActions && !tocCollapsed.value)
+
 const onTocCollapseChange = (event: Event) => {
   tocCollapsed.value = (event as CustomEvent<{ collapsed?: boolean }>).detail?.collapsed ?? false
 }
@@ -429,6 +438,10 @@ const completeAnnouncement = computed(() => {
   <Banner v-if="showBanner" :title="bannerTitle"
     back-text="Overzicht" @back="navigation.goToLanding">
     <template v-if="showNavHeader && formStarted && showFileActions" #utility>
+      <nldd-container v-if="saveStatus && statusInBanner" slot="utility" width="11.5rem" min-width="11.5rem"
+        min-height="2.125rem" padding-right="16" vertical-alignment="center">
+        <SaveStatusIndicator :status="saveStatus" align="right" />
+      </nldd-container>
       <!-- A toolbar of buttons: they keep their labels while there is room and
            move into the overflow menu whole once there is not, rather than
            shedding their text first. -->
@@ -475,7 +488,8 @@ const completeAnnouncement = computed(() => {
         <!-- A consumer that hides the banner (and with it the toolbar above) has
              nowhere else to put the trigger for the collapsed contents, so it
              gets the state and the toggle to place one itself. -->
-        <slot name="header" :tocCollapsed="tocCollapsed" :tocOpen="tocSheetOpen" :toggleToc="toggleToc" :exportAs="handleExport" />
+        <slot name="header" :tocCollapsed="tocCollapsed" :tocOpen="tocSheetOpen" :toggleToc="toggleToc" :exportAs="handleExport"
+          :saveStatus="formStarted ? saveStatus : undefined" />
       </div>
 
       <nav ref="tocNav" slot="sidebar" aria-label="Stappen navigatie">
@@ -487,6 +501,10 @@ const completeAnnouncement = computed(() => {
         <FileUploadPage v-if="!formStarted" @start="handleStart" />
 
         <template v-else>
+          <template v-if="saveStatus && showSaveStatus && !statusInBanner">
+            <SaveStatusIndicator :status="saveStatus" />
+            <nldd-spacer size="16"></nldd-spacer>
+          </template>
           <TaskSection :taskId="currentRootTaskId" />
 
           <!-- A rule closes off the questions: without it the checkbox and the
@@ -536,4 +554,13 @@ const completeAnnouncement = computed(() => {
     <nldd-button slot="actions" appearance="destructive" :text="`Ja, begin nieuwe ${resetLabel}`"
       @click="handleReset"></nldd-button>
   </nldd-modal-dialog>
+
+  <!-- An answer that hides other questions also removes what was filled in there.
+       The dialog stays in the DOM after closing: it gives the focus back then. -->
+  <ConfirmDeleteDialog v-if="impact" :open="!!pendingChoice && !contentInert"
+    question="Weet je zeker dat je dit antwoord wilt wijzigen?" confirm-text="Ja, wijzig en verwijder"
+    :summary="impact" @confirm="confirmChoice" @cancel="cancelChoice">
+    <p v-if="persistence.hasVersionHistory">Een eigenaar kan ze later terugzetten via de versiegeschiedenis.</p>
+    <p v-else>Je kunt ze daarna niet meer terughalen.</p>
+  </ConfirmDeleteDialog>
 </template>

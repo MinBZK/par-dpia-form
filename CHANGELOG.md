@@ -43,6 +43,17 @@ build) staan kort onder "Onder de motorkap".
   antwoorden zijn dan niet veranderd. Het zegt alleen dat je na het herstellen
   van die versie moet controleren of alle antwoorden kloppen. Je leest het ook
   in het venster waarin je het herstel bevestigt.
+* Werk je met een account, dan zie je tijdens het invullen naast de titel of je
+  antwoorden zijn opgeslagen, bijvoorbeeld "Opgeslagen om 14:32". Duurt opslaan
+  langer dan een seconde, dan staat er "Wordt opgeslagen...". "Nog niet
+  opgeslagen" betekent dat je zelf iets moet doen. Dat is zo als opslaan blijft
+  mislukken, als je moet kiezen tussen jouw waarde en die van een collega, of
+  als je bent uitgelogd terwijl er nog een wijziging wacht. Het staat er ook als
+  het formulier niet kon worden geladen.
+* Lukt opslaan in het formulier zonder account niet, bijvoorbeeld omdat de
+  opslag van je browser vol is, dan staat er "Nog niet opgeslagen" en krijg je
+  een melding met het advies om je antwoorden als PDF of JSON te exporteren.
+  Eerder ging dat ongemerkt mis.
 
 ### Gewijzigd
 
@@ -70,6 +81,17 @@ build) staan kort onder "Onder de motorkap".
   heeft de gewone grootte en het gewone lettertype.
 * Op het voorblad van een PDF staat de datum nu op een eigen regel. Eerder brak
   de regel midden in de datum af.
+* Verberg je met een antwoord een andere vraag, dan verdwijnt ook wat daar was
+  ingevuld. Je krijgt eerst een venster dat laat zien welke antwoorden
+  verdwijnen, en kunt dan nog annuleren. Kies je bij vraag 12 van de DPIA
+  alsnog "Nee" en bevestig je dat, dan zijn de teksten die erbij hoorden weg en
+  blijven alleen de lege rijen bewaard.
+* Werk je met een account, dan kan een eigenaar zo'n verwijderd antwoord later
+  herstellen vanuit de versiegeschiedenis. Kies daarna ook "Ja", want pas dan
+  zie je het weer. Het standalone formulier heeft geen versiegeschiedenis. Daar
+  is het antwoord na je bevestiging echt weg, en dat staat ook in het venster.
+* Wat al verborgen was, blijft bewaard tot iemand de vraag erboven opnieuw
+  beantwoordt.
 
 ### Opgelost
 
@@ -92,6 +114,9 @@ build) staan kort onder "Onder de motorkap".
 * Typ je terwijl de wijzigingen van een collega door een trage verbinding nog
   binnenkomen, dan draait een verouderde stand jouw tekst of die van je collega
   niet meer terug.
+* De versiegeschiedenis toont nu ook tekst die binnen dezelfde versie is getypt
+  en weer verdwenen, en rijen die daarin zijn toegevoegd en weer verwijderd.
+  Een eigenaar kan ze daar herstellen.
 * Lukt het maken van een PDF niet, bijvoorbeeld door een beschadigde
   afbeelding, dan krijg je daar nu een melding van. Eerder kwam er via
   "Download als PDF" geen bestand en ook geen melding.
@@ -146,6 +171,8 @@ build) staan kort onder "Onder de motorkap".
 * Hoe lang een versie open blijft, is instelbaar met `VERSION_IDLE_MINUTES`
   (standaard 15) en `VERSION_MAX_MINUTES` (standaard 60). De database meet die
   tijd zelf, zodat een afwijkende klok op de server geen invloed heeft.
+* Typ je door in één veld, dan legt de server dat vast als één wijziging in
+  plaats van één per automatische opslag.
 * Het besluit om live samenwerken te bouwen, met websockets en Yjs, staat in
   een nieuw Product Decision Record (PDR 0015). PDR 0008 verwijst ernaar.
 

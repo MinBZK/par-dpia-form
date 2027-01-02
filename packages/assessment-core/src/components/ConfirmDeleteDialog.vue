@@ -6,7 +6,9 @@ import type { ImpactSummary } from '../utils/impactedAnswers'
 
 const props = defineProps<{
   open: boolean
-  label: string
+  /** The question in the title. */
+  question: string
+  confirmText: string
   summary: ImpactSummary
 }>()
 
@@ -21,7 +23,6 @@ type ModalDialogElement = HTMLElement & { show?: () => void; hide?: () => void }
 
 const dialog = ref<ModalDialogElement | null>(null)
 
-const title = computed(() => `Weet je zeker dat je "${props.label}" wilt verwijderen?`)
 const supportingText = computed(() =>
   props.summary.total === 0 ? 'Er zijn geen afhankelijke antwoorden ingevuld.' : '',
 )
@@ -51,7 +52,7 @@ onBeforeUnmount(() => {
     ref="dialog"
     class="confirm-delete-dialog"
     variant="alert"
-    :text="title"
+    :text="question"
     :supporting-text="supportingText"
     @close="onClose"
   >
@@ -67,11 +68,12 @@ onBeforeUnmount(() => {
         <span v-if="section.fieldNames.length > 0">({{ section.fieldNames.join(', ') }})</span>
       </li>
     </ul>
+    <slot />
 
     <!-- The safe way out is the primary action; the destructive action is the
          secondary one (NLDD design guideline). -->
     <nldd-button slot="actions" appearance="primary" text="Annuleer" @click="emit('cancel')"></nldd-button>
-    <nldd-button slot="actions" appearance="destructive" start-icon="trash" text="Ja, ga door met verwijderen"
+    <nldd-button slot="actions" appearance="destructive" start-icon="trash" :text="confirmText"
       @click="emit('confirm')"></nldd-button>
   </nldd-modal-dialog>
 </template>
