@@ -35,25 +35,7 @@ describe('config', () => {
       const result = await loadConfig()
 
       expect(fetchMock).toHaveBeenCalledWith('/config.json')
-      expect(result).toEqual({ ...payload, liveEnabled: false })
-    })
-
-    // envsubst writes the flag as a string: only the literal 'true' turns it on.
-    it.each([
-      ['true', true],
-      ['', false],
-      ['false', false],
-      ['TRUE', false],
-      ['1', false],
-    ])('reads liveEnabled %j as %s', async (served, expected) => {
-      vi.stubGlobal(
-        'fetch',
-        vi.fn().mockResolvedValue({ json: () => Promise.resolve({ liveEnabled: served }) }),
-      )
-
-      const { loadConfig } = await freshModule()
-
-      expect((await loadConfig()).liveEnabled).toBe(expected)
+      expect(result).toEqual(payload)
     })
   })
 
@@ -67,7 +49,6 @@ describe('config', () => {
       vi.stubEnv('VITE_KEYCLOAK_REALM', 'env-realm')
       vi.stubEnv('VITE_KEYCLOAK_CLIENT_ID', 'env-client')
       vi.stubEnv('VITE_STANDALONE_URL', '/env-standalone/')
-      vi.stubEnv('VITE_LIVE_ENABLED', 'true')
 
       const { loadConfig } = await freshModule()
       const result = await loadConfig()
@@ -77,7 +58,6 @@ describe('config', () => {
         keycloakRealm: 'env-realm',
         keycloakClientId: 'env-client',
         standaloneUrl: '/env-standalone/',
-        liveEnabled: true,
       })
     })
 
@@ -86,7 +66,6 @@ describe('config', () => {
       vi.stubEnv('VITE_KEYCLOAK_REALM', '')
       vi.stubEnv('VITE_KEYCLOAK_CLIENT_ID', '')
       vi.stubEnv('VITE_STANDALONE_URL', '')
-      vi.stubEnv('VITE_LIVE_ENABLED', '')
 
       const { loadConfig } = await freshModule()
       const result = await loadConfig()
@@ -96,7 +75,6 @@ describe('config', () => {
         keycloakRealm: 'invulhulpen',
         keycloakClientId: 'boekhouding-frontend',
         standaloneUrl: '/zonder-account/',
-        liveEnabled: false,
       })
     })
   })
@@ -123,7 +101,7 @@ describe('config', () => {
       const { loadConfig, getConfig } = await freshModule()
       await loadConfig()
 
-      expect(getConfig()).toEqual({ ...payload, liveEnabled: false })
+      expect(getConfig()).toEqual(payload)
     })
   })
 })
