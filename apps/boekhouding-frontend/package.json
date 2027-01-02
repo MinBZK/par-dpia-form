@@ -12,7 +12,7 @@
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
-    "@nldd/design-system": "0.35.1",
+    "@nldd/design-system": "0.35.4",
     "@overheid-assessment/core": "workspace:*",
     "keycloak-js": "^26.2.5",
     "pdfmake": "^0.3.16",
@@ -30,6 +30,6 @@
     "typescript": "~6.0.3",
     "vite": "^8.4.6",
     "vitest": "^5.1.2",
-    "vue-tsc": "^3.4.4"
+    "vue-tsc": "^3.4.5"
   }
 }

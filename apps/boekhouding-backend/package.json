@@ -20,18 +20,18 @@
     "@fastify/rate-limit": "^11.3.1",
     "@fastify/swagger": "^9.10.0",
     "@fastify/swagger-ui": "^6.1.5",
-    "ajv": "^8.18.0",
+    "ajv": "^8.21.0",
     "ajv-formats": "^3.0.1",
     "drizzle-orm": "^0.45.4",
     "fastify": "^5.12.10",
     "jose": "^6.3.1",
-    "postgres": "^4.3.0"
+    "postgres": "^4.4.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
     "@vitest/coverage-istanbul": "^5.1.2",
     "drizzle-kit": "^0.31.11",
-    "tsx": "^4.23.16",
+    "tsx": "^4.23.18",
     "typescript": "~6.0.3",
     "vitest": "^5.1.2"
   }
