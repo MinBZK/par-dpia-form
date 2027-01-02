@@ -98,6 +98,8 @@ De frontend fetcht `/config.json` bij het laden. Dit bestand en `/.well-known/se
 | `RATE_LIMIT_MAX`       | `100`                        | Verzoeken per minuut per IP, alleen voor verkeer zonder geldig token (health-probes, docs, verlopen tokens). Inlogpogingen komen hier niet langs; die gaan naar Keycloak. De store is in-memory per pod, dus bij meerdere replica's is de effectieve limiet een veelvoud hiervan. |
 | `RATE_LIMIT_USER_MAX`  | `1000`                       | Verzoeken per minuut per ingelogde gebruiker (sleutel is de geverifieerde `sub`), zodat collega's achter één kantoor-IP elkaars budget niet opeten. Ruim gezet omdat een 429 in de frontend stil faalt bij pollen en autosave. Ook per pod. |
 | `SHUTDOWN_DELAY`       | `5` (s)                      | Wachttijd na SIGTERM voordat de server sluit, zodat Kubernetes de pod uit de service-endpoints haalt terwijl `/api/health` al 503 geeft. Moet ruim onder `terminationGracePeriodSeconds` (default 30s) blijven. |
+| `VERSION_IDLE_MINUTES` | `15` (min)                   | Na zoveel minuten zonder opslag sluit een versie in de versiegeschiedenis. De eerstvolgende opslag opent een nieuwe. Geclampt op `[1, 1440]`. Default is correct. |
+| `VERSION_MAX_MINUTES`  | `60` (min)                   | Zo lang na het openen sluit een versie, ook als er nog gewerkt wordt. Nooit lager dan `VERSION_IDLE_MINUTES`, hoogstens `1440`. Default is correct. |
 
 ### Connectiebudget (RIG-Postgres 20-cap)
 

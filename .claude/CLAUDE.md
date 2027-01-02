@@ -134,7 +134,7 @@ lijst in de repo houden we niet bij.
 
 Wat de skills niet dekken, de valkuilen die we in *deze* repo tegenkwamen
 (importeren per component, namen verifiëren tegen het package, foutmeldingen,
-begrippen in labels, eigen CSS voorleggen), staat in
+begrippen in labels, eigen CSS verantwoorden), staat in
 `rules/nldd-integration.md`. Daar hoort alleen wat de skill niet al zegt.
 
 ## Ontwerpinstructies
@@ -145,9 +145,7 @@ Deze regels komen steeds terug bij review; houd je eraan voordat je een scherm o
 
 **Stuur componenten via attributen en slots, niet via overrides.** Wil je een NLDD-component er anders uit laten zien, kijk dan eerst of een attribuut, een slot of een ander component het doet. Een tokenset per component bestaat niet: de paar `--components-*`-tokens die er zijn, zijn themahaken die een thema zet, niet de app. Bouw je een eigen element, kleur dat dan met `--semantics-*`, `--primitives-*` en de `--context-*`-tokens (skill `nldd-design-build`, "CSS-variabelen"). Grijp nooit in de shadow DOM en overschrijf nooit wat een component zelf tekent. Kan het niet via die weg, koppel dat dan terug in plaats van er stil omheen te werken. Vaak is het een gat in het design system dat een issue verdient.
 
-**Geen nieuwe eigen CSS zonder akkoord.** Bouw het met NLDD-componenten en probeer ook combinaties. Lukt dat niet, leg dan eerst voor wat je hebt geprobeerd en welke CSS je wilt toevoegen. Zie `rules/nldd-integration.md`.
-
-**Bouw niet na wat het DS al heeft.** Kijk eerst of er een component of een layout-primitive voor bestaat. Lijsten en tabellen (`nldd-list`, `nldd-table`, de cellen), formulierritme (`nldd-form`, `nldd-form-section`, `nldd-form-actions`), afstand en kolommen (`nldd-container`, `nldd-spacer`, `nldd-box`). Een eigen media query voor een mobiele variant is bijna altijd een teken dat je het verkeerde component gebruikt: `nldd-container layout="grid"` vouwt zelf om, een lijstrij past zich zelf aan.
+**Bouw niet na wat het DS al heeft.** Voor je eigen CSS schrijft: bestaat er een component of een layout-primitive voor? Lijsten en tabellen (`nldd-list`, `nldd-table`, de cellen), formulierritme (`nldd-form`, `nldd-form-section`, `nldd-form-actions`), afstand en kolommen (`nldd-container`, `nldd-spacer`, `nldd-box`). Een eigen media query voor een mobiele variant is bijna altijd een teken dat je het verkeerde component gebruikt: `nldd-container layout="grid"` vouwt zelf om, een lijstrij past zich zelf aan.
 
 **Controleer in beide thema's.** Alle `--primitives-color-*` en `--semantics-*` zijn `light-dark()`-paren; alleen `--primitives-color-reference-*` staat vast. Een hardcoded hex of een reference-token ziet er in donker thema fout uit. Meet contrast met een canvas-rasterisatie, niet met een regex op `rgb()`: het DS levert `oklch()` en een regex meet dan stilletjes niets.
 
@@ -237,6 +235,7 @@ Eén unified format voor DB (`cachedState`), file export én API communicatie. G
 - Repeatable groepen als arrays met `_index` per element (gaps mogelijk bij verwijdering)
 - Een rij van een herhaalbare groep binnen een herhaalbare groep noemt onder het id van de bovenliggende groep de `_index` van de rij waar hij bij hoort: `"6.1.1": [{ "_index": 1, "6.1": 0, ... }]`. Weggelaten als beide indexen gelijk zijn. Oudere states missen dit gegeven, zie `rebuildNestedInstances` in `applyState.ts`
 - `completedTasks` in `metadata`, geen apart `taskState` object
+- `metadata.version` en `metadata.versionHash` staan alleen in een export uit `boekhouding-frontend`: het nummer en de hash van de versie waaruit de export komt. De backend en de import nemen ze niet over
 - `taskInstances` worden NIET opgeslagen — herbouwd bij laden uit task definities + answers
 - `currentRootTaskId` en `activeNamespace` zijn UI-state → `localStorage` (per assessmentId)
 

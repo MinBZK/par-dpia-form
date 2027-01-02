@@ -1,10 +1,18 @@
 import { isImageValue } from '../stores/answers'
 
 // $defs/answerKey in schemas/assessment-output.v2.schema.json.
-export const ANSWER_KEY = /^[0-9]+(\.[A-Za-z0-9-]+)*(\[[0-9]+\])?$/
+export const ANSWER_KEY = /^[0-9]+(\.[A-Za-z0-9-]+){0,31}(\[(0|[1-9][0-9]{0,8})\])?$/
+export const ANSWER_KEY_MAX_LENGTH = 256
 
 export function isValidAnswerKey(key: string): boolean {
-  return ANSWER_KEY.test(key)
+  return key.length <= ANSWER_KEY_MAX_LENGTH && ANSWER_KEY.test(key)
+}
+
+// The items of metadata.completedTasks in the same schema.
+export const TASK_ID = /^[0-9]+(\.[A-Za-z0-9-]+){0,31}$/
+
+export function isValidTaskId(id: unknown): id is string {
+  return typeof id === 'string' && id.length <= ANSWER_KEY_MAX_LENGTH && TASK_ID.test(id)
 }
 
 export interface SanitizedAnswers {

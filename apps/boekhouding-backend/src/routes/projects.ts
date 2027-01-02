@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import { db } from '../db/connection.js'
 import { projects, projectMembers, assessmentInstances, assessmentVersions, assessmentEdits } from '../db/schema.js'
-import { eq, and, asc, desc, count } from 'drizzle-orm'
+import { eq, and, asc, desc, count, sql } from 'drizzle-orm'
 import { requireAuth } from '../middleware/auth.js'
 import { requireProjectAccess } from '../middleware/projectAccess.js'
 import { hasOnlyAllowedImages } from '../utils/imageValidator.js'
@@ -10,7 +10,10 @@ import { normalizeCreateState } from '../utils/normalizeCreateState.js'
 import { stripUnknownStateKeys } from '../utils/sanitizeState.js'
 import { dropRepeatedAnswers, REPEATED_PLACES_LOGGED } from '../utils/answersById.js'
 import { parsePagination, pageQuerySchema, type PageQuery } from '../utils/pagination.js'
-import { projectParams, dutchSchemaErrorFormatter, STATE_BODY_LIMIT } from '../utils/routeSchemas.js'
+import { projectParams, dutchSchemaErrorFormatter, STATE_BODY_LIMIT, VERSION_COUNTERS_DOC } from '../utils/routeSchemas.js'
+import { latestVersionNumber } from '../utils/latestVersion.js'
+import { assessmentColumns } from '../utils/assessmentColumns.js'
+import { stateUrn, versionHash } from '../utils/versionHash.js'
 
 const LIST_PAGE = { defaultSize: 100, maxSize: 500 }
 
@@ -164,7 +167,7 @@ export async function projectRoutes(app: FastifyInstance) {
   }>('/:projectId/assessments', {
     schema: {
       tags: ['assessments'],
-      description: 'Assessments in een project (gepagineerd). Het totale aantal staat in de X-Total-Count response-header.',
+      description: `Assessments in een project (gepagineerd). Het totale aantal staat in de X-Total-Count response-header. ${VERSION_COUNTERS_DOC}`,
       params: projectParams,
       querystring: pageQuerySchema(LIST_PAGE),
     },
@@ -189,6 +192,7 @@ export async function projectRoutes(app: FastifyInstance) {
         name: assessmentInstances.name,
         createdBy: assessmentInstances.createdBy,
         currentVersion: assessmentInstances.currentVersion,
+        latestVersion: latestVersionNumber,
         createdAt: assessmentInstances.createdAt,
         updatedAt: assessmentInstances.updatedAt,
       })
@@ -240,7 +244,9 @@ export async function projectRoutes(app: FastifyInstance) {
     // Lean create payloads (pre-scan conversion, imports) omit $schema/urn; fill
     // those in, then enforce the same output schema as save. A malformed initial
     // state must not be persisted and later replayed verbatim by rebuildState.
-    let initialState: Record<string, unknown> = {}
+    // An assessment made without a state begins with the same fields: the hash
+    // of version 1 covers the urn, as the hash of every later version does.
+    let initialState = normalizeCreateState({}, assessmentType)
     if (state !== undefined) {
       const stripped = stripUnknownStateKeys(
         normalizeCreateState(state as Record<string, unknown>, assessmentType),
@@ -290,13 +296,17 @@ export async function projectRoutes(app: FastifyInstance) {
     const [assessment] = await db
       .insert(assessmentInstances)
       .values({ projectId, name: finalName, assessmentType, createdBy: userId, cachedState: initialState })
-      .returning()
+      .returning(assessmentColumns)
 
-    // Create initial version checkpoint
+    // Create initial version checkpoint. No save ever goes into version 1, so
+    // it is closed from the start, with the hash of the state it begins with.
     const [initialVersion] = await db.insert(assessmentVersions).values({
       assessmentInstanceId: assessment.id,
       version: 1,
       createdBy: userId,
+      closedAt: sql`now()`,
+      contentHash: versionHash(initialState),
+      contentUrn: stateUrn(initialState),
     }).returning()
 
     // Record initial_state edit so state can be rebuilt from edits alone
@@ -309,6 +319,6 @@ export async function projectRoutes(app: FastifyInstance) {
       editedBy: userId,
     })
 
-    return reply.status(201).send(assessment)
+    return reply.status(201).send({ ...assessment, latestVersion: initialVersion.version })
   })
 }

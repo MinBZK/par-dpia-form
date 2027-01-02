@@ -112,9 +112,9 @@ describe('PUT /assessments/:id — optimistic locking (issue #50)', () => {
   })
 
   it('simultaneous race: two concurrent saves with same expectedVersion — exactly one wins', async () => {
-    // Use two different users so both saves fall into the new-version branch
-    // (consolidation requires same user), which is the branch where orphan
-    // assessmentVersions rows are most likely.
+    // The assessment has no version rows yet, so both saves fall into the
+    // new-version branch, which is where orphan assessmentVersions rows are
+    // most likely.
     const userA = await createUser()
     const userB = await createUser()
     const project = await createProject(userA.id)
@@ -310,12 +310,12 @@ describe('PUT /assessments/:id — optimistic locking (issue #50)', () => {
     const { assessment } = await seed(user)
     const token = await tokenFor(user)
 
-    // Pre-create the version row the save will try to insert (version 2), so the
-    // new-version INSERT violates unique(assessmentInstanceId, version). That is a
+    // A latest version at the top of the integer range leaves no next number, so
+    // the new-version INSERT fails after the lock UPDATE went through. That is a
     // non-OptimisticLockError that must propagate as 500, not be swallowed as 409.
     await db.insert(assessmentVersions).values({
       assessmentInstanceId: assessment.id,
-      version: 2,
+      version: 2147483647,
       createdBy: user.id,
     })
 

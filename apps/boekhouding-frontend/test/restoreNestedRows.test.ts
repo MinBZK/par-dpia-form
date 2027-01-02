@@ -21,7 +21,7 @@ import DPIA from '../../../sources/generated/DPIA.json'
 import PreScanDPIA from '../../../sources/generated/PreScanDPIA.json'
 import IAMA from '../../../sources/generated/IAMA.json'
 
-const DIFF_TOGGLE = '.version-col--toggle nldd-icon-button'
+const DIFF_TOGGLE = '.version-col--nr nldd-icon-button'
 
 type Answers = Record<string, unknown>
 const text = (value: string) => ({ value, lastEditedAt: '2026-12-01T00:00:00.000Z' })
@@ -83,7 +83,7 @@ let dialogText = ''
 async function restore(label: string, before: Answers, after: Answers, now = after) {
   setActivePinia(createPinia())
   api.get.mockResolvedValue({ role: 'owner', projectId: 'p', currentVersion: 9, state: state(now) })
-  api.versions.mockResolvedValue({ items: [{ id: 'v', version: 5, createdAt: '2026-12-01', updatedAt: '2026-12-01' }], total: 1 })
+  api.versions.mockResolvedValue({ items: [{ id: 'v', version: 5, previousVersion: 4, createdByName: 'Sam', createdAt: '2026-12-01', updatedAt: '2026-12-01' }], total: 1 })
   api.version.mockResolvedValue({ state: state(after) })
   api.versionEdits.mockResolvedValue(diffStates(state(before), state(after), 'u'))
   api.update.mockResolvedValue({})
@@ -147,6 +147,15 @@ describe('restoring rows inside a processing', () => {
     const saved = await restore('#2', { ...complete, '3.1': [processings[0]] }, complete)
     expect(opened(saved!)).toEqual({ '5.1[0]': ['doel A'], '6.1[0]': ['partij A'], '7.1[0]': ['belang A'] })
     expect(dialogText).toContain('verdwijnen ook de antwoorden')
+  })
+
+  it('leaves a party of another processing where it is when a row with its number goes', async () => {
+    const rows = [...processings, { _index: 2, '3.1.1': text('C') }]
+    const before = { ...complete, '3.1': rows, '6.1': [{ _index: 0 }, { _index: 1 }] }
+    const after = { ...before, '6.1': [...before['6.1'], { _index: 2 }] }
+    const saved = await restore('#3', before, after)
+    expect(saved!['6.1']).toEqual(before['6.1'])
+    expect(opened(saved!)['6.1[1]']).toEqual(['partij B', 'partij B2'])
   })
 
   it('refuses a party whose processing is gone', async () => {

@@ -37,6 +37,9 @@ export const assessmentInstances = pgTable('assessment_instances', {
   assessmentType: assessmentTypeEnum('assessment_type').notNull(),
   name: text('name').notNull(),
   createdBy: uuid('created_by').notNull().references(() => users.id),
+  // Who made the last content change. Null until the first save after this
+  // column was added: the creator of the newest version stands in until then.
+  lastModifiedBy: uuid('last_modified_by').references(() => users.id),
   currentVersion: integer('current_version').notNull().default(1),
   cachedState: jsonb('cached_state'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -54,6 +57,14 @@ export const assessmentVersions = pgTable('assessment_versions', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   changeDescription: text('change_description'),
+  // When the closing of the version was recorded. From then on it takes no
+  // more saves. Null while it runs, and on versions older than this column.
+  closedAt: timestamp('closed_at', { withTimezone: true }),
+  // SHA-256 (lower-case hex) of the content at that moment, see versionHash.
+  contentHash: text('content_hash'),
+  // The URN that hash was taken under: the one the stored state named at that
+  // moment. Null when it named none.
+  contentUrn: text('content_urn'),
 }, (table) => [
   uniqueIndex('assessment_version_unique').on(table.assessmentInstanceId, table.version),
 ])

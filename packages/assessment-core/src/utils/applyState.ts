@@ -7,7 +7,7 @@ import { buildInstanceId, parseInstanceId } from '../stores/tasks'
 import { getMappedGroupId, getParentGroupId } from './dependency'
 import { flattenGroupedAnswers } from './groupedAnswers'
 import { hasValue } from './impactedAnswers'
-import { sanitizeAnswers } from './sanitizeState'
+import { isValidTaskId, sanitizeAnswers } from './sanitizeState'
 import { migrateOptionValueAnswers } from './stateMigration'
 import { syncMappedInstances } from './syncMappedInstances'
 
@@ -25,9 +25,12 @@ export function applyStateToStores(
 
   const ns = taskStore.activeNamespace
 
-  // Apply completedTasks
-  if (state.metadata?.completedTasks?.length) {
-    taskStore.completedRootTaskIds[ns] = new Set(state.metadata.completedTasks)
+  // Apply completedTasks. An id the server would refuse is left out, or every
+  // save of this state would fail.
+  const completed: unknown = state.metadata?.completedTasks
+  const completedIds = Array.isArray(completed) ? completed.filter(isValidTaskId) : []
+  if (completedIds.length) {
+    taskStore.completedRootTaskIds[ns] = new Set(completedIds)
   }
 
   // Flatten grouped answers if present, then apply

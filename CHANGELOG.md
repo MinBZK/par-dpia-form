@@ -15,6 +15,140 @@ build) staan kort onder "Onder de motorkap".
 
 ## [Unreleased]
 
+### Toegevoegd
+
+* Een export (PDF, Markdown of JSON) van een vragenlijst waar je met een
+  account aan werkt, noemt nu de versie waaruit hij komt, bijvoorbeeld "versie
+  12". In Markdown en JSON staat ook de hash van die versie. Exporteren sluit
+  de lopende versie af, dus je volgende wijziging begint een nieuwe versie. Is
+  er geen versie te noemen, bijvoorbeeld omdat de verbinding weg is, dan krijg
+  je de export toch. Een melding zegt dan waarom er geen versienummer in staat.
+  Je krijgt ook een melding als er antwoorden zijn op vragen die niet meer
+  getoond worden: die bewaart de versie wel, maar ze staan niet in het bestand.
+  Het formulier zonder account kent geen versies en exporteert zoals altijd.
+* De versiegeschiedenis toont in de details van een versie het nummer met een
+  korte hash. Klik je op die hash, dan zie je de volledige hash en kun je hem
+  kopiëren. De hash is een kenmerk dat uit de inhoud is berekend: de
+  antwoorden, de afgeronde onderdelen, lege rijen en de versie van de
+  vragenlijst. Alleen als dat allemaal gelijk is, hebben twee versies dezelfde
+  hash. De versie die nog loopt, heeft het label "Lopend" en nog geen hash. Die
+  volgt zodra de versie is afgesloten. Herstel je een oude versie, dan krijgt
+  de nieuwe versie een nieuw nummer. De hash is die van de oude versie, zolang
+  de vragenlijst intussen niet is vernieuwd en de geschiedenis van die versie
+  compleet is. Versies die vóór deze release al een opvolger hadden, hebben
+  geen hash. In hun details staat waarom. Je kunt voortaan elke versie
+  uitklappen, ook de eerste.
+* Bij een assessment met oudere geschiedenis kan in de details van een versie
+  staan dat de geschiedenis van die versie niet helemaal compleet is. Je
+  antwoorden zijn dan niet veranderd. Het zegt alleen dat je na het herstellen
+  van die versie moet controleren of alle antwoorden kloppen. Je leest het ook
+  in het venster waarin je het herstel bevestigt.
+
+### Gewijzigd
+
+* Een afgesloten versie blijft afgesloten. Geef je de nieuwste versie een
+  beschrijving en haal je die later weer weg, dan komen nieuwe wijzigingen toch
+  in een volgende versie. Eerder ging de versie dan weer open.
+* Een versie waarvan de geschiedenis te groot is om op te bouwen, kun je niet
+  herstellen. De versiegeschiedenis zegt dat dan. Ze zegt het ook als het
+  opbouwen te lang duurde of als de server op dat moment te veel versies
+  opbouwt, en dan lees je erbij dat je het later opnieuw kunt proberen. Een los
+  antwoord uit een versie die te groot is of te lang duurde, kun je nog wel
+  terugzetten.
+* Een versie in de versiegeschiedenis is voortaan een werksessie, ook als je
+  met collega's tegelijk werkt. Alles wat jullie opslaan komt in dezelfde
+  versie, tot er een kwartier niets is opgeslagen. Werk je langer dan een uur
+  door, dan begint daarna een nieuwe versie. Eerder begon er elk kwartier een
+  nieuwe versie, en ook telkens als een collega na jou opsloeg.
+* De versiegeschiedenis noemt bij een versie iedereen die eraan werkte, en bij
+  elk gewijzigd antwoord wie het wijzigde. Werk je met meerdere mensen in
+  dezelfde versie aan hetzelfde antwoord, dan zie je in de geschiedenis het
+  antwoord van vóór die versie en het laatste antwoord. Wat er tussendoor
+  stond, zie je niet.
+* In de versiegeschiedenis staat het pijltje om een versie uit te klappen nu in
+  dezelfde kolom als het nummer. Het label "Lopend" staat eronder. Alle tekst
+  heeft de gewone grootte en het gewone lettertype.
+* Op het voorblad van een PDF staat de datum nu op een eigen regel. Eerder brak
+  de regel midden in de datum af.
+
+### Opgelost
+
+* Versienummers in de versiegeschiedenis lopen voortaan gewoon door: een nieuwe
+  versie krijgt het eerstvolgende nummer en houdt dat, ook als je nog even
+  doortypt. Eerder sprong het nummer bij elke opslag omhoog, waardoor een
+  geschiedenis eruitzag als 1, 41, 42, 67. Bestaande versies houden het nummer
+  dat ze hadden.
+* De versiegeschiedenis noemt bij een oude waarde de versie waar die echt uit
+  komt, ook in de omschrijving "Antwoord uit versie ... hersteld". Eerder stond
+  daar het versienummer min één, en dat was bij een gat in de nummering een
+  versie die niet bestaat. Omschrijvingen die al waren opgeslagen, houden hun
+  tekst.
+* Herstelde je één antwoord uit een rij nadat je een hele versie had hersteld,
+  dan bleef soms het oude antwoord staan. Het herstelde antwoord komt nu in de
+  rij en het oude verdwijnt.
+* Klapte je in de versiegeschiedenis snel na elkaar twee versies uit, dan kon je
+  bij de tweede de wijzigingen van de eerste zien. Je ziet nu altijd de
+  wijzigingen van de versie die open is.
+* Typ je terwijl de wijzigingen van een collega door een trage verbinding nog
+  binnenkomen, dan draait een verouderde stand jouw tekst of die van je collega
+  niet meer terug.
+* Lukt het maken van een PDF niet, bijvoorbeeld door een beschadigde
+  afbeelding, dan krijg je daar nu een melding van. Eerder kwam er via
+  "Download als PDF" geen bestand en ook geen melding.
+
+### Onder de motorkap
+
+* De API geeft het nummer van de nieuwste versie nu als eigen veld
+  (`latestVersion`), naast `currentVersion`. Dat laatste is de teller waarmee
+  gelijktijdig opslaan wordt bewaakt, en geen versienummer.
+* De API geeft bij een versie `closedAt` en `contentHash`: wanneer de versie is
+  afgesloten en de hash van haar inhoud. De server bewaart ook onder welke urn
+  van de vragenlijst de hash is berekend (`contentUrn`), zodat een oude versie
+  te controleren blijft als de vragenlijst is vernieuwd. De versielijst geeft
+  daarnaast `running`: of een opslag van dit moment nog in die versie
+  terechtkomt. Nieuw is `POST /api/v1/assessments/{id}/versions/_close`.
+  Daarmee legt een client het afsluiten van de lopende versie vast. Stuurt hij
+  inhoud mee, dan krijgt hij het versienummer alleen als de server daar
+  dezelfde hash voor berekent als voor de versie. Voor die aanroep geldt een
+  eigen limiet van 20 verzoeken per minuut per gebruiker. Vraag je een versie
+  op met `checkState=true`, dan staat erbij of de geschiedenis dezelfde inhoud
+  opbouwt als waar de hash bij hoort.
+* Een assessment dat zonder inhoud wordt aangemaakt, begint voortaan met de urn
+  van zijn vragenlijst. `POST /api/v1/projects/{id}/assessments` geeft die
+  begintoestand terug in `cachedState`, waar eerder een leeg object stond.
+* Een opslag met twee rijen met hetzelfde nummer in één herhaalbare groep wordt
+  geweigerd. De editor las zulke rijen al als één rij en slaat ze zo op.
+* Voeg je in de DPIA een gegevensverwerking toe, dan worden de lege rijen bij
+  de vragen die daarop verdergaan meteen mee opgeslagen. Eerder gebeurde dat
+  pas bij het volgende antwoord dat je gaf.
+* De JSON-export kent twee nieuwe, optionele velden in `metadata`: `version` en
+  `versionHash`. Een import neemt die niet over.
+* Een opslag met de urn van een ander soort assessment, zoals de urn van een
+  IAMA bij een DPIA, wordt geweigerd met een 400.
+* De server controleert bij een opslag of de vastgelegde wijzigingen dezelfde
+  inhoud opbouwen als wat hij opslaat, en meldt een verschil in het log. Een
+  opslag die een antwoord zou wijzigen zonder vastgelegde wijziging, weigert
+  hij met een 500. Er is geen invoer bekend waarbij dat gebeurt.
+* De server weigert sleutels die langer zijn dan een vragenlijst ooit gebruikt.
+  Een antwoordsleutel en het id van een afgeronde sectie hebben hooguit 32 delen
+  en 256 tekens, en de urn hooguit 256 tekens. Een rijnummer heeft hooguit
+  9 cijfers en geen voorloopnullen.
+* Voor het opbouwen van een oude versie gelden grenzen: 400.000 wijzigingen,
+  2.000 MiB aan antwoorden en 45 seconden. Daarboven krijgt een verzoek met
+  `includeState=true` een 422.
+* Per gebruiker bouwt de server één oude versie tegelijk op, en hooguit vier
+  verzoeken wachten op hun beurt. Een verzoek daarboven krijgt een 429, en wie
+  langer dan 10 seconden wacht een 503. Voor het lezen van één versie geldt een
+  limiet van 60 verzoeken per minuut per gebruiker.
+* Herstel je een versie of een antwoord uit oudere gegevens met twee rijen met
+  hetzelfde nummer, dan voegt de versiegeschiedenis die rijen eerst samen,
+  zoals de editor ze al las. Zo wordt het herstel niet geweigerd.
+* Hoe lang een versie open blijft, is instelbaar met `VERSION_IDLE_MINUTES`
+  (standaard 15) en `VERSION_MAX_MINUTES` (standaard 60). De database meet die
+  tijd zelf, zodat een afwijkende klok op de server geen invloed heeft.
+* Het besluit om live samenwerken te bouwen, met websockets en Yjs, staat in
+  een nieuw Product Decision Record (PDR 0015). PDR 0008 verwijst ernaar.
+
 ## [2026.12.30]
 
 ### Let op

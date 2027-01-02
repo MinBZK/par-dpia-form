@@ -398,6 +398,12 @@ describe('assessments endpoints', () => {
     expect(f.mock.calls[0][0]).toBe('/api/v1/assessments/a1/versions/3?includeState=true')
   })
 
+  it('version with checkState -> GET that asks for the outcome only', async () => {
+    const f = mockFetchOk({})
+    await api.assessments.version('a1', 3, { checkState: true })
+    expect(f.mock.calls[0][0]).toBe('/api/v1/assessments/a1/versions/3?checkState=true')
+  })
+
   it('version with includeState false -> GET without query param', async () => {
     const f = mockFetchOk({})
     await api.assessments.version('a1', 3, { includeState: false })
@@ -440,6 +446,29 @@ describe('assessments endpoints', () => {
     expect(url).toBe('/api/v1/assessments/a1/versions/2')
     expect(init.method).toBe('PATCH')
     expect(JSON.parse(init.body)).toEqual({ changeDescription: 'beschrijving' })
+  })
+
+  it('closeVersion -> POST without a body', async () => {
+    const closed = { version: 12, contentHash: 'a3f9', closedAt: '2026-12-23T10:00:00.000Z', urn: 'urn:nl:dpia:3.0', currentVersion: 40, stateMatches: null }
+    const f = mockFetchOk(closed)
+    expect(await api.assessments.closeVersion('a1')).toEqual(closed)
+    const [url, init] = f.mock.calls[0]
+    expect(url).toBe('/api/v1/assessments/a1/versions/_close')
+    expect(init.method).toBe('POST')
+    expect(init.body).toBeUndefined()
+    expect(init.headers['Content-Type']).toBeUndefined()
+  })
+
+  it('closeVersion with a state -> POST of that state, for the server to compare', async () => {
+    const closed = { version: 12, contentHash: 'a3f9', closedAt: '2026-12-23T10:00:00.000Z', urn: 'urn:nl:dpia:3.0', currentVersion: 40, stateMatches: true }
+    const f = mockFetchOk(closed)
+    const state = { metadata: { urn: 'urn:nl:dpia:3.0' }, answers: { '1.1': { value: 'x' } } }
+    expect(await api.assessments.closeVersion('a1', state)).toEqual(closed)
+    const [url, init] = f.mock.calls[0]
+    expect(url).toBe('/api/v1/assessments/a1/versions/_close')
+    expect(init.method).toBe('POST')
+    expect(JSON.parse(init.body)).toEqual({ state })
+    expect(init.headers['Content-Type']).toBe('application/json')
   })
 })
 

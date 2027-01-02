@@ -152,7 +152,11 @@ export interface AssessmentInstance {
   projectId: string
   assessmentType: 'dpia' | 'prescan' | 'iama'
   name: string
+  // Revision counter for optimistic locking: goes back as expectedVersion.
   currentVersion: number
+  // Number of the newest version in the history, null while there is none.
+  // A backend of the previous release leaves it out.
+  latestVersion?: number | null
   createdAt: string
   updatedAt: string
   state?: unknown
@@ -161,13 +165,41 @@ export interface AssessmentInstance {
 export interface AssessmentVersion {
   id: string
   version: number
+  // The version below this one in the history. Only the version list has it.
+  previousVersion?: number | null
   createdBy: string
   createdByName: string
+  // Everyone who wrote into the version, the one who opened it first. Only the
+  // version list has it, and a server of the previous release does not send it.
+  authorNames?: string[]
   createdAt: string
   updatedAt: string
   changeDescription: string | null
+  // When the closing of the version was recorded, and the SHA-256 of its
+  // content at that moment. Null while the version can still take saves, and
+  // for a version from before the hash existed. A server of the previous
+  // release sends neither.
+  closedAt?: string | null
+  contentHash?: string | null
+  // Whether a save made now would still go into this version. Only the version
+  // list has it, and a server of the previous release does not send it.
+  running?: boolean
+  // Only with includeState or checkState: whether the rebuilt state has the
+  // content the hash was taken over. Null when the version has no hash.
+  stateMatchesHash?: boolean | null
   state?: unknown
 }
+
+// The version that holds the content the server has now, or none.
+export type ClosedVersion = {
+  currentVersion: number
+  // Whether the state that went with the call has the content the server
+  // holds. Null when none went with it.
+  stateMatches: boolean | null
+} & (
+  | { version: number; contentHash: string; closedAt: string; urn: string | null }
+  | { version: null; contentHash: null; closedAt: null; urn: string | null }
+)
 
 export interface VersionEdit {
   id: string
@@ -176,6 +208,8 @@ export interface VersionEdit {
   oldValue: unknown
   newValue: unknown
   editedBy: string
+  // Absent from a server of the previous release.
+  editedByName?: string
   editedAt: string
   version: number
 }
@@ -204,8 +238,8 @@ export const assessments = {
     request<void>(`/api/v1/assessments/${assessmentId}`, { method: 'DELETE' }),
   versions: (assessmentId: string, page: number, pageSize: number) =>
     requestPaged<AssessmentVersion>(`/api/v1/assessments/${assessmentId}/versions?page=${page}&pageSize=${pageSize}`),
-  version: (assessmentId: string, version: number, options?: { includeState?: boolean }) =>
-    request<AssessmentVersion>(`/api/v1/assessments/${assessmentId}/versions/${version}${options?.includeState ? '?includeState=true' : ''}`),
+  version: (assessmentId: string, version: number, options?: { includeState?: boolean; checkState?: boolean }) =>
+    request<AssessmentVersion>(`/api/v1/assessments/${assessmentId}/versions/${version}${options?.includeState ? '?includeState=true' : options?.checkState ? '?checkState=true' : ''}`),
   versionEdits: async (assessmentId: string, version: number): Promise<VersionEdit[]> => {
     // Load the full edit set for the version (paged) so the diff is never truncated.
     const items: VersionEdit[] = []
@@ -216,6 +250,11 @@ export const assessments = {
     }
     return items
   },
+  closeVersion: (assessmentId: string, state?: unknown) =>
+    request<ClosedVersion>(`/api/v1/assessments/${assessmentId}/versions/_close`, {
+      method: 'POST',
+      ...(state !== undefined && { body: JSON.stringify({ state }) }),
+    }),
   updateVersionDescription: (assessmentId: string, version: number, changeDescription: string) =>
     request<AssessmentVersion>(`/api/v1/assessments/${assessmentId}/versions/${version}`, {
       method: 'PATCH',
@@ -256,7 +295,9 @@ export interface CommentsResponse {
 }
 
 export interface SyncResponse {
+  // The revision counter (currentVersion), not a version number.
   version: number
+  latestVersion?: number | null
   updatedAt: string
   lastModifiedBySelf: boolean
   commentCount: number
