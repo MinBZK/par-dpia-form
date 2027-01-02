@@ -8,7 +8,7 @@ import type { ProjectRole } from '../middleware/projectAccess.js'
 import { diffStates } from '../utils/diffStates.js'
 import { rebuildState, replaySave, ReplayTooLong } from '../utils/rebuildState.js'
 import { RebuildAbandoned, RebuildQueueFull, RebuildsBusy } from '../utils/rebuildTurns.js'
-import { stateUrn, versionContent, versionHash } from '../utils/versionHash.js'
+import { isSameQuestionnaire, stateUrn, versionContent, versionHash } from '../utils/versionHash.js'
 import { canonicalJson } from '../utils/canonicalJson.js'
 import { hasOnlyAllowedImages } from '../utils/imageValidator.js'
 import { validateState } from '../utils/validateState.js'
@@ -670,7 +670,7 @@ export async function assessmentRoutes(app: FastifyInstance) {
     config: { rateLimit: { max: 20, timeWindow: '1 minute' } },
     schema: {
       tags: ['assessments'],
-      description: `Legt het afsluiten van de lopende versie vast en geeft het nummer en de hash van de versie die de huidige inhoud bevat, samen met de \`currentVersion\` waarbij dat geldt. Een export vraagt dit op om te kunnen zeggen uit welke versie hij komt. Herhalen geeft hetzelfde antwoord en er ontstaat nooit een nieuwe versie. \`version\`, \`contentHash\`, \`closedAt\` en \`urn\` zijn null als geen versie de huidige inhoud bevat: het assessment heeft geen versies, of de opgeslagen inhoud heeft een andere hash dan de afgesloten versie. Met \`state\` in de body, de inhoud die de aanroeper gaat exporteren, zegt \`stateMatches\` of die inhoud gelijk is aan de opgeslagen inhoud. Is ze dat niet, dan sluit de aanroep niets af en noemt hij geen versie: \`urn\` is dan de URN van de opgeslagen inhoud. Noemt de opgeslagen inhoud geen URN, dan telt de URN van de meegestuurde inhoud niet mee in die vergelijking. Van de body wordt niets opgeslagen. Voor deze aanroep geldt een eigen limiet van 20 verzoeken per minuut per gebruiker. ${VERSION_CLOSING_DOC} ${VERSION_COUNTERS_DOC}`,
+      description: `Legt het afsluiten van de lopende versie vast en geeft het nummer en de hash van de versie die de huidige inhoud bevat, samen met de \`currentVersion\` waarbij dat geldt. Een export vraagt dit op om te kunnen zeggen uit welke versie hij komt. Herhalen geeft hetzelfde antwoord en er ontstaat nooit een nieuwe versie. \`version\`, \`contentHash\`, \`closedAt\` en \`urn\` zijn null als geen versie de huidige inhoud bevat: het assessment heeft geen versies, of de opgeslagen inhoud heeft een andere hash dan de afgesloten versie. Met \`state\` in de body, de inhoud die de aanroeper gaat exporteren, zegt \`stateMatches\` of die inhoud gelijk is aan de opgeslagen inhoud. Is ze dat niet, dan sluit de aanroep niets af en noemt hij geen versie: \`urn\` is dan de URN van de opgeslagen inhoud. De versie van de vragenlijst telt in die vergelijking niet mee, en de hele URN niet als de opgeslagen inhoud er geen noemt. Van de body wordt niets opgeslagen. Voor deze aanroep geldt een eigen limiet van 20 verzoeken per minuut per gebruiker. ${VERSION_CLOSING_DOC} ${VERSION_COUNTERS_DOC}`,
       params: assessmentParams,
       // Null stands for a request without a body, which is how Fastify hands a
       // missing body to the validator. The previous frontend sends none.
@@ -756,10 +756,13 @@ export async function assessmentRoutes(app: FastifyInstance) {
       // A stored state names no URN when the assessment was made without a
       // state, before one began with the URN of its type, and never saved in
       // since. It has the content of a state with the same answers, whatever
-      // URN that one names.
+      // URN that one names. So does a stored state of another version of the
+      // same questionnaire: a form that was renewed names the new version from
+      // the moment it is opened, and the stored state from its next save.
+      const urnMayDiffer = urn === null || isSameQuestionnaire(urn, sentUrn)
       const stateMatches = sentHash === null
         ? null
-        : sentHash === storedHash || (urn === null && sentHash === versionHash(cachedState, sentUrn))
+        : sentHash === storedHash || (urnMayDiffer && sentHash === versionHash(cachedState, sentUrn))
       const none = { version: null, contentHash: null, closedAt: null, urn: null, currentVersion, stateMatches }
 
       // A version that was closed earlier holds the current content only when

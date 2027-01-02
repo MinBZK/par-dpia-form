@@ -23,6 +23,12 @@ export function stateUrn(state: unknown): string | null {
   return typeof urn === 'string' ? urn : null
 }
 
+/** Whether two URNs differ at most in the version at their end ("urn:nl:dpia:3.0"). */
+export function isSameQuestionnaire(urn: string, other: string | null): boolean {
+  const withoutVersion = (value: string) => value.slice(0, value.lastIndexOf(':'))
+  return other !== null && withoutVersion(urn) === withoutVersion(other)
+}
+
 // The content of a state, which is what the hash of a version is taken over:
 // the URN, the value of every answer and the completed sections. Timestamps,
 // names and the pre-scan answers carried alongside stay out.

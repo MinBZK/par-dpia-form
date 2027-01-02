@@ -7,7 +7,7 @@ import { asc, eq } from 'drizzle-orm'
 import { buildApp } from '../../src/app.js'
 import { db } from '../../src/db/connection.js'
 import { assessmentEdits, assessmentInstances, assessmentVersions } from '../../src/db/schema.js'
-import { versionHash } from '../../src/utils/versionHash.js'
+import { stateUrn, versionHash } from '../../src/utils/versionHash.js'
 import { getJwks } from '../helpers/testContext.js'
 import { truncateAll } from '../helpers/testDb.js'
 import {
@@ -277,13 +277,33 @@ describe('a close call with the state the tab is about to export', () => {
     expect(await stored(assessmentId)).toEqual(before)
   })
 
-  // The hash covers the definition. The tab learns which one the server holds,
-  // so it can say that the form was renewed.
-  it('gives the definition of the stored content when the state names another one', async () => {
+  // The form names the new version of its questionnaire as soon as it is
+  // opened. A reader cannot save, so the stored content keeps the old one.
+  it('names the version for the same answers under another version of the questionnaire, for a reader too', async () => {
+    const { sam, vera, assessmentId } = await team()
+    await save(sam, assessmentId, { '0.1': answer('een') })
+
+    const stamp = await closeWith(vera, assessmentId, makeState({ '0.1': answer('een') }, 'urn:nl:dpia:3.1'))
+
+    expect(stamp).toEqual({
+      version: 2,
+      contentHash: versionHash(makeState({ '0.1': answer('een') })),
+      closedAt: expect.any(String),
+      urn: URN,
+      currentVersion: 2,
+      stateMatches: true,
+    })
+    expect(stateUrn((await instance(assessmentId)).cachedState)).toBe(URN)
+  })
+
+  it.each([
+    ['other answers under another version of the questionnaire', makeState({ '0.1': answer('twee') }, 'urn:nl:dpia:3.1')],
+    ['the same answers under another questionnaire', makeState({ '0.1': answer('een') }, 'urn:nl:iama:3.0')],
+  ])('names no version for %s, and gives the definition of the stored content', async (_, sent) => {
     const { sam, assessmentId } = await team()
     await save(sam, assessmentId, { '0.1': answer('een') })
 
-    const stamp = await closeWith(sam, assessmentId, makeState({ '0.1': answer('een') }, 'urn:nl:dpia:3.1'))
+    const stamp = await closeWith(sam, assessmentId, sent)
 
     expect(stamp).toEqual({ version: null, contentHash: null, closedAt: null, urn: URN, currentVersion: 2, stateMatches: false })
   })

@@ -151,7 +151,8 @@ moet een versie vaststaan. De server legt daarom bij een afgesloten versie drie 
 
 - **`closedAt`**: wanneer ze is afgesloten. Er komt daarna geen opslag meer in.
 - **`contentHash`**: een **hash** van de inhoud. Dat is een korte vingerafdruk. Dezelfde
-  antwoorden geven dezelfde hash, en één gewijzigd antwoord geeft een andere.
+  inhoud geeft dezelfde hash, en één gewijzigd antwoord geeft een andere. Zie
+  [Wat er in de hash zit](#wat-er-in-de-hash-zit).
 - **`contentUrn`**: de URN van de vragenlijst waaronder de hash is berekend. Is de
   vragenlijst later vernieuwd, dan blijft de hash van een oude versie zo te controleren.
   Dit veld is alleen voor intern gebruik, de API geeft het niet terug. Zie
@@ -217,6 +218,11 @@ maakt nooit een versie aan.
 - **`null`**: de client stuurde geen antwoorden mee. De server doet dan hetzelfde als bij
   `true`. De editor doet dit vlak na een eigen opslag. Is `currentVersion` in het antwoord
   dan de stand die hij zelf opsloeg, dan heeft het tabblad de opgeslagen inhoud.
+
+De versie van de vragenlijst telt in de vergelijking niet mee. Is een vragenlijst vernieuwd,
+dan noemt het formulier meteen de nieuwe versie, terwijl de opgeslagen inhoud de oude houdt tot
+de volgende opslag. De antwoorden zijn dan gelijk, dus de export krijgt gewoon een nummer. De
+hash is die van de opgeslagen inhoud, met de oude versie erin.
 
 Verder staan in het antwoord de revisieteller (`currentVersion`) en de `urn` van de opgeslagen
 inhoud. Daaraan ziet een client of de vragenlijst intussen is vernieuwd.
