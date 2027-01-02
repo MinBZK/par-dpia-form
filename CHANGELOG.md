@@ -15,6 +15,16 @@ build) staan kort onder "Onder de motorkap".
 
 ## [Unreleased]
 
+### Gewijzigd
+
+* Een knop die aanstaat, zoals "Vet" in de werkbalk of "Opgeloste opmerkingen",
+  heeft nu een rand en een lichte tint in plaats van een volle kleur. De gekozen
+  dag in de kalender ziet er net zo uit.
+
+### Onder de motorkap
+
+* NLDD Design System 0.36.1.
+
 ## [2026.12.30]
 
 ### Let op

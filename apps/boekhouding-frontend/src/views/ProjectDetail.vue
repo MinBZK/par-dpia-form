@@ -37,7 +37,7 @@ useBackLink().set({ text: 'Projecten', to: '/projecten' })
 const project = ref<Project | null>(null)
 usePageTitle(() => project.value?.name)
 const {
-  items: assessmentList, total, loadingMore, loadError: moreLoadError, loadStatus, statusRef,
+  items: assessmentList, loadingMore, loadError: moreLoadError, loadStatus, statusRef,
   hasMore, nextBatchSize, loadFirst, loadMore,
 } = usePaginatedList<AssessmentInstance>((page, pageSize) => assessmentsApi.list(props.projectId, page, pageSize), (a) => a.id)
 const loading = ref(true)
@@ -456,10 +456,7 @@ const formatDate = (dateStr: string) =>
 
       <div v-if="assessmentList.length > 0">
         <h2>Ga verder met een bestaande assessment</h2>
-        <!-- max-items: the collection hides items past its own cap (24) even
-             without a load-more button. The server pages the list, so the cap
-             is the server total and nothing loaded is ever hidden. -->
-        <nldd-collection layout="grid" item-min-width="320px" gap="16" :max-items="total"
+        <nldd-collection layout="grid" item-min-width="320px" gap="16"
           @click="onCardNav">
           <nldd-card
             v-for="item in assessmentList"

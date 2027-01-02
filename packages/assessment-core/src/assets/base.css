@@ -110,7 +110,7 @@ body {
      line-height the choices are set in. */
   font-size: inherit;
   margin: max(0px, calc((1em * var(--form-choice-line-height) - 1.25rem) / 2)) 0 0;
-  accent-color: var(--semantics-controls-is-selected-indicator-color);
+  accent-color: var(--semantics-controls-is-selected-filled-background-color);
 }
 
 /* Shared accordion: native details/summary with NLDD chevron icons. */

@@ -33,6 +33,8 @@ updates:
       # typescript <7) and typescript-eslint (<6.1.0) build on.
       - dependency-name: "typescript"
         versions: [">=7.0.0"]
+      # Comes as a pull request from the design system, with the fixes: https://design.digitaledienst.overheid.nl/handleidingen/upgraden/
+      - dependency-name: "@nldd/design-system"
 
   # npm: the pnpm that the Containerfiles and CI install (containers/package.json)
   - package-ecosystem: "npm"
@@ -46,6 +48,9 @@ updates:
       toolchain:
         patterns:
           - "*"
+    ignore:
+      # Comes as a pull request from the design system, with the fixes: https://design.digitaledienst.overheid.nl/handleidingen/upgraden/
+      - dependency-name: "@nldd/design-system"
 
   # Python build pipeline (uv lockfile)
   - package-ecosystem: "uv"
